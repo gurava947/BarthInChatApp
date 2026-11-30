@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { ChangeEvent, CSSProperties, FormEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Avatar } from "../Avatar";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
@@ -218,7 +218,7 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
       </div>
       <div className="reel-viewer-gradient" aria-hidden="true" />
       {post.media?.mimeType.startsWith("video/") && playbackDuration > 0 && <div className="reel-time-range-wrap" onPointerDown={(event) => event.stopPropagation()}>
-        <input className="reel-time-range" type="range" min="0" max={playbackDuration} step="0.01" value={Math.min(playbackTime, playbackDuration)} onChange={(event) => {
+        <input className="reel-time-range" type="range" min="0" max={playbackDuration} step="0.01" value={Math.min(playbackTime, playbackDuration)} style={{ "--played": `${Math.min(100, (playbackTime / playbackDuration) * 100)}%` } as CSSProperties} onChange={(event) => {
           const nextTime = Number(event.currentTarget.value);
           setPlaybackTime(nextTime);
           if (videoRef.current) videoRef.current.currentTime = nextTime;

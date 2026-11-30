@@ -620,3 +620,145 @@
 .reel-page-mode .reel-time-range { background: var(--social-gradient); accent-color: #d62976; }
 .reel-page-mode .reel-time-range::-webkit-slider-thumb { background: #d62976; }
 .reel-page-mode .reel-time-range::-moz-range-thumb { background: #d62976; }
+
+/* Apply the Edit Profile gradient only to the currently selected profile count card. */
+.profile-stats > button.active {
+  border: 0;
+  border-radius: 11px;
+  background: var(--social-gradient);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(150, 47, 191, .14);
+  transition: box-shadow .18s ease;
+}
+.profile-stats > button.active strong { color: #fff; font-weight: 750; }
+.profile-stats > button.active span { color: #fff; font-weight: 700; text-shadow: 0 1px 2px rgba(30, 14, 44, .28); }
+.profile-stats > button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+/* Profile layout: retain Edit Profile, pair the completion card with it, and keep bottom actions split. */
+.profile-heading-actions .profile-share-button,
+.profile-heading-actions .profile-settings-button {
+  border-color: transparent;
+  background: var(--social-gradient);
+  color: #fff;
+}
+.profile-heading-actions .profile-share-button:hover,
+.profile-heading-actions .profile-settings-button:hover,
+.profile-heading-actions .profile-share-button:active,
+.profile-heading-actions .profile-settings-button:active {
+  background: var(--social-gradient);
+  color: #fff;
+  filter: brightness(.94);
+}
+.profile-hero-actions { align-items: center; }
+.profile-hero-actions > .profile-complete-card { min-width: 0; flex: 1 1 auto; margin: 0; align-items: stretch; flex-direction: column; }
+.profile-hero-actions .profile-complete-card > div:first-child { min-width: 0; flex: 1 1 auto; }
+.profile-hero-actions .profile-complete-actions { width: 100%; }
+.profile-hero-actions .profile-complete-actions .profile-add-bio { width: 100%; justify-content: flex-start; padding-left: 13px; text-align: left; }
+.profile-complete-actions .profile-add-bio,
+.profile-bottom-actions > button {
+  min-height: 34px;
+  border-color: transparent;
+  background: var(--social-gradient);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+}
+.profile-bottom-actions { margin-top: 13px; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.profile-bottom-actions > button { width: 100%; min-width: 0; flex: 0 0 auto; justify-content: center; border-radius: 10px; }
+.profile-bottom-actions > .profile-bottom-find { min-height: 36px; justify-content: flex-start; padding-left: 13px; text-align: left; }
+@media (max-width: 720px) {
+  .profile-hero-actions { align-items: stretch; flex-direction: column; }
+  .profile-hero-actions > .primary-button { align-self: flex-start; }
+  .profile-hero-actions > .profile-complete-card { width: 100%; }
+}
+@media (max-width: 560px) {
+  .profile-hero-actions > .profile-complete-card { align-items: stretch; flex-direction: column; }
+  .profile-hero-actions .profile-complete-actions { width: 100%; }
+  .profile-hero-actions .profile-complete-actions button { flex: 1 1 auto; }
+  .profile-bottom-actions { gap: 8px; }
+}
+.profile-bottom-actions > .profile-bottom-find,
+.profile-bottom-actions > .profile-bottom-find:hover,
+.profile-bottom-actions > .profile-bottom-find:active,
+.profile-bottom-actions > .profile-bottom-find:focus,
+.profile-bottom-actions > .profile-bottom-find:focus-visible {
+  border-color: transparent;
+  background: var(--social-gradient);
+  color: #fff;
+  filter: none;
+}
+.profile-page *:not(.material-symbols-rounded):not(svg):not(path) {
+  color: #fff !important;
+  font-weight: 900 !important;
+}
+.profile-page input::placeholder,
+.profile-page textarea::placeholder { color: #fff !important; font-weight: 900 !important; }
+.profile-page .profile-complete-actions .profile-add-bio,
+.profile-page .profile-complete-actions .profile-add-bio:hover,
+.profile-page .profile-complete-actions .profile-add-bio:active,
+.profile-page .profile-bottom-actions .profile-bottom-find,
+.profile-page .profile-bottom-actions .profile-bottom-find:hover,
+.profile-page .profile-bottom-actions .profile-bottom-find:active,
+.profile-page .profile-bottom-actions .profile-bottom-find:focus-visible {
+  border-color: transparent !important;
+  background: var(--social-gradient) !important;
+}
+.calls-page .call-history-clear,
+.calls-page .call-history-clear:hover,
+.calls-page .call-history-clear:active,
+.calls-page .call-history-clear:focus,
+.calls-page .call-history-clear:focus-visible,
+.app-shell.theme-dark .calls-page .call-history-clear,
+.app-shell.theme-dark .calls-page .call-history-clear:hover,
+.app-shell.theme-dark .calls-page .call-history-clear:active,
+.app-shell.theme-dark .calls-page .call-history-clear:focus-visible {
+  border-color: transparent !important;
+  background: var(--social-gradient) !important;
+  color: #fff !important;
+  filter: none !important;
+}
+.reel-page-mode .reel-page-header .reel-create-button,
+.reel-page-mode .reel-page-header .reel-create-button:hover,
+.reel-page-mode .reel-page-header .reel-create-button:active,
+.reel-page-mode .reel-page-header .reel-create-button:focus-visible,
+.reel-page-empty .reel-create-button,
+.reel-page-empty .reel-create-button:hover,
+.reel-page-empty .reel-create-button:active,
+.reel-page-empty .reel-create-button:focus-visible,
+.reel-posts-header .reel-create-button,
+.reel-posts-header .reel-create-button:hover,
+.reel-posts-header .reel-create-button:active,
+.reel-posts-header .reel-create-button:focus-visible,
+.reel-page-empty .reel-empty-cta,
+.reel-page-empty .reel-empty-cta:hover,
+.reel-page-empty .reel-empty-cta:active,
+.reel-page-empty .reel-empty-cta:focus-visible {
+  border-color: transparent !important;
+  background: var(--social-gradient) !important;
+  color: #fff !important;
+  filter: none !important;
+}
+
+/* Reels controls: visible icon backings, filled liked heart, and elapsed playback gradient. */
+.reel-page-mode .reel-viewer-actions .reel-viewer-action:not(.feed-owner-edit),
+.reel-page-mode .reel-viewer-actions .reel-viewer-action:not(.feed-owner-edit):hover,
+.reel-page-mode .reel-viewer-actions .reel-viewer-action:not(.feed-owner-edit):active {
+  border: 1px solid #ffffff45 !important;
+  border-radius: 999px;
+  background: #111b !important;
+  box-shadow: 0 1px 5px #0006;
+  backdrop-filter: blur(5px);
+}
+.reel-page-mode .reel-viewer-actions .reel-viewer-like.is-liked,
+.reel-page-mode .reel-viewer-actions .reel-viewer-like.is-liked:hover,
+.reel-page-mode .reel-viewer-actions .reel-viewer-like.is-liked:active {
+  color: #ff3040 !important;
+}
+.reel-page-mode .reel-viewer-actions .reel-viewer-like.is-liked .material-icon {
+  font-variation-settings: 'FILL' 1;
+}
+.reel-page-mode .reel-time-range {
+  height: 2.7px;
+  background-image: linear-gradient(to right, transparent var(--played, 0%), #fff var(--played, 0%)), var(--social-gradient);
+  background-color: #fff;
+}
