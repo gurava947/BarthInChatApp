@@ -36,7 +36,8 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onCreateNote, o
   const storyGroups = useMemo(() => {
     const groups = new Map<string, StoryUpdate[]>();
     for (const update of updates) {
-      if (Date.parse(update.expiresAt) <= Date.now()) continue;
+      const expiresAt = Date.parse(update.expiresAt);
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) continue;
       const current = groups.get(update.authorId) ?? [];
       current.push(update);
       groups.set(update.authorId, current);
