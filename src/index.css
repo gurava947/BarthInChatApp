@@ -1386,3 +1386,14 @@ html.theme-dark, body.theme-dark {
   .request-actions { gap: 4px; }
   .request-accept { min-width: 76px; min-height: 36px; height: 36px; padding: 0 10px; }
 }
+
+/* Chat controls use quiet theme-aware surfaces with no visible border. */
+.app-shell.is-chats-page button:not(.primary-button):not(.send-button):not(.new-chat-button) {
+  border: 0 none;
+  border-width: 0;
+  border-style: none;
+  background-color: #f2f2f7;
+}
+.app-shell.theme-dark.is-chats-page button:not(.primary-button):not(.send-button):not(.new-chat-button) {
+  background-color: #262626;
+}
