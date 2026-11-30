@@ -1263,6 +1263,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .profile-delete-actions button { width: 100%; }
 }
 
+/* App-wide button border reset requested for the container app. */
+button {
+  border: 0px none !important;
+  border-width: 0 !important;
+  border-style: none !important;
+}
+
 .avatar-image { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: inherit; }
 .profile-photo-picker { margin: 0 auto 14px; display: block; cursor: pointer; }
 .profile-photo-picker > input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
