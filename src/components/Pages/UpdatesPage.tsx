@@ -47,7 +47,7 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onCreateNote, o
   const orderedStoryGroups = ownStoryGroup
     ? [ownStoryGroup, ...storyGroups.filter((group) => group.authorId !== user.id)]
     : storyGroups;
-  const activeGroup = storyGroups.find((group) => group.authorId === storyAuthor);
+  const activeGroup = orderedStoryGroups.find((group) => group.authorId === storyAuthor);
   const activeStory = activeGroup?.items[storyIndex];
 
   const submitUpdate = async (file: File | undefined) => {
@@ -88,15 +88,15 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onCreateNote, o
     if (!activeGroup) return;
     const next = storyIndex + step;
     if (next >= activeGroup.items.length) {
-      const nextGroupIndex = storyGroups.findIndex((group) => group.authorId === activeGroup.authorId) + 1;
-      if (nextGroupIndex >= storyGroups.length) setStoryAuthor(null);
-      else { setStoryAuthor(storyGroups[nextGroupIndex].authorId); setStoryIndex(0); }
+      const nextGroupIndex = orderedStoryGroups.findIndex((group) => group.authorId === activeGroup.authorId) + 1;
+      if (nextGroupIndex >= orderedStoryGroups.length) setStoryAuthor(null);
+      else { setStoryAuthor(orderedStoryGroups[nextGroupIndex].authorId); setStoryIndex(0); }
       return;
     }
     if (next < 0) {
-      const previousGroupIndex = storyGroups.findIndex((group) => group.authorId === activeGroup.authorId) - 1;
+      const previousGroupIndex = orderedStoryGroups.findIndex((group) => group.authorId === activeGroup.authorId) - 1;
       if (previousGroupIndex < 0) { setStoryIndex(0); return; }
-      const previous = storyGroups[previousGroupIndex];
+      const previous = orderedStoryGroups[previousGroupIndex];
       setStoryAuthor(previous.authorId);
       setStoryIndex(previous.items.length - 1);
       return;
@@ -108,6 +108,7 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onCreateNote, o
     <div className="updates-content">
       <div className="updates-section-heading">
         <div><span className="eyebrow">STATUS BAR</span><h2>Updates</h2></div>
+        <button className="primary-button" type="button" onClick={() => { setError(""); setNoteOpen(true); }}><Icon name="plus" size={16} />Add note</button>
       </div>
       <div className="status-list">
         <div className={`status-card add-status${ownStoryGroup ? " has-own-update" : ""}`}>
@@ -132,7 +133,7 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onCreateNote, o
     {noteOpen && <div className="feed-modal-backdrop note-composer-backdrop" onClick={() => !busy && setNoteOpen(false)}>
       <form className="feed-composer-modal" role="dialog" aria-modal="true" aria-labelledby="note-composer-title" onSubmit={submitNote} onClick={(event) => event.stopPropagation()}>
         <div className="feed-modal-heading"><div><div className="eyebrow">24-HOUR NOTE</div><h2 id="note-composer-title">Share a note</h2></div><button type="button" className="icon-button" disabled={busy} aria-label="Close note composer" onClick={() => setNoteOpen(false)}><Icon name="close" /></button></div>
-        <label className="feed-caption-label">Your note<textarea value={noteText} onChange={(event) => setNoteText(event.target.value)} maxLength={120} rows={3} required placeholder="What’s on your mind?" /></label>
+        <label className="feed-caption-label">Your note<textarea autoFocus value={noteText} onChange={(event) => setNoteText(event.target.value)} maxLength={120} rows={3} required placeholder="What’s on your mind?" /></label>
         {error && <p className="feed-error" role="alert">{error}</p>}
         <div className="feed-modal-actions"><button type="button" disabled={busy} onClick={() => setNoteOpen(false)}>Cancel</button><button className="primary-button" type="submit" disabled={busy || !noteText.trim()}>{busy ? "Sharing…" : "Share note"}</button></div>
       </form>

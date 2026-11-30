@@ -1248,6 +1248,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .profile-delete-actions button { min-height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: var(--ink); font-size: 10px; font-weight: 700; cursor: pointer; }
 .profile-delete-actions .account-delete-confirm { border-color: #b54747; background: #b54747; color: white; }
 .profile-delete-actions .account-delete-confirm:disabled { border-color: #c9a6a4; background: #c9a6a4; cursor: not-allowed; }
+:is(input, textarea, select):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 @media (max-width: 680px) {
   .profile-hero { grid-template-columns: 72px minmax(0, 1fr); gap: 14px; padding: 17px 14px; }
   .profile-page-avatar { width: 68px; height: 68px; font-size: 19px; }

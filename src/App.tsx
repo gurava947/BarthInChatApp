@@ -85,6 +85,8 @@ function App() {
   const socketRef = useRef<Socket | null>(null);
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const pageSwipeStart = useRef<{ x: number; y: number } | null>(null);
+  const activeModalRef = useRef<HTMLElement | null>(null);
+  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
   const [liveLocation, setLiveLocation] = useState<ActiveLocationShare | null>(null);
   const liveLocationRef = useRef<ActiveLocationShare | null>(null);
   const locationExpiryTimer = useRef<number | null>(null);
@@ -95,6 +97,85 @@ function App() {
     document.body.classList.toggle("theme-dark", isDark);
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isDark ? "#121212" : "#fafafa");
   }, [darkMode, user]);
+
+  useEffect(() => {
+    const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusReturnByModal = new WeakMap<HTMLElement, HTMLElement | null>();
+    const getTopModal = () => {
+      const modals = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
+      return modals.item(modals.length - 1) || null;
+    };
+    const focusFirst = (modal: HTMLElement) => {
+      const target = modal.querySelector<HTMLElement>(`[autofocus], ${focusableSelector}`);
+      if (target) target.focus();
+      else {
+        modal.setAttribute("tabindex", "-1");
+        modal.focus();
+      }
+    };
+    const syncModal = () => {
+      const nextModal = getTopModal();
+      const currentModal = activeModalRef.current;
+      if (nextModal === currentModal) return;
+
+      if (nextModal) {
+        if (!currentModal) {
+          modalReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }
+        activeModalRef.current = nextModal;
+        const previousFocus = currentModal ? focusReturnByModal.get(currentModal) : null;
+        focusReturnByModal.set(nextModal, document.activeElement instanceof HTMLElement ? document.activeElement : null);
+        if (previousFocus && nextModal.contains(previousFocus)) previousFocus.focus();
+        else if (!nextModal.contains(document.activeElement)) focusFirst(nextModal);
+        return;
+      }
+
+      activeModalRef.current = null;
+      const returnTarget = currentModal ? focusReturnByModal.get(currentModal) : modalReturnFocusRef.current;
+      const fallbackTarget = modalReturnFocusRef.current;
+      modalReturnFocusRef.current = null;
+      if (returnTarget?.isConnected) returnTarget.focus();
+      else if (fallbackTarget?.isConnected) fallbackTarget.focus();
+    };
+    const containFocus = (event: FocusEvent) => {
+      const modal = getTopModal();
+      if (modal && event.target instanceof Node && !modal.contains(event.target)) focusFirst(modal);
+    };
+    const cycleFocus = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const modal = getTopModal();
+      if (!modal) return;
+      const focusable = [...modal.querySelectorAll<HTMLElement>(focusableSelector)].filter((element) => element.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        focusFirst(modal);
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    const observer = new MutationObserver(syncModal);
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("focusin", containFocus, true);
+    document.addEventListener("keydown", cycleFocus, true);
+    syncModal();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("focusin", containFocus, true);
+      document.removeEventListener("keydown", cycleFocus, true);
+      const returnTarget = modalReturnFocusRef.current;
+      activeModalRef.current = null;
+      modalReturnFocusRef.current = null;
+      if (returnTarget?.isConnected) returnTarget.focus();
+    };
+  }, []);
 
   const setActiveLocation = useCallback((share: ActiveLocationShare | null) => {
     liveLocationRef.current = share;

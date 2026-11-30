@@ -273,7 +273,9 @@ function ReelViewer({ reels, initialPostId, userId, autoplayReels, loopReels, on
     const feedElement = feedRef.current;
     const reelElement = reelRefs.current.get(initialPostId);
     if (!feedElement || !reelElement) return;
-    feedElement.scrollTop = reelElement.offsetTop;
+    const feedBounds = feedElement.getBoundingClientRect();
+    const reelBounds = reelElement.getBoundingClientRect();
+    feedElement.scrollTop += reelBounds.top - feedBounds.top;
     setActiveReelId(initialPostId);
   }, [initialPostId]);
 
