@@ -41,6 +41,23 @@ from auth.users
 where email is not null
 on conflict (id) do update set email = excluded.email;
 
+create or replace function public.chat_access_allowed()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    not exists (
+      select 1
+      from auth.mfa_factors
+      where user_id = auth.uid()
+        and status = 'verified'
+    )
+    or coalesce(auth.jwt() ->> 'aal' = 'aal2', false);
+$$;
+
 create table public.connections (
   user_a_id uuid not null references public.profiles (id) on delete cascade,
   user_b_id uuid not null references public.profiles (id) on delete cascade,
@@ -74,7 +91,7 @@ as $$
     select 1 from public.connections
     where user_a_id = least(auth.uid(), other_user)
       and user_b_id = greatest(auth.uid(), other_user)
-  );
+) and public.chat_access_allowed();
 $$;
 
 create or replace function public.accept_connection_request(p_request_id bigint)
@@ -86,6 +103,10 @@ as $$
 declare
   request_sender uuid;
 begin
+  if not public.chat_access_allowed() then
+    raise exception 'Complete authenticator verification before accepting a connection.';
+  end if;
+
   update public.connection_requests
   set status = 'accepted', handled_at = now()
   where id = p_request_id
@@ -113,6 +134,10 @@ as $$
 declare
   declined_request_id bigint;
 begin
+  if not public.chat_access_allowed() then
+    raise exception 'Complete authenticator verification before declining a connection.';
+  end if;
+
   update public.connection_requests
   set status = 'declined', handled_at = now()
   where id = p_request_id
@@ -405,37 +430,39 @@ grant update (latitude, longitude, accuracy, updated_at, expires_at, revoked_at)
   on public.live_location_shares to authenticated;
 revoke update on public.follows from authenticated;
 grant execute on function public.is_connected_to(uuid) to authenticated;
+revoke all on function public.chat_access_allowed() from public, anon;
+grant execute on function public.chat_access_allowed() to authenticated;
 grant execute on function public.accept_connection_request(bigint) to authenticated;
 grant execute on function public.decline_connection_request(bigint) to authenticated;
 grant execute on function public.handle_follow_request(uuid, text) to authenticated;
 
 create policy "Profiles are discoverable to signed-in users"
-  on public.profiles for select to authenticated using (true);
+  on public.profiles for select to authenticated using (public.chat_access_allowed());
 create policy "Users update their own profile"
   on public.profiles for update to authenticated
   using (id = auth.uid()) with check (id = auth.uid());
 create policy "Users read their connections"
   on public.connections for select to authenticated
-  using (auth.uid() in (user_a_id, user_b_id));
+  using (public.chat_access_allowed() and auth.uid() in (user_a_id, user_b_id));
 create policy "Users remove their connections"
   on public.connections for delete to authenticated
-  using (auth.uid() in (user_a_id, user_b_id));
+  using (public.chat_access_allowed() and auth.uid() in (user_a_id, user_b_id));
 
 create policy "Request participants read connection requests"
   on public.connection_requests for select to authenticated
-  using (auth.uid() in (sender_id, recipient_id));
+  using (public.chat_access_allowed() and auth.uid() in (sender_id, recipient_id));
 create policy "Users create their own connection requests"
   on public.connection_requests for insert to authenticated
-  with check (sender_id = auth.uid() and recipient_id <> auth.uid());
+  with check (public.chat_access_allowed() and sender_id = auth.uid() and recipient_id <> auth.uid());
 create policy "Participants read messages"
   on public.messages for select to authenticated
-  using (auth.uid() in (sender_id, recipient_id));
+  using (public.chat_access_allowed() and auth.uid() in (sender_id, recipient_id));
 create policy "Connected users send messages"
   on public.messages for insert to authenticated
-  with check (sender_id = auth.uid() and public.is_connected_to(recipient_id));
+  with check (public.chat_access_allowed() and sender_id = auth.uid() and public.is_connected_to(recipient_id));
 create policy "Senders delete their messages"
   on public.messages for delete to authenticated
-  using (sender_id = auth.uid());
+  using (public.chat_access_allowed() and sender_id = auth.uid());
 
 create policy "Call participants read calls"
   on public.calls for select to authenticated
@@ -539,34 +566,37 @@ create policy "Owners remove their media"
   on public.media_files for delete to authenticated using (owner_id = auth.uid());
 
 create policy "Users read their chat preferences"
-  on public.chat_preferences for select to authenticated using (user_id = auth.uid());
+  on public.chat_preferences for select to authenticated using (public.chat_access_allowed() and user_id = auth.uid());
 create policy "Users create their chat preferences"
-  on public.chat_preferences for insert to authenticated with check (user_id = auth.uid());
+  on public.chat_preferences for insert to authenticated with check (public.chat_access_allowed() and user_id = auth.uid());
 create policy "Users update their chat preferences"
-  on public.chat_preferences for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+  on public.chat_preferences for update to authenticated using (public.chat_access_allowed() and user_id = auth.uid()) with check (public.chat_access_allowed() and user_id = auth.uid());
 create policy "Users delete their chat preferences"
-  on public.chat_preferences for delete to authenticated using (user_id = auth.uid());
+  on public.chat_preferences for delete to authenticated using (public.chat_access_allowed() and user_id = auth.uid());
 
 create policy "Users read their chat markers"
-  on public.chat_reads for select to authenticated using (user_id = auth.uid());
+  on public.chat_reads for select to authenticated using (public.chat_access_allowed() and user_id = auth.uid());
+create policy "Connected users read peer markers"
+  on public.chat_reads for select to authenticated
+  using (public.chat_access_allowed() and peer_id = auth.uid() and public.is_connected_to(user_id));
 create policy "Users create their chat markers"
-  on public.chat_reads for insert to authenticated with check (user_id = auth.uid());
+  on public.chat_reads for insert to authenticated with check (public.chat_access_allowed() and user_id = auth.uid());
 create policy "Users update their chat markers"
-  on public.chat_reads for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+  on public.chat_reads for update to authenticated using (public.chat_access_allowed() and user_id = auth.uid()) with check (public.chat_access_allowed() and user_id = auth.uid());
 create policy "Users delete their chat markers"
-  on public.chat_reads for delete to authenticated using (user_id = auth.uid());
+  on public.chat_reads for delete to authenticated using (public.chat_access_allowed() and user_id = auth.uid());
 
 create policy "Users read their hidden messages"
-  on public.hidden_messages for select to authenticated using (user_id = auth.uid());
+  on public.hidden_messages for select to authenticated using (public.chat_access_allowed() and user_id = auth.uid());
 create policy "Users hide their messages"
   on public.hidden_messages for insert to authenticated
-  with check (user_id = auth.uid() and exists (
+  with check (public.chat_access_allowed() and user_id = auth.uid() and exists (
     select 1 from public.messages
     where messages.id = hidden_messages.message_id
       and auth.uid() in (messages.sender_id, messages.recipient_id)
   ));
 create policy "Users unhide their messages"
-  on public.hidden_messages for delete to authenticated using (user_id = auth.uid());
+  on public.hidden_messages for delete to authenticated using (public.chat_access_allowed() and user_id = auth.uid());
 create policy "Users read their hidden calls"
   on public.hidden_calls for select to authenticated using (user_id = auth.uid());
 create policy "Users hide their calls"
@@ -675,7 +705,7 @@ declare
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     foreach table_name in array array[
-      'messages', 'connections', 'connection_requests', 'posts', 'stories', 'notes', 'live_location_shares'
+      'messages', 'connections', 'connection_requests', 'chat_reads', 'posts', 'stories', 'notes', 'live_location_shares'
     ] loop
       if not exists (
         select 1 from pg_publication_tables p
@@ -690,7 +720,29 @@ begin
 end;
 $$;
 
+create policy "Connected users receive private chat broadcasts"
+  on realtime.messages for select to authenticated
+  using (
+    public.chat_access_allowed()
+    and exists (
+      select 1 from public.connections
+      where auth.uid() in (user_a_id, user_b_id)
+        and realtime.topic() = 'chat:' || user_a_id::text || ':' || user_b_id::text
+    )
+  );
+create policy "Connected users send private chat broadcasts"
+  on realtime.messages for insert to authenticated
+  with check (
+    public.chat_access_allowed()
+    and exists (
+      select 1 from public.connections
+      where auth.uid() in (user_a_id, user_b_id)
+        and realtime.topic() = 'chat:' || user_a_id::text || ':' || user_b_id::text
+    )
+  );
+
 revoke all on function public.handle_new_auth_user() from public, anon, authenticated;
+revoke all on function public.chat_access_allowed() from public, anon;
 revoke all on function public.accept_connection_request(bigint) from public, anon;
 revoke all on function public.decline_connection_request(bigint) from public, anon;
 revoke all on function public.handle_follow_request(uuid, text) from public, anon;

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, TouchEvent } from "react";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import { io } from "socket.io-client";
 import type { Socket } from "socket.io-client";
 import { BottomNav, Topbar } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
 import { CallOverlay, CallsPage, ExplorePage, LoginPage, ProfilePage, ReelsPage, SettingsPage, UpdatesPage } from "./components/Pages";
 import { Icon } from "./components/Icon";
-import { api, realtimeUrl } from "./services/api";
+import { api, isSupabaseChatMode, realtimeUrl } from "./services/api";
+import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
 import type { Chat, ChatTheme, MessageKind, MessagePayloadInput, Page, User } from "./types";
@@ -74,6 +76,7 @@ function App() {
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [typingUserIds, setTypingUserIds] = useState<Set<string>>(() => new Set());
   const socketRef = useRef<Socket | null>(null);
+  const chatChannelRef = useRef<RealtimeChannel | null>(null);
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const toastTimerRef = useRef<number | null>(null);
   const deleteConfirmationResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
@@ -282,8 +285,20 @@ function App() {
   };
   const callSession = useCallSession(user, refreshCurrentUser, notify);
   const emitTyping = useCallback((recipientId: string, typing: boolean) => {
+    if (isSupabaseChatMode) {
+      const channel = chatChannelRef.current;
+      if (!channel || !user || recipientId !== selectedId) return;
+      void channel.send({
+        type: "broadcast",
+        event: "typing",
+        payload: { senderId: user.id, recipientId, typing },
+      }).then((status) => {
+        if (status !== "ok") setServerError("Could not send the chat typing update. Check the Supabase Realtime configuration.");
+      });
+      return;
+    }
     socketRef.current?.emit("chat:typing", { recipientId, typing });
-  }, []);
+  }, [selectedId, user]);
 
   useEffect(() => {
     if (!user) {
@@ -337,6 +352,42 @@ function App() {
     };
 
     load();
+    if (isSupabaseChatMode) {
+      let channel: RealtimeChannel | null = null;
+      void loadSupabase().then((supabase) => {
+        if (!active) return;
+        channel = supabase.channel(`inchat-messages:${user.id}`);
+        channel
+          .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload) => {
+            if (!active) return;
+            load();
+            const message = payload.new as { recipient_id?: unknown; body?: unknown } | null;
+            if (message?.recipient_id === user.id && document.hidden && notificationsOn && "Notification" in window && Notification.permission === "granted") {
+              new Notification("New INChat message", { body: typeof message.body === "string" ? message.body : "" });
+            }
+          })
+          .on("postgres_changes", { event: "*", schema: "public", table: "connections" }, load)
+          .on("postgres_changes", { event: "*", schema: "public", table: "connection_requests" }, load)
+          .on("postgres_changes", { event: "*", schema: "public", table: "chat_reads" }, load)
+          .subscribe((status) => {
+            if (!active) return;
+            if (status === "SUBSCRIBED") load();
+            else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+              setServerError("Could not connect to Supabase Realtime. Check that the messages table is in the Realtime publication.");
+            }
+          });
+      }).catch((error: unknown) => {
+        if (active) setServerError(error instanceof Error ? error.message : "Could not connect to Supabase Realtime.");
+      });
+      return () => {
+        active = false;
+        const activeChannel = channel;
+        if (activeChannel) void loadSupabase().then((supabase) => supabase.removeChannel(activeChannel));
+        for (const timer of typingExpiryTimersRef.current.values()) window.clearTimeout(timer);
+        typingExpiryTimersRef.current.clear();
+        setTypingUserIds(new Set());
+      };
+    }
     const socket = io(realtimeUrl, {
       query: { userId: user.id },
       auth: (callback) => {
@@ -403,8 +454,85 @@ function App() {
     };
   }, [user, notificationsOn, notify, setActiveLocation]);
 
-  const openPage = (next: Page) => { if (next !== "Reels" && next !== "Profile") setReelsEntry({ mode: "reels", postId: null }); if (next !== "Profile") setProfileTargetId(user?.id ?? ""); setPage(next); setSearch(""); setMobileChatOpen(false); setShowNewMessage(false); };
+  useEffect(() => {
+    if (!isSupabaseChatMode || !user || !selectedId || selectedId === user.id) return;
+    let active = true;
+    let channel: RealtimeChannel | null = null;
+    void loadSupabase().then((supabase) => {
+      if (!active) return;
+      channel = supabase.channel(supabaseChatTopic(user.id, selectedId), {
+        config: { private: true },
+      });
+      channel
+        .on("broadcast", { event: "typing" }, ({ payload }) => {
+          if (!active || payload.senderId !== selectedId || payload.recipientId !== user.id || typeof payload.typing !== "boolean") return;
+          const senderId = payload.senderId;
+          const previousTimer = typingExpiryTimersRef.current.get(senderId);
+          if (previousTimer !== undefined) window.clearTimeout(previousTimer);
+          setTypingUserIds((current) => {
+            const next = new Set(current);
+            if (payload.typing) next.add(senderId);
+            else next.delete(senderId);
+            return next;
+          });
+          if (payload.typing) {
+            const timer = window.setTimeout(() => {
+              typingExpiryTimersRef.current.delete(senderId);
+              setTypingUserIds((current) => {
+                if (!current.has(senderId)) return current;
+                const next = new Set(current);
+                next.delete(senderId);
+                return next;
+              });
+            }, 3200);
+            typingExpiryTimersRef.current.set(senderId, timer);
+          }
+        })
+        .on("broadcast", { event: "message-deleted" }, ({ payload }) => {
+          if (!active || typeof payload.messageId !== "number" || !Number.isSafeInteger(payload.messageId)) return;
+          void refresh(user.id).catch((error: unknown) => {
+            if (active) setServerError(error instanceof Error ? error.message : "Could not refresh the deleted message.");
+          });
+        })
+        .subscribe((status) => {
+          if (!active) return;
+          if (status === "SUBSCRIBED") {
+            chatChannelRef.current = channel;
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            setServerError("Could not join this Supabase chat channel. Check its Realtime access policy.");
+          }
+        });
+    }).catch((error: unknown) => {
+      if (active) setServerError(error instanceof Error ? error.message : "Could not connect to the chat channel.");
+    });
+    return () => {
+      active = false;
+      const activeChannel = channel;
+      if (chatChannelRef.current === activeChannel) chatChannelRef.current = null;
+      for (const timer of typingExpiryTimersRef.current.values()) window.clearTimeout(timer);
+      typingExpiryTimersRef.current.clear();
+      setTypingUserIds(new Set());
+      if (activeChannel) void loadSupabase().then((supabase) => supabase.removeChannel(activeChannel));
+    };
+  }, [refresh, selectedId, user]);
+
+  const openPage = (next: Page) => {
+    if (isSupabaseChatMode && next !== "Chats" && next !== "Settings") {
+      notify("Hosted Supabase mode currently supports chat and account settings; other sections still use the local API.");
+      return;
+    }
+    if (next !== "Reels" && next !== "Profile") setReelsEntry({ mode: "reels", postId: null });
+    if (next !== "Profile") setProfileTargetId(user?.id ?? "");
+    setPage(next);
+    setSearch("");
+    setMobileChatOpen(false);
+    setShowNewMessage(false);
+  };
   const openProfile = (profileId: string) => {
+    if (isSupabaseChatMode) {
+      notify("Profiles are not yet available in hosted Supabase chat.");
+      return;
+    }
     if (page !== "Profile") setProfileReturnLocation({ page, selectedId, mobileChatOpen });
     setProfileTargetId(profileId);
     openPage("Profile");
@@ -453,8 +581,10 @@ function App() {
   const unreadMessageCount = data?.chats.reduce((total, chat) => total + chat.unread, 0) ?? 0;
   useEffect(() => {
     if (!user || page !== "Chats" || !selectedChat) return;
-    void api.markChatRead(user.id, selectedChat.id).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not mark this conversation as read."));
-  }, [notify, page, selectedChat?.id, selectedChatLastMessageId, user?.id]);
+    void api.markChatRead(user.id, selectedChat.id)
+      .then(() => isSupabaseChatMode ? refresh(user.id) : undefined)
+      .catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not mark this conversation as read."));
+  }, [notify, page, refresh, selectedChat?.id, selectedChatLastMessageId, user?.id]);
 
   useEffect(() => () => {
     const active = liveLocationRef.current;
@@ -634,6 +764,7 @@ function App() {
 
   const sendTypedMessage = async (kind: Exclude<MessageKind, "text">, payload: MessagePayloadInput, body = "") => {
     if (!user || !selectedChat) throw new Error("Open a connected conversation before sharing.");
+    if (isSupabaseChatMode) throw new Error("Hosted Supabase chat currently supports text messages only.");
     await api.sendMessage(user.id, selectedChat.id, body, kind, payload);
     await refresh(user.id);
   };
@@ -656,6 +787,7 @@ function App() {
 
   const sendFiles = async (files: File[]) => {
     if (!user || !selectedChat) throw new Error("Open a connected conversation before sharing files.");
+    if (isSupabaseChatMode) throw new Error("Media uploads are not enabled in hosted Supabase chat yet.");
     const uploadedIds: string[] = [];
     try {
       for (const file of files) uploadedIds.push((await api.uploadMedia(user.id, file)).id);
@@ -690,6 +822,7 @@ function App() {
 
   const shareLocation = async (mode: "current" | "live", durationMinutes: 5 | 10 | 15) => {
     if (!user || !selectedChat) throw new Error("Open a connected conversation before sharing your location.");
+    if (isSupabaseChatMode) throw new Error("Location sharing is not enabled in hosted Supabase chat yet.");
     if (!("geolocation" in navigator)) throw new Error("This browser does not support location sharing.");
     const position = await currentPosition().catch((error: unknown) => { throw locationError(error); });
     const { latitude, longitude, accuracy } = position.coords;
@@ -827,6 +960,10 @@ function App() {
   };
 
   const startCall = (contactId: string, kind: "voice" | "video") => {
+    if (isSupabaseChatMode) {
+      notify("Voice and video calls are not enabled in hosted Supabase chat yet.");
+      return;
+    }
     if (!user) return;
     const contact = data?.chats.find((chat) => chat.id === contactId);
     if (!contact) {
@@ -837,6 +974,10 @@ function App() {
   };
 
   const deleteChat = async (chat: Chat) => {
+    if (isSupabaseChatMode) {
+      notify("Deleting a whole conversation is not enabled in hosted Supabase chat yet.");
+      return;
+    }
     if (!user || !(await confirmDelete(`This removes the conversation with ${chat.name}, its messages, call history, and connection for both accounts. This cannot be undone.`))) return;
     try {
       const result = await api.deleteChat(user.id, chat.id);
@@ -858,6 +999,14 @@ function App() {
     if (!user) throw new Error("Sign in before deleting a message.");
     try {
       await api.deleteMessage(messageId, user.id);
+      if (isSupabaseChatMode && chatChannelRef.current) {
+        const status = await chatChannelRef.current.send({
+          type: "broadcast",
+          event: "message-deleted",
+          payload: { messageId },
+        });
+        if (status !== "ok") setServerError("The message was deleted, but the other participant may need to refresh.");
+      }
       await refresh(user.id);
       notify("Message deleted.", 60_000);
     } catch (error) {
@@ -1033,6 +1182,10 @@ function App() {
   };
 
   const clearStorage = async () => {
+    if (isSupabaseChatMode) {
+      notify("Storage cleanup is not enabled in hosted Supabase chat yet.");
+      return;
+    }
     const accountId = user?.id;
     if (!accountId) return;
     if (!(await confirmDelete("Your message and call history will be hidden from this account. Other participants keep their copies. Your outgoing live-location shares will stop."))) return;
@@ -1076,6 +1229,10 @@ function App() {
 
   const deleteAccount = async (confirmationEmail: string) => {
     if (!user) return;
+    if (isSupabaseChatMode) {
+      notify("Account deletion is managed in Supabase Auth for hosted chat.");
+      return;
+    }
     await api.deleteAccount(user.id, confirmationEmail);
     const supabase = await loadSupabase();
     const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
@@ -1194,7 +1351,7 @@ function App() {
       onToggleAudioTouchUp={callSession.toggleAudioTouchUp}
       onError={notify}
     />}
-    <BottomNav page={page} onNavigate={(nextPage) => nextPage === "Profile" ? openProfile(user.id) : openPage(nextPage)} />
+    <BottomNav page={page} onNavigate={(nextPage) => nextPage === "Profile" ? openProfile(user.id) : openPage(nextPage)} supabaseChatMode={isSupabaseChatMode} />
     {deleteConfirmation && <div className="delete-confirm-backdrop" onClick={() => resolveDeleteConfirmation(false)} onKeyDown={(event) => {
       if (event.key === "Escape") resolveDeleteConfirmation(false);
     }}>

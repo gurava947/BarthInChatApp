@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { realtimeUrl } from "../services/api";
+import { isSupabaseChatMode } from "../services/chatBackend";
 import type { User } from "../types";
 
 type CallKind = "voice" | "video";
@@ -207,7 +208,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   }, [onHistoryChanged, releaseMedia]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isSupabaseChatMode) return;
     const socket = io(realtimeUrl, { query: { userId: user.id } });
     socketRef.current = socket;
 

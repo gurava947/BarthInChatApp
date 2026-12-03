@@ -1,7 +1,9 @@
 import type { BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, Message, MessageKind, MessagePayloadInput, StorageInfo, StoryUpdate, User, UserNote } from "../types";
+import { isSupabaseChatMode } from "./chatBackend";
 
 const apiBase = "/api";
 export const realtimeUrl = window.location.origin;
+export { isSupabaseChatMode };
 
 async function authorizationHeaders(headers?: HeadersInit): Promise<Headers> {
   const result = new Headers(headers);
@@ -43,6 +45,9 @@ function normalizeBootstrap(data: BootstrapData): BootstrapData {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (isSupabaseChatMode) {
+    throw new Error("This feature is not available in Supabase chat mode yet.");
+  }
   const headers = await authorizationHeaders(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   let response: Response;
@@ -61,23 +66,31 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  logout: () => request<{ signedOut: boolean }>("/logout", { method: "POST" }),
-  login: (name: string, email: string) => request<{ user: User }>("/login", {
-    method: "POST",
-    body: JSON.stringify({ name, email }),
-  }),
+  logout: () => isSupabaseChatMode
+    ? Promise.resolve({ signedOut: true })
+    : request<{ signedOut: boolean }>("/logout", { method: "POST" }),
+  login: async (name: string, email: string) => isSupabaseChatMode
+    ? { user: await (await import("./supabaseChat")).loadSupabaseChatUser(name, email) }
+    : request<{ user: User }>("/login", {
+        method: "POST",
+        body: JSON.stringify({ name, email }),
+      }),
   deleteAccount: (userId: string, confirmationEmail: string) => request<{ deleted: boolean }>("/account", {
     method: "DELETE",
     body: JSON.stringify({ userId, confirmationEmail }),
   }),
-  bootstrap: async (userId: string) => normalizeBootstrap(await request<BootstrapData>(`/bootstrap?userId=${encodeURIComponent(userId)}`)),
+  bootstrap: async (userId: string) => isSupabaseChatMode
+    ? await (await import("./supabaseChat")).loadSupabaseChatBootstrap(userId)
+    : normalizeBootstrap(await request<BootstrapData>(`/bootstrap?userId=${encodeURIComponent(userId)}`)),
   loadOlderMessages: async (contactId: string, beforeMessageId: number) => {
+    if (isSupabaseChatMode) return (await import("./supabaseChat")).loadOlderSupabaseMessages(contactId, beforeMessageId);
     const result = await request<{ messages: Message[]; hasMore: boolean }>(
       `/chats/${encodeURIComponent(contactId)}/messages?before=${beforeMessageId}`,
     );
     return { ...result, messages: result.messages.map(normalizeMessage) };
   },
   uploadMedia: async (userId: string, file: File) => {
+    if (isSupabaseChatMode) throw new Error("Media uploads are not enabled in hosted chat yet.");
     const headers = await authorizationHeaders();
     headers.set("Content-Type", file.type || "application/octet-stream");
     headers.set("X-User-Id", userId);
@@ -97,10 +110,15 @@ export const api = {
     if (!result.media) throw new Error("The server did not return the uploaded media.");
     return absoluteMedia(result.media);
   },
-  sendMessage: (senderId: string, recipientId: string, body: string, kind: MessageKind = "text", payload?: MessagePayloadInput) => request<{ id: number; createdAt: string }>("/messages", {
-    method: "POST",
-    body: JSON.stringify({ senderId, recipientId, body, kind, ...(payload ? { payload } : {}) }),
-  }),
+  sendMessage: async (senderId: string, recipientId: string, body: string, kind: MessageKind = "text", payload?: MessagePayloadInput) =>
+    isSupabaseChatMode
+      ? kind === "text"
+        ? (await import("./supabaseChat")).sendSupabaseTextMessage(senderId, recipientId, body)
+        : Promise.reject(new Error("Only text messages are enabled in hosted chat yet."))
+      : request<{ id: number; createdAt: string }>("/messages", {
+        method: "POST",
+        body: JSON.stringify({ senderId, recipientId, body, kind, ...(payload ? { payload } : {}) }),
+      }),
   createFeedPost: (userId: string, kind: "post" | "reel", mediaId: string | null, caption: string) => request<{ post: FeedPost }>("/feed", {
     method: "POST",
     body: JSON.stringify({ userId, kind, mediaId, caption }),
@@ -135,18 +153,22 @@ export const api = {
     body: JSON.stringify({ userId, text }),
   }),
   deleteNote: (noteId: string, userId: string) => request<{ deleted: boolean }>(`/notes/${encodeURIComponent(noteId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  markChatRead: (userId: string, contactId: string) => request<{ contactId: string; lastReadMessageId: number; updatedAt: string }>(`/chats/${encodeURIComponent(contactId)}/read`, {
-    method: "POST",
-    body: JSON.stringify({ userId }),
-  }),
+  markChatRead: (userId: string, contactId: string) => isSupabaseChatMode
+    ? import("./supabaseChat").then(({ markSupabaseChatRead }) => markSupabaseChatRead(userId, contactId))
+    : request<{ contactId: string; lastReadMessageId: number; updatedAt: string }>(`/chats/${encodeURIComponent(contactId)}/read`, {
+      method: "POST",
+      body: JSON.stringify({ userId }),
+    }),
   markAllRead: (userId: string) => request<{ markedRead: boolean }>("/messages/read-all", {
     method: "POST",
     body: JSON.stringify({ userId }),
   }),
-  setChatTheme: (userId: string, contactId: string, theme: ChatTheme) => request<{ contactId: string; theme: ChatTheme; updatedAt: string }>(`/chats/${encodeURIComponent(contactId)}/preferences`, {
-    method: "PUT",
-    body: JSON.stringify({ userId, theme }),
-  }),
+  setChatTheme: (userId: string, contactId: string, theme: ChatTheme) => isSupabaseChatMode
+    ? import("./supabaseChat").then(({ saveSupabaseChatTheme }) => saveSupabaseChatTheme(userId, contactId, theme))
+    : request<{ contactId: string; theme: ChatTheme; updatedAt: string }>(`/chats/${encodeURIComponent(contactId)}/preferences`, {
+      method: "PUT",
+      body: JSON.stringify({ userId, theme }),
+    }),
   deleteChat: (userId: string, contactId: string) => request<{ deleted: boolean; deletedMessages: number; deletedCalls: number }>(`/chats/${encodeURIComponent(contactId)}`, {
     method: "DELETE",
     body: JSON.stringify({ userId }),
@@ -154,9 +176,11 @@ export const api = {
   deleteCall: (callId: number, userId: string) => request<{ deleted: boolean }>(`/calls/${callId}?userId=${encodeURIComponent(userId)}`, {
     method: "DELETE",
   }),
-  deleteMessage: (messageId: number, userId: string) => request<{ deleted: boolean }>(`/messages/${messageId}?userId=${encodeURIComponent(userId)}`, {
-    method: "DELETE",
-  }),
+  deleteMessage: (messageId: number, userId: string) => isSupabaseChatMode
+    ? import("./supabaseChat").then(({ deleteSupabaseMessage }) => deleteSupabaseMessage(messageId, userId))
+    : request<{ deleted: boolean }>(`/messages/${messageId}?userId=${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+    }),
   clearCallHistory: (userId: string) => request<{ deletedCalls: number }>("/calls", {
     method: "DELETE",
     body: JSON.stringify({ userId }),
@@ -184,18 +208,24 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ userId }),
   }),
-  sendConnectionRequest: (senderId: string, recipientId: string) => request<{ id: number; status: "pending" }>("/connection-requests", {
-    method: "POST",
-    body: JSON.stringify({ senderId, recipientId }),
-  }),
-  acceptConnectionRequest: (requestId: number, userId: string) => request<{ connected: boolean }>(`/connection-requests/${requestId}/accept`, {
-    method: "POST",
-    body: JSON.stringify({ userId }),
-  }),
-  declineConnectionRequest: (requestId: number, userId: string) => request<{ declined: boolean }>(`/connection-requests/${requestId}/decline`, {
-    method: "POST",
-    body: JSON.stringify({ userId }),
-  }),
+  sendConnectionRequest: (senderId: string, recipientId: string) => isSupabaseChatMode
+    ? import("./supabaseChat").then(({ sendSupabaseConnectionRequest }) => sendSupabaseConnectionRequest(senderId, recipientId))
+    : request<{ id: number; status: "pending" }>("/connection-requests", {
+      method: "POST",
+      body: JSON.stringify({ senderId, recipientId }),
+    }),
+  acceptConnectionRequest: (requestId: number, userId: string) => isSupabaseChatMode
+    ? import("./supabaseChat").then(({ acceptSupabaseConnectionRequest }) => acceptSupabaseConnectionRequest(requestId, userId))
+    : request<{ connected: boolean }>(`/connection-requests/${requestId}/accept`, {
+      method: "POST",
+      body: JSON.stringify({ userId }),
+    }),
+  declineConnectionRequest: (requestId: number, userId: string) => isSupabaseChatMode
+    ? import("./supabaseChat").then(({ declineSupabaseConnectionRequest }) => declineSupabaseConnectionRequest(requestId, userId))
+    : request<{ declined: boolean }>(`/connection-requests/${requestId}/decline`, {
+      method: "POST",
+      body: JSON.stringify({ userId }),
+    }),
   followUser: (followerId: string, followeeId: string) => request<{ status: "accepted" | "pending"; requestId?: number }>("/follows", {
     method: "POST",
     body: JSON.stringify({ followerId, followeeId }),

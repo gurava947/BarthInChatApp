@@ -8,9 +8,25 @@ Copy `.env.example` to `.env.local` and fill in the Supabase project URL and pub
 
 Sign-in and sign-up use Supabase email/password authentication and require a verified email. Settings supports TOTP authenticator setup; the API and Socket.IO verify Supabase access tokens, and media requests use a short-lived HttpOnly session cookie. The browser only receives the publishable key.
 
-The initial Postgres schema and row-level access policies are in `supabase/migrations/20261203203000_inchat_core.sql`. Review it and back up any existing Supabase data before applying it in the Supabase SQL Editor. It creates schema objects and an Auth-to-profile trigger, but does not migrate any local SQLite records.
+The Postgres schema, row-level access policies, private media bucket, and Realtime publication are in `supabase/migrations/20261203203000_inchat_core.sql`. Review and back up existing Supabase data before applying it in the Supabase SQL Editor. The migration creates an Auth-to-profile trigger but does not move local SQLite records or uploaded files.
 
-App records and uploaded media still use the local SQLite backend below; the migration is not yet the active data path. Account deletion currently removes local app data but does not delete the corresponding Supabase Auth identity. This is not yet a hosted multi-user deployment: do not deploy until SQLite data is migrated, the app uses the Postgres/Storage schema, and production API behavior is verified.
+### Hosted Supabase chat mode
+
+The local demo remains the default in development. To use the hosted chat path, set `VITE_CHAT_BACKEND=supabase`; production builds select this mode unless explicitly set to `sqlite`.
+
+Hosted mode currently supports verified Supabase accounts, people lookup, connection requests, text messages, message deletion by the sender, chat themes, read markers, chronological history paging, and Supabase Realtime message/typing updates. PostgreSQL is the source of truth; realtime events trigger a fresh ordered read so a disconnect does not lose messages. RLS restricts message rows to participants and sending to accepted connections. Private typing channels are restricted to connected participants. Accounts with a verified TOTP factor must complete MFA before accessing chat rows.
+
+Hosted mode does not yet support calls, media uploads, social feed/story features, or deleting a whole conversation. Those features still depend on the local API and are intentionally unavailable in hosted chat mode. The local SQLite database and uploads are not migrated automatically.
+
+For Vercel, set these build-time environment variables for Preview and Production:
+
+```text
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
+VITE_CHAT_BACKEND=supabase
+```
+
+In Supabase Auth, enable Email/Password. Add `http://localhost:3001/**`, `http://localhost:3002/**`, and your exact deployed Vercel URL (including any custom domain) to the redirect allow-list; use the deployed site as the production Site URL. Apply the migration before signing in to hosted chat. Never put a Supabase secret/service-role key in a `VITE_` variable. If retaining existing local data is required, migrate it separately before switching users to the hosted app.
 
 ## Run two local apps
 
