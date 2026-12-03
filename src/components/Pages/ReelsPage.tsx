@@ -4,6 +4,8 @@ import { Avatar } from "../Avatar";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import type { Chat, FeedComment, FeedPost } from "../../types";
+import { cropImageFile, getImageCropGeometry } from "../../utils/cropImage";
+import type { ImageCropAspect, ImageCropSettings } from "../../utils/cropImage";
 import "./Features.css";
 
 function initials(name: string) {
@@ -352,6 +354,9 @@ export function ReelsPage({ feed, chats, userId, autoplayReels, loopReels, initi
   const [postCaption, setPostCaption] = useState("");
   const [postFile, setPostFile] = useState<File | null>(null);
   const [postPreviewUrl, setPostPreviewUrl] = useState("");
+  const [postImageDimensions, setPostImageDimensions] = useState<{ width: number; height: number } | null>(null);
+  const [postCrop, setPostCrop] = useState<ImageCropSettings>({ aspect: "square", zoom: 1, x: 0, y: 0 });
+  const cropDrag = useRef<{ startX: number; startY: number; cropX: number; cropY: number; panX: number; panY: number } | null>(null);
   const [publishingPost, setPublishingPost] = useState(false);
   const [activeReelId, setActiveReelId] = useState<string | null>(initialPostId);
   const [feedMode, setFeedMode] = useState<"reels" | "posts">(initialMode);
@@ -388,6 +393,29 @@ export function ReelsPage({ feed, chats, userId, autoplayReels, loopReels, initi
       notify(cause instanceof Error ? cause.message : "The action could not be completed.");
     }
   };
+  const beginPostCropDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!postFile || postFile.type === "image/gif" || !postImageDimensions) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const geometry = getImageCropGeometry(postImageDimensions.width, postImageDimensions.height, postCrop);
+    cropDrag.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      cropX: postCrop.x,
+      cropY: postCrop.y,
+      panX: (postImageDimensions.width - geometry.cropWidth) * event.currentTarget.clientWidth / geometry.cropWidth / 2,
+      panY: (postImageDimensions.height - geometry.cropHeight) * event.currentTarget.clientHeight / geometry.cropHeight / 2,
+    };
+  };
+  const updatePostCropDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = cropDrag.current;
+    if (!drag) return;
+    setPostCrop((current) => ({
+      ...current,
+      x: Math.max(-1, Math.min(1, drag.cropX - (event.clientX - drag.startX) / Math.max(1, drag.panX))),
+      y: Math.max(-1, Math.min(1, drag.cropY - (event.clientY - drag.startY) / Math.max(1, drag.panY))),
+    }));
+  };
+  const finishPostCropDrag = () => { cropDrag.current = null; };
   const submitComment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!activeComments || !commentDraft.trim()) return;
@@ -436,6 +464,8 @@ export function ReelsPage({ feed, chats, userId, autoplayReels, loopReels, initi
       notify("Choose an image smaller than 25 MB.");
       return;
     }
+    setPostImageDimensions(null);
+    setPostCrop({ aspect: "square", zoom: 1, x: 0, y: 0 });
     setPostFile(selectedFile);
   };
   const submitPost = async (event: FormEvent<HTMLFormElement>) => {
@@ -444,10 +474,12 @@ export function ReelsPage({ feed, chats, userId, autoplayReels, loopReels, initi
     if ((!caption && !postFile) || publishingPost) return;
     setPublishingPost(true);
     try {
-      await onCreatePost("post", postFile, caption);
+      const croppedFile = postFile ? await cropImageFile(postFile, postCrop) : null;
+      await onCreatePost("post", croppedFile, caption);
       setPostComposerOpen(false);
       setPostCaption("");
       setPostFile(null);
+      setPostCrop({ aspect: "square", zoom: 1, x: 0, y: 0 });
       notify("Post shared.");
     } catch (cause) {
       notify(cause instanceof Error ? cause.message : "Could not publish this post.");
@@ -529,7 +561,19 @@ export function ReelsPage({ feed, chats, userId, autoplayReels, loopReels, initi
     {postComposerOpen && <div className="feed-modal-backdrop" onClick={() => !publishingPost && setPostComposerOpen(false)}>
       <form className="feed-composer-modal" role="dialog" aria-modal="true" aria-labelledby="post-composer-title" onSubmit={(event) => void submitPost(event)} onClick={(event) => event.stopPropagation()}>
         <div className="feed-modal-heading"><div><div className="eyebrow">SHARE A MOMENT</div><h2 id="post-composer-title">Create post</h2></div><button className="icon-button" type="button" disabled={publishingPost} aria-label="Close post composer" onClick={() => setPostComposerOpen(false)}><Icon name="close" /></button></div>
-        {postPreviewUrl ? <div className="feed-post-composer-preview"><img src={postPreviewUrl} alt="Selected post preview" /><button type="button" disabled={publishingPost} onClick={() => setPostFile(null)}>Remove image</button></div> : <button className="feed-file-select" type="button" disabled={publishingPost} onClick={choosePostImage}><Icon name="image" size={18} />Add a photo (optional)</button>}
+        {postPreviewUrl ? <div className="feed-image-crop-editor">
+          <div className={`feed-image-crop-window aspect-${postCrop.aspect}${postFile?.type === "image/gif" ? " is-static" : ""}`} onPointerDown={beginPostCropDrag} onPointerMove={updatePostCropDrag} onPointerUp={finishPostCropDrag} onPointerCancel={finishPostCropDrag}>
+            <img src={postPreviewUrl} alt="Selected post crop preview" draggable={false} onLoad={(event) => setPostImageDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} style={postFile?.type === "image/gif" ? { position: "relative", width: "100%", height: "100%", left: "auto", top: "auto", objectFit: "contain" } : postImageDimensions ? getImageCropGeometry(postImageDimensions.width, postImageDimensions.height, postCrop).previewStyle : { display: "none" }} />
+          </div>
+          {postFile?.type === "image/gif" ? <p className="feed-crop-hint">Animated GIFs keep their original framing.</p> : <>
+            <div className="feed-crop-aspects" role="group" aria-label="Image crop shape">
+              {(["square", "portrait", "landscape"] as ImageCropAspect[]).map((aspect) => <button key={aspect} type="button" className={postCrop.aspect === aspect ? "is-selected" : ""} aria-pressed={postCrop.aspect === aspect} disabled={publishingPost} onClick={() => setPostCrop((current) => ({ ...current, aspect }))}>{aspect === "square" ? "Square" : aspect === "portrait" ? "Portrait" : "Landscape"}</button>)}
+            </div>
+            <label className="feed-crop-control">Zoom <input type="range" min="1" max="3" step="0.05" value={postCrop.zoom} disabled={publishingPost} onChange={(event) => setPostCrop((current) => ({ ...current, zoom: Number(event.target.value) }))} /></label>
+            <p className="feed-crop-hint">Drag the image to adjust framing.</p>
+          </>}
+          <div className="feed-crop-footer"><button type="button" className="feed-file-select" disabled={publishingPost} onClick={choosePostImage}><Icon name="image" size={17} />Change image</button><button type="button" disabled={publishingPost} onClick={() => setPostFile(null)}>Remove image</button></div>
+        </div> : <button className="feed-file-select" type="button" disabled={publishingPost} onClick={choosePostImage}><Icon name="image" size={18} />Add a photo (optional)</button>}
         <label className="feed-caption-label">Caption<textarea value={postCaption} onChange={(event) => setPostCaption(event.target.value)} maxLength={1000} rows={5} placeholder="Write a caption or share a thought…" /></label>
         <div className="feed-composer-meta"><span>{postCaption.length}/1000</span><span>{postFile ? `${(postFile.size / (1024 * 1024)).toFixed(1)} MB` : "Text-only posts are supported"}</span></div>
         <div className="feed-modal-actions"><button type="button" disabled={publishingPost} onClick={() => setPostComposerOpen(false)}>Cancel</button><button className="primary-button" type="submit" disabled={publishingPost || (!postCaption.trim() && !postFile)}>{publishingPost ? "Publishing…" : "Share post"}</button></div>

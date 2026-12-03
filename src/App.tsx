@@ -13,6 +13,7 @@ import type { Chat, ChatTheme, MessageKind, MessagePayloadInput, Page, User } fr
 
 const userStorageKey = "inchat-local-user";
 const presenceStatusStorageKey = (userId: string) => `inchat-show-presence-${userId}`;
+const loadSupabase = async () => (await import("./services/supabase")).supabase;
 type ActiveLocationShare = { id: string; contactId: string; contactName: string; senderId: string; expiresAt: string; watchId: number | null };
 type ReelsEntry = { mode: "reels" | "posts"; postId: string | null };
 
@@ -31,22 +32,6 @@ function locationError(error: unknown) {
   return error instanceof Error ? error : new Error("Could not read your location.");
 }
 
-function storedUser(): User | null {
-  const saved = localStorage.getItem(userStorageKey);
-  if (!saved) return null;
-  try {
-    const user: unknown = JSON.parse(saved);
-    if (user && typeof user === "object" && "id" in user && "email" in user && "name" in user && "createdAt" in user
-      && typeof user.id === "string" && typeof user.email === "string" && typeof user.name === "string" && typeof user.createdAt === "string") {
-      return user as User;
-    }
-    return null;
-  } catch {
-    localStorage.removeItem(userStorageKey);
-    return null;
-  }
-}
-
 function storedProfileAvatar(userId: string) {
   try {
     const profile = JSON.parse(localStorage.getItem(`inchat-profile-${userId}`) ?? "null") as { avatarUrl?: unknown } | null;
@@ -57,33 +42,41 @@ function storedProfileAvatar(userId: string) {
 }
 
 function App() {
-  const [user, setUser] = useState<User | null>(storedUser);
-  const [profileAvatarUrl, setProfileAvatarUrl] = useState(() => {
-    const currentUser = storedUser();
-    return currentUser ? storedProfileAvatar(currentUser.id) : "";
-  });
+  const [user, setUser] = useState<User | null>(null);
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState("");
+  const [authReady, setAuthReady] = useState(false);
+  const [mfaChallenge, setMfaChallenge] = useState<{ factorId: string; challengeId: string } | null>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState(() => window.location.hash.includes("type=recovery"));
   const [page, setPage] = useState<Page>("Chats");
-  const [profileTargetId, setProfileTargetId] = useState(() => storedUser()?.id ?? "");
-  const [profileReturnPage, setProfileReturnPage] = useState<Page>("Chats");
+  const [profileTargetId, setProfileTargetId] = useState("");
+  const [profileReturnLocation, setProfileReturnLocation] = useState<{ page: Page; selectedId: string; mobileChatOpen: boolean }>({
+    page: "Chats",
+    selectedId: "",
+    mobileChatOpen: false,
+  });
   const [exploreQuery, setExploreQuery] = useState("");
   const [showNewMessage, setShowNewMessage] = useState(false);
   const [newMessageSearch, setNewMessageSearch] = useState("");
   const [toast, setToast] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState<{ title: string; message: string } | null>(null);
   const [serverError, setServerError] = useState("");
   const [data, setData] = useState<Awaited<ReturnType<typeof api.bootstrap>> | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
-  const [notificationsOn, setNotificationsOn] = useState(() => user ? localStorage.getItem(`inchat-notifications-${user.id}`) === "true" : false);
-  const [darkMode, setDarkMode] = useState(() => user ? localStorage.getItem(`inchat-theme-${user.id}`) === "dark" : false);
-  const [showPresenceStatus, setShowPresenceStatus] = useState(() => user ? localStorage.getItem(presenceStatusStorageKey(user.id)) !== "false" : true);
-  const [reelsAutoplay, setReelsAutoplay] = useState(() => user ? localStorage.getItem(`inchat-reels-autoplay-${user.id}`) !== "false" : true);
-  const [loopReels, setLoopReels] = useState(() => user ? localStorage.getItem(`inchat-reels-loop-${user.id}`) !== "false" : true);
+  const [notificationsOn, setNotificationsOn] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [showPresenceStatus, setShowPresenceStatus] = useState(true);
+  const [reelsAutoplay, setReelsAutoplay] = useState(true);
+  const [loopReels, setLoopReels] = useState(true);
   const [reelsEntry, setReelsEntry] = useState<ReelsEntry>({ mode: "reels", postId: null });
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [typingUserIds, setTypingUserIds] = useState<Set<string>>(() => new Set());
   const socketRef = useRef<Socket | null>(null);
   const typingExpiryTimersRef = useRef(new Map<string, number>());
+  const toastTimerRef = useRef<number | null>(null);
+  const deleteConfirmationResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
   const pageSwipeStart = useRef<{ x: number; y: number } | null>(null);
   const activeModalRef = useRef<HTMLElement | null>(null);
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -97,6 +90,36 @@ function App() {
     document.body.classList.toggle("theme-dark", isDark);
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isDark ? "#121212" : "#fafafa");
   }, [darkMode, user]);
+
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | null = null;
+    void loadSupabase().then((supabase) => {
+      if (!active) return;
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+        if (event === "PASSWORD_RECOVERY") {
+          setPasswordRecovery(true);
+          setMfaChallenge(null);
+          setAuthReady(true);
+        }
+        if (event === "SIGNED_OUT") {
+          setUser(null);
+          setData(null);
+          setMfaChallenge(null);
+        }
+      });
+      unsubscribe = () => subscription.unsubscribe();
+    }).catch((error: unknown) => {
+      if (active) {
+        setServerError(error instanceof Error ? error.message : "Could not load Supabase authentication.");
+        setAuthReady(true);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
 
   useEffect(() => {
     const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -181,10 +204,28 @@ function App() {
     liveLocationRef.current = share;
     setLiveLocation(share);
   }, []);
-  const notify = useCallback((message: string) => {
+  const notify = useCallback((message: string, durationMs = 2600) => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     setToast(message);
-    window.setTimeout(() => setToast(""), 2600);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast("");
+      toastTimerRef.current = null;
+    }, durationMs);
   }, []);
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
+  const confirmDelete = (message: string, title = "Delete this item?") => new Promise<boolean>((resolve) => {
+    deleteConfirmationResolverRef.current = resolve;
+    setDeleteConfirmation({ title, message });
+  });
+  const resolveDeleteConfirmation = (confirmed: boolean) => {
+    const resolve = deleteConfirmationResolverRef.current;
+    deleteConfirmationResolverRef.current = null;
+    setDeleteConfirmation(null);
+    resolve?.(confirmed);
+  };
 
   const refresh = useCallback(async (accountId: string) => {
     const next = await api.bootstrap(accountId);
@@ -192,9 +233,53 @@ function App() {
     setSelectedId((current) => next.chats.some((chat) => chat.id === current) ? current : (next.chats[0]?.id ?? ""));
     setServerError("");
   }, []);
+  const retryInitialLoad = async () => {
+    if (!user) return;
+    setServerError("");
+    setIsInitialLoading(true);
+    try {
+      await refresh(user.id);
+    } catch (error) {
+      setServerError(error instanceof Error ? error.message : "Could not load local account data.");
+    } finally {
+      setIsInitialLoading(false);
+    }
+  };
   const refreshCurrentUser = useCallback(() => {
     if (user) void refresh(user.id);
   }, [refresh, user]);
+  const refreshChat = async () => {
+    if (!user) return;
+    try {
+      await refresh(user.id);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not refresh this conversation.");
+      throw error;
+    }
+  };
+  const loadOlderMessages = async (contactId: string, beforeMessageId: number): Promise<number> => {
+    if (!user) return 0;
+    try {
+      const result = await api.loadOlderMessages(contactId, beforeMessageId);
+      setData((current) => current ? {
+        ...current,
+        chats: current.chats.map((chat) => {
+          if (chat.id !== contactId) return chat;
+          const existingIds = new Set(chat.messages.map((message) => message.id));
+          const olderMessages = result.messages.filter((message) => !existingIds.has(message.id));
+          return {
+            ...chat,
+            messages: [...olderMessages, ...chat.messages],
+            hasMoreMessages: result.hasMore,
+          };
+        }),
+      } : current);
+      return result.messages.length;
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not load older messages.");
+      throw error;
+    }
+  };
   const callSession = useCallSession(user, refreshCurrentUser, notify);
   const emitTyping = useCallback((recipientId: string, typing: boolean) => {
     socketRef.current?.emit("chat:typing", { recipientId, typing });
@@ -203,14 +288,23 @@ function App() {
   useEffect(() => {
     if (!user) {
       setData(null);
+      setIsInitialLoading(false);
       return;
     }
 
     let active = true;
+    let initialDataLoaded = data !== null;
+    let pendingInitialLoads = 0;
     const load = () => {
+      const isInitialLoad = !initialDataLoaded;
+      if (isInitialLoad) {
+        pendingInitialLoads += 1;
+        setIsInitialLoading(true);
+      }
       void api.bootstrap(user.id).then((next) => {
         if (!active) return;
         setData(next);
+        initialDataLoaded = true;
         const currentShare = liveLocationRef.current;
         if (currentShare && !next.locationShares.some((share) => share.id === currentShare.id)) {
           if (currentShare.watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(currentShare.watchId);
@@ -235,11 +329,30 @@ function App() {
         setServerError("");
       }).catch((error: unknown) => {
         if (active) setServerError(error instanceof Error ? error.message : "Could not load local account data.");
+      }).finally(() => {
+        if (!active || !isInitialLoad) return;
+        pendingInitialLoads -= 1;
+        if (pendingInitialLoads === 0) setIsInitialLoading(false);
       });
     };
 
     load();
-    const socket = io(realtimeUrl, { query: { userId: user.id } });
+    const socket = io(realtimeUrl, {
+      query: { userId: user.id },
+      auth: (callback) => {
+        void loadSupabase().then((supabase) => supabase.auth.getSession()).then(({ data, error }) => {
+          if (error) {
+            setServerError(`Could not read the sign-in session: ${error.message}`);
+            callback({});
+            return;
+          }
+          callback({ accessToken: data.session?.access_token ?? "" });
+        }).catch((error: unknown) => {
+          setServerError(error instanceof Error ? error.message : "Could not read the sign-in session.");
+          callback({});
+        });
+      },
+    });
     socketRef.current = socket;
     socket.on("connect", load);
     socket.on("chat:typing", (event: { senderId?: unknown; recipientId?: unknown; typing?: unknown }) => {
@@ -292,11 +405,18 @@ function App() {
 
   const openPage = (next: Page) => { if (next !== "Reels" && next !== "Profile") setReelsEntry({ mode: "reels", postId: null }); if (next !== "Profile") setProfileTargetId(user?.id ?? ""); setPage(next); setSearch(""); setMobileChatOpen(false); setShowNewMessage(false); };
   const openProfile = (profileId: string) => {
-    if (page !== "Profile") setProfileReturnPage(page);
+    if (page !== "Profile") setProfileReturnLocation({ page, selectedId, mobileChatOpen });
     setProfileTargetId(profileId);
     openPage("Profile");
   };
-  const returnFromProfile = () => openPage(profileReturnPage === "Profile" ? "Chats" : profileReturnPage);
+  const returnFromProfile = () => {
+    const destination = profileReturnLocation.page === "Profile"
+      ? { ...profileReturnLocation, page: "Chats" as Page, mobileChatOpen: false }
+      : profileReturnLocation;
+    openPage(destination.page);
+    setSelectedId(destination.selectedId);
+    setMobileChatOpen(destination.page === "Chats" && destination.mobileChatOpen);
+  };
   const openSearchResults = (query: string) => { setExploreQuery(query); openPage("Explore"); };
   const openProfilePost = (postId: string, kind: "post" | "reel") => {
     setReelsEntry({ mode: kind === "reel" ? "reels" : "posts", postId: kind === "reel" ? postId : null });
@@ -353,20 +473,151 @@ function App() {
     if (contact) chooseNewMessage(contact);
   };
 
-  const handleLogin = async (name: string, email: string) => {
-    const result = await api.login(name, email);
-    localStorage.setItem(userStorageKey, JSON.stringify(result.user));
-    setNotificationsOn(localStorage.getItem(`inchat-notifications-${result.user.id}`) === "true");
-    setDarkMode(localStorage.getItem(`inchat-theme-${result.user.id}`) === "dark");
-    setShowPresenceStatus(localStorage.getItem(presenceStatusStorageKey(result.user.id)) !== "false");
-    setReelsAutoplay(localStorage.getItem(`inchat-reels-autoplay-${result.user.id}`) !== "false");
-    setLoopReels(localStorage.getItem(`inchat-reels-loop-${result.user.id}`) !== "false");
-    setProfileTargetId(result.user.id);
-    setUser(result.user);
-    setProfileAvatarUrl(storedProfileAvatar(result.user.id));
+  const applyAuthenticatedUser = (authenticatedUser: User) => {
+    localStorage.setItem(userStorageKey, JSON.stringify(authenticatedUser));
+    setNotificationsOn(localStorage.getItem(`inchat-notifications-${authenticatedUser.id}`) === "true");
+    setDarkMode(localStorage.getItem(`inchat-theme-${authenticatedUser.id}`) === "dark");
+    setShowPresenceStatus(localStorage.getItem(presenceStatusStorageKey(authenticatedUser.id)) !== "false");
+    setReelsAutoplay(localStorage.getItem(`inchat-reels-autoplay-${authenticatedUser.id}`) !== "false");
+    setLoopReels(localStorage.getItem(`inchat-reels-loop-${authenticatedUser.id}`) !== "false");
+    setProfileTargetId(authenticatedUser.id);
+    setIsInitialLoading(true);
+    setUser(authenticatedUser);
+    setProfileAvatarUrl(storedProfileAvatar(authenticatedUser.id));
     setPage("Chats");
     setServerError("");
   };
+
+  const activateUser = async (name: string, email: string) => {
+    const result = await api.login(name, email);
+    applyAuthenticatedUser(result.user);
+  };
+
+  const startMfaChallenge = async () => {
+    const supabase = await loadSupabase();
+    const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+    if (factorsError) throw new Error(factorsError.message);
+    const factor = factors.totp.find((candidate) => candidate.status === "verified");
+    if (!factor) return false;
+
+    const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assuranceError) throw new Error(assuranceError.message);
+    if (assurance.currentLevel === "aal2" || assurance.nextLevel !== "aal2") return false;
+
+    const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId: factor.id });
+    if (challengeError) throw new Error(challengeError.message);
+    setMfaChallenge({ factorId: factor.id, challengeId: challenge.id });
+    return true;
+  };
+
+  const handleLogin = async (name: string, email: string, password: string, mode: "sign-in" | "sign-up"): Promise<string | void> => {
+    if (mode === "sign-up") {
+      if (name.length < 1 || name.length > 60) throw new Error("Enter a display name between 1 and 60 characters.");
+      const supabase = await loadSupabase();
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { name },
+          emailRedirectTo: window.location.origin,
+        },
+      });
+      if (error) throw new Error(error.message);
+      if (!data.session) return "Check your email and confirm your address before signing in.";
+      await activateUser(name, email);
+      return;
+    }
+
+    const supabase = await loadSupabase();
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw new Error(error.message);
+    if (!data.session) throw new Error("Supabase did not create a sign-in session.");
+    if (await startMfaChallenge()) return;
+    const metadataName = typeof data.user.user_metadata.name === "string" ? data.user.user_metadata.name.trim() : "";
+    await activateUser(metadataName || email.split("@")[0], email);
+  };
+
+  const verifyMfaLogin = async (code: string) => {
+    if (!mfaChallenge) throw new Error("The authenticator challenge expired. Sign in again.");
+    if (!/^\d{6}$/.test(code)) throw new Error("Enter the six-digit code from your authenticator app.");
+    const supabase = await loadSupabase();
+    const { error } = await supabase.auth.mfa.verify({ ...mfaChallenge, code });
+    if (error) throw new Error(error.message);
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw new Error(sessionError.message);
+    const session = data.session;
+    if (!session?.user.email) throw new Error("The verified session does not include an email address.");
+    const email = session.user.email;
+    const metadataName = typeof session.user.user_metadata.name === "string"
+      ? session.user.user_metadata.name.trim()
+      : "";
+    setMfaChallenge(null);
+    await activateUser(metadataName || email.split("@")[0], email);
+  };
+
+  const cancelMfaLogin = () => {
+    setMfaChallenge(null);
+    setPasswordRecovery(false);
+    void loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(({ error }) => {
+      if (error) setServerError(`Could not clear the pending sign-in: ${error.message}`);
+    }).catch((error: unknown) => {
+      setServerError(error instanceof Error ? error.message : "Could not clear the pending sign-in.");
+    });
+  };
+
+  const updatePassword = async (password: string): Promise<string> => {
+    if (password.length < 12) throw new Error("Use a password with at least 12 characters.");
+    const supabase = await loadSupabase();
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw new Error(error.message);
+    const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+    if (signOutError) throw new Error(`Password updated, but this session could not be cleared: ${signOutError.message}`);
+    setPasswordRecovery(false);
+    window.history.replaceState(null, "", window.location.pathname);
+    return "Password updated. Sign in with your new password.";
+  };
+
+  const resetPassword = async (email: string) => {
+    const supabase = await loadSupabase();
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+    if (error) throw new Error(error.message);
+  };
+
+  useEffect(() => {
+    if (passwordRecovery) {
+      setAuthReady(true);
+      return;
+    }
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const supabase = await loadSupabase();
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!data.session) {
+          localStorage.removeItem(userStorageKey);
+          return;
+        }
+        const email = data.session.user.email;
+        if (!email) throw new Error("The signed-in account does not have an email address.");
+        if (await startMfaChallenge()) return;
+        const metadataName = typeof data.session.user.user_metadata.name === "string"
+          ? data.session.user.user_metadata.name.trim()
+          : "";
+        const result = await api.login(metadataName || email.split("@")[0], email);
+        if (active) applyAuthenticatedUser(result.user);
+      } catch (error) {
+        if (!active) return;
+        localStorage.removeItem(userStorageKey);
+        setUser(null);
+        setServerError(error instanceof Error ? error.message : "Could not restore the sign-in session.");
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    };
+    void restoreSession();
+    return () => { active = false; };
+  }, [passwordRecovery]);
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -431,10 +682,10 @@ function App() {
     const active = liveLocationRef.current;
     if (!active) return;
     if (active.watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(active.watchId);
+    if (user) await api.stopLiveLocation(user.id, active.id);
     if (locationExpiryTimer.current !== null) window.clearTimeout(locationExpiryTimer.current);
     locationExpiryTimer.current = null;
     setActiveLocation(null);
-    if (user) await api.stopLiveLocation(user.id, active.id);
   };
 
   const shareLocation = async (mode: "current" | "live", durationMinutes: 5 | 10 | 15) => {
@@ -586,46 +837,65 @@ function App() {
   };
 
   const deleteChat = async (chat: Chat) => {
-    if (!user || !window.confirm(`Permanently delete the conversation with ${chat.name} for both accounts? This removes its messages, call history, and connection and cannot be undone.`)) return;
+    if (!user || !(await confirmDelete(`This removes the conversation with ${chat.name}, its messages, call history, and connection for both accounts. This cannot be undone.`))) return;
     try {
       const result = await api.deleteChat(user.id, chat.id);
       await refresh(user.id);
       setMobileChatOpen(false);
-      notify(`Conversation deleted for both accounts (${result.deletedMessages} messages and ${result.deletedCalls} calls removed).`);
+      notify(`Conversation deleted for both accounts (${result.deletedMessages} messages and ${result.deletedCalls} calls removed).`, 60_000);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not delete this conversation.");
     }
   };
 
+  const requestDeleteMessage = (messageId: number) => {
+    const message = selectedChat?.messages.find((item) => item.id === messageId);
+    if (!user || message?.author !== "me") return Promise.resolve(false);
+    return confirmDelete("This message will be permanently removed for both participants.", "Delete message?");
+  };
+
+  const deleteMessage = async (messageId: number) => {
+    if (!user) throw new Error("Sign in before deleting a message.");
+    try {
+      await api.deleteMessage(messageId, user.id);
+      await refresh(user.id);
+      notify("Message deleted.", 60_000);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not delete this message.");
+      throw error;
+    }
+  };
+
   const deleteCallHistoryEntry = async (callId: number) => {
-    if (!user || !window.confirm("Delete this call record for both connected accounts? This cannot be undone.")) return;
+    if (!user || !(await confirmDelete("This call record will be removed for both connected accounts. This cannot be undone."))) return;
     try {
       await api.deleteCall(callId, user.id);
       await refresh(user.id);
-      notify("Call record deleted for both accounts.");
+      notify("Call record deleted for both accounts.", 60_000);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not delete this call record.");
     }
   };
 
   const clearCallHistory = async () => {
-    if (!user || !window.confirm("Delete all call history shared with your connected accounts? The records will be removed for both participants. Active calls will not be affected.")) return;
+    if (!user || !(await confirmDelete("All call history shared with your connected accounts will be removed for both participants. Active calls will not be affected."))) return;
     try {
       const result = await api.clearCallHistory(user.id);
       await refresh(user.id);
-      notify(`${result.deletedCalls} call records deleted for both accounts.`);
+      notify(`${result.deletedCalls} call records deleted for both accounts.`, 60_000);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not clear call history.");
     }
   };
 
-  const publishUpdate = async (file: File, caption: string) => {
+  const publishUpdate = async (file: File | null, caption: string) => {
     if (!user) throw new Error("Sign in before sharing an update.");
-    const media = await api.uploadMedia(user.id, file);
+    const media = file ? await api.uploadMedia(user.id, file) : null;
     try {
-      await api.createUpdate(user.id, media.id, caption);
+      await api.createUpdate(user.id, media?.id ?? null, caption);
     } catch (error) {
-      return cleanupUploadedMedia(user.id, [media.id], error);
+      if (media) return cleanupUploadedMedia(user.id, [media.id], error);
+      throw error;
     }
     await refresh(user.id);
   };
@@ -638,14 +908,24 @@ function App() {
 
   const deleteUpdate = async (updateId: string) => {
     if (!user) throw new Error("Sign in before deleting an update.");
+    if (!(await confirmDelete("This update and its saved media will be permanently deleted."))) return false;
     await api.deleteUpdate(updateId, user.id);
+    await refresh(user.id);
+    notify("Update deleted.", 60_000);
+    return true;
+  };
+  const viewUpdate = async (updateId: string) => {
+    if (!user) throw new Error("Sign in before viewing an update.");
+    await api.viewUpdate(updateId);
     await refresh(user.id);
   };
 
   const deleteNote = async (noteId: string) => {
     if (!user) throw new Error("Sign in before deleting a note.");
+    if (!(await confirmDelete("This note will be permanently deleted."))) return;
     await api.deleteNote(noteId, user.id);
     await refresh(user.id);
+    notify("Note deleted.", 60_000);
   };
 
   const createFeedPost = async (kind: "post" | "reel", file: File | null, caption: string) => {
@@ -688,9 +968,14 @@ function App() {
   };
 
   const deleteFeedPost = async (postId: string) => {
-    if (!user || !window.confirm("Delete this post or reel and its saved media? This cannot be undone.")) return;
-    await api.deleteFeedPost(postId, user.id);
-    await refresh(user.id);
+    if (!user || !(await confirmDelete("This post or reel and its saved media will be permanently deleted."))) return;
+    try {
+      await api.deleteFeedPost(postId, user.id);
+      await refresh(user.id);
+      notify("Post deleted.", 60_000);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not delete this post.");
+    }
   };
 
   const updateFeedPost = async (postId: string, caption: string) => {
@@ -750,18 +1035,36 @@ function App() {
   const clearStorage = async () => {
     const accountId = user?.id;
     if (!accountId) return;
-    if (!window.confirm("Delete messages and call history for both apps? Account identities and accepted connections will be kept.")) return;
+    if (!(await confirmDelete("Your message and call history will be hidden from this account. Other participants keep their copies. Your outgoing live-location shares will stop."))) return;
     try {
-      await api.clearStorage();
+      await api.clearStorage(accountId);
       await refresh(accountId);
-      notify("Messages and call history cleared. Connections were kept.");
+      notify("Your message and call history were cleared. Connections were kept.", 60_000);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not clear local storage.");
     }
   };
 
-  const signOut = () => {
-    void stopLiveLocationShare().catch((error: unknown) => notify(error instanceof Error ? error.message : "The live location share could not be stopped."));
+  const signOut = async () => {
+    try {
+      await stopLiveLocationShare();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "The live location share could not be stopped.");
+    }
+    try {
+      await api.logout();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not clear the server sign-in session.");
+      return;
+    }
+    try {
+      const supabase = await loadSupabase();
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+    } catch (error) {
+      notify(error instanceof Error ? `Could not sign out securely: ${error.message}` : "Could not sign out securely.");
+      return;
+    }
     localStorage.removeItem(userStorageKey);
     setUser(null);
     setProfileTargetId("");
@@ -774,6 +1077,9 @@ function App() {
   const deleteAccount = async (confirmationEmail: string) => {
     if (!user) return;
     await api.deleteAccount(user.id, confirmationEmail);
+    const supabase = await loadSupabase();
+    const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+    if (signOutError) throw new Error(`Account data was deleted, but this session could not be cleared: ${signOutError.message}`);
     localStorage.removeItem(userStorageKey);
     localStorage.removeItem(`inchat-notifications-${user.id}`);
     localStorage.removeItem(`inchat-theme-${user.id}`);
@@ -799,7 +1105,20 @@ function App() {
     notify("Profile updated.");
   };
 
-  if (!user) return <div className="app-shell"><LoginPage onLogin={handleLogin} error={serverError} /></div>;
+  if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">Checking your secure session…</section></div>;
+  if (!user) return <div className="app-shell"><LoginPage onLogin={handleLogin} onResetPassword={resetPassword} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={Boolean(mfaChallenge)} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} /></div>;
+  if (!data && !isInitialLoading) return <div className="app-shell loading-shell">
+    <main className="loading-error-main">
+      <section className="loading-error-card" role="alert">
+        <strong>Could not load your account</strong>
+        <p>{serverError || "Could not load local account data."}</p>
+        <div className="loading-error-actions">
+          <button className="primary-button" type="button" onClick={() => void retryInitialLoad()}>Retry connection</button>
+          <button className="text-button" type="button" onClick={signOut}>Sign out</button>
+        </div>
+      </section>
+    </main>
+  </div>;
   if (!data) return <div className="app-shell loading-shell">
     <div className="app-shell is-authenticated is-chats-page loading-app-shell" aria-busy="true" aria-label="Loading INChat" role="status">
       <header className="topbar loading-topbar">
@@ -821,8 +1140,6 @@ function App() {
             <div className="loading-composer"><span className="skeleton-block loading-composer-input" /><span className="skeleton-block loading-send-button" /></div>
           </section>
         </div>
-        <div className="loading-status-copy">{serverError || "Preparing your conversations and feed…"}</div>
-        <div className="loading-actions">{serverError && <button className="primary-button" onClick={() => void refresh(user.id)}>Retry connection</button>}<button className="text-button" onClick={signOut}>Sign out</button></div>
       </main>
       <nav className="bottom-nav loading-bottom-nav" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <span className="loading-nav-item" key={index}><span className="skeleton-block loading-nav-icon" /><span className="skeleton-block loading-nav-label" /></span>)}</nav>
     </div>
@@ -848,8 +1165,8 @@ function App() {
     <main className="main-content" onTouchStart={startPageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; }}>
       {page === "Chats" && (showNewMessage
         ? <NewMessageModal directory={data.directory} incomingRequests={data.incomingRequests} search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onChoose={openConnection} onRequest={sendConnectionRequest} onAccept={acceptConnectionRequest} onDecline={declineConnectionRequest} onOpenProfile={openProfile} />
-        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} onDeleteChat={(chat) => void deleteChat(chat)} onSend={sendMessage} onPollVote={(pollId, optionId) => void votePoll(pollId, optionId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareFiles={sendFiles} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={(theme) => changeChatTheme(theme)} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
-      {page === "Updates" && <UpdatesPage user={user} updates={data.updates} notes={data.notes} onAddUpdate={publishUpdate} onCreateNote={createNote} onDeleteUpdate={deleteUpdate} onDeleteNote={deleteNote} notify={notify} onOpenProfile={openProfile} />}
+        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} onDeleteChat={(chat) => void deleteChat(chat)} onRequestDeleteMessage={requestDeleteMessage} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId) => void votePoll(pollId, optionId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareFiles={sendFiles} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={(theme) => changeChatTheme(theme)} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
+      {page === "Updates" && <UpdatesPage user={user} updates={data.updates} notes={data.notes} onAddUpdate={publishUpdate} onViewUpdate={viewUpdate} onCreateNote={createNote} onDeleteUpdate={deleteUpdate} onDeleteNote={deleteNote} notify={notify} onOpenProfile={openProfile} />}
       {page === "Explore" && <ExplorePage userId={user.id} people={data.directory} feed={data.feed} initialQuery={exploreQuery} onConnect={sendConnectionRequest} onOpenPost={openProfilePost} onOpenProfile={openProfile} />}
       {page === "Reels" && <ReelsPage feed={data.feed} chats={data.chats} userId={user.id} autoplayReels={reelsAutoplay} loopReels={loopReels} initialMode={reelsEntry.mode} initialPostId={reelsEntry.postId} onCreatePost={createFeedPost} onUpdatePost={updateFeedPost} onShare={shareFeedPost} onLike={(postId, active) => feedAction(postId, "like", active)} onSave={(postId, active) => feedAction(postId, "save", active)} onRepost={(postId, active) => feedAction(postId, "repost", active)} onComment={addFeedComment} onLoadComments={loadFeedComments} onConnect={sendConnectionRequest} onDeletePost={deleteFeedPost} onOpenProfile={openProfile} notify={notify} />}
       {page === "Calls" && <CallsPage calls={data.calls} onCall={(contactId, kind) => void startCall(contactId, kind)} onDeleteCall={(callId) => void deleteCallHistoryEntry(callId)} onClearCallHistory={() => void clearCallHistory()} onOpenProfile={openProfile} />}
@@ -878,6 +1195,19 @@ function App() {
       onError={notify}
     />}
     <BottomNav page={page} onNavigate={(nextPage) => nextPage === "Profile" ? openProfile(user.id) : openPage(nextPage)} />
+    {deleteConfirmation && <div className="delete-confirm-backdrop" onClick={() => resolveDeleteConfirmation(false)} onKeyDown={(event) => {
+      if (event.key === "Escape") resolveDeleteConfirmation(false);
+    }}>
+      <section className="delete-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title" aria-describedby="delete-confirm-message" onClick={(event) => event.stopPropagation()}>
+        <span className="delete-confirm-icon"><Icon name="delete" size={20} /></span>
+        <h2 id="delete-confirm-title">{deleteConfirmation.title}</h2>
+        <p id="delete-confirm-message">{deleteConfirmation.message}</p>
+        <div className="delete-confirm-actions">
+          <button type="button" className="delete-confirm-cancel" onClick={() => resolveDeleteConfirmation(false)}>Cancel</button>
+          <button type="button" className="delete-confirm-accept" onClick={() => resolveDeleteConfirmation(true)}>Delete</button>
+        </div>
+      </section>
+    </div>}
     {toast && <div className="toast" role="status"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}
   </div>;
 }

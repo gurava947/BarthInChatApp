@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "INChat",
+  "short_name": "INChat",
+  "description": "Chat, calls, updates and reels in one place.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fbfdfb",
+  "theme_color": "#159b62",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

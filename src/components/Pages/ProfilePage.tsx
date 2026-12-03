@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type TouchEvent as ReactTouchEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
 import QRCode from "qrcode";
 import { Avatar } from "../Avatar";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import type { DirectoryUser, FeedPost, StoryUpdate, User } from "../../types";
+import { getImageCropGeometry } from "../../utils/cropImage";
+import type { ImageCropSettings } from "../../utils/cropImage";
+import { formatLastActive } from "../../utils/presence";
 import "./Features.css";
 
 function initials(name: string) {
@@ -59,7 +62,11 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connections,
   const [openPostMenuId, setOpenPostMenuId] = useState<string | null>(null);
   const [fields, setFields] = useState<ProfileFields>(() => readProfile(user));
   const [photoDraft, setPhotoDraft] = useState("");
+  const [photoDimensions, setPhotoDimensions] = useState<{ width: number; height: number } | null>(null);
   const [cropZoom, setCropZoom] = useState(1);
+  const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
+  const cropDrag = useRef<{ startX: number; startY: number; cropX: number; cropY: number; panX: number; panY: number } | null>(null);
+  const [profileSaveError, setProfileSaveError] = useState("");
   const [shareMessage, setShareMessage] = useState("");
   const [qrCodeUrl, setQrCodeUrl] = useState("");
   const myPosts = feed.filter((post) => post.authorId === user.id);
@@ -69,6 +76,9 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connections,
   const joined = new Date(user.createdAt);
   const joinedText = Number.isNaN(joined.getTime()) ? "Member" : `Joined ${joined.toLocaleDateString([], { month: "long", year: "numeric" })}`;
   const profileUrl = `${window.location.origin}/profile/${encodeURIComponent(fields.username)}`;
+  const photoCropPreviewStyle = photoDimensions
+    ? getImageCropGeometry(photoDimensions.width, photoDimensions.height, { aspect: "square", zoom: cropZoom, ...cropOffset }).previewStyle
+    : { display: "none" };
 
   useEffect(() => {
     setFields(readProfile(user));
@@ -83,32 +93,62 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connections,
     return () => { active = false; };
   }, [modal, profileUrl]);
 
-  const cropPhoto = (source: string, zoom: number) => new Promise<string>((resolve) => {
+  const cropPhoto = (source: string, zoom: number, x: number, y: number) => new Promise<string>((resolve, reject) => {
     const image = new Image();
     image.onload = () => {
-      const size = Math.min(image.naturalWidth, image.naturalHeight) / zoom;
-      const sourceX = (image.naturalWidth - size) / 2;
-      const sourceY = (image.naturalHeight - size) / 2;
+      const settings: ImageCropSettings = { aspect: "square", zoom, x, y };
+      const geometry = getImageCropGeometry(image.naturalWidth, image.naturalHeight, settings);
       const canvas = document.createElement("canvas");
       canvas.width = 512;
       canvas.height = 512;
-      canvas.getContext("2d")?.drawImage(image, sourceX, sourceY, size, size, 0, 0, 512, 512);
-      resolve(canvas.toDataURL("image/jpeg", .9));
+      const context = canvas.getContext("2d");
+      if (!context) { reject(new Error("Profile photo cropping is unavailable in this browser.")); return; }
+      context.drawImage(image, geometry.sourceX, geometry.sourceY, geometry.cropWidth, geometry.cropHeight, 0, 0, 512, 512);
+      try { resolve(canvas.toDataURL("image/jpeg", .9)); }
+      catch { reject(new Error("The selected profile photo could not be cropped.")); }
     };
+    image.onerror = () => reject(new Error("The selected profile photo could not be decoded."));
     image.src = source;
   });
   const saveProfile = async () => {
-    const avatarUrl = photoDraft ? await cropPhoto(photoDraft, cropZoom) : fields.avatarUrl;
-    const next = { ...fields, name: fields.name.trim() || user.name, username: fields.username.trim().replace(/\s+/g, "").toLowerCase() || user.email.split("@")[0], avatarUrl };
-    localStorage.setItem(`inchat-profile-${user.id}`, JSON.stringify(next));
-    setFields(next);
-    onSaveProfile(next);
-    setModal(null);
+    setProfileSaveError("");
+    try {
+      const avatarUrl = photoDraft ? await cropPhoto(photoDraft, cropZoom, cropOffset.x, cropOffset.y) : fields.avatarUrl;
+      const next = { ...fields, name: fields.name.trim() || user.name, username: fields.username.trim().replace(/\s+/g, "").toLowerCase() || user.email.split("@")[0], avatarUrl };
+      localStorage.setItem(`inchat-profile-${user.id}`, JSON.stringify(next));
+      setFields(next);
+      onSaveProfile(next);
+      setModal(null);
+    } catch (cause) {
+      setProfileSaveError(cause instanceof Error ? cause.message : "Could not save your profile.");
+    }
   };
+  const beginCropDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!photoDimensions) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const geometry = getImageCropGeometry(photoDimensions.width, photoDimensions.height, { aspect: "square", zoom: cropZoom, ...cropOffset });
+    cropDrag.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      cropX: cropOffset.x,
+      cropY: cropOffset.y,
+      panX: (photoDimensions.width - geometry.cropWidth) * event.currentTarget.clientWidth / geometry.cropWidth / 2,
+      panY: (photoDimensions.height - geometry.cropHeight) * event.currentTarget.clientHeight / geometry.cropHeight / 2,
+    };
+  };
+  const updateCropDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = cropDrag.current;
+    if (!drag) return;
+    setCropOffset({
+      x: Math.max(-1, Math.min(1, drag.cropX - (event.clientX - drag.startX) / Math.max(1, drag.panX))),
+      y: Math.max(-1, Math.min(1, drag.cropY - (event.clientY - drag.startY) / Math.max(1, drag.panY))),
+    });
+  };
+  const finishCropDrag = () => { cropDrag.current = null; };
   const selectPhoto = (file: File | undefined) => {
     if (!file || !file.type.startsWith("image/") || file.size > 8 * 1024 * 1024) return;
     const reader = new FileReader();
-    reader.onload = () => { setPhotoDraft(typeof reader.result === "string" ? reader.result : ""); setCropZoom(1); };
+    reader.onload = () => { setPhotoDraft(typeof reader.result === "string" ? reader.result : ""); setPhotoDimensions(null); setCropZoom(1); setCropOffset({ x: 0, y: 0 }); setProfileSaveError(""); };
     reader.readAsDataURL(file);
   };
   const copyProfile = async () => {
@@ -158,7 +198,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connections,
   };
 
   return <section className={`page-section profile-page${isOwnProfile ? "" : " profile-readonly"}`} onTouchStart={onProfileTouchStart} onTouchEnd={onProfileTouchEnd} onTouchCancel={() => { swipeStart.current = null; }}>
-    <div className="profile-page-heading"><div><h1>{isOwnProfile ? "Profile" : `${fields.name}'s profile`}</h1></div><div className="profile-heading-actions">{!isOwnProfile && <button className="profile-back-button" type="button" onClick={onGoBack}><Icon name="back" size={17} />Back</button>}<button className="profile-share-button" type="button" aria-label={`Share ${isOwnProfile ? "your" : `${fields.name}'s`} profile`} title="Share profile" onClick={() => setModal("share")}><Icon name="share" size={18} /></button><button className="profile-settings-button" type="button" aria-label="Settings" title="Settings" onClick={onOpenSettings}><Icon name="settings" size={19} /></button></div></div>
+    <div className="profile-page-heading"><div><h1>{isOwnProfile ? "Profile" : `${fields.name}'s profile`}</h1></div><div className="profile-heading-actions"><button className="profile-back-button" type="button" onClick={onGoBack}><Icon name="back" size={17} />Back</button><button className="profile-share-button" type="button" aria-label={`Share ${isOwnProfile ? "your" : `${fields.name}'s`} profile`} title="Share profile" onClick={() => setModal("share")}><Icon name="share" size={18} /></button><button className="profile-settings-button" type="button" aria-label="Settings" title="Settings" onClick={onOpenSettings}><Icon name="settings" size={19} /></button></div></div>
     <section className="profile-hero surface-card" aria-label="Your account details">
       {isOwnProfile ? <button className="profile-page-avatar-button" type="button" onClick={() => setModal("edit")} aria-label="Edit profile photo"><Avatar initials={initials(fields.name)} imageUrl={fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar" /><span className="profile-photo-plus"><Icon name="plus" size={13} /></span></button> : <Avatar initials={initials(fields.name)} imageUrl={fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar profile-readonly-avatar" />}
       <div className="profile-identity"><h2>{fields.name}</h2><p>@{fields.username} · {user.email}</p>{fields.pronouns && <small>{fields.pronouns}</small>}{fields.bio && <p className="profile-bio">{fields.bio}</p>}{isOwnProfile && <small>{joinedText}</small>}</div>
@@ -171,9 +211,29 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connections,
       {visiblePosts.map((post) => <article className="profile-post-item" key={post.id}><button className="profile-post-tile" type="button" onClick={() => onOpenPost(post)} aria-label={`Open your ${post.kind}: ${post.caption || "untitled"}`}>{post.media?.mimeType.startsWith("image/") && <img src={post.media.url} alt={post.caption || "Your post"} loading="lazy" />}{post.media?.mimeType.startsWith("video/") && <video src={post.media.url} muted playsInline preload="metadata" aria-hidden="true" />}{!post.media && <span className="profile-text-tile">{post.caption}</span>}<span className="profile-tile-kind"><Icon name={post.kind === "reel" ? "movie" : "image"} size={16} /></span></button>{isOwnProfile && <><button className="profile-post-menu-trigger" type="button" aria-label={`More options for your ${post.kind}`} aria-expanded={openPostMenuId === post.id} onClick={() => setOpenPostMenuId((current) => current === post.id ? null : post.id)}><Icon name="moreVertical" size={18} /></button>{openPostMenuId === post.id && <div className="profile-post-menu"><button type="button" onClick={() => { setOpenPostMenuId(null); onDeletePost(post.id); }}><Icon name="delete" size={15} />Delete {post.kind}</button></div>}</>}</article>)}
     </div> : <div className="profile-empty-state"><span className="empty-search-icon"><Icon name={tab === "reels" ? "movie" : "plus"} size={21} /></span><strong>Create your first {tab === "reels" ? "reel" : "post"}</strong><p>Share a moment with your connections.</p>{isOwnProfile && <button className="primary-button" type="button" onClick={onCreatePost}>Create</button>}</div>)}
     {tab === "updates" && (updates.length ? <div className="profile-updates-grid">{updates.map((update) => <article className="profile-update-card" key={update.id}>{update.media?.mimeType.startsWith("image/") && <img src={update.media.url} alt={update.caption || "Your update"} loading="lazy" />}{update.media?.mimeType.startsWith("video/") && <video src={update.media.url} muted playsInline preload="metadata" />}{update.caption && <p>{update.caption}</p>}<small>Expires {new Date(update.expiresAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</small>{isOwnProfile && <button type="button" aria-label="Delete this update" onClick={() => onDeleteUpdate(update.id)}><Icon name="delete" size={16} />Delete</button>}</article>)}</div> : <div className="profile-empty-state"><span className="empty-search-icon"><Icon name="updates" size={21} /></span><strong>No updates yet</strong><p>Your shared updates will appear here.</p></div>)}
-    {tab === "connections" && (connectionsList.length ? <div className="profile-connection-row" aria-label="Your connections">{connectionsList.map((person) => { const isFollowing = followingIds.includes(person.id); const pending = pendingFollowIds.has(person.id); return <article className="profile-connection-card" key={person.id}><ProfileAvatarButton className="profile-connection-avatar-link" userId={person.id} name={person.name} initials={person.initials} bg={person.bg} fg={person.fg} online={person.online} onOpenProfile={onOpenProfile} /><span className="profile-connection-copy"><strong>{person.name}</strong><small>{person.online ? "Online" : person.email}</small></span><button className={`profile-follow-toggle${isFollowing ? " is-following" : ""}`} type="button" aria-pressed={isFollowing} aria-label={isFollowing ? `Unfollow ${person.name}` : `Follow ${person.name}`} title={isFollowing ? `Unfollow ${person.name}` : `Follow ${person.name}`} disabled={pending} onClick={() => void toggleFollow(person.id, isFollowing)}>{pending ? "Updating…" : isFollowing ? "Following" : "Follow"}</button></article>; })}</div> : <div className="profile-empty-state"><span className="empty-search-icon"><Icon name="user" size={21} /></span><strong>No connections yet</strong><p>Find people and connect to see them here.</p>{isOwnProfile && <button className="primary-button" type="button" onClick={() => setModal("discover")}>Find people</button>}</div>)}
+    {tab === "connections" && (connectionsList.length ? <div className="profile-connection-row" aria-label="Your connections">{connectionsList.map((person) => { const isFollowing = followingIds.includes(person.id); const pending = pendingFollowIds.has(person.id); return <article className="profile-connection-card" key={person.id}><ProfileAvatarButton className="profile-connection-avatar-link" userId={person.id} name={person.name} initials={person.initials} bg={person.bg} fg={person.fg} online={person.online} onOpenProfile={onOpenProfile} /><span className="profile-connection-copy"><strong>{person.name}</strong><small>{person.online ? "Online" : formatLastActive(person.lastSeenAt)}</small></span><button className={`profile-follow-toggle${isFollowing ? " is-following" : ""}`} type="button" aria-pressed={isFollowing} aria-label={isFollowing ? `Unfollow ${person.name}` : `Follow ${person.name}`} title={isFollowing ? `Unfollow ${person.name}` : `Follow ${person.name}`} disabled={pending} onClick={() => void toggleFollow(person.id, isFollowing)}>{pending ? "Updating…" : isFollowing ? "Following" : "Follow"}</button></article>; })}</div> : <div className="profile-empty-state"><span className="empty-search-icon"><Icon name="user" size={21} /></span><strong>No connections yet</strong><p>Find people and connect to see them here.</p>{isOwnProfile && <button className="primary-button" type="button" onClick={() => setModal("discover")}>Find people</button>}</div>)}
 
-    {modal === "edit" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" onClick={() => setModal(null)}><form className="profile-modal" onSubmit={(event) => { event.preventDefault(); void saveProfile(); }} onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">YOUR PROFILE</p><h2 id="edit-profile-title">Edit profile</h2></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><label className="profile-photo-picker"><span className="edit-photo-preview"><Avatar initials={initials(fields.name)} imageUrl={photoDraft || fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar" /><strong>{photoDraft ? "Crop selected photo" : "Add profile photo"}</strong><small>JPG, PNG or WebP · up to 8 MB</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { selectPhoto(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /></label>{photoDraft && <div className="profile-crop-editor"><div className="profile-crop-window"><img src={photoDraft} alt="Crop preview" style={{ transform: `scale(${cropZoom})` }} /></div><label>Crop zoom<input type="range" min="1" max="2.5" step="0.05" value={cropZoom} onChange={(event) => setCropZoom(Number(event.target.value))} /></label><small>Use the square preview to frame your profile image.</small></div>}<label>Name<input value={fields.name} onChange={(event) => setFields({ ...fields, name: event.target.value })} maxLength={60} required /></label><label>Username<input value={fields.username} onChange={(event) => setFields({ ...fields, username: event.target.value })} maxLength={30} /></label><label>Pronouns<input value={fields.pronouns} onChange={(event) => setFields({ ...fields, pronouns: event.target.value })} maxLength={30} placeholder="Add your pronouns" /></label><label>Bio<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} maxLength={150} rows={4} placeholder="Tell people a little about you" /></label><div className="profile-modal-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="primary-button" type="submit"><Icon name="check" size={15} />Save</button></div></form></div>}
+    {modal === "edit" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" onClick={() => setModal(null)}>
+      <form className="profile-modal" onSubmit={(event) => { event.preventDefault(); void saveProfile(); }} onClick={(event) => event.stopPropagation()}>
+        <div className="profile-modal-heading"><div><p className="eyebrow">YOUR PROFILE</p><h2 id="edit-profile-title">Edit profile</h2></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div>
+        <label className="profile-photo-picker"><span className="edit-photo-preview"><Avatar initials={initials(fields.name)} imageUrl={photoDraft || fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar" /><strong>{photoDraft ? "Crop selected photo" : "Add profile photo"}</strong><small>JPG, PNG or WebP · up to 8 MB</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { selectPhoto(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /></label>
+        {photoDraft && <div className="profile-crop-editor">
+          <div className="profile-crop-window" onPointerDown={beginCropDrag} onPointerMove={updateCropDrag} onPointerUp={finishCropDrag} onPointerCancel={finishCropDrag}>
+            <img src={photoDraft} alt="Crop preview" draggable={false} onLoad={(event) => setPhotoDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} style={photoCropPreviewStyle} />
+          </div>
+          <label>Crop zoom<input type="range" min="1" max="2.5" step="0.05" value={cropZoom} onChange={(event) => setCropZoom(Number(event.target.value))} /></label>
+          <label>Horizontal framing<input type="range" min="-1" max="1" step="0.01" value={cropOffset.x} onChange={(event) => setCropOffset((current) => ({ ...current, x: Number(event.target.value) }))} /></label>
+          <label>Vertical framing<input type="range" min="-1" max="1" step="0.01" value={cropOffset.y} onChange={(event) => setCropOffset((current) => ({ ...current, y: Number(event.target.value) }))} /></label>
+          <small>Drag the square preview or use the framing controls.</small>
+        </div>}
+        {profileSaveError && <p className="profile-form-error" role="alert">{profileSaveError}</p>}
+        <label>Name<input value={fields.name} onChange={(event) => setFields({ ...fields, name: event.target.value })} maxLength={60} required /></label>
+        <label>Username<input value={fields.username} onChange={(event) => setFields({ ...fields, username: event.target.value })} maxLength={30} /></label>
+        <label>Pronouns<input value={fields.pronouns} onChange={(event) => setFields({ ...fields, pronouns: event.target.value })} maxLength={30} placeholder="Add your pronouns" /></label>
+        <label>Bio<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} maxLength={150} rows={4} placeholder="Tell people a little about you" /></label>
+        <div className="profile-modal-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="primary-button" type="submit"><Icon name="check" size={15} />Save</button></div>
+      </form>
+    </div>}
     {modal === "share" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-profile-title" onClick={() => setModal(null)}><div className="profile-modal share-profile-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">SHARE YOUR PROFILE</p><h2 id="share-profile-title">{fields.name}</h2><small>@{fields.username}</small></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="share-qr-wrap">{qrCodeUrl ? <img className="profile-qr-image" src={qrCodeUrl} alt={`Scannable QR code for ${fields.name}'s profile`} /> : <span className="profile-qr-loading">Preparing QR code…</span>}<span>Scan to view @{fields.username}</span></div><div className="share-social-grid" aria-label="Share profile on social media">{shareTargets.map((target) => <a className={`share-social-button share-social-${target.id}`} href={target.buildUrl(profileUrl, `View ${fields.name}'s INChat profile`)} target="_blank" rel="noreferrer" key={target.id}><Icon name={target.icon} size={16} /><span>{target.label}</span></a>)}</div><div className="share-profile-actions"><button type="button" className="primary-button" onClick={() => void shareProfile()}><Icon name="share" size={15} />Share profile</button><button type="button" onClick={() => setModal("discover")}><Icon name="search" size={15} />Find people</button></div></div></div>}
     {modal === "discover" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="discover-title" onClick={() => setModal(null)}><div className="profile-modal discover-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">DISCOVER PEOPLE</p><h2 id="discover-title">People you may know</h2></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="discover-list">{directory.filter((person) => person.id !== user.id).map((person) => <div className="discover-row" key={person.id}><ProfileAvatarButton userId={person.id} name={person.name} initials={person.initials} bg={person.bg} fg={person.fg} online={person.online} onOpenProfile={onOpenProfile} /><span><strong>{person.name}</strong><small>{person.email}</small></span><button type="button" disabled={person.status !== "available"} onClick={() => onConnect(person.id)}>{person.status === "connected" ? "Following" : person.status === "outgoing" ? "Requested" : "Follow"}</button></div>)}{directory.length <= 1 && <p className="profile-modal-empty">More people will appear here when another local account signs in.</p>}</div></div></div>}
   </section>;

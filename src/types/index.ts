@@ -72,9 +72,11 @@ export type Chat = {
   lastReadAt?: string | null;
   peerLastReadMessageId?: number;
   peerLastReadAt?: string | null;
+  hasMoreMessages?: boolean;
   bg: string;
   fg: string;
   online?: boolean;
+  lastSeenAt?: string | null;
   messages: Message[];
 };
 
@@ -86,6 +88,7 @@ export type DirectoryUser = {
   bg: string;
   fg: string;
   online: boolean;
+  lastSeenAt?: string | null;
   status: "available" | "outgoing" | "incoming" | "connected";
 };
 export type ConnectionRequest = {
@@ -128,6 +131,7 @@ export type StoryUpdate = {
   caption: string;
   createdAt: string;
   expiresAt: string;
+  viewed?: boolean;
 };
 export type UserNote = {
   id: string;

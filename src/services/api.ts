@@ -1,10 +1,33 @@
-import type { BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, MessageKind, MessagePayloadInput, StorageInfo, StoryUpdate, User, UserNote } from "../types";
+import type { BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, Message, MessageKind, MessagePayloadInput, StorageInfo, StoryUpdate, User, UserNote } from "../types";
 
 const apiBase = "/api";
 export const realtimeUrl = window.location.origin;
 
+async function authorizationHeaders(headers?: HeadersInit): Promise<Headers> {
+  const result = new Headers(headers);
+  const { supabase } = await import("./supabase");
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new Error(`Could not read the sign-in session: ${error.message}`);
+  if (!data.session?.access_token) throw new Error("Your session has expired. Sign in again.");
+  result.set("Authorization", `Bearer ${data.session.access_token}`);
+  return result;
+}
+
 function absoluteMedia(media: MediaFile): MediaFile {
   return { ...media, url: new URL(media.url, realtimeUrl).toString() };
+}
+
+function normalizeMessage(message: Message): Message {
+  if (message.payload?.kind === "media") {
+    return { ...message, payload: { ...message.payload, files: message.payload.files.map(absoluteMedia) } };
+  }
+  if (message.payload?.kind === "feed" && message.payload.post?.media) {
+    return {
+      ...message,
+      payload: { ...message.payload, post: { ...message.payload.post, media: absoluteMedia(message.payload.post.media) } },
+    };
+  }
+  return message;
 }
 
 function normalizeBootstrap(data: BootstrapData): BootstrapData {
@@ -12,18 +35,7 @@ function normalizeBootstrap(data: BootstrapData): BootstrapData {
     ...data,
     chats: data.chats.map((chat) => ({
       ...chat,
-      messages: chat.messages.map((message) => {
-        if (message.payload?.kind === "media") {
-          return { ...message, payload: { ...message.payload, files: message.payload.files.map(absoluteMedia) } };
-        }
-        if (message.payload?.kind === "feed" && message.payload.post?.media) {
-          return {
-            ...message,
-            payload: { ...message.payload, post: { ...message.payload.post, media: absoluteMedia(message.payload.post.media) } },
-          };
-        }
-        return message;
-      }),
+      messages: chat.messages.map(normalizeMessage),
     })),
     feed: data.feed.map((post) => ({ ...post, media: post.media ? absoluteMedia(post.media) : null })),
     updates: data.updates.map((update) => ({ ...update, media: update.media ? absoluteMedia(update.media) : null })),
@@ -31,10 +43,10 @@ function normalizeBootstrap(data: BootstrapData): BootstrapData {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = await authorizationHeaders(init?.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   let response: Response;
   try {
-    const headers = new Headers(init?.headers);
-    if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     response = await fetch(`${apiBase}${path}`, {
       ...init,
       headers,
@@ -49,6 +61,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  logout: () => request<{ signedOut: boolean }>("/logout", { method: "POST" }),
   login: (name: string, email: string) => request<{ user: User }>("/login", {
     method: "POST",
     body: JSON.stringify({ name, email }),
@@ -58,16 +71,22 @@ export const api = {
     body: JSON.stringify({ userId, confirmationEmail }),
   }),
   bootstrap: async (userId: string) => normalizeBootstrap(await request<BootstrapData>(`/bootstrap?userId=${encodeURIComponent(userId)}`)),
+  loadOlderMessages: async (contactId: string, beforeMessageId: number) => {
+    const result = await request<{ messages: Message[]; hasMore: boolean }>(
+      `/chats/${encodeURIComponent(contactId)}/messages?before=${beforeMessageId}`,
+    );
+    return { ...result, messages: result.messages.map(normalizeMessage) };
+  },
   uploadMedia: async (userId: string, file: File) => {
+    const headers = await authorizationHeaders();
+    headers.set("Content-Type", file.type || "application/octet-stream");
+    headers.set("X-User-Id", userId);
+    headers.set("X-File-Name", encodeURIComponent(file.name));
     let response: Response;
     try {
       response = await fetch(`${apiBase}/media`, {
         method: "POST",
-        headers: {
-          "Content-Type": file.type || "application/octet-stream",
-          "X-User-Id": userId,
-          "X-File-Name": encodeURIComponent(file.name),
-        },
+        headers,
         body: file,
       });
     } catch {
@@ -105,10 +124,11 @@ export const api = {
   getFeedComments: (postId: string, userId: string) => request<{ comments: FeedComment[] }>(`/feed/${encodeURIComponent(postId)}/comments?userId=${encodeURIComponent(userId)}`),
   deleteMedia: (mediaId: string, userId: string) => request<{ deleted: boolean }>(`/media/${encodeURIComponent(mediaId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   deleteFeedPost: (postId: string, userId: string) => request<{ deleted: boolean }>(`/feed/${encodeURIComponent(postId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  createUpdate: (userId: string, mediaId: string, caption: string) => request<{ update: StoryUpdate }>("/updates", {
+  createUpdate: (userId: string, mediaId: string | null, caption: string) => request<{ update: StoryUpdate }>("/updates", {
     method: "POST",
     body: JSON.stringify({ userId, mediaId, caption }),
   }),
+  viewUpdate: (updateId: string) => request<{ viewed: boolean }>(`/updates/${encodeURIComponent(updateId)}/view`, { method: "POST" }),
   deleteUpdate: (updateId: string, userId: string) => request<{ deleted: boolean }>(`/updates/${encodeURIComponent(updateId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   createNote: (userId: string, text: string) => request<{ note: UserNote }>("/notes", {
     method: "POST",
@@ -132,6 +152,9 @@ export const api = {
     body: JSON.stringify({ userId }),
   }),
   deleteCall: (callId: number, userId: string) => request<{ deleted: boolean }>(`/calls/${callId}?userId=${encodeURIComponent(userId)}`, {
+    method: "DELETE",
+  }),
+  deleteMessage: (messageId: number, userId: string) => request<{ deleted: boolean }>(`/messages/${messageId}?userId=${encodeURIComponent(userId)}`, {
     method: "DELETE",
   }),
   clearCallHistory: (userId: string) => request<{ deletedCalls: number }>("/calls", {
@@ -181,5 +204,8 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ followerId, followeeId }),
   }),
-  clearStorage: () => request<{ cleared: boolean; storage: StorageInfo }>("/storage", { method: "DELETE" }),
+  clearStorage: (userId: string) => request<{ cleared: boolean; hiddenMessages: number; hiddenCalls: number; storage: StorageInfo }>("/storage", {
+    method: "DELETE",
+    body: JSON.stringify({ userId }),
+  }),
 };

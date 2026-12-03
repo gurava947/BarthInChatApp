@@ -1,10 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, extname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import express from "express";
+import { createClient } from "@supabase/supabase-js";
 import { Server } from "socket.io";
+
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+const supabaseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const supabaseAuth = supabaseUrl && supabasePublishableKey
+  ? createClient(supabaseUrl, supabasePublishableKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  })
+  : null;
+if (process.env.NODE_ENV === "production" && !supabaseAuth) {
+  throw new Error("Supabase URL and publishable key are required in production.");
+}
 
 const port = Number(process.env.PORT ?? process.env.INCHAT_PORT ?? 3005);
 const databasePath = resolve(process.env.INCHAT_DB_PATH ?? "data/inchat.sqlite");
@@ -42,7 +56,8 @@ database.exec(`
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE COLLATE NOCASE,
     name TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT
   );
   CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -79,11 +94,29 @@ database.exec(`
     CHECK (sender_id != recipient_id)
   );
   CREATE INDEX IF NOT EXISTS messages_pair_idx ON messages(sender_id, recipient_id, created_at);
+  CREATE INDEX IF NOT EXISTS messages_sender_recipient_id_idx ON messages(sender_id, recipient_id, id);
+  CREATE INDEX IF NOT EXISTS messages_recipient_sender_id_idx ON messages(recipient_id, sender_id, id);
   CREATE INDEX IF NOT EXISTS calls_pair_idx ON calls(caller_id, recipient_id, created_at);
   CREATE INDEX IF NOT EXISTS connection_requests_recipient_idx ON connection_requests(recipient_id, status, created_at);
   CREATE UNIQUE INDEX IF NOT EXISTS one_pending_request_per_direction_idx
     ON connection_requests(sender_id, recipient_id) WHERE status = 'pending';
 `);
+database.exec(`
+  CREATE TABLE IF NOT EXISTS hidden_messages (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    hidden_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, message_id)
+  );
+  CREATE TABLE IF NOT EXISTS hidden_calls (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    call_id INTEGER NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+    hidden_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, call_id)
+  );
+`);
+const userColumns = new Set(database.prepare("PRAGMA table_info(users)").all().map((column) => column.name));
+if (!userColumns.has("last_seen_at")) database.exec("ALTER TABLE users ADD COLUMN last_seen_at TEXT");
 const callColumns = new Set(database.prepare("PRAGMA table_info(calls)").all().map((column) => column.name));
 if (!callColumns.has("status")) database.exec("ALTER TABLE calls ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'");
 if (!callColumns.has("accepted_at")) database.exec("ALTER TABLE calls ADD COLUMN accepted_at TEXT");
@@ -152,6 +185,12 @@ database.exec(`
     expires_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS stories_expiry_idx ON stories(expires_at);
+  CREATE TABLE IF NOT EXISTS story_views (
+    story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    viewer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    viewed_at TEXT NOT NULL,
+    PRIMARY KEY (story_id, viewer_id)
+  );
   CREATE TABLE IF NOT EXISTS notes (
     id TEXT PRIMARY KEY,
     author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -252,12 +291,89 @@ app.use((request, response, next) => {
     response.setHeader("Vary", "Origin");
   }
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-  response.setHeader("Access-Control-Allow-Headers", "Content-Type, X-User-Id, X-File-Name");
+  response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-User-Id, X-File-Name");
   if (request.method === "OPTIONS") return response.sendStatus(204);
   next();
 });
 
 const userById = database.prepare("SELECT id, email, name, created_at AS createdAt FROM users WHERE id = ?");
+const sessionCookieName = "inchat_session";
+const sessionCookieMaxAgeSeconds = 3300;
+const sessionCookieOptions = `Path=/; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
+function getSessionCookie(request) {
+  const cookies = request.get("cookie") ?? "";
+  const prefix = `${sessionCookieName}=`;
+  const entry = cookies.split(";").map((value) => value.trim()).find((value) => value.startsWith(prefix));
+  return entry ? entry.slice(prefix.length) : "";
+}
+function setSessionCookie(response, token) {
+  response.setHeader("Set-Cookie", `${sessionCookieName}=${token}; ${sessionCookieOptions}; Max-Age=${sessionCookieMaxAgeSeconds}`);
+}
+function clearSessionCookie(response) {
+  response.setHeader("Set-Cookie", `${sessionCookieName}=; ${sessionCookieOptions}; Max-Age=0`);
+}
+function tokenClaims(token) {
+  const payload = token.split(".")[1];
+  if (!payload) return null;
+  try {
+    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+function hasMfaAssurance(token, authUser) {
+  const hasVerifiedTotp = authUser.factors?.some((factor) => factor.factor_type === "totp" && factor.status === "verified") ?? false;
+  return !hasVerifiedTotp || tokenClaims(token)?.aal === "aal2";
+}
+
+app.use("/api", async (request, response, next) => {
+  if (request.path === "/health" || !supabaseAuth) return next();
+
+  const authorization = request.get("authorization") ?? "";
+  const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  const isMediaRead = ["GET", "HEAD"].includes(request.method) && request.path.startsWith("/media/");
+  const token = bearerToken || (isMediaRead ? getSessionCookie(request) : "");
+  if (!token) return response.status(401).json({ error: "Sign in to continue." });
+
+  let authUser;
+  try {
+    const { data, error } = await supabaseAuth.auth.getUser(token);
+    if (error || !data.user?.email || !data.user.email_confirmed_at) {
+      return response.status(401).json({ error: "Your session is invalid or your email is not verified. Sign in again." });
+    }
+    authUser = data.user;
+  } catch (error) {
+    console.error("Supabase access-token verification failed.", error);
+    return response.status(503).json({ error: "Authentication is temporarily unavailable. Try again shortly." });
+  }
+
+  if (!hasMfaAssurance(token, authUser)) {
+    return response.status(403).json({ error: "Complete the authenticator verification to continue.", code: "mfa_required" });
+  }
+  request.authenticatedSupabaseUser = authUser;
+  request.authenticatedAccessToken = token;
+  setSessionCookie(response, token);
+  if (request.path === "/login") return next();
+
+  const account = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").get(authUser.email);
+  if (!account) return response.status(401).json({ error: "Account is not initialized. Sign in again." });
+  request.authenticatedLocalUserId = account.id;
+
+  const actorIds = [
+    request.body?.userId,
+    request.body?.senderId,
+    request.body?.followerId,
+    request.body?.authorId,
+    request.body?.ownerId,
+    request.body?.callerId,
+    request.query.userId,
+    request.get("X-User-Id"),
+  ].filter((value) => typeof value === "string" && value.length > 0);
+  if (actorIds.some((actorId) => actorId !== account.id)) {
+    return response.status(403).json({ error: "You cannot act on another account." });
+  }
+  next();
+});
 const connectionExists = database.prepare("SELECT 1 FROM connections WHERE user_a_id = ? AND user_b_id = ?");
 function isConnected(firstId, secondId) {
   const [userAId, userBId] = [firstId, secondId].sort();
@@ -387,6 +503,7 @@ const allowedMediaTypes = new Map([
   ["image/gif", ".gif"],
   ["video/mp4", ".mp4"],
   ["video/webm", ".webm"],
+  ["audio/webm", ".webm"],
   ["audio/mpeg", ".mp3"],
   ["audio/ogg", ".ogg"],
   ["audio/wav", ".wav"],
@@ -401,7 +518,7 @@ function mediaSignatureMatches(mimeType, bytes) {
   if (mimeType === "image/webp") return bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
   if (mimeType === "image/gif") return ["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6));
   if (mimeType === "video/mp4") return bytes.toString("ascii", 4, 8) === "ftyp";
-  if (mimeType === "video/webm") return startsWith(0x1a, 0x45, 0xdf, 0xa3);
+  if (mimeType === "video/webm" || mimeType === "audio/webm") return startsWith(0x1a, 0x45, 0xdf, 0xa3);
   if (mimeType === "audio/mpeg") return bytes.toString("ascii", 0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
   if (mimeType === "audio/ogg") return bytes.toString("ascii", 0, 4) === "OggS";
   if (mimeType === "audio/wav") return bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WAVE";
@@ -589,6 +706,10 @@ function deliverIncomingCall(call) {
 }
 
 app.get("/api/health", (_request, response) => response.json({ status: "ok" }));
+app.post("/api/logout", (_request, response) => {
+  clearSessionCookie(response);
+  response.json({ signedOut: true });
+});
 
 app.delete("/api/account", (request, response) => {
   const userId = request.body?.userId;
@@ -636,6 +757,7 @@ app.delete("/api/account", (request, response) => {
   }
   emitUserChange(survivingUserIds, "account-deleted", { deletedUserId: userId });
   io.in(`user:${userId}`).disconnectSockets(true);
+  clearSessionCookie(response);
   response.json({ deleted: true });
 });
 
@@ -646,12 +768,20 @@ app.post("/api/login", (request, response) => {
     return response.status(400).json({ error: "Enter a display name and valid email for this local demo account." });
   }
 
+  const authUser = request.authenticatedSupabaseUser;
+  if (supabaseAuth && (!authUser || authUser.email?.toLowerCase() !== email)) {
+    return response.status(401).json({ error: "The signed-in Supabase account does not match this email." });
+  }
+
   const existingUser = database.prepare("SELECT id FROM users WHERE email = ?").get(email);
-  const id = existingUser?.id ?? randomUUID();
+  const id = existingUser?.id ?? authUser?.id ?? randomUUID();
   if (!existingUser) {
     database.prepare("INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)").run(id, email, name, new Date().toISOString());
+  } else if (existingUser.id === authUser?.id && name !== userById.get(existingUser.id)?.name) {
+    database.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, existingUser.id);
   }
   const user = userById.get(id);
+  if (request.authenticatedAccessToken) setSessionCookie(response, request.authenticatedAccessToken);
   response.json({ user });
   io.emit("data:changed", { type: "user", userId: id });
 });
@@ -663,7 +793,7 @@ app.get("/api/bootstrap", (request, response) => {
   cleanExpiredEphemeral();
 
   const contacts = database.prepare(`
-    SELECT users.id, users.email, users.name, users.created_at AS createdAt
+    SELECT users.id, users.email, users.name, users.created_at AS createdAt, users.last_seen_at AS lastSeenAt
     FROM users
     JOIN connections ON (
       (connections.user_a_id = users.id AND connections.user_b_id = ?) OR
@@ -673,16 +803,32 @@ app.get("/api/bootstrap", (request, response) => {
     ORDER BY users.name COLLATE NOCASE
   `).all(userId, userId, userId);
   const allMessages = database.prepare(`
-    SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind,
-      metadata_json AS payloadJson, created_at AS createdAt
-    FROM messages
-    WHERE sender_id = ? OR recipient_id = ?
-    ORDER BY created_at, id
-  `).all(userId, userId);
+    WITH visible_messages AS (
+      SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind,
+        metadata_json AS payloadJson, created_at AS createdAt,
+        CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END AS peerId,
+        ROW_NUMBER() OVER (
+          PARTITION BY CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END
+          ORDER BY id DESC
+        ) AS conversationRank,
+        COUNT(*) OVER (
+          PARTITION BY CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END
+        ) AS conversationCount
+      FROM messages
+      WHERE (sender_id = ? OR recipient_id = ?)
+        AND NOT EXISTS (
+          SELECT 1 FROM hidden_messages
+          WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id
+        )
+    )
+    SELECT * FROM visible_messages
+    WHERE conversationRank <= 100
+    ORDER BY createdAt, id
+  `).all(userId, userId, userId, userId, userId, userId);
   const chats = contacts.map((contact) => {
     const [bg, fg] = avatarColors(contact.name);
-    const messages = allMessages
-      .filter((message) => message.senderId === contact.id || message.recipientId === contact.id)
+    const contactMessages = allMessages.filter((message) => message.peerId === contact.id);
+    const messages = contactMessages
       .map((message) => ({
         id: message.id,
         author: message.senderId === userId ? "me" : "them",
@@ -703,8 +849,13 @@ app.get("/api/bootstrap", (request, response) => {
       FROM chat_reads WHERE user_id = ? AND peer_id = ?
     `).get(contact.id, userId);
     const unread = readMarker
-      ? database.prepare(`SELECT COUNT(*) AS count FROM messages WHERE sender_id = ? AND recipient_id = ? AND id > ?`)
-        .get(contact.id, userId, readMarker.lastReadMessageId).count
+      ? database.prepare(`SELECT COUNT(*) AS count FROM messages
+          WHERE sender_id = ? AND recipient_id = ? AND id > ?
+            AND NOT EXISTS (
+              SELECT 1 FROM hidden_messages
+              WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id
+            )`)
+        .get(contact.id, userId, readMarker.lastReadMessageId, userId).count
       : 0;
     return {
       id: contact.id,
@@ -722,6 +873,8 @@ app.get("/api/bootstrap", (request, response) => {
       bg,
       fg,
       online: (activeSockets.get(contact.id)?.size ?? 0) > 0,
+      lastSeenAt: contact.lastSeenAt,
+      hasMoreMessages: Boolean(contactMessages.length && contactMessages[0].conversationCount > contactMessages.length),
       messages,
     };
   });
@@ -736,10 +889,14 @@ app.get("/api/bootstrap", (request, response) => {
       (link.user_a_id = calls.caller_id AND link.user_b_id = calls.recipient_id) OR
       (link.user_b_id = calls.caller_id AND link.user_a_id = calls.recipient_id)
     )
-    WHERE calls.caller_id = ? OR calls.recipient_id = ?
+    WHERE (calls.caller_id = ? OR calls.recipient_id = ?)
+      AND NOT EXISTS (
+        SELECT 1 FROM hidden_calls
+        WHERE hidden_calls.user_id = ? AND hidden_calls.call_id = calls.id
+      )
     ORDER BY calls.created_at DESC, calls.id DESC
     LIMIT 100
-  `).all(userId, userId).map((call) => {
+  `).all(userId, userId, userId).map((call) => {
     const contactId = call.callerId === userId ? call.recipientId : call.callerId;
     const name = call.callerId === userId ? call.recipientName : call.callerName;
     const [bg, fg] = avatarColors(name);
@@ -776,7 +933,7 @@ app.get("/api/bootstrap", (request, response) => {
     SELECT recipient_id AS contactId FROM connection_requests WHERE sender_id = ? AND status = 'pending'
   `).all(userId).map((request) => request.contactId));
   const directory = database.prepare(`
-    SELECT id, email, name FROM users WHERE id != ? ORDER BY name COLLATE NOCASE
+    SELECT id, email, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? ORDER BY name COLLATE NOCASE
   `).all(userId).map((contact) => {
     const [bg, fg] = avatarColors(contact.name);
     const status = connectedIds.has(contact.id)
@@ -792,6 +949,7 @@ app.get("/api/bootstrap", (request, response) => {
       bg,
       fg,
       online: (activeSockets.get(contact.id)?.size ?? 0) > 0,
+      lastSeenAt: contact.lastSeenAt,
       status,
     };
   });
@@ -827,11 +985,12 @@ app.get("/api/bootstrap", (request, response) => {
   const visibleIds = new Set([userId, ...contacts.map((contact) => contact.id)]);
   const updates = database.prepare(`
     SELECT stories.id, stories.author_id AS authorId, users.name AS authorName, stories.body,
-      stories.media_id AS mediaId, stories.created_at AS createdAt, stories.expires_at AS expiresAt
+      stories.media_id AS mediaId, stories.created_at AS createdAt, stories.expires_at AS expiresAt,
+      EXISTS (SELECT 1 FROM story_views WHERE story_views.story_id = stories.id AND story_views.viewer_id = ?) AS viewed
     FROM stories JOIN users ON users.id = stories.author_id
     WHERE stories.expires_at > ?
     ORDER BY stories.created_at DESC LIMIT 200
-  `).all(new Date().toISOString()).filter((story) => visibleIds.has(story.authorId)).map((story) => ({
+  `).all(userId, new Date().toISOString()).filter((story) => visibleIds.has(story.authorId)).map((story) => ({
     id: story.id,
     authorId: story.authorId,
     authorName: story.authorName,
@@ -842,6 +1001,7 @@ app.get("/api/bootstrap", (request, response) => {
     media: story.mediaId ? mediaById(story.mediaId, userId) : null,
     createdAt: story.createdAt,
     expiresAt: story.expiresAt,
+    viewed: Boolean(story.viewed),
   }));
   const notes = database.prepare(`
     SELECT notes.id, notes.author_id AS authorId, users.name AS authorName, notes.body,
@@ -883,6 +1043,43 @@ app.get("/api/bootstrap", (request, response) => {
     user, chats, calls, directory, incomingRequests, storage: getStorageInfo(),
     feed, updates, notes, followRequests, following, locationShares, chatPreferences,
   });
+});
+
+app.get("/api/chats/:contactId/messages", (request, response) => {
+  const userId = request.authenticatedLocalUserId;
+  const contactId = request.params.contactId;
+  const beforeId = Number(request.query.before);
+  const requestedLimit = request.query.limit === undefined ? 50 : Number(request.query.limit);
+  if (!Number.isSafeInteger(beforeId) || beforeId < 1 || !Number.isSafeInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) {
+    return response.status(400).json({ error: "A positive message cursor and a limit from 1 to 100 are required." });
+  }
+  if (!isValidUser(userId) || !isConnected(userId, contactId)) {
+    return response.status(404).json({ error: "This conversation is not available." });
+  }
+  const rows = database.prepare(`
+    SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind,
+      metadata_json AS payloadJson, created_at AS createdAt
+    FROM messages
+    WHERE ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
+      AND id < ?
+      AND NOT EXISTS (
+        SELECT 1 FROM hidden_messages
+        WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id
+      )
+    ORDER BY id DESC
+    LIMIT ?
+  `).all(userId, contactId, contactId, userId, beforeId, userId, requestedLimit + 1);
+  const hasMore = rows.length > requestedLimit;
+  const messages = rows.slice(0, requestedLimit).reverse().map((message) => ({
+    id: message.id,
+    author: message.senderId === userId ? "me" : "them",
+    text: message.body,
+    kind: message.kind,
+    payload: messagePayload(message, userId),
+    time: displayTime(message.createdAt),
+    createdAt: message.createdAt,
+  }));
+  response.json({ messages, hasMore });
 });
 
 app.post("/api/connection-requests", (request, response) => {
@@ -1231,6 +1428,20 @@ app.post("/api/updates", (request, response) => {
     .run(id, userId, body, mediaId, createdAt.toISOString(), expiresAt.toISOString());
   emitUserChange([userId], "updates", { updateId: id });
   response.status(201).json({ update: { id, authorId: userId, authorName: userById.get(userId).name, initials: initials(userById.get(userId).name), connectionStatus: "self", body, caption: body, media: mediaId ? mediaById(mediaId) : null, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() } });
+});
+
+app.post("/api/updates/:id/view", (request, response) => {
+  const viewerId = request.authenticatedLocalUserId;
+  const story = database.prepare("SELECT author_id AS authorId FROM stories WHERE id = ? AND expires_at > ?")
+    .get(request.params.id, new Date().toISOString());
+  if (!story) return response.status(404).json({ error: "This story has expired or does not exist." });
+  if (story.authorId === viewerId) return response.json({ viewed: false });
+  if (!isConnected(story.authorId, viewerId)) return response.status(403).json({ error: "Only an accepted connection can view this story." });
+  database.prepare(`
+    INSERT INTO story_views (story_id, viewer_id, viewed_at) VALUES (?, ?, ?)
+    ON CONFLICT (story_id, viewer_id) DO NOTHING
+  `).run(request.params.id, viewerId, new Date().toISOString());
+  response.json({ viewed: true });
 });
 
 app.delete("/api/updates/:id", (request, response) => {
@@ -1717,31 +1928,68 @@ app.delete("/api/calls/:callId", (request, response) => {
 
 app.get("/api/storage", (_request, response) => response.json(getStorageInfo()));
 
-app.delete("/api/storage", (_request, response) => {
-  for (const call of [...activeCalls.values()]) finishCall(call.id, "failed");
-  const messagePayloads = database.prepare("SELECT content_type AS kind, metadata_json AS payloadJson FROM messages WHERE metadata_json IS NOT NULL").all();
-  const mediaIds = messagePayloads.flatMap((message) => parseJson(message.payloadJson, {}).mediaIds ?? []);
-  const locationShareIds = messagePayloads
-    .filter((message) => message.kind === "location")
-    .map((message) => parseJson(message.payloadJson, {}).shareId)
-    .filter(Boolean);
-  database.exec("DELETE FROM messages; DELETE FROM chat_reads; DELETE FROM calls; DELETE FROM sqlite_sequence WHERE name IN ('messages', 'calls'); VACUUM;");
-  for (const shareId of locationShareIds) {
-    const share = database.prepare("SELECT sender_id AS senderId, recipient_id AS recipientId FROM live_location_shares WHERE id = ?").get(shareId);
-    database.prepare("UPDATE live_location_shares SET revoked_at = ?, latitude = NULL, longitude = NULL, accuracy = NULL WHERE id = ? AND revoked_at IS NULL")
-      .run(new Date().toISOString(), shareId);
-    if (share) io.to(`user:${share.recipientId}`).emit("location:revoked", { id: shareId, senderId: share.senderId });
+app.delete("/api/storage", (request, response) => {
+  const userId = typeof request.body?.userId === "string" ? request.body.userId : "";
+  if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required to clear this account's history." });
+
+  const clearedAt = new Date().toISOString();
+  const hiddenMessages = database.prepare(`
+    INSERT OR IGNORE INTO hidden_messages (user_id, message_id, hidden_at)
+    SELECT ?, id, ? FROM messages WHERE sender_id = ? OR recipient_id = ?
+  `).run(userId, clearedAt, userId, userId).changes;
+  const hiddenCalls = database.prepare(`
+    INSERT OR IGNORE INTO hidden_calls (user_id, call_id, hidden_at)
+    SELECT ?, id, ? FROM calls WHERE caller_id = ? OR recipient_id = ?
+  `).run(userId, clearedAt, userId, userId).changes;
+  database.prepare("DELETE FROM chat_reads WHERE user_id = ?").run(userId);
+
+  for (const call of [...activeCalls.values()]) {
+    if (call.callerId === userId || call.recipientId === userId) finishCall(call.id, "failed");
   }
-  for (const mediaId of mediaIds) {
-    const owner = database.prepare("SELECT owner_id AS ownerId FROM media_files WHERE id = ?").get(mediaId);
-    if (owner) cleanupMediaIfUnreferenced(mediaId, owner.ownerId);
+  const activeShares = database.prepare(`
+    SELECT id, recipient_id AS recipientId FROM live_location_shares
+    WHERE sender_id = ? AND revoked_at IS NULL
+  `).all(userId);
+  database.prepare(`
+    UPDATE live_location_shares SET revoked_at = ?, latitude = NULL, longitude = NULL, accuracy = NULL
+    WHERE sender_id = ? AND revoked_at IS NULL
+  `).run(clearedAt, userId);
+  for (const share of activeShares) {
+    io.to(`user:${share.recipientId}`).emit("location:revoked", { id: share.id, senderId: userId });
   }
-  io.emit("data:changed", { type: "storage" });
-  response.json({ cleared: true, storage: getStorageInfo() });
+
+  emitUserChange([userId], "storage");
+  response.json({ cleared: true, hiddenMessages, hiddenCalls, storage: getStorageInfo() });
+});
+
+io.use(async (socket, next) => {
+  if (!supabaseAuth) return next();
+
+  const token = typeof socket.handshake.auth?.accessToken === "string" ? socket.handshake.auth.accessToken : "";
+  if (!token) return next(new Error("Authentication required."));
+
+  try {
+    const { data, error } = await supabaseAuth.auth.getUser(token);
+    if (error || !data.user?.email || !data.user.email_confirmed_at) {
+      return next(new Error("Your session is invalid or your email is not verified."));
+    }
+    if (!hasMfaAssurance(token, data.user)) return next(new Error("Complete the authenticator verification to continue."));
+
+    const account = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").get(data.user.email);
+    if (!account || socket.handshake.query.userId !== account.id) {
+      return next(new Error("This socket session does not match the signed-in account."));
+    }
+    socket.data.userId = account.id;
+    next();
+  } catch (error) {
+    console.error("Supabase socket-token verification failed.", error);
+    next(new Error("Authentication is temporarily unavailable."));
+  }
 });
 
 io.on("connection", (socket) => {
-  const userId = typeof socket.handshake.query.userId === "string" ? socket.handshake.query.userId : "";
+  const userId = socket.data.userId
+    ?? (typeof socket.handshake.query.userId === "string" ? socket.handshake.query.userId : "");
   if (!userById.get(userId)) {
     socket.disconnect(true);
     return;
@@ -1878,6 +2126,7 @@ io.on("connection", (socket) => {
     userSockets?.delete(socket.id);
     if (userSockets?.size === 0) {
       activeSockets.delete(userId);
+      database.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?").run(new Date().toISOString(), userId);
       for (const call of [...activeCalls.values()]) {
         if (call.recipientId === userId && call.status === "ringing") {
           call.incomingNotified = false;

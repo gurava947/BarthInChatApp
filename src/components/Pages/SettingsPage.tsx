@@ -1,9 +1,151 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import type { StorageInfo, User } from "../../types";
 import type { IconName } from "../../types";
+
+type TotpSetup = { factorId: string; qrCode: string; secret: string };
+const loadSupabase = async () => (await import("../../services/supabase")).supabase;
+
+function TwoFactorSettings() {
+  const [factorId, setFactorId] = useState("");
+  const [setup, setSetup] = useState<TotpSetup | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void loadSupabase().then((supabase) => supabase.auth.mfa.listFactors()).then(({ data, error: factorError }) => {
+      if (!active) return;
+      if (factorError) {
+        setError(factorError.message);
+        return;
+      }
+      const verified = data.totp.find((factor) => factor.status === "verified");
+      setFactorId(verified?.id ?? "");
+      setEnabled(Boolean(verified));
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : "Could not load authenticator settings.");
+    });
+    return () => { active = false; };
+  }, []);
+
+  const beginSetup = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const supabase = await loadSupabase();
+      const { data, error: enrollError } = await supabase.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: "INChat authenticator",
+      });
+      if (enrollError) throw enrollError;
+      setSetup({ factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not start authenticator setup.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyCode = async (factor: string, otp: string) => {
+    const supabase = await loadSupabase();
+    const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({ factorId: factor });
+    if (challengeError) throw challengeError;
+    const { error: verifyError } = await supabase.auth.mfa.verify({
+      factorId: factor,
+      challengeId: challenge.id,
+      code: otp,
+    });
+    if (verifyError) throw verifyError;
+  };
+
+  const confirmSetup = async () => {
+    if (!setup || !/^\d{6}$/.test(code)) {
+      setError("Enter the six-digit code from your authenticator app.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await verifyCode(setup.factorId, code);
+      setFactorId(setup.factorId);
+      setEnabled(true);
+      setSetup(null);
+      setCode("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The authenticator code could not be verified.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelSetup = async () => {
+    if (!setup) return;
+    setBusy(true);
+    setError("");
+    try {
+      const supabase = await loadSupabase();
+      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: setup.factorId });
+      if (unenrollError) throw unenrollError;
+      setSetup(null);
+      setCode("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not cancel authenticator setup.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disable = async () => {
+    if (!factorId || !/^\d{6}$/.test(code)) {
+      setError("Enter a current six-digit authenticator code to turn off two-step verification.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await verifyCode(factorId, code);
+      const supabase = await loadSupabase();
+      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId });
+      if (unenrollError) throw unenrollError;
+      setFactorId("");
+      setEnabled(false);
+      setCode("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not disable two-step verification.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <div className="two-factor-settings">
+    <div className="setting-row">
+      <span className="setting-icon"><Icon name="lock" size={19} /></span>
+      <span className="setting-copy"><strong>Two-step verification</strong><small>{enabled ? "Authenticator app is connected to this account." : "Add a time-based authenticator code to sign in."}</small></span>
+      <span className={`security-status-badge${enabled ? " is-enabled" : ""}`}>{enabled ? "ON" : "OFF"}</span>
+    </div>
+    {setup && <div className="totp-setup">
+      <p>Scan this QR code with an authenticator app, or enter the setup key manually.</p>
+      <img className="totp-qr" src={setup.qrCode} alt="Authenticator setup QR code" />
+      <code className="totp-secret">{setup.secret}</code>
+      <label>Six-digit code<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></label>
+      <div className="security-actions">
+        <button className="primary-button" type="button" disabled={busy} onClick={() => void confirmSetup()}>{busy ? "Verifying…" : "Verify and enable"}</button>
+        <button className="text-button" type="button" disabled={busy} onClick={() => void cancelSetup()}>Cancel setup</button>
+      </div>
+    </div>}
+    {enabled && !setup && <>
+      <label className="totp-code-label">Authenticator code to disable<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></label>
+      <button className="text-button" type="button" disabled={busy} onClick={() => void disable()}>{busy ? "Checking…" : "Turn off two-step verification"}</button>
+    </>}
+    {!enabled && !setup && <button className="primary-button" type="button" disabled={busy} onClick={() => void beginSetup()}>{busy ? "Preparing…" : "Set up authenticator"}</button>}
+    {error && <p className="feed-error" role="alert">{error}</p>}
+  </div>;
+}
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -89,6 +231,10 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         <SettingRow icon="movie" title="Loop Reels" description="Repeat each video when it reaches the end" trailing={<Toggle checked={loopReels} onClick={onToggleLoopReels} label="Toggle Reels loop" />} />
       </div>
       <div className="settings-group surface-card">
+        <div className="settings-group-title">SECURITY</div>
+        <TwoFactorSettings />
+      </div>
+      <div className="settings-group surface-card">
         <div className="settings-group-title">ACCOUNT & STORAGE</div>
         <div className="storage-summary">
           <div className="storage-summary-heading"><span className="setting-icon"><Icon name="storage" size={19} /></span><span className="setting-copy"><strong>Shared local storage</strong><small>SQLite database and uploaded files · saved on this computer</small></span><strong className="storage-size">{formatBytes(storage.databaseBytes + (storage.mediaBytes ?? 0))}</strong></div>
@@ -104,10 +250,10 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
             <span className="storage-metric"><strong>{storage.reels ?? 0}</strong><small>Reels</small></span>
             <span className="storage-metric"><strong>{storage.notes ?? 0}</strong><small>Notes</small></span>
           </div>
-          <button className="danger-button" type="button" onClick={onClearStorage}>Clear messages and call history</button>
-          <small className="storage-preserve-note">Account identities and accepted connections are kept.</small>
+          <button className="danger-button" type="button" onClick={onClearStorage}>Clear my message and call history</button>
+          <small className="storage-preserve-note">Only your account view is cleared; other participants keep their messages.</small>
         </div>
-        <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete account</button><small>This permanently removes your account and its data from this local demo.</small></div>
+        <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete local account data</button><small>This removes local app data and media; your Supabase sign-in identity remains.</small></div>
         <SettingRow icon="user" title="Sign out" description="Keep your account and history on this computer" onClick={onSignOut} />
         <div className="settings-build"><span className="brand-mark small-mark">IN</span><span><strong>INChat</strong><small>Local two-app demo</small></span><small className="build-version">VERSION 1.0</small></div>
       </div>
@@ -116,11 +262,11 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       <form className="profile-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-account-title" onSubmit={submitDelete} onClick={(event) => event.stopPropagation()}>
         <div className="profile-delete-icon"><Icon name="delete" size={22} /></div>
         <h2 id="delete-account-title">Delete your account?</h2>
-        <p>This permanently removes <strong>{user.email}</strong>, your posts and reels, 24-hour updates, notes, messages, calls, connections, settings, and your uploaded media. This cannot be undone.</p>
+        <p>This permanently removes local app data for <strong>{user.email}</strong>, including posts and reels, updates, notes, messages, calls, connections, settings, and uploaded media. Your Supabase sign-in identity is not deleted by this action.</p>
         <label className="delete-confirm-label">Type your account email to continue<input type="email" value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={user.email} autoComplete="off" autoFocus /></label>
-        <small className="delete-demo-warning">This local demo uses email-only sign-in; this confirmation helps prevent mistakes but is not production-grade identity verification.</small>
+        <small className="delete-demo-warning">This action deletes records from the local SQLite demo only. Supabase account deletion still requires a server-side admin function.</small>
         {deleteError && <p className="feed-error" role="alert">{deleteError}</p>}
-        <div className="profile-delete-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep account</button><button className="account-delete-confirm" type="submit" disabled={!emailMatches || deleting}>{deleting ? "Deleting…" : "Permanently delete"}</button></div>
+        <div className="profile-delete-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep data</button><button className="account-delete-confirm" type="submit" disabled={!emailMatches || deleting}>{deleting ? "Deleting…" : "Delete local data"}</button></div>
       </form>
     </div>}
   </section>;

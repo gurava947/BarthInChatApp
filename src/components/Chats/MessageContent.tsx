@@ -28,6 +28,8 @@ export function MessageContent({ message, onPollVote, onEventRsvp, onOpenProfile
       </a>
       : file.mimeType.startsWith("video/")
         ? <video key={file.id} className="shared-media-video" controls preload="metadata" src={file.url} aria-label={file.name} />
+        : file.mimeType.startsWith("audio/")
+          ? <div className="shared-media-audio-card" key={file.id}><span><Icon name="mic" size={16} /><strong>{file.name}</strong></span><audio className="shared-media-audio" controls preload="metadata" src={file.url} aria-label={`Play ${file.name}`} /></div>
         : <a className="shared-media-document" href={file.url} download={file.name} key={file.id}>
           <Icon name="attach" size={18} /><span><strong>{file.name}</strong><small>{Math.ceil(file.sizeBytes / 1024)} KB</small></span><Icon name="chevron" size={18} />
         </a>)}

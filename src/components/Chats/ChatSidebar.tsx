@@ -3,6 +3,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import type { Chat } from "../../types";
+import { formatLastActive } from "../../utils/presence";
 
 function ChatItem({ chat, selected, typing, showPresenceStatus, menuOpen, onSelect, onToggleMenu, onCloseMenu, onDeleteChat, onOpenProfile }: {
   chat: Chat;
@@ -83,7 +84,7 @@ function ChatItem({ chat, selected, typing, showPresenceStatus, menuOpen, onSele
       onPointerLeave={endPointer}
     >
       <span className="chat-copy">
-        <span className="chat-topline"><strong>{chat.name}</strong></span>
+        <span className="chat-topline"><strong>{chat.name}</strong>{showPresenceStatus && <small className={`chat-presence${chat.online ? " is-online" : ""}`}>{chat.online ? "Online" : formatLastActive(chat.lastSeenAt)}</small>}</span>
         <span className="chat-bottomline"><span className={`chat-preview${typing ? " typing-preview" : ""}`}>{typing ? "Typing…" : chat.preview}</span>{chat.unread > 0 && <span className="unread-count">{chat.unread}</span>}</span>
         {chat.time && <time className="chat-time">{chat.time}</time>}
       </span>
