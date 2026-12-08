@@ -1,163 +1,385 @@
 import { useEffect, useRef, useState } from "react";
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
-import type { Chat } from "../../types";
-import { formatLastActive } from "../../utils/presence";
+import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
+import { api, isSupabaseChatMode } from "../../services/api";
+import { setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
+import { animateRemoval } from "../../utils/animateRemoval";
+import type { Chat, IconName, Message } from "../../types";
 
-function ChatItem({ chat, selected, typing, showPresenceStatus, menuOpen, onSelect, onToggleMenu, onCloseMenu, onDeleteChat, onOpenProfile }: {
+export type ChatListActions = {
+  darkMode: boolean;
+  stories: { authorId: string; authorName: string; viewed?: boolean }[];
+  onToggleTheme: (x: number, y: number) => void;
+  onOpenContacts: () => void;
+  onOpenCalls: () => void;
+  onOpenUpdates: () => void;
+};
+
+type Flags = { muted?: boolean; muteSeconds?: number; pinned?: boolean; archived?: boolean };
+type Undo = { text: string; seconds: number; undo: () => void; commit?: () => void };
+
+const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: IconName }> = {
+  archive: { label: "Archive", icon: "archive" },
+  pin: { label: "Pin", icon: "pin" },
+  mute: { label: "Mute", icon: "mute" },
+  delete: { label: "Delete", icon: "delete" },
+  read: { label: "Read", icon: "checkAll" },
+  folder: { label: "Folder", icon: "folder" },
+};
+const initialsOf = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+
+function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, swipeAction, onOpen, onToggle, onSwipe, onOpenProfile }: {
   chat: Chat;
   selected: boolean;
+  checked: boolean;
+  selecting: boolean;
   typing: boolean;
   showPresenceStatus: boolean;
-  menuOpen: boolean;
-  onSelect: (chat: Chat) => void;
-  onToggleMenu: (chatId: string) => void;
-  onCloseMenu: () => void;
-  onDeleteChat: (chat: Chat) => void;
+  lines: 2 | 3;
+  swipeAction: SwipeAction;
+  onOpen: (chat: Chat) => void;
+  onToggle: (chatId: string) => void;
+  onSwipe: (chat: Chat) => void;
   onOpenProfile: (userId: string) => void;
 }) {
-  const timer = useRef<number | null>(null);
-  const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{ x: number; y: number; timer: number; swiping: boolean; held: boolean } | null>(null);
   const suppressClick = useRef(false);
-  const longPressTriggered = useRef(false);
-  const stopLongPress = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
+  const end = () => {
+    if (gesture.current) window.clearTimeout(gesture.current.timer);
+    gesture.current = null;
+    if (contentRef.current) contentRef.current.style.transform = "";
   };
-  useEffect(() => stopLongPress, []);
-
-  const startLongPress = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0) {
-      longPressTriggered.current = false;
-      return;
-    }
-    pointerStart.current = { x: event.clientX, y: event.clientY };
+  useEffect(() => end, []);
+  const start = (event: ReactPointerEvent) => {
+    if (event.button !== 0) return;
     suppressClick.current = false;
-    longPressTriggered.current = false;
-    stopLongPress();
-    timer.current = window.setTimeout(() => {
-      longPressTriggered.current = true;
+    gesture.current = {
+      x: event.clientX, y: event.clientY, swiping: false, held: false,
+      timer: window.setTimeout(() => {
+        if (!gesture.current) return;
+        gesture.current.held = true;
+        suppressClick.current = true;
+        onToggle(chat.id);
+      }, 500),
+    };
+  };
+  // The row follows the finger directly (no React re-render) to stay smooth.
+  const move = (event: ReactPointerEvent) => {
+    const state = gesture.current;
+    if (!state || state.held) return;
+    const dx = event.clientX - state.x;
+    const dy = event.clientY - state.y;
+    if (!state.swiping && Math.hypot(dx, dy) > 10) {
+      window.clearTimeout(state.timer);
+      if (event.pointerType === "mouse" || selecting || swipeAction === "off" || Math.abs(dy) > Math.abs(dx) || dx > 0) return end();
+      state.swiping = true;
       suppressClick.current = true;
-      onToggleMenu(chat.id);
-    }, 550);
-  };
-  const movePointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const start = pointerStart.current;
-    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) {
-      stopLongPress();
-      pointerStart.current = null;
+      event.currentTarget.setPointerCapture(event.pointerId);
     }
+    if (state.swiping && contentRef.current) contentRef.current.style.transform = `translateX(${Math.max(-130, Math.min(0, dx))}px)`;
   };
-  const endPointer = () => {
-    stopLongPress();
-    pointerStart.current = null;
+  const release = (event: ReactPointerEvent) => {
+    const state = gesture.current;
+    const swiped = state?.swiping && event.clientX - state.x < -80;
+    end();
+    if (swiped) onSwipe(chat);
   };
-  const openContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    if (longPressTriggered.current) return;
-    if (pointerStart.current) {
-      endPointer();
-      longPressTriggered.current = true;
-      suppressClick.current = true;
-    }
-    onToggleMenu(chat.id);
-  };
-  const selectChat = () => {
-    if (suppressClick.current) {
-      suppressClick.current = false;
-      return;
-    }
-    onCloseMenu();
-    onSelect(chat);
-  };
+  const last = chat.messages[chat.messages.length - 1];
+  const sender = chat.group?.kind === "group" && last ? (last.author === "me" ? "You" : last.senderName) : "";
+  const action = swipeAction === "off" ? null : swipeLabels[swipeAction];
 
-  return <div className={`chat-item-container${menuOpen ? " is-menu-open" : ""}`} data-chat-item-id={chat.id} onContextMenu={openContextMenu}>
-    <button
-      className={`chat-item${selected ? " selected" : ""}`}
-      type="button"
-      onClick={selectChat}
-      onPointerDown={startLongPress}
-      onPointerMove={movePointer}
-      onPointerUp={endPointer}
-      onPointerCancel={endPointer}
-      onPointerLeave={endPointer}
-    >
-      <span className="chat-copy">
-        <span className="chat-topline"><strong>{chat.name}</strong>{showPresenceStatus && <small className={`chat-presence${chat.online ? " is-online" : ""}`}>{chat.online ? "Online" : formatLastActive(chat.lastSeenAt)}</small>}</span>
-        <span className="chat-bottomline"><span className={`chat-preview${typing ? " typing-preview" : ""}`}>{typing ? "Typing…" : chat.preview}</span>{chat.unread > 0 && <span className="unread-count">{chat.unread}</span>}</span>
-        {chat.time && <time className="chat-time">{chat.time}</time>}
-      </span>
-    </button>
-    <ProfileAvatarButton className="chat-item-avatar-link" userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} online={showPresenceStatus && Boolean(chat.online)} onOpenProfile={onOpenProfile} />
-    <button className="chat-item-options" type="button" aria-label={`Conversation options for ${chat.name}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => onToggleMenu(chat.id)}>
-      <Icon name="moreVertical" size={18} />
-    </button>
-    {menuOpen && <div className="chat-item-menu" role="menu" aria-label={`${chat.name} conversation options`}>
-      <button type="button" role="menuitem" onClick={() => { onCloseMenu(); onDeleteChat(chat); }}>
-        <Icon name="delete" size={16} /><span>Delete conversation</span>
+  return <div className={`tg-chat-row${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id}>
+    {action && <div className={`tg-swipe-under is-${swipeAction}`} aria-hidden="true"><Icon name={action.icon} size={20} /><span>{action.label}</span></div>}
+    <div className="tg-chat-content" ref={contentRef}>
+      <ProfileAvatarButton className="tg-chat-avatar" userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} online={showPresenceStatus && Boolean(chat.online)} onOpenProfile={chat.group || selecting || isSupabaseChatMode ? () => selecting ? onToggle(chat.id) : onOpen(chat) : onOpenProfile} />
+      {checked && <span className="tg-checked-badge"><Icon name="check" size={13} /></span>}
+      <button type="button" className={`tg-chat-main lines-${lines}`}
+        onPointerDown={start} onPointerMove={move} onPointerUp={release} onPointerCancel={end}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          if (gesture.current?.held) return;
+          end();
+          onToggle(chat.id);
+        }}
+        onClick={() => {
+          if (suppressClick.current) { suppressClick.current = false; return; }
+          if (selecting) onToggle(chat.id);
+          else onOpen(chat);
+        }}>
+        <span className="tg-line">
+          <strong title={chat.name}>{chat.group?.kind === "group" && <Icon name="group" size={14} />}<span className="tg-name">{chat.name}</span></strong>
+          {chat.muted && <Icon name="mute" size={13} />}
+          <span className="tg-line-end">
+            {last?.author === "me" && !chat.group && <Icon name={(chat.peerLastReadMessageId ?? 0) >= last.id ? "checkAll" : "check"} size={14} />}
+            <time>{chat.time}</time>
+          </span>
+        </span>
+        <span className="tg-line">
+          <span className={`tg-preview${typing ? " is-typing" : ""}`}>{typing ? "typing…" : <>{sender && <b>{sender}: </b>}{chat.preview}</>}</span>
+          {chat.pinned && !chat.unread && <Icon name="pin" size={13} />}
+          {chat.unread > 0 && <span className={`tg-unread${chat.muted ? " is-muted" : ""}`} key={chat.unread}>{chat.unread}</span>}
+        </span>
       </button>
-    </div>}
+    </div>
   </div>;
 }
 
-export function ChatSidebar({ chats, selectedId, search, setSearch, pendingRequestCount, typingUserIds, showPresenceStatus, onSelect, onNewMessage, onDeleteChat, onSearchExplore, onOpenProfile }: {
+type SearchTab = "Chats" | "Media" | "Links" | "Files" | "Voice";
+const linkPattern = /https?:\/\/\S+/i;
+
+function searchMessages(chats: Chat[], tab: SearchTab, needle: string) {
+  const matches = (message: Message) => {
+    const files = message.payload?.kind === "media" ? message.payload.files : [];
+    const text = `${message.text} ${files.map((file) => file.name).join(" ")}`.toLowerCase();
+    if (needle && !text.includes(needle)) return false;
+    if (tab === "Links") return linkPattern.test(message.text);
+    if (tab === "Media") return files.some((file) => /^(image|video)\//.test(file.mimeType));
+    if (tab === "Voice") return files.some((file) => file.mimeType.startsWith("audio/"));
+    if (tab === "Files") return files.some((file) => !/^(image|video|audio)\//.test(file.mimeType));
+    return Boolean(needle);
+  };
+  return chats.flatMap((chat) => chat.messages.filter(matches).map((message) => ({ chat, message })))
+    .sort((first, second) => second.message.id - first.message.id).slice(0, 60);
+}
+
+export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, selectedId, search, setSearch, pendingRequestCount, typingUserIds, showPresenceStatus, actions, onChanged, onSelect, onNewMessage, onSearchExplore, onOpenProfile }: {
+  userId: string;
   chats: Chat[];
+  allChats: Chat[];
   selectedId: string;
   search: string;
   setSearch: (value: string) => void;
   pendingRequestCount: number;
   typingUserIds: ReadonlySet<string>;
   showPresenceStatus: boolean;
+  actions: ChatListActions;
+  onChanged: () => Promise<void>;
   onSelect: (chat: Chat) => void;
   onNewMessage: () => void;
-  onDeleteChat: (chat: Chat) => void;
   onSearchExplore: (query: string) => void;
   onOpenProfile: (userId: string) => void;
 }) {
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!openMenuId) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!(event.target instanceof Element) || event.target.closest(".chat-item-container")?.getAttribute("data-chat-item-id") !== openMenuId) {
-        setOpenMenuId(null);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpenMenuId(null);
-    };
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [openMenuId]);
+  const prefs = usePrefs();
+  const [checked, setChecked] = useState<string[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
+  const [folderId, setFolderId] = useState("");
+  const [menuOpen, setMenuOpen] = useState<"" | "main" | "selection">("");
+  const [searching, setSearching] = useState(false);
+  const [tab, setTab] = useState<SearchTab>("Chats");
+  const [newGroup, setNewGroup] = useState(false);
+  const [deleting, setDeleting] = useState<Chat[] | null>(null);
+  const [folderChats, setFolderChats] = useState<string[] | null>(null);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [undo, setUndo] = useState<Undo | null>(null);
+  const [error, setError] = useState("");
+  const undoRef = useRef<Undo | null>(null);
+  undoRef.current = undo;
 
-  return <aside className="chat-sidebar">
-    <div className="sidebar-heading">
-      <h1>Messages</h1>
-      <button className="icon-button new-chat-button" aria-label={`Find people and connection requests${pendingRequestCount ? `, ${pendingRequestCount} pending` : ""}`} onClick={onNewMessage}>
-        <Icon name="plus" />{pendingRequestCount > 0 && <span className="request-count-badge">{pendingRequestCount}</span>}
-      </button>
-    </div>
-    <label className="search-box"><Icon name="search" size={19} /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search conversations" aria-label="Search chats by person or message" />{search && <button className="clear-search" type="button" aria-label="Clear search" onClick={() => setSearch("")}><Icon name="close" size={16} /></button>}</label>
-    {search.trim() && <button className="search-everywhere" type="button" onClick={() => onSearchExplore(search.trim())}><Icon name="search" size={16} /><span>Search people and posts for <strong>“{search.trim()}”</strong></span></button>}
-    <div className="list-caption"><span>RECENT</span></div>
+  const fail = (cause: unknown) => setError(cause instanceof Error ? cause.message : "That chat could not be updated.");
+  const run = (work: Promise<unknown>) => {
+    setError("");
+    return work.then(onChanged).catch(fail);
+  };
+
+  // A pending delete is committed when its countdown ends or the list goes away.
+  useEffect(() => {
+    if (!undo) return;
+    if (undo.seconds <= 0) {
+      undo.commit?.();
+      setUndo(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setUndo((current) => current === undo ? { ...current, seconds: current.seconds - 1 } : current), 1000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
+  // Leaving the list, or closing or hiding the tab, finishes a pending delete instead of dropping it.
+  useEffect(() => {
+    const flush = () => {
+      const pending = undoRef.current;
+      undoRef.current = null;
+      pending?.commit?.();
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+  useEffect(() => {
+    // Only change state when something is open, so Escape does not re-render the whole list for nothing.
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { setChecked((current) => current.length ? [] : current); setMenuOpen(""); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const chats = allChats.filter((chat) => !hiddenIds.includes(chat.id));
+  const folder = prefs.folders.find((item) => item.id === folderId);
+  const archived = chats.filter((chat) => chat.archived);
+  const viewingArchive = showArchived && archived.length > 0;
+  const needle = search.trim().toLowerCase();
+  const visible = (needle ? chats : chats.filter((chat) => Boolean(chat.archived) === viewingArchive && (!folder || viewingArchive || folder.chatIds.includes(chat.id))))
+    .slice().sort((first, second) => Number(Boolean(second.pinned)) - Number(Boolean(first.pinned))
+      || (second.messages[second.messages.length - 1]?.createdAt ?? "").localeCompare(first.messages[first.messages.length - 1]?.createdAt ?? ""));
+  const selection = chats.filter((chat) => checked.includes(chat.id));
+
+  const offerUndo = (next: Undo) => {
+    undoRef.current?.commit?.();
+    setUndo(next);
+  };
+  const setFlags = async (targets: Chat[], flags: Flags) => {
+    setChecked([]);
+    setMenuOpen("");
+    await run(Promise.all(targets.map((chat) => api.setChatFlags(userId, chat.id, flags))));
+  };
+  const archive = async (targets: Chat[], archived: boolean) => {
+    const selector = targets.map((chat) => `[data-chat-item-id="${chat.id}"]`).join(",");
+    const restore = await animateRemoval(selector);
+    await setFlags(targets, { archived });
+    restore();
+    offerUndo({ text: `${targets.length > 1 ? `${targets.length} chats` : "Chat"} ${archived ? "archived" : "unarchived"}.`, seconds: 5, undo: () => void setFlags(targets, { archived: !archived }) });
+  };
+  const markRead = (targets: Chat[]) => {
+    setChecked([]);
+    void run(Promise.all(targets.map((chat) => api.markChatRead(userId, chat.id))));
+  };
+  const confirmDelete = async (targets: Chat[], block: boolean) => {
+    setChecked([]);
+    const ids = targets.map((chat) => chat.id);
+    await animateRemoval(ids.map((id) => `[data-chat-item-id="${id}"]`).join(","));
+    setHiddenIds((current) => [...current, ...ids]);
+    const reveal = () => setHiddenIds((current) => current.filter((id) => !ids.includes(id)));
+    offerUndo({
+      text: `${targets.length > 1 ? `${targets.length} chats` : "Chat"} deleted.`,
+      seconds: 5,
+      undo: reveal,
+      commit: () => void run(Promise.all(targets.map(async (chat) => {
+        if (block && !chat.group) await api.setBlocked(userId, chat.id, true);
+        await api.deleteChat(userId, chat.id);
+      }))).then(reveal),
+    });
+  };
+  const swipe = (chat: Chat) => {
+    if (isSupabaseChatMode) return;
+    if (prefs.swipeAction === "archive") void archive([chat], !chat.archived);
+    else if (prefs.swipeAction === "pin") void setFlags([chat], { pinned: !chat.pinned });
+    else if (prefs.swipeAction === "mute") void setFlags([chat], { muted: !chat.muted });
+    else if (prefs.swipeAction === "read") markRead([chat]);
+    else if (prefs.swipeAction === "delete") setDeleting([chat]);
+    else if (prefs.swipeAction === "folder") setFolderChats([chat.id]);
+  };
+  const open = (chat: Chat) => {
+    if (searching) setPrefs({ recentChats: [chat.id, ...prefs.recentChats.filter((id) => id !== chat.id)].slice(0, 8) });
+    onSelect(chat);
+  };
+  const openSaved = () => {
+    setMenuOpen("");
+    api.openSavedMessages(userId).then(async ({ id }) => {
+      await onChanged();
+      onSelect({ id } as Chat);
+    }).catch(fail);
+  };
+  const closeSearch = () => {
+    setSearching(false);
+    setSearch("");
+    setTab("Chats");
+  };
+
+  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={open} onToggle={(id) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); }} onSwipe={swipe} onOpenProfile={onOpenProfile} />;
+  const recent = prefs.recentChats.flatMap((id) => everyChat.filter((chat) => chat.id === id));
+  const results = searching ? searchMessages(everyChat, tab, needle) : [];
+  const stories = [...new Map(actions.stories.map((story) => [story.authorId, story])).values()];
+
+  return <aside className="chat-sidebar tg-sidebar">
+    {checked.length > 0
+      ? <div className="tg-head is-selecting">
+        <button type="button" className="icon-button" aria-label="Cancel selection" onClick={() => setChecked([])}><Icon name="close" /></button>
+        <strong>{checked.length}</strong>
+        <button type="button" className="icon-button" aria-label={selection.every((chat) => chat.pinned) ? "Unpin" : "Pin"} onClick={() => void setFlags(selection, { pinned: !selection.every((chat) => chat.pinned) })}><Icon name="pin" /></button>
+        <button type="button" className="icon-button" aria-label={selection.every((chat) => chat.muted) ? "Unmute" : "Mute"} onClick={() => void setFlags(selection, { muted: !selection.every((chat) => chat.muted) })}><Icon name={selection.every((chat) => chat.muted) ? "bell" : "mute"} /></button>
+        <button type="button" className="icon-button" aria-label="Delete" onClick={() => setDeleting(selection)}><Icon name="delete" /></button>
+        <button type="button" className="icon-button" aria-label="More actions" onClick={() => setMenuOpen(menuOpen ? "" : "selection")}><Icon name="moreVertical" /></button>
+      </div>
+      : <div className="tg-head">
+        <h1>{viewingArchive ? "Archived" : "Messages"}</h1>
+        {viewingArchive && <button type="button" className="icon-button" aria-label="Back to chats" onClick={() => setShowArchived(false)}><Icon name="back" /></button>}
+        {!isSupabaseChatMode && <button type="button" className="icon-button" aria-label="Chat list menu" aria-expanded={menuOpen === "main"} onClick={() => setMenuOpen(menuOpen ? "" : "main")}><Icon name="moreVertical" /></button>}
+      </div>}
+    {menuOpen && <>
+      <div className="tg-menu-catcher" onClick={() => setMenuOpen("")} />
+      <div className="tg-menu is-head" role="menu">
+        {menuOpen === "main" ? <>
+          <button type="button" role="menuitem" onClick={(event) => { setMenuOpen(""); actions.onToggleTheme(event.clientX, event.clientY); }}><Icon name={actions.darkMode ? "sun" : "moon"} size={17} />{actions.darkMode ? "Day mode" : "Night mode"}</button>
+          <button type="button" role="menuitem" onClick={actions.onOpenContacts}><Icon name="contacts" size={17} />Contacts</button>
+          <button type="button" role="menuitem" onClick={actions.onOpenCalls}><Icon name="call" size={17} />Calls</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setNewGroup(true); }}><Icon name="group" size={17} />New group</button>
+          <button type="button" role="menuitem" onClick={openSaved}><Icon name="bookmark" size={17} />Saved Messages</button>
+        </> : <>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); void archive(selection, !selection.every((chat) => chat.archived)); }}><Icon name="archive" size={17} />{selection.every((chat) => chat.archived) ? "Unarchive" : "Archive"}</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); markRead(selection); }}><Icon name="checkAll" size={17} />Mark as read</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setFolderChats(checked); setChecked([]); }}><Icon name="folder" size={17} />Add to folder</button>
+        </>}
+      </div>
+    </>}
+
+    <label className="search-box"><Icon name="search" size={19} /><input type="search" value={search} onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setSearch(event.target.value); }} onKeyDown={(event) => { if (event.key === "Escape") { closeSearch(); event.currentTarget.blur(); } }} placeholder="Search chats" aria-label="Search chats by person or message" />{searching && <button className="clear-search" type="button" aria-label="Close search" onClick={closeSearch}><Icon name="close" size={16} /></button>}</label>
+
+    {!isSupabaseChatMode && !searching && !viewingArchive && <div className="tg-stories" aria-label="Stories">
+      <button type="button" onClick={actions.onOpenUpdates}><span className="tg-story-ring is-mine">+</span><small>My story</small></button>
+      {stories.filter((story) => story.authorId !== userId).map((story) => <button type="button" key={story.authorId} onClick={actions.onOpenUpdates}><span className={`tg-story-ring${story.viewed ? " is-viewed" : ""}`}>{initialsOf(story.authorName)}</span><small>{story.authorName.split(" ")[0]}</small></button>)}
+    </div>}
+    {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label="Chat folders">
+      <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>All</button>
+      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} onClick={() => setFolderId(item.id)}>{item.name}</button>)}
+    </div>}
+    {searching && <div className="tg-tabs" role="tablist" aria-label="Search categories">{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
+    {error && <p className="feed-error" role="alert">{error}</p>}
+
     <div className="chat-list">
-      {chats.map((chat) => <ChatItem
-        key={chat.id}
-        chat={chat}
-        selected={selectedId === chat.id}
-        typing={typingUserIds.has(chat.id)}
-        showPresenceStatus={showPresenceStatus}
-        menuOpen={openMenuId === chat.id}
-        onSelect={onSelect}
-        onToggleMenu={(chatId) => setOpenMenuId((current) => current === chatId ? null : chatId)}
-        onCloseMenu={() => setOpenMenuId(null)}
-        onDeleteChat={onDeleteChat}
-        onOpenProfile={onOpenProfile}
-      />)}
+      {!searching && !viewingArchive && archived.length > 0 && <button className="tg-archived" type="button" onClick={() => setShowArchived(true)}>
+        <span className="tg-archived-icon"><Icon name="archive" size={22} /></span>
+        <span><strong>Archived chats</strong><small>{archived.map((chat) => chat.name).join(", ")}</small></span>
+        <span className="tg-unread is-muted">{archived.length}</span>
+      </button>}
+      {searching && !needle && tab === "Chats" && <>
+        {recent.length > 0 && <div className="tg-caption"><span>Recent</span><button type="button" onClick={() => setPrefs({ recentChats: [] })}>Clear all</button></div>}
+        {(recent.length ? recent : everyChat).map(row)}
+      </>}
+      {(!searching || (needle && tab === "Chats")) && visible.map(row)}
+      {searching && results.map(({ chat, message }) => <button type="button" className="tg-result" key={`${chat.id}-${message.id}`} onClick={() => open(chat)}>
+        <strong>{chat.name}</strong><time>{new Date(message.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>
+        <span>{message.text || (message.payload?.kind === "media" ? message.payload.files.map((file) => file.name).join(", ") : message.kind)}</span>
+      </button>)}
+      {searching && tab !== "Chats" && !results.length && <p className="tg-empty">Nothing here yet.</p>}
+      {!isSupabaseChatMode && searching && needle && <button className="search-everywhere" type="button" onClick={() => onSearchExplore(search.trim())}><Icon name="search" size={16} /><span>Search people and posts for <strong>“{search.trim()}”</strong></span></button>}
+      {!searching && !visible.length && <p className="tg-empty">{folder ? "No chats in this folder yet. Long-press a chat to add it." : "No chats yet. Use + to find people."}</p>}
     </div>
+
+    <button className="icon-button new-chat-button" aria-label={`Find people and connection requests${pendingRequestCount ? `, ${pendingRequestCount} pending` : ""}`} onClick={onNewMessage}>
+      <Icon name="plus" />{pendingRequestCount > 0 && <span className="request-count-badge">{pendingRequestCount}</span>}
+    </button>
+    {undo && <div className="tg-undo" role="status">
+      <span className="tg-countdown">{undo.seconds}</span><span>{undo.text}</span>
+      <button type="button" onClick={() => { undo.undo(); setUndo(null); }}>Undo</button>
+    </div>}
+    {newGroup && <NewGroupSheet contacts={everyChat.filter((chat) => !chat.group)} onClose={() => setNewGroup(false)} onCreate={(name, members) => {
+      api.createGroup(userId, name, members).then(async ({ id }) => {
+        await onChanged();
+        onSelect({ id } as Chat);
+      }).catch(fail);
+    }} />}
+    {deleting && <ConfirmSheet title={deleting.length > 1 ? `Delete ${deleting.length} chats` : "Delete chat"}
+      message={deleting.length > 1 ? "Delete the selected chats? Groups are left; other chats are removed for both people." : deleting[0].group ? `Leave and delete “${deleting[0].name}”?` : `Delete the chat with ${deleting[0].name}? Messages and calls are removed for both of you.`}
+      action="Delete chat" option={deleting.some((chat) => !chat.group) ? "Block this person" : undefined}
+      onClose={() => setDeleting(null)} onConfirm={(block) => void confirmDelete(deleting, block)} />}
+    {folderChats && <Sheet title="Add to folder" onClose={() => setFolderChats(null)}>
+      {prefs.folders.map((item) => <button type="button" className="tg-row" key={item.id} onClick={() => {
+        setPrefs({ folders: prefs.folders.map((other) => other.id === item.id ? { ...other, chatIds: [...new Set([...other.chatIds, ...folderChats])] } : other) });
+        setFolderChats(null);
+      }}><Icon name="folder" size={17} /><span>{item.name}</span></button>)}
+      {!prefs.folders.length && <p className="tg-sheet-text">Create a folder first in Settings → Chat folders.</p>}
+    </Sheet>}
   </aside>;
 }

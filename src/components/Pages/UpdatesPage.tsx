@@ -138,7 +138,7 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onViewUpdate, o
   return <section className="page-section updates-page">
     <div className="updates-content">
       <div className="updates-section-heading">
-        <div><span className="eyebrow">STATUS BAR</span><h2>Updates</h2></div>
+        <div><span className="eyebrow">LAST 24 HOURS</span><h2>Updates</h2></div>
         <div className="updates-heading-actions">
           <button type="button" onClick={() => { setError(""); setStoryTextOpen(true); }}>Text story</button>
           <button className="primary-button" type="button" onClick={() => { setError(""); setNoteOpen(true); }}><Icon name="plus" size={16} />Add note</button>
@@ -149,13 +149,14 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onViewUpdate, o
           <span className="status-ring own-ring"><button className="status-avatar-action" type="button" disabled={busy} aria-label={ownStoryGroup ? "View your story" : "Add an update"} onClick={() => { if (ownStoryGroup) openStory(ownStoryGroup); else if (!busy) fileInput.current?.click(); }}><Avatar initials={initials(user.name)} bg="#e9f7ef" fg="#159b62" className="status-avatar" /><span className="status-plus"><Icon name="plus" size={15} /></span></button></span>
           <button className="status-story-action" type="button" disabled={busy} onClick={() => { if (!busy) fileInput.current?.click(); }}><strong>Your update</strong><small>{ownStoryGroup ? "Add another moment" : "Share a moment"}</small></button>
         </div>
-        {orderedStoryGroups.map((group) => <div className="status-card" key={group.authorId}>
+        {/* Your own updates live in the first card (tap the avatar to view them), so they are not listed twice. */}
+        {orderedStoryGroups.filter((group) => group.authorId !== user.id).map((group) => <div className="status-card" key={group.authorId}>
           <span className={`status-ring${group.authorId === user.id ? " has-stories" : group.items.every((item) => item.viewed) ? " seen" : ""}`}><button className="status-avatar-action" type="button" aria-label={`View ${group.authorName}'s status`} onClick={() => openStory(group)}><Avatar initials={group.initials} bg="#e2f3e8" fg="#159b62" className="status-avatar" /></button></span>
           <button className="status-story-action" type="button" onClick={() => openStory(group)}><strong>{group.authorId === user.id ? "Your story" : group.authorName}</strong><small>{group.items.length} update{group.items.length === 1 ? "" : "s"}</small></button>
         </div>)}
       </div>
       {notes.length > 0 && <div className="notes-list" aria-label="Recent notes">
-        {notes.map((note) => <article className={`note-card${note.authorId === user.id ? " own-note" : ""}`} key={note.id}>
+        {notes.map((note) => <article className={`note-card${note.authorId === user.id ? " own-note" : ""}`} key={note.id} data-note-id={note.id}>
           <ProfileAvatarButton userId={note.authorId} name={note.authorName} initials={note.initials ?? initials(note.authorName)} bg="#e2f3e8" fg="#159b62" className="note-avatar-link" avatarClassName="note-avatar" onOpenProfile={onOpenProfile} />
           <span className="note-bubble"><strong>{note.authorId === user.id ? "You" : note.authorName}</strong><span>{note.text}</span><small>{formattedExpiry(note.expiresAt)}</small>{note.authorId === user.id && <button className="delete-note-button" type="button" aria-label="Delete your note" onClick={() => { void onDeleteNote(note.id).catch((cause: unknown) => notify(cause instanceof Error ? cause.message : "Could not delete this note.")); }}><Icon name="delete" size={14} /></button>}</span>
         </article>)}

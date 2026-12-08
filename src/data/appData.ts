@@ -2,7 +2,7 @@ import type { Page, Reel } from "../types";
 import type { IconName } from "../types";
 
 export const navigation: { id: Page; icon: IconName }[] = [
-  { id: "Chats", icon: "chat" }, { id: "Updates", icon: "updates" }, { id: "Reels", icon: "movie" }, { id: "Calls", icon: "call" }, { id: "Settings", icon: "settings" },
+  { id: "Chats", icon: "chat" }, { id: "Contacts", icon: "contacts" }, { id: "Updates", icon: "updates" }, { id: "Reels", icon: "movie" }, { id: "Calls", icon: "call" }, { id: "Settings", icon: "settings" },
 ];
 
 export const reels: Reel[] = [

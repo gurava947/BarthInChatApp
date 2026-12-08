@@ -1,4 +1,4 @@
-export type Page = "Chats" | "Updates" | "Reels" | "Calls" | "Settings" | "Profile" | "Explore";
+export type Page = "Chats" | "Contacts" | "Updates" | "Reels" | "Calls" | "Settings" | "Profile" | "Explore";
 
 type ChatThemeTile = 1 | 2 | 3 | 4;
 type BubbleThemeCategory = "featured" | "nature" | "live" | "minimal" | "doodle";
@@ -14,7 +14,9 @@ export type IconName =
   | "heart" | "eye" | "missed" | "close" | "check" | "phone-out" | "mic" | "micOff"
   | "flipCamera" | "volumeUp" | "volumeOff" | "minimize" | "moreVertical"
   | "noiseSuppression" | "touchUp" | "location" | "poll" | "event" | "image" | "contact" | "document" | "ai"
-  | "repost" | "bookmark" | "edit" | "delete" | "share" | "link" | "pause" | "shopping";
+  | "repost" | "bookmark" | "edit" | "delete" | "share" | "link" | "pause" | "shopping"
+  | "reply" | "pin" | "mute" | "archive" | "forward" | "copy"
+  | "sun" | "moon" | "group" | "folder" | "devices" | "power" | "report" | "block" | "calendar" | "clear" | "keyboard" | "backspace" | "qr" | "checkAll" | "invite" | "sort" | "contacts" | "down";
 
 export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string };
 export type MessageKind = "text" | "media" | "contact" | "poll" | "event" | "location" | "feed";
@@ -58,7 +60,15 @@ export type Message = {
   createdAt: string;
   kind: MessageKind;
   payload?: MessagePayload;
+  reactions?: { emoji: string; count: number; mine: boolean }[];
+  editedAt?: string | null;
+  pinned?: boolean;
+  forwardedFrom?: string | null;
+  senderName?: string | null;
+  replyTo?: { id: number; authorName: string; text: string } | null;
 };
+export type PrivacySettings = { lastSeen: boolean; readReceipts: boolean; typing: boolean };
+export type StorageUsage = { photos: number; videos: number; voice: number; files: number };
 
 export type Chat = {
   id: string;
@@ -77,6 +87,13 @@ export type Chat = {
   fg: string;
   online?: boolean;
   lastSeenAt?: string | null;
+  muted?: boolean;
+  pinned?: boolean;
+  archived?: boolean;
+  presenceHidden?: boolean;
+  blocked?: boolean;
+  unavailable?: boolean;
+  group?: { kind: "group" | "saved"; ownerId: string; members: { id: string; name: string }[] };
   messages: Message[];
 };
 

@@ -4,6 +4,14 @@ import { realtimeUrl } from "../services/api";
 import { isSupabaseChatMode } from "../services/chatBackend";
 import type { User } from "../types";
 
+// STUN lets two browsers on different networks find a direct path to each other. Strict mobile or office
+// networks also need a TURN relay, which can be set with VITE_TURN_URL / _USERNAME / _CREDENTIAL.
+const iceServers: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+const turnUrls = import.meta.env.VITE_TURN_URL?.split(",").map((url) => url.trim()).filter(Boolean) ?? [];
+if (turnUrls.length) {
+  iceServers.push({ urls: turnUrls, username: import.meta.env.VITE_TURN_USERNAME, credential: import.meta.env.VITE_TURN_CREDENTIAL });
+}
+
 type CallKind = "voice" | "video";
 type CallStatus = "incoming" | "outgoing" | "connecting" | "connected";
 type CallView = {
@@ -32,14 +40,6 @@ function mediaError(error: unknown) {
   return error instanceof Error ? error.message : "Could not start the call.";
 }
 
-function cameraModes(stream: MediaStream): VideoFacingModeEnum[] {
-  const track = stream.getVideoTracks()[0];
-  if (!track) return [];
-  const modes = track.getCapabilities().facingMode ?? [];
-  return modes.filter((mode): mode is VideoFacingModeEnum =>
-    mode === "user" || mode === "environment" || mode === "left" || mode === "right");
-}
-
 function audioTrackConstraints(noiseSuppression: boolean, audioTouchUp: boolean, support: { noiseSuppression: boolean; audioTouchUp: boolean }): MediaTrackConstraints {
   return {
     echoCancellation: true,
@@ -54,8 +54,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [muted, setMuted] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(true);
-  const [cameraFacing, setCameraFacing] = useState<VideoFacingModeEnum>("user");
-  const [cameraFacings, setCameraFacings] = useState<VideoFacingModeEnum[]>([]);
+  const [cameraFacing, setCameraFacing] = useState<"user" | "environment">("user");
+  const [cameraCount, setCameraCount] = useState(0);
+  const flippingRef = useRef(false);
   const [noiseSuppression, setNoiseSuppression] = useState(true);
   const [audioTouchUp, setAudioTouchUp] = useState(true);
   const [callError, setCallError] = useState("");
@@ -106,7 +107,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     setRemoteStream(null);
     setMuted(false);
     setCameraEnabled(true);
-    setCameraFacings([]);
+    setCameraCount(0);
+    setCameraFacing("user");
   }, []);
 
   const emitWithAck = useCallback(<T,>(event: string, payload: object) => new Promise<T>((resolve, reject) => {
@@ -151,7 +153,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   }), []);
 
   const createPeer = useCallback((callId: string, peerId: string, stream: MediaStream) => {
-    const connection = new RTCPeerConnection({ iceServers: [] });
+    const connection = new RTCPeerConnection({ iceServers });
     peerRef.current = connection;
     stream.getTracks().forEach((track) => connection.addTrack(track, stream));
     connection.onicecandidate = (event) => {
@@ -209,7 +211,16 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
 
   useEffect(() => {
     if (!user || isSupabaseChatMode) return;
-    const socket = io(realtimeUrl, { query: { userId: user.id } });
+    const socket = io(realtimeUrl, {
+      query: { userId: user.id },
+      // The server rejects sockets without a Supabase token; read it again on every reconnect.
+      auth: (callback) => {
+        void import("../services/supabase")
+          .then(({ supabase }) => supabase.auth.getSession())
+          .then(({ data }) => callback({ accessToken: data.session?.access_token ?? "" }))
+          .catch(() => callback({}));
+      },
+    });
     socketRef.current = socket;
 
     socket.on("call:incoming", (event: { callId: string; callerId: string; callerName: string; kind: CallKind }) => {
@@ -307,6 +318,15 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     return () => window.clearInterval(timer);
   }, [activeCall?.status, updateCall]);
 
+  // Device labels and the full camera list are only available once access has been granted.
+  const detectCameras = useCallback(async (stream: MediaStream) => {
+    const track = stream.getVideoTracks()[0];
+    if (!track) return;
+    setCameraFacing(track.getSettings().facingMode === "environment" ? "environment" : "user");
+    const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    setCameraCount(devices.filter((device) => device.kind === "videoinput").length);
+  }, []);
+
   const startCall = useCallback(async (recipientId: string, peerName: string, kind: CallKind) => {
     if (activeCallRef.current || startingRef.current) throw new Error("Finish the current call before starting another.");
     startingRef.current = true;
@@ -324,8 +344,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       localStreamRef.current = stream;
       setLocalStream(stream);
       setCameraEnabled(kind === "video");
-      setCameraFacings(cameraModes(stream));
-      setCameraFacing(stream.getVideoTracks()[0]?.getSettings().facingMode === "environment" ? "environment" : "user");
+      void detectCameras(stream);
       const call: CallView = {
         id: result.callId,
         peerId: recipientId,
@@ -347,7 +366,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     } finally {
       startingRef.current = false;
     }
-  }, [audioSettingsSupport, audioTouchUp, createPeer, emitWithAck, noiseSuppression, onHistoryChanged, onProblem, releaseMedia, waitForSocket]);
+  }, [audioSettingsSupport, audioTouchUp, createPeer, detectCameras, emitWithAck, noiseSuppression, onHistoryChanged, onProblem, releaseMedia, waitForSocket]);
 
   const acceptCall = useCallback(async () => {
     const call = activeCallRef.current;
@@ -365,8 +384,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       localStreamRef.current = stream;
       setLocalStream(stream);
       setCameraEnabled(call.kind === "video");
-      setCameraFacings(cameraModes(stream));
-      setCameraFacing(stream.getVideoTracks()[0]?.getSettings().facingMode === "environment" ? "environment" : "user");
+      void detectCameras(stream);
       createPeer(call.id, call.peerId, stream);
       updateCall({ status: "connecting" });
       await emitWithAck<{ accepted: boolean }>("call:accept", { callId: call.id });
@@ -378,7 +396,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     } finally {
       acceptingRef.current = false;
     }
-  }, [audioSettingsSupport, audioTouchUp, createPeer, emitWithAck, noiseSuppression, onHistoryChanged, releaseMedia, updateCall]);
+  }, [audioSettingsSupport, audioTouchUp, createPeer, detectCameras, emitWithAck, noiseSuppression, onHistoryChanged, releaseMedia, updateCall]);
 
   const toggleMicrophone = useCallback(() => {
     const nextMuted = !muted;
@@ -392,15 +410,49 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     setCameraEnabled(nextEnabled);
   }, [cameraEnabled]);
 
+  // Phones cannot switch lenses on a live track, so open the other camera and swap it into the call.
   const toggleCameraFacing = useCallback(async () => {
-    const track = localStreamRef.current?.getVideoTracks()[0];
-    if (!track) throw new Error("Camera switching is unavailable for this call.");
-    if (cameraFacings.length < 2) throw new Error("This device does not offer another camera direction.");
-    const currentIndex = cameraFacings.indexOf(cameraFacing);
-    const nextFacing = cameraFacings[(currentIndex + 1) % cameraFacings.length];
-    await track.applyConstraints({ facingMode: { exact: nextFacing } });
-    setCameraFacing(nextFacing);
-  }, [cameraFacings, cameraFacing]);
+    const stream = localStreamRef.current;
+    const oldTrack = stream?.getVideoTracks()[0];
+    if (!stream || !oldTrack) throw new Error("Camera switching is unavailable for this call.");
+    if (flippingRef.current) return;
+    flippingRef.current = true;
+    const oldId = oldTrack.getSettings().deviceId;
+    const nextFacing = cameraFacing === "user" ? "environment" : "user";
+    try {
+      const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "videoinput");
+      if (cameras.length < 2) throw new Error("This device has only one camera.");
+      const nextCamera = cameras[(cameras.findIndex((camera) => camera.deviceId === oldId) + 1) % cameras.length];
+      // Many phones refuse to open a second camera while the first is running.
+      oldTrack.stop();
+      const open = async (video: MediaTrackConstraints) => (await navigator.mediaDevices.getUserMedia({ video })).getVideoTracks()[0];
+      let track: MediaStreamTrack;
+      let failed = false;
+      try {
+        track = await open({ facingMode: { exact: nextFacing } });
+      } catch {
+        try {
+          track = await open({ deviceId: { exact: nextCamera.deviceId } });
+        } catch {
+          failed = true;
+          track = await open(oldId ? { deviceId: { exact: oldId } } : {});
+        }
+      }
+      if (localStreamRef.current !== stream) {
+        track.stop();
+        return;
+      }
+      track.enabled = oldTrack.enabled;
+      await peerRef.current?.getSenders().find((sender) => sender.track?.kind === "video")?.replaceTrack(track);
+      const nextStream = new MediaStream([...stream.getAudioTracks(), track]);
+      localStreamRef.current = nextStream;
+      setLocalStream(nextStream);
+      if (failed) throw new Error("The other camera could not be opened.");
+      setCameraFacing(nextFacing);
+    } finally {
+      flippingRef.current = false;
+    }
+  }, [cameraFacing]);
 
   const toggleNoiseSuppression = useCallback(async () => {
     if (!audioSettingsSupport.noiseSuppression) throw new Error("Noise suppression is not supported by this browser.");
@@ -426,7 +478,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     remoteStream,
     muted,
     cameraEnabled,
-    cameraSwitchSupported: cameraFacings.length > 1,
+    cameraSwitchSupported: cameraCount > 1,
+    cameraFacing,
     noiseSuppression,
     audioTouchUp,
     audioSettingsSupport,

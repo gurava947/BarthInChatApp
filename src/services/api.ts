@@ -1,4 +1,4 @@
-import type { BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, Message, MessageKind, MessagePayloadInput, StorageInfo, StoryUpdate, User, UserNote } from "../types";
+import type { BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 
 const apiBase = "/api";
@@ -55,6 +55,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     response = await fetch(`${apiBase}${path}`, {
       ...init,
       headers,
+      // Small deletes may run while the tab closes (pending chat delete); let them finish.
+      keepalive: init?.method === "DELETE",
     });
   } catch {
     throw new Error("Cannot reach the INChat server. Check that the app service is running.");
@@ -119,6 +121,43 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ senderId, recipientId, body, kind, ...(payload ? { payload } : {}) }),
       }),
+  sendReply: (senderId: string, recipientId: string, body: string, replyToId: number) => request<{ id: number }>("/messages", {
+    method: "POST",
+    body: JSON.stringify({ senderId, recipientId, body, kind: "text", replyToId }),
+  }),
+  editMessage: (userId: string, messageId: number, body: string) => request<{ edited: boolean }>(`/messages/${messageId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ userId, body }),
+  }),
+  reactToMessage: (userId: string, messageId: number, emoji: string | null) => request<{ emoji: string | null }>(`/messages/${messageId}/reaction`, {
+    method: "PUT",
+    body: JSON.stringify({ userId, emoji }),
+  }),
+  pinMessage: (userId: string, messageId: number, pinned: boolean) => request<{ pinned: boolean }>(`/messages/${messageId}/pin`, {
+    method: "PUT",
+    body: JSON.stringify({ userId, pinned }),
+  }),
+  forwardMessage: (userId: string, messageId: number, recipientId: string) => request<{ id: number }>(`/messages/${messageId}/forward`, {
+    method: "POST",
+    body: JSON.stringify({ userId, recipientId }),
+  }),
+  setChatFlags: (userId: string, contactId: string, flags: { muted?: boolean; muteSeconds?: number; pinned?: boolean; archived?: boolean }) => request<{ muted: boolean }>(`/chats/${encodeURIComponent(contactId)}/flags`, {
+    method: "PUT",
+    body: JSON.stringify({ userId, ...flags }),
+  }),
+  getSettings: (userId: string) => request<{ privacy: PrivacySettings; usage: StorageUsage }>(`/settings?userId=${encodeURIComponent(userId)}`),
+  savePrivacy: (userId: string, privacy: Partial<PrivacySettings>) => request<{ privacy: PrivacySettings }>("/settings", {
+    method: "PUT",
+    body: JSON.stringify({ userId, privacy }),
+  }),
+  openSavedMessages: (userId: string) => request<{ id: string }>("/saved", { method: "POST", body: JSON.stringify({ userId }) }),
+  createGroup: (userId: string, name: string, memberIds: string[]) => request<{ id: string }>("/groups", { method: "POST", body: JSON.stringify({ userId, name, memberIds }) }),
+  setBlocked: (userId: string, contactId: string, blocked: boolean) => request<{ blocked: boolean }>(`/blocks/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify({ userId, blocked }) }),
+  report: (userId: string, targetId: string, reason: string, details: string) => request<{ reported: boolean }>("/reports", { method: "POST", body: JSON.stringify({ userId, targetId, reason, details }) }),
+  clearChatHistory: (userId: string, contactId: string) => request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId }) }),
+  hideMessages: (userId: string, messageIds: number[]) => request<{ hidden: number }>("/messages/hide", { method: "POST", body: JSON.stringify({ userId, messageIds }) }),
+  accountOverview: (userId: string) => request<{ blocked: { id: string; name: string }[]; devices: { id: string; agent: string; lastActive: string; current: boolean }[] }>(`/account/overview?userId=${encodeURIComponent(userId)}`),
+  forgetOtherDevices: (userId: string) => request<{ cleared: boolean }>("/devices/others", { method: "DELETE", body: JSON.stringify({ userId }) }),
   createFeedPost: (userId: string, kind: "post" | "reel", mediaId: string | null, caption: string) => request<{ post: FeedPost }>("/feed", {
     method: "POST",
     body: JSON.stringify({ userId, kind, mediaId, caption }),

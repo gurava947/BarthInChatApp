@@ -14,7 +14,7 @@ function CallRow({ entry, onCall, onDeleteCall, onOpenProfile }: {
     : "";
   const detail = `${entry.direction === "incoming" ? "Incoming" : "Outgoing"} ${entry.kind} · ${entry.status}${duration} · ${entry.time}`;
   const statusClass = entry.status === "missed" ? "call-row-missed" : entry.status === "completed" ? "call-row-completed" : "";
-  return <article className={`call-row ${statusClass}`}>
+  return <article className={`call-row ${statusClass}`} data-call-id={entry.id}>
     <ProfileAvatarButton userId={entry.contactId} name={entry.name} initials={entry.initials} bg={entry.bg} fg={entry.fg} onOpenProfile={onOpenProfile} />
     <span className="call-copy"><strong>{entry.name}</strong><small><button className={`call-history-redial call-history-${entry.status}`} type="button" aria-label={`Redial ${entry.kind} call with ${entry.name}`} onClick={() => onCall(entry.contactId, entry.kind)}><span className={`call-type status-${entry.status}`} title={detail}><Icon name={icon} size={14} /></span>{detail}</button></small></span>
     <span className="call-actions">

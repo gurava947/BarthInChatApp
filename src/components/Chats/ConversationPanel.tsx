@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import { ChatToolsSheet } from "./ChatToolsSheet";
@@ -6,9 +6,39 @@ import { ChatThemePicker } from "./ChatThemePicker";
 import { MessageContent } from "./MessageContent";
 import { chatBubbleThemes, chatWallpaperThemes } from "../../data/chatThemes";
 import { formatLastActive } from "../../utils/presence";
-import type { CallEntry, Chat, ChatTheme, User } from "../../types";
+import { dissolve } from "../../utils/dust";
+import { usePrefs } from "../../utils/prefs";
+import { ConfirmSheet, ReportSheet } from "./Dialogs";
+import { EmojiPanel } from "./EmojiPanel";
+import { MessageText } from "./MessageText";
+import { VoiceRecorder } from "./Voice";
+import { api, isSupabaseChatMode } from "../../services/api";
+import type { CallEntry, Chat, ChatTheme, Message, User } from "../../types";
 
-const chatEmojis = ["😀", "😂", "🥰", "😍", "😊", "😎", "😭", "🤔", "👍", "👏", "🙌", "🙏", "❤️", "🔥", "🎉", "💯"];
+const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
+const canForward = (message: Message) => ["text", "media", "feed"].includes(message.kind)
+  || (message.payload?.kind === "location" && !message.payload.liveShareId);
+const snippet = (message: Message) => message.text
+  || (message.payload?.kind === "media" ? (message.payload.files[0]?.mimeType.startsWith("audio/") ? "Voice message" : "Attachment") : message.kind);
+
+const muteChoices = [["For 1 hour", 3600], ["For 8 hours", 28800], ["For 2 days", 172800], ["Until I turn it on", 0]] as const;
+
+// One character, including multi-part emoji such as skin tones and joined families.
+const lastGrapheme = /(?:\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?(?:‍\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?)*|[\s\S])$/u;
+
+function dayLabel(value: string) {
+  const date = new Date(value);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return "Today";
+  now.setDate(now.getDate() - 1);
+  if (date.toDateString() === now.toDateString()) return "Yesterday";
+  return date.toLocaleDateString([], { month: "long", day: "numeric", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+}
+
+const dayKey = (value: string) => {
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
 
 function durationLabel(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -20,14 +50,7 @@ function endedTime(date: string) {
 
 function messageTimestamp(value: string) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const clock = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (date.toDateString() === now.toDateString()) return clock;
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return `Yesterday · ${clock}`;
-  return `${date.toLocaleDateString([], { month: "short", day: "numeric" })} · ${clock}`;
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 function initials(name: string) {
@@ -46,7 +69,7 @@ function callOutcome(call: CallEntry) {
   }
 }
 
-export function ConversationPanel({ user, chat, chats, calls, theme, showPresenceStatus, draft, setDraft, isTyping, onTypingChange, onCall, onSend, onBack, onRequestDeleteMessage, onDeleteMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareFiles, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
+export function ConversationPanel({ user, chat, chats, calls, theme, showPresenceStatus, draft, setDraft, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareFiles, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
   user: User;
   chat: Chat;
   chats: Chat[];
@@ -60,7 +83,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   onCall: (contactId: string, kind: "voice" | "video") => void;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
   onBack: () => void;
-  onRequestDeleteMessage: (messageId: number) => Promise<boolean>;
   onDeleteMessage: (messageId: number) => Promise<void>;
   onLoadOlderMessages: (contactId: string, beforeMessageId: number) => Promise<number>;
   onRefreshChat: () => Promise<void>;
@@ -88,11 +110,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   const typingActiveRef = useRef(false);
   const messageAreaRef = useRef<HTMLDivElement>(null);
   const emojiButtonRef = useRef<HTMLButtonElement>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const recordingStreamRef = useRef<MediaStream | null>(null);
-  const recordingChunksRef = useRef<Blob[]>([]);
-  const currentChatIdRef = useRef(chat.id);
-  currentChatIdRef.current = chat.id;
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const refreshTouchStart = useRef<{ x: number; y: number } | null>(null);
   const previousChatId = useRef(chat.id);
@@ -108,99 +125,174 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     "--chat-bubble-theirs-text": bubbleTheme.theirsText,
     ...(wallpaperTheme ? { "--chat-wallpaper-background": wallpaperTheme.background } : {}),
   } as CSSProperties;
-  useEffect(() => () => {
-    const recorder = recorderRef.current;
-    if (recorder) {
-      recorder.ondataavailable = null;
-      recorder.onstop = null;
-      if (recorder.state !== "inactive") recorder.stop();
-    }
-    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
-    recorderRef.current = null;
-    recordingStreamRef.current = null;
-    recordingChunksRef.current = [];
-  }, [chat.id]);
-
-  const startVoiceRecording = async () => {
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [forwarding, setForwarding] = useState<Message[] | null>(null);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [deleteTargets, setDeleteTargets] = useState<Message[] | null>(null);
+  const [confirming, setConfirming] = useState<"" | "clear" | "block" | "leave">("");
+  const [reporting, setReporting] = useState(false);
+  const [muteOpen, setMuteOpen] = useState(false);
+  const [searchList, setSearchList] = useState(false);
+  const { sendWithEnter } = usePrefs();
+  const isGroup = chat.group?.kind === "group";
+  const isSaved = chat.group?.kind === "saved";
+  const toggleSelected = (messageId: number) => setSelected((ids) => ids.includes(messageId) ? ids.filter((id) => id !== messageId) : [...ids, messageId]);
+  const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  const [searchIndex, setSearchIndex] = useState(0);
+  const [pinIndex, setPinIndex] = useState(0);
+  const [menuOpensDown, setMenuOpensDown] = useState(false);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const field = composerInputRef.current;
+    if (!field) return;
+    field.style.height = "auto";
+    if (draft) field.style.height = `${Math.min(field.scrollHeight + 2, 130)}px`;
+  }, [draft]);
+  useEffect(() => {
+    setSelected([]);
+    setDeleteTargets(null);
+    setConfirming("");
+    setReporting(false);
+    setMuteOpen(false);
+    setSearchList(false);
+    setEmojiOpen(false);
+    setReplyingTo(null);
+    setEditing(null);
+    setForwarding(null);
+    setActionError("");
+    setSearchQuery(null);
+    setPinIndex(0);
+    setIsRecordingVoice(false);
     setVoiceError("");
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setVoiceError("Voice messages are not supported by this browser.");
-      return;
-    }
-    const mimeType = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm", "audio/ogg"]
-      .find((type) => MediaRecorder.isTypeSupported(type));
-    if (!mimeType) {
-      setVoiceError("This browser does not support a compatible voice recording format.");
-      return;
-    }
-
-    const recordingChatId = chat.id;
-    let stream: MediaStream | null = null;
+  }, [chat.id]);
+  const sendVoice = (file: File) => {
+    setIsSendingVoice(true);
+    void onShareFiles([file]).catch((error: unknown) => {
+      setVoiceError(error instanceof Error ? error.message : "Could not send this voice message.");
+    }).finally(() => setIsSendingVoice(false));
+  };
+  const runAction = async (action: () => Promise<unknown>) => {
+    setActionError("");
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (currentChatIdRef.current !== recordingChatId) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      recordingStreamRef.current = stream;
-      recordingChunksRef.current = [];
-      const recorder = new MediaRecorder(stream, { mimeType });
-      recorderRef.current = recorder;
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) recordingChunksRef.current.push(event.data);
-      };
-      recorder.onerror = () => {
-        setVoiceError("The voice message could not be recorded.");
-        recordingChunksRef.current = [];
-        if (recorder.state !== "inactive") recorder.stop();
-      };
-      recorder.onstop = () => {
-        stream?.getTracks().forEach((track) => track.stop());
-        recordingStreamRef.current = null;
-        recorderRef.current = null;
-        setIsRecordingVoice(false);
-        if (currentChatIdRef.current !== recordingChatId) return;
-        const blob = new Blob(recordingChunksRef.current, { type: recorder.mimeType || mimeType });
-        recordingChunksRef.current = [];
-        if (blob.size === 0) {
-          setVoiceError("No audio was recorded. Try again.");
-          return;
-        }
-        const type = (recorder.mimeType || mimeType).split(";")[0].toLowerCase();
-        const extension = type === "audio/ogg" ? "ogg" : "webm";
-        const file = new File([blob], `voice-message-${Date.now()}.${extension}`, { type });
-        setIsSendingVoice(true);
-        void onShareFiles([file]).catch((error: unknown) => {
-          setVoiceError(error instanceof Error ? error.message : "Could not send this voice message.");
-        }).finally(() => setIsSendingVoice(false));
-      };
-      recorder.start(250);
-      setIsRecordingVoice(true);
+      await action();
+      await onRefreshChat();
+      return true;
     } catch (error) {
-      stream?.getTracks().forEach((track) => track.stop());
-      recordingStreamRef.current = null;
-      recorderRef.current = null;
-      setIsRecordingVoice(false);
-      setVoiceError(error instanceof Error ? error.message : "Could not access the microphone.");
+      setActionError(error instanceof Error ? error.message : "That action could not be completed.");
+      return false;
     }
   };
-  const stopVoiceRecording = () => {
-    const recorder = recorderRef.current;
-    if (recorder && recorder.state !== "inactive") recorder.stop();
+  const react = (message: Message, emoji: string) => {
+    if (isSupabaseChatMode) return;
+    const mine = message.reactions?.find((reaction) => reaction.mine)?.emoji;
+    void runAction(() => api.reactToMessage(user.id, message.id, mine === emoji ? null : emoji));
   };
-  const deleteMessage = async (messageId: number) => {
-    if (deletingMessageIds.has(messageId)) return;
-    if (!(await onRequestDeleteMessage(messageId))) return;
-    setDeletingMessageIds((current) => new Set(current).add(messageId));
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 220));
+  const jumpToMessage = (messageId: number) => {
+    const row = messageAreaRef.current?.querySelector(`[data-message-id="${messageId}"]`);
+    if (!row) {
+      setActionError("Load older messages to reach that one.");
+      return;
+    }
+    followLatestMessage.current = false;
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+    row.classList.remove("is-flash");
+    void (row as HTMLElement).offsetWidth;
+    row.classList.add("is-flash");
+  };
+  const cancelCompose = () => {
+    if (editing) setDraft("");
+    setEditing(null);
+    setReplyingTo(null);
+  };
+  const pinnedMessages = chat.messages.filter((message) => message.pinned);
+  const pinnedMessage = pinnedMessages.length ? pinnedMessages[pinnedMessages.length - 1 - (pinIndex % pinnedMessages.length)] : null;
+  const needle = searchQuery?.trim().toLowerCase() ?? "";
+  const matches = needle ? chat.messages.filter((message) => message.text.toLowerCase().includes(needle)).reverse() : [];
+  const jumpToDate = (day: string) => {
+    const target = chat.messages.find((message) => dayKey(message.createdAt) >= day);
+    if (target) jumpToMessage(target.id);
+  };
+  const selectedMessages = chat.messages.filter((message) => selected.includes(message.id));
+  const showMatch = (index: number) => {
+    if (!matches.length) return;
+    const next = (index + matches.length) % matches.length;
+    setSearchIndex(next);
+    jumpToMessage(matches[next].id);
+  };
+  const openMenu = (messageId: number, anchor: Element) => {
+    const area = messageAreaRef.current?.getBoundingClientRect();
+    const box = anchor.getBoundingClientRect();
+    setMenuOpensDown(Boolean(area && box.top - area.top < area.bottom - box.bottom));
+    setMenuMessageId(messageId);
+  };
+  const [menuMessageId, setMenuMessageId] = useState<number | null>(null);
+  // Keep the message menu (and its reactions) inside the chat area on narrow screens.
+  useLayoutEffect(() => {
+    if (menuMessageId === null) return;
+    const area = messageAreaRef.current;
+    const menu = area?.querySelector<HTMLElement>(".message-menu");
+    if (!area || !menu) return;
+    menu.style.translate = "";
+    // Measure at full size: the opening "pop" animation starts scaled down.
+    menu.style.animation = "none";
+    const box = menu.getBoundingClientRect();
+    menu.style.animation = "";
+    const bounds = area.getBoundingClientRect();
+    const minLeft = Math.max(bounds.left, 0) + 8;
+    const maxRight = Math.min(bounds.right, window.innerWidth) - 8;
+    const shift = box.right > maxRight ? Math.max(maxRight - box.right, minLeft - box.left) : box.left < minLeft ? minLeft - box.left : 0;
+    if (shift) menu.style.translate = `${Math.round(shift)}px 0`;
+  }, [menuMessageId, menuOpensDown]);
+  const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const tap = useRef<{ timer: number; held: boolean }>({ timer: 0, held: false });
+  const cancelLongPress = () => {
+    if (longPress.current) window.clearTimeout(longPress.current.timer);
+    longPress.current = null;
+  };
+  useEffect(() => () => {
+    cancelLongPress();
+    window.clearTimeout(tap.current.timer);
+  }, []);
+  useEffect(() => {
+    if (menuMessageId === null) return;
+    const closeOutside = (event: Event) => {
+      if (!(event.target instanceof Element) || !event.target.closest(".message-row.is-menu-open")) setMenuMessageId(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setMenuMessageId(null); };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuMessageId]);
+  // "Delete for everyone" removes your own messages; everything else is only hidden on your side.
+  const deleteMessages = async (targets: Message[], forEveryone: boolean) => {
+    const ids = targets.map((message) => message.id);
+    setSelected([]);
+    setDeletingMessageIds((current) => new Set([...current, ...ids]));
+    const undoRemoval = await dissolve(ids.map((id) => `.message-row[data-message-id="${id}"]`).join(","));
     try {
-      await onDeleteMessage(messageId);
-    } catch {
-      setDeletingMessageIds((current) => {
-        const next = new Set(current);
-        next.delete(messageId);
-        return next;
-      });
+      const everyone = targets.filter((message) => message.author === "me" && (forEveryone || isSaved || isSupabaseChatMode)).map((message) => message.id);
+      for (const id of everyone) await onDeleteMessage(id);
+      const mineOnly = ids.filter((id) => !everyone.includes(id));
+      if (mineOnly.length && !isSupabaseChatMode) {
+        await api.hideMessages(user.id, mineOnly);
+        await onRefreshChat();
+      }
+    } catch (error) {
+      undoRemoval();
+      setActionError(error instanceof Error ? error.message : "Could not delete the message.");
+    } finally {
+      setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
     }
   };
   const refreshChat = async () => {
@@ -307,7 +399,24 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   const submitMessage = (event: FormEvent<HTMLFormElement>) => {
     stopTyping();
     setEmojiOpen(false);
-    onSend(event);
+    if (!editing && !replyingTo) return onSend(event);
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    const target = editing ?? replyingTo!;
+    const isEdit = Boolean(editing);
+    setDraft("");
+    setEditing(null);
+    setReplyingTo(null);
+    followLatestMessage.current = true;
+    void runAction(() => isEdit
+      ? api.editMessage(user.id, target.id, text)
+      : api.sendReply(user.id, chat.id, text, target.id)).then((sent) => {
+      if (sent) return;
+      setDraft(text);
+      if (isEdit) setEditing(target);
+      else setReplyingTo(target);
+    });
   };
 
   useEffect(() => () => {
@@ -346,26 +455,75 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     onTouchCancel={() => { touchStart.current = null; }}
   >
     <div className="conversation-head">
+      {selectedMessages.length > 0 && <div className="selection-bar" role="toolbar" aria-label="Selected messages">
+        <button type="button" className="icon-button" aria-label="Cancel selection" onClick={() => setSelected([])}><Icon name="close" /></button>
+        <strong>{selectedMessages.length} selected</strong>
+        {selectedMessages.some((message) => message.text) && <button type="button" className="icon-button" aria-label="Copy" onClick={() => { void navigator.clipboard?.writeText(selectedMessages.map((message) => message.text).filter(Boolean).join("\n")); setSelected([]); }}><Icon name="copy" /></button>}
+        {!isSupabaseChatMode && selectedMessages.every(canForward) && <button type="button" className="icon-button" aria-label="Forward" onClick={() => setForwarding(selectedMessages)}><Icon name="forward" /></button>}
+        {(!isSupabaseChatMode || selectedMessages.every((message) => message.author === "me")) && <button type="button" className="icon-button" aria-label="Delete" onClick={() => setDeleteTargets(selectedMessages)}><Icon name="delete" /></button>}
+      </div>}
       <button className="mobile-back icon-button" aria-label="Back to chats" onClick={onBack}><Icon name="back" /></button>
-      <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={onOpenProfile} />
+      <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />
       <div className="conversation-contact-info">
         <strong title={chat.name}>{chat.name}</strong>
-        {showPresenceStatus && <span className={`conversation-presence-label${chat.online ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
+        {isGroup && <span className="conversation-presence-label" title={chat.group!.members.map((member) => member.name).join(", ")}>{chat.group!.members.length} {chat.group!.members.length === 1 ? "member" : "members"}</span>}
+        {isSaved && <span className="conversation-presence-label">Notes and files only you can see</span>}
+        {showPresenceStatus && !chat.group && chat.presenceHidden && <span className="conversation-presence-label">last seen recently</span>}
+        {showPresenceStatus && !chat.group && !chat.presenceHidden && <span className={`conversation-presence-label${chat.online ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
           <span className="presence-indicator" aria-hidden="true" />
           {chat.online ? "Online" : formatLastActive(chat.lastSeenAt)}
         </span>}
       </div>
       <div className="conversation-actions">
-        <button className="icon-button conversation-call-action" type="button" aria-label={`Start audio call with ${chat.name}`} title={`Start audio call with ${chat.name}`} onClick={() => onCall(chat.id, "voice")}><Icon name="call" size={18} /></button>
-        <button className="icon-button conversation-call-action conversation-video-action" type="button" aria-label={`Start video call with ${chat.name}`} title={`Start video call with ${chat.name}`} onClick={() => onCall(chat.id, "video")}><Icon name="video" size={18} /></button>
+        {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <><button className="icon-button conversation-call-action" type="button" aria-label={`Start audio call with ${chat.name}`} title={`Start audio call with ${chat.name}`} onClick={() => onCall(chat.id, "voice")}><Icon name="call" size={18} /></button>
+        <button className="icon-button conversation-call-action conversation-video-action" type="button" aria-label={`Start video call with ${chat.name}`} title={`Start video call with ${chat.name}`} onClick={() => onCall(chat.id, "video")}><Icon name="video" size={18} /></button></>}
         <div className="chat-more-wrap">
-          <button className="icon-button subtle-action more-contact" aria-label="Chat theme options" aria-expanded={chatMenuOpen} onClick={() => setChatMenuOpen((open) => !open)}><Icon name="moreVertical" /></button>
-          {chatMenuOpen && <div className="chat-more-menu">
-            <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} /> Chat theme</button>
-          </div>}
+          <button className="icon-button subtle-action more-contact" aria-label="Chat options" aria-expanded={chatMenuOpen} onClick={() => { setMuteOpen(false); setChatMenuOpen((open) => !open); }}><Icon name="moreVertical" /></button>
+          {chatMenuOpen && <><div className="tg-menu-catcher" onClick={() => setChatMenuOpen(false)} /><div className="chat-more-menu">
+            {muteOpen ? <>
+              <button type="button" onClick={() => setMuteOpen(false)}><Icon name="back" size={16} /> Back</button>
+              {muteChoices.map(([label, seconds]) => <button type="button" key={label} onClick={() => { setChatMenuOpen(false); void runAction(() => api.setChatFlags(user.id, chat.id, { muted: true, muteSeconds: seconds })); }}><Icon name="mute" size={16} /> {label}</button>)}
+            </> : <>
+              {!isSupabaseChatMode && !isSaved && <button type="button" onClick={() => {
+                if (!chat.muted) return setMuteOpen(true);
+                setChatMenuOpen(false);
+                void runAction(() => api.setChatFlags(user.id, chat.id, { muted: false }));
+              }}><Icon name={chat.muted ? "bell" : "mute"} size={16} /> {chat.muted ? "Unmute" : "Mute"}</button>}
+              <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} /> Search</button>
+              <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} /> Chat theme</button>
+              {!isSupabaseChatMode && <>
+                {!isSaved && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => { setChatMenuOpen(false); void runAction(() => onShareContact(user.id)); }}><Icon name="contact" size={16} /> Share my contact</button>}
+                <button type="button" onClick={() => { setChatMenuOpen(false); setConfirming("clear"); }}><Icon name="clear" size={16} /> Clear history</button>
+                {!isSaved && <button type="button" onClick={() => { setChatMenuOpen(false); setReporting(true); }}><Icon name="report" size={16} /> Report</button>}
+                {!chat.group && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("block"); }}><Icon name="block" size={16} /> Delete and block</button>}
+                {isGroup && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("leave"); }}><Icon name="delete" size={16} /> Leave group</button>}
+              </>}
+            </>}
+          </div></>}
         </div>
       </div>
     </div>
+    {searchQuery !== null && <div className="chat-search-bar" role="search">
+      <input autoFocus type="search" value={searchQuery} placeholder="Search in this chat" aria-label="Search in this chat" onChange={(event) => { setSearchQuery(event.target.value); setSearchIndex(-1); }} onKeyDown={(event) => {
+        if (event.key === "Escape") setSearchQuery(null);
+        if (event.key === "Enter") showMatch(searchIndex + 1);
+      }} />
+      <small>{needle ? (matches.length ? `${Math.max(searchIndex, 0) + 1} of ${matches.length}` : "No results") : ""}</small>
+      <button type="button" className="icon-button" aria-label="Older match" disabled={!matches.length} onClick={() => showMatch(searchIndex + 1)}><Icon name="minimize" size={18} className="flip-vertical" /></button>
+      <button type="button" className="icon-button" aria-label="Newer match" disabled={!matches.length} onClick={() => showMatch(searchIndex - 1)}><Icon name="minimize" size={18} /></button>
+      <label className="icon-button date-jump" title="Jump to date"><Icon name="calendar" size={18} /><input type="date" aria-label="Jump to date" max={dayKey(new Date().toISOString())} onChange={(event) => { if (event.target.value) jumpToDate(event.target.value); }} /></label>
+      <button type="button" className="icon-button" aria-label="Close search" onClick={() => { setSearchQuery(null); setSearchList(false); }}><Icon name="close" size={18} /></button>
+      {matches.length > 0 && <button type="button" className="search-list-toggle" aria-expanded={searchList} onClick={() => setSearchList((open) => !open)}>{searchList ? "Hide list" : "Show as list"}</button>}
+    </div>}
+    {searchQuery !== null && searchList && matches.length > 0 && <div className="search-result-list">
+      {matches.map((message, index) => <button type="button" key={message.id} onClick={() => { setSearchList(false); setSearchIndex(index); jumpToMessage(message.id); }}>
+        <strong>{message.author === "me" ? "You" : message.senderName ?? chat.name}</strong><time>{dayLabel(message.createdAt)}</time><span>{message.text}</span>
+      </button>)}
+    </div>}
+    {pinnedMessage && <button type="button" className="pinned-bar" onClick={() => { jumpToMessage(pinnedMessage.id); setPinIndex((index) => index + 1); }}>
+      <Icon name="pin" size={16} />
+      <span><strong>Pinned message{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{snippet(pinnedMessage)}</small></span>
+    </button>}
     <div className="message-area" ref={messageAreaRef} aria-busy={isRefreshingChat || isLoadingOlderMessages} onTouchStart={(event) => {
       const touch = event.touches[0];
       refreshTouchStart.current = touch && event.currentTarget.scrollTop <= 0 ? { x: touch.clientX, y: touch.clientY } : null;
@@ -382,21 +540,87 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     }}>
       {isRefreshingChat && <div className="chat-refresh-indicator" role="status"><span className="chat-refresh-spinner" />Refreshing conversation…</div>}
       {chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? "Loading older messages…" : "Load older messages"}</button>}
-      <div className="day-divider"><span>MESSAGES</span></div>
-      <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={onOpenProfile} /><strong>{chat.name}</strong><span>You’re connected on INChat</span></div>
-      {timeline.map((item, index) => item.type === "message"
-        ? <div key={item.key} className={`message-row ${item.message.author === "me" ? "mine" : "theirs"}${deletingMessageIds.has(item.message.id) ? " is-deleting" : ""}`}>
-          {item.message.author === "them" && <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />}
-          <div className={`message-bubble ${item.message.author === "me" ? "mine-bubble" : "their-bubble"}`}>
-            {item.message.text && <p>{item.message.text}</p>}
+      <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span></div>
+      {timeline.map((item, index) => <Fragment key={item.key}>
+        {(index === 0 || dayKey(timeline[index - 1].timestamp) !== dayKey(item.timestamp)) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
+        {item.type === "message"
+        ? <div data-message-id={item.message.id} className={`message-row ${item.message.author === "me" ? "mine" : "theirs"}${deletingMessageIds.has(item.message.id) ? " is-deleting" : ""}${menuMessageId === item.message.id ? " is-menu-open" : ""}${selected.length ? " is-selecting" : ""}${selected.includes(item.message.id) ? " is-selected" : ""}`}
+          onClickCapture={(event) => {
+            if (!selected.length) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (tap.current.held) tap.current.held = false;
+            else toggleSelected(item.message.id);
+          }}>
+          {selected.length > 0 && <span className="select-circle" aria-hidden="true">{selected.includes(item.message.id) && <Icon name="check" size={14} />}</span>}
+          {item.message.author === "them" && <ProfileAvatarButton userId={chat.id} name={item.message.senderName ?? chat.name} initials={item.message.senderName ? initials(item.message.senderName) : chat.initials} bg={chat.bg} fg={chat.fg} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />}
+          <div className={`message-bubble ${item.message.author === "me" ? "mine-bubble" : "their-bubble"}`}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              if (tap.current.held || selected.length) return;
+              cancelLongPress();
+              openMenu(item.message.id, event.currentTarget);
+            }}
+            onClick={(event) => {
+              // Touch: one tap opens the menu, two taps react, a long press selects.
+              if (tap.current.held) { tap.current.held = false; return; }
+              if ((event.nativeEvent as PointerEvent).pointerType !== "touch" || (event.target as Element).closest("button, a, video, audio, input, label, .voice-player")) return;
+              window.clearTimeout(tap.current.timer);
+              const anchor = event.currentTarget;
+              if (event.detail < 2) tap.current.timer = window.setTimeout(() => openMenu(item.message.id, anchor), 250);
+            }}
+            onDoubleClick={(event) => {
+              window.clearTimeout(tap.current.timer);
+              if (!(event.target instanceof Element && event.target.closest("button, a, video, .voice-player"))) react(item.message, "❤️");
+            }}
+            onPointerDown={(event) => {
+              cancelLongPress();
+              tap.current.held = false;
+              if (event.pointerType !== "touch" || selected.length) return;
+              const messageId = item.message.id;
+              longPress.current = { x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
+                tap.current.held = true;
+                setMenuMessageId(null);
+                toggleSelected(messageId);
+                navigator.vibrate?.(15);
+              }, 480) };
+            }}
+            onPointerMove={(event) => {
+              if (longPress.current && Math.hypot(event.clientX - longPress.current.x, event.clientY - longPress.current.y) > 10) cancelLongPress();
+            }}
+            onPointerUp={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+          >
+            {isGroup && item.message.author === "them" && <strong className="sender-name">{item.message.senderName}</strong>}
+            {item.message.forwardedFrom && <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>}
+            {item.message.replyTo && <button type="button" className="reply-quote" onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span></button>}
+            {item.message.text && <MessageText text={item.message.text} />}
             <MessageContent message={item.message} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onOpenProfile={onOpenProfile} />
-            <span className="message-time">{messageTimestamp(item.message.createdAt)}{item.message.author === "me" && <Icon name="check" size={13} />}</span>
-            {item.message.id === seenMessageId && <span className="message-seen" title={`Seen by ${chat.name}`} aria-label={chat.peerLastReadAt ? `Seen by ${chat.name} at ${new Date(chat.peerLastReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Seen by ${chat.name}`}>Seen{chat.peerLastReadAt ? ` · ${new Date(chat.peerLastReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span>}
+            {Boolean(item.message.reactions?.length) && <span className="message-reactions">{item.message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => react(item.message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
+            <span className="message-time">{item.message.pinned && <Icon name="pin" size={11} />}{item.message.editedAt ? "edited · " : ""}{messageTimestamp(item.message.createdAt)}{item.message.author === "me" && <Icon name={isSaved || item.message.id <= peerLastReadMessageId ? "checkAll" : "check"} size={14} />}</span>
+            {!chat.group && item.message.id === seenMessageId && <span className="message-seen" title={`Seen by ${chat.name}`} aria-label={chat.peerLastReadAt ? `Seen by ${chat.name} at ${new Date(chat.peerLastReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Seen by ${chat.name}`}>Seen{chat.peerLastReadAt ? ` · ${new Date(chat.peerLastReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span>}
           </div>
-          {item.message.author === "me" && <button className="message-delete-button" type="button" aria-label="Delete message" title="Delete message" disabled={deletingMessageIds.has(item.message.id)} onClick={() => void deleteMessage(item.message.id)}><Icon name="delete" size={14} /></button>}
+          <div className="message-actions" style={{ order: item.message.author === "me" ? -1 : 1 }}>
+            <button className="message-more" type="button" aria-label="Message options" aria-haspopup="menu" aria-expanded={menuMessageId === item.message.id} onClick={(event) => menuMessageId === item.message.id ? setMenuMessageId(null) : openMenu(item.message.id, event.currentTarget)}><Icon name="moreVertical" size={15} /></button>
+            {menuMessageId === item.message.id && <div className={`message-menu${menuOpensDown ? " opens-down" : ""}`} role="menu">
+              {!isSupabaseChatMode && <div className="reaction-picker" role="group" aria-label="React">{reactionEmojis.map((emoji) => <button type="button" key={emoji} aria-label={`React ${emoji}`} onClick={() => { setMenuMessageId(null); react(item.message, emoji); }}>{emoji}</button>)}</div>}
+              {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); if (editing) setDraft(""); setEditing(null); setReplyingTo(item.message); composerInputRef.current?.focus(); }}><Icon name="reply" size={14} />Reply</button>}
+              {item.message.text && <button type="button" role="menuitem" onClick={() => {
+                setMenuMessageId(null);
+                void navigator.clipboard?.writeText(item.message.text);
+              }}><Icon name="copy" size={14} />Copy</button>}
+              {!isSupabaseChatMode && item.message.author === "me" && item.message.kind === "text" && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setReplyingTo(null); setEditing(item.message); setDraft(item.message.text); composerInputRef.current?.focus(); }}><Icon name="edit" size={14} />Edit</button>}
+              {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); void runAction(() => api.pinMessage(user.id, item.message.id, !item.message.pinned)); }}><Icon name="pin" size={14} />{item.message.pinned ? "Unpin" : "Pin"}</button>}
+              {!isSupabaseChatMode && canForward(item.message) && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setForwarding([item.message]); }}><Icon name="forward" size={14} />Forward</button>}
+              <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setSelected([item.message.id]); }}><Icon name="check" size={14} />Select</button>
+              {(!isSupabaseChatMode || item.message.author === "me") && <button className="is-danger" type="button" role="menuitem" disabled={deletingMessageIds.has(item.message.id)} onClick={() => {
+                setMenuMessageId(null);
+                setDeleteTargets([item.message]);
+              }}><Icon name="delete" size={14} />Delete</button>}
+            </div>}
+          </div>
         </div>
         : <button
-          key={item.key}
           type="button"
           className={`call-history-event call-history-${item.call.status}`}
           onClick={() => onCall(chat.id, item.call.kind)}
@@ -409,7 +633,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
             <strong>{item.call.kind === "video" ? "Video" : "Audio"} call {item.phase === "started" ? "started" : callOutcome(item.call)}</strong>
             <small>{item.phase === "ended" && item.call.status === "completed" ? `Duration ${durationLabel(item.call.durationSeconds)} · ` : ""}{item.phase === "ended" ? endedTime(item.timestamp) : item.call.time}</small>
           </span>
-        </button>)}
+        </button>}
+      </Fragment>)}
       {isTyping && <div className="message-row theirs typing-row">
         <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />
         <div className="typing-bubble" role="status" aria-label={`${chat.name} is typing`}>
@@ -421,30 +646,89 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
       const nextTarget = event.relatedTarget;
       if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) setEmojiOpen(false);
     }}>
-      {emojiOpen && <div className="emoji-picker" role="group" aria-label="Choose an emoji" onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          setEmojiOpen(false);
-          emojiButtonRef.current?.focus();
-        }
-      }}>
-        {chatEmojis.map((emoji) => <button type="button" key={emoji} aria-label={`Insert ${emoji}`} onClick={() => {
-          updateDraft(`${draft}${draft ? " " : ""}${emoji}`);
-          emojiButtonRef.current?.focus();
-        }}>{emoji}</button>)}
+      {notice && <div className="voice-message-status" role="status">{notice}</div>}
+      {(isSendingVoice || voiceError || actionError) && <div className={`voice-message-status${voiceError || actionError ? " is-error" : ""}`} role={voiceError || actionError ? "alert" : "status"} aria-live="polite">
+        {voiceError || actionError || "Sending voice message…"}
       </div>}
-      {(isRecordingVoice || isSendingVoice || voiceError) && <div className={`voice-message-status${voiceError ? " is-error" : ""}`} role={voiceError ? "alert" : "status"} aria-live="polite">
-        {voiceError || (isRecordingVoice ? "Recording voice message · select the microphone again to send" : "Sending voice message…")}
+      {(editing || replyingTo) && <div className="compose-context">
+        <Icon name={editing ? "edit" : "reply"} size={18} />
+        <span><strong>{editing ? "Edit message" : `Reply to ${replyingTo!.author === "me" ? "yourself" : chat.name}`}</strong><small>{snippet(editing ?? replyingTo!)}</small></span>
+        <button type="button" className="icon-button" aria-label="Cancel" onClick={cancelCompose}><Icon name="close" size={18} /></button>
       </div>}
-      <form className="composer" onSubmit={submitMessage}>
-        <button type="button" className="composer-tool" aria-label="Open message tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(true)}><Icon name="attach" /></button>
-        <button type="button" className={`composer-tool voice-message-button${isRecordingVoice ? " is-recording" : ""}`} aria-label={isRecordingVoice ? "Stop and send voice message" : "Record voice message"} title={isRecordingVoice ? "Stop and send voice message" : "Record voice message"} aria-pressed={isRecordingVoice} disabled={isSendingVoice} onClick={() => isRecordingVoice ? stopVoiceRecording() : void startVoiceRecording()}><Icon name={isRecordingVoice ? "micOff" : "mic"} /></button>
-        <input value={draft} onChange={(event) => updateDraft(event.target.value)} placeholder={`Message ${chat.name.split(" ")[0]}...`} aria-label="Write a message" />
-        <button ref={emojiButtonRef} type="button" className="composer-tool emoji-tool" aria-label="Choose an emoji" aria-haspopup="true" aria-expanded={emojiOpen} onClick={() => setEmojiOpen((open) => !open)}><Icon name="smile" /></button>
-        <button type="submit" className="send-button" aria-label="Send message" disabled={!draft.trim()}><Icon name="send" size={19} /></button>
-      </form>
+      {selectedMessages.length > 0
+        ? <div className="composer selection-actions">
+          {!isSupabaseChatMode && selectedMessages.length === 1 && <button type="button" onClick={() => { setReplyingTo(selectedMessages[0]); setEditing(null); setSelected([]); }}><Icon name="reply" size={18} />Reply</button>}
+          {!isSupabaseChatMode && selectedMessages.every(canForward) && <button type="button" onClick={() => setForwarding(selectedMessages)}><Icon name="forward" size={18} />Forward</button>}
+        </div>
+        : chat.blocked || chat.unavailable
+        ? <div className="composer composer-blocked">{chat.blocked
+          ? <button type="button" onClick={() => void runAction(() => api.setBlocked(user.id, chat.id, false))}>Unblock {chat.name}</button>
+          : <span>You can’t send messages to this person.</span>}</div>
+        : isRecordingVoice
+        ? <div className="composer"><VoiceRecorder key={chat.id} onSend={sendVoice} onClose={() => setIsRecordingVoice(false)} onError={setVoiceError} /></div>
+        : <form className="composer" onSubmit={submitMessage}>
+          <button ref={emojiButtonRef} type="button" className="composer-tool emoji-tool" aria-label="Choose an emoji" aria-haspopup="true" aria-expanded={emojiOpen} onClick={() => setEmojiOpen((open) => !open)}><Icon name={emojiOpen ? "keyboard" : "smile"} /></button>
+          {/* Hosted (Supabase) chat sends text only, so attachments and voice notes are not offered there. */}
+          {!isSupabaseChatMode && <button type="button" className="composer-tool" aria-label="Open message tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(true)}><Icon name="attach" /></button>}
+          <textarea ref={composerInputRef} rows={1} value={draft} onFocus={() => setEmojiOpen(false)} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => {
+            if (event.key === "Escape" && (editing || replyingTo)) cancelCompose();
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !(sendWithEnter || event.ctrlKey || event.metaKey)) return;
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }} placeholder={isSaved ? "Note to self…" : `Message ${chat.name.split(" ")[0]}...`} aria-label="Write a message" />
+          {draft.trim() || editing || isSupabaseChatMode
+            ? <button key="send" type="submit" className="send-button composer-swap" aria-label={editing ? "Save edit" : "Send message"} disabled={!draft.trim()}><Icon name={editing ? "check" : "send"} size={19} /></button>
+            : <button key="mic" type="button" className="send-button composer-swap voice-message-button" aria-label="Record voice message" title="Record voice message" disabled={isSendingVoice} onClick={(event) => { event.preventDefault(); setVoiceError(""); setEmojiOpen(false); setIsRecordingVoice(true); }}><Icon name="mic" size={19} /></button>}
+        </form>}
+      {emojiOpen && !selectedMessages.length && !chat.blocked && !chat.unavailable && !isRecordingVoice && <EmojiPanel
+        onPick={(emoji) => updateDraft(`${draft}${emoji}`)}
+        onBackspace={() => updateDraft(draft.replace(lastGrapheme, ""))}
+        onSticker={isSupabaseChatMode ? undefined : (file) => { setEmojiOpen(false); void runAction(() => onShareFiles([file])); }}
+      />}
     </div>
+    {forwarding && <div className="forward-backdrop" onClick={() => setForwarding(null)}>
+      <div className="forward-sheet" role="dialog" aria-modal="true" aria-label="Forward message" onClick={(event) => event.stopPropagation()}>
+        <div className="forward-head"><strong>{forwarding.length > 1 ? `Forward ${forwarding.length} messages to…` : "Forward to…"}</strong><button type="button" className="icon-button" aria-label="Close" onClick={() => setForwarding(null)}><Icon name="close" size={18} /></button></div>
+        {chats.filter((target) => !target.blocked && !target.unavailable).map((target) => <button type="button" className="forward-target" key={target.id} onClick={() => {
+          const messages = forwarding;
+          setForwarding(null);
+          setSelected([]);
+          void runAction(async () => {
+            for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
+          });
+        }}><span style={{ background: target.bg, color: target.fg }}>{target.initials}</span>{target.name}</button>)}
+      </div>
+    </div>}
+    {deleteTargets && <ConfirmSheet
+      title={deleteTargets.length > 1 ? `Delete ${deleteTargets.length} messages` : "Delete message"}
+      message={deleteTargets.length > 1 ? "Delete the selected messages?" : "Delete this message?"}
+      action="Delete"
+      option={!isSaved && !isSupabaseChatMode && deleteTargets.some((message) => message.author === "me") ? `Also delete for ${isGroup ? "everyone" : chat.name}` : undefined}
+      optionDefault
+      onClose={() => setDeleteTargets(null)}
+      onConfirm={(forEveryone) => void deleteMessages(deleteTargets, forEveryone)}
+    />}
+    {confirming === "clear" && <ConfirmSheet title="Clear history" message={`Remove all messages in “${chat.name}” from your side? Others keep their copy.`} action="Clear history" onClose={() => setConfirming("")} onConfirm={() => {
+      void dissolve(".message-area .message-row[data-message-id]").then((restore) => runAction(() => api.clearChatHistory(user.id, chat.id)).then((cleared) => { if (!cleared) restore(); }));
+    }} />}
+    {confirming === "block" && <ConfirmSheet title="Delete and block" message={`Block ${chat.name} and delete this chat, including calls, for both of you? This cannot be undone.`} action="Delete and block" onClose={() => setConfirming("")} onConfirm={() => {
+      void runAction(async () => {
+        await api.setBlocked(user.id, chat.id, true);
+        await api.deleteChat(user.id, chat.id);
+        onBack();
+      });
+    }} />}
+    {confirming === "leave" && <ConfirmSheet title="Leave group" message={`Leave “${chat.name}”? It disappears from your chats.`} action="Leave group" onClose={() => setConfirming("")} onConfirm={() => {
+      void runAction(async () => {
+        await api.deleteChat(user.id, chat.id);
+        onBack();
+      });
+    }} />}
+    {reporting && <ReportSheet name={chat.name} onClose={() => setReporting(false)} onReport={(reason, details) => {
+      void runAction(() => api.report(user.id, chat.id, reason, details)).then((sent) => { if (sent) setNotice("Report sent. Thank you."); });
+    }} />}
     {toolsOpen && <ChatToolsSheet
-      contacts={chats}
+      contacts={chats.filter((contact) => !contact.group)}
       onClose={() => setToolsOpen(false)}
       onFile={onShareFiles}
       onLocation={onShareLocation}

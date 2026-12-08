@@ -16,6 +16,8 @@ type CallOverlayProps = {
   muted: boolean;
   cameraEnabled: boolean;
   cameraSwitchSupported: boolean;
+  cameraFacing: "user" | "environment";
+  presenceHidden?: boolean;
   noiseSuppression: boolean;
   audioTouchUp: boolean;
   audioSettingsSupport: { noiseSuppression: boolean; audioTouchUp: boolean };
@@ -76,6 +78,8 @@ export function CallOverlay({
   muted,
   cameraEnabled,
   cameraSwitchSupported,
+  cameraFacing,
+  presenceHidden = false,
   noiseSuppression,
   audioTouchUp,
   audioSettingsSupport,
@@ -130,7 +134,7 @@ export function CallOverlay({
   const status = call.status === "incoming"
     ? `Incoming ${call.kind} call`
     : call.status === "outgoing"
-      ? peerOnline ? "Ringing…" : "Waiting for them to come online…"
+      ? peerOnline || presenceHidden ? "Ringing…" : "Waiting for them to come online…"
       : call.status === "connected"
         ? formatDuration(call.elapsedSeconds)
         : "Contacting…";
@@ -156,10 +160,10 @@ export function CallOverlay({
         <span className="call-kind-label">{call.kind === "video" ? "Video call" : "Audio call"}</span>
         <button className="call-top-icon" type="button" aria-label="Call settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)}><Icon name="moreVertical" size={23} /></button>
       </header>
-      <div className={`call-presence${peerOnline ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
+      {!presenceHidden && <div className={`call-presence${peerOnline ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
         <span className="presence-indicator" aria-hidden="true" />
         <span>This person is {peerOnline ? "online" : "offline"}</span>
-      </div>
+      </div>}
 
       <div className={`call-stage${call.kind === "video" ? " video-stage" : " audio-stage"}${remoteStream ? " has-remote-media" : ""}`}>
         {call.kind === "video" && remoteStream
@@ -170,7 +174,7 @@ export function CallOverlay({
           <strong>{call.peerName}</strong>
           <small>{status}</small>
         </div>}
-        {call.kind === "video" && localStream && <video ref={localVideo} className="local-video" autoPlay muted playsInline aria-label="Your camera preview" />}
+        {call.kind === "video" && localStream && <video ref={localVideo} className={`local-video${cameraFacing === "user" ? " is-mirrored" : ""}`} autoPlay muted playsInline aria-label="Your camera preview" />}
         {call.status === "connected" && <div className="call-duration-pill">{formatDuration(call.elapsedSeconds)}</div>}
       </div>
       <audio ref={remoteAudio} className="call-audio-sink" autoPlay />

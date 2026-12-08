@@ -1,5 +1,5 @@
-const CACHE_NAME = "inchat-shell-v1";
-const APP_SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest"];
+const CACHE_NAME = "inchat-shell-v2";
+const APP_SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -40,7 +40,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (!url.pathname.startsWith("/assets/") && url.pathname !== "/favicon.svg"
+  if (!url.pathname.startsWith("/assets/") && !url.pathname.startsWith("/fonts/") && url.pathname !== "/favicon.svg"
     && url.pathname !== "/manifest.webmanifest") return;
 
   event.respondWith(caches.match(request).then((cached) => {

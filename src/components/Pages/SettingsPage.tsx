@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
-import type { StorageInfo, User } from "../../types";
+import type { Chat, PrivacySettings, StorageInfo, StorageUsage, User } from "../../types";
+import { BlockedUsers, ChatSettings, DeviceSettings, FolderSettings, MyQrCode, ToggleRow } from "./SettingsSections";
+import { api, isSupabaseChatMode } from "../../services/api";
+import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
+import { cleanUsername } from "../../utils/username";
 import type { IconName } from "../../types";
 
 type TotpSetup = { factorId: string; qrCode: string; secret: string };
@@ -157,10 +161,6 @@ function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function Toggle({ checked, onClick, label }: { checked: boolean; onClick: () => void; label: string }) {
-  return <button className={`toggle${checked ? " checked" : ""}`} type="button" role="switch" aria-checked={checked} aria-label={label} onClick={(event) => { event.stopPropagation(); onClick(); }}><span /></button>;
-}
-
 function SettingRow({ icon, title, description, trailing, onClick }: { icon: IconName; title: string; description: string; trailing?: ReactNode; onClick?: () => void }) {
   const contents = <>
     <span className="setting-icon"><Icon name={icon} size={19} /></span>
@@ -172,7 +172,96 @@ function SettingRow({ icon, title, description, trailing, onClick }: { icon: Ico
     : <div className="setting-row">{contents}</div>;
 }
 
-export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onToggleDarkMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount }: {
+type Section = "account" | "appearance" | "privacy" | "notifications" | "data" | "folders" | "devices" | "power";
+const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean }[] = [
+  { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
+  { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
+  { id: "privacy", icon: "lock", title: "Privacy and security", description: "Last seen, blocked users, two-step verification", color: "#8e8e93", words: "read receipts typing presence block" },
+  { id: "notifications", icon: "bell", title: "Notifications", description: "Sounds, calls, badges", color: "#e5484d", words: "preview alerts ringtone" },
+  { id: "data", icon: "storage", title: "Data and storage", description: "Storage used, media loading, reels", color: "#17935f", words: "autoplay loop clear history" },
+  { id: "folders", icon: "folder", title: "Chat folders", description: "Group chats into tabs", color: "#3aa0d8", words: "tabs", local: true },
+  { id: "devices", icon: "devices", title: "Devices", description: "Signed-in browsers", color: "#7a5af8", words: "sessions", local: true },
+  { id: "power", icon: "power", title: "Power saving", description: "Reduce animation and autoplay", color: "#d9822b", words: "battery performance" },
+];
+
+const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
+
+function AccountSection({ user, onRenamed }: { user: User; onRenamed: (user: User) => void }) {
+  const [name, setName] = useState(user.name);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+
+  const run = async (action: () => Promise<string>) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      setStatus(await action());
+    } catch (cause) {
+      setStatus(errorText(cause, "That change could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveName = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      const { error } = await (await loadSupabase()).auth.updateUser({ data: { name: name.trim() } });
+      if (error) throw error;
+      const result = await api.login(name.trim(), user.email);
+      onRenamed(result.user);
+      return result.user.name === name.trim() ? "Name saved." : "This older local account keeps its original name.";
+    });
+  };
+  const [details, setDetails] = useState(() => {
+    try {
+      return { username: user.email.split("@")[0], bio: "", ...JSON.parse(localStorage.getItem(`inchat-profile-${user.id}`) ?? "{}") as { username?: string; bio?: string } };
+    } catch {
+      return { username: user.email.split("@")[0], bio: "" };
+    }
+  });
+  const saveDetails = (event: FormEvent) => {
+    event.preventDefault();
+    const username = cleanUsername(details.username) || user.email.split("@")[0];
+    setDetails({ ...details, username });
+    localStorage.setItem(`inchat-profile-${user.id}`, JSON.stringify({ name: user.name, pronouns: "", avatarUrl: "", ...details, username }));
+    setStatus("Username and bio saved on this device.");
+  };
+  const savePassword = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      const { error } = await (await loadSupabase()).auth.updateUser({ password });
+      if (error) throw error;
+      setPassword("");
+      return "Password changed.";
+    });
+  };
+  const endOtherSessions = () => void run(async () => {
+    const { error } = await (await loadSupabase()).auth.signOut({ scope: "others" });
+    if (error) throw error;
+    return "Other devices will be signed out.";
+  });
+
+  return <>
+    <form className="settings-form" onSubmit={saveName}>
+      <label>Display name<input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} /></label>
+      <button className="primary-button" type="submit" disabled={busy || !name.trim() || name.trim() === user.name}>Save name</button>
+    </form>
+    <form className="settings-form" onSubmit={saveDetails}>
+      <label>Username<input value={details.username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setDetails({ ...details, username: event.target.value.replace(/\s+/g, "").replace(/^@+/, "") })} /><small className="settings-field-hint">Letters, numbers, dots and underscores. No spaces.</small></label>
+      <label>Bio<textarea rows={2} value={details.bio} maxLength={150} onChange={(event) => setDetails({ ...details, bio: event.target.value })} /></label>
+      <button className="primary-button" type="submit">Save profile details</button>
+    </form>
+    <form className="settings-form" onSubmit={savePassword}>
+      <label>New password (at least 12 characters)<input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+      <button className="primary-button" type="submit" disabled={busy || password.length < 12}>Change password</button>
+    </form>
+    <SettingRow icon="lock" title="Sign out other devices" description="Keep only this session signed in" onClick={endOtherSessions} />
+    {status && <p className="settings-status" role="status">{status}</p>}
+  </>;
+}
+
+export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged }: {
   user: User;
   avatarUrl?: string;
   storage: StorageInfo;
@@ -182,7 +271,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   reelsAutoplay: boolean;
   loopReels: boolean;
   onToggleNotifications: () => void;
-  onToggleDarkMode: () => void;
+  onThemeMode: (mode: Exclude<Prefs["themeMode"], "">) => void;
   onTogglePresenceStatus: () => void;
   onToggleReelsAutoplay: () => void;
   onToggleLoopReels: () => void;
@@ -190,12 +279,44 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   onSignOut: () => void;
   onOpenProfile: () => void;
   onDeleteAccount: (confirmationEmail: string) => Promise<void>;
+  onRenamed: (user: User) => void;
+  chats: Chat[];
+  onToggleTheme: (x: number, y: number) => void;
+  onChanged: () => void;
 }) {
+  const prefs = usePrefs();
+  const [section, setSection] = useState<Section | null>(null);
+  const [query, setQuery] = useState("");
+  const [showQr, setShowQr] = useState(false);
+  const [privacy, setPrivacy] = useState<PrivacySettings | null>(null);
+  const [usage, setUsage] = useState<StorageUsage | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [confirmationEmail, setConfirmationEmail] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const emailMatches = confirmationEmail.trim().toLowerCase() === user.email.toLowerCase();
+  useEffect(() => {
+    if (isSupabaseChatMode || (section !== "privacy" && section !== "data")) return;
+    let active = true;
+    setLoadError("");
+    api.getSettings(user.id).then((settings) => {
+      if (!active) return;
+      setPrivacy(settings.privacy);
+      setUsage(settings.usage);
+    }).catch((cause: unknown) => { if (active) setLoadError(errorText(cause, "Could not load these settings.")); });
+    return () => { active = false; };
+  }, [section, user.id, storage.messages]);
+  const togglePrivacy = (key: keyof PrivacySettings) => {
+    if (!privacy) return;
+    const previous = privacy;
+    setPrivacy({ ...privacy, [key]: !privacy[key] });
+    setLoadError("");
+    api.savePrivacy(user.id, { [key]: !previous[key] }).catch((cause: unknown) => {
+      setPrivacy(previous);
+      setLoadError(errorText(cause, "Could not save this privacy setting."));
+    });
+  };
   const closeDeleteDialog = () => {
     if (deleting) return;
     setDeleteDialogOpen(false);
@@ -210,54 +331,106 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     try {
       await onDeleteAccount(confirmationEmail.trim());
     } catch (cause) {
-      setDeleteError(cause instanceof Error ? cause.message : "Could not delete this account. Try again.");
+      setDeleteError(errorText(cause, "Could not delete this account. Try again."));
       setDeleting(false);
     }
   };
-  return <section className="page-section settings-page">
-    <div className="page-intro"><div><h1>Settings</h1></div></div>
-    <div className="settings-profile surface-card">
-      <ProfileAvatarButton userId={user.id} name={user.name} initials={initials(user.name)} imageUrl={avatarUrl} bg="#e2f3e8" fg="#159b62" className="settings-profile-avatar-link" avatarClassName="profile-avatar" onOpenProfile={onOpenProfile} />
-      <span className="profile-details"><strong>{user.name}</strong><small>{user.email}</small></span>
-      <button className="profile-edit" type="button" onClick={onOpenProfile}><Icon name="user" size={14} />View profile</button>
-    </div>
-    <div className="settings-columns">
+  const toggleRow = (icon: IconName, title: string, description: string, checked: boolean, onClick: () => void) =>
+    <ToggleRow icon={icon} title={title} description={description} checked={checked} onClick={onClick} />;
+  const current = sections.find((item) => item.id === section);
+  const needle = query.trim().toLowerCase();
+  const listed = sections.filter((item) => !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${item.words}`.toLowerCase().includes(needle));
+  let handle = user.email.split("@")[0];
+  try {
+    handle = cleanUsername((JSON.parse(localStorage.getItem(`inchat-profile-${user.id}`) ?? "{}") as { username?: string }).username ?? "") || handle;
+  } catch {
+    // Fall back to the email name.
+  }
+  const usageRows = usage ? [["Photos", usage.photos], ["Videos", usage.videos], ["Voice messages", usage.voice], ["Files", usage.files]] as const : [];
+  const usageTotal = usageRows.reduce((total, [, bytes]) => total + bytes, 0);
+
+  return <section className="page-section settings-page tg-settings">
+    {!current && <div className="settings-screen is-root">
+      <div className="tg-head">
+        <h1>Settings</h1>
+        <button type="button" className="icon-button" aria-label="My QR code" onClick={() => setShowQr(true)}><Icon name="qr" /></button>
+      </div>
+      <label className="search-box"><Icon name="search" size={19} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search settings" aria-label="Search settings" /></label>
+      {!needle && <div className="settings-hero">
+        <span className="settings-hero-avatar">
+          <ProfileAvatarButton userId={user.id} name={user.name} initials={initials(user.name)} imageUrl={avatarUrl} bg="#e2f3e8" fg="#159b62" className="settings-hero-avatar-link" avatarClassName="profile-avatar" onOpenProfile={onOpenProfile} />
+          <button type="button" className="settings-hero-camera" aria-label="Change profile photo" onClick={onOpenProfile}><Icon name="camera" size={16} /></button>
+        </span>
+        <strong className="settings-hero-name" title={user.name}>{user.name}</strong>
+        <span className="settings-hero-meta"><small title={user.email}>{user.email}</small><small>@{handle}</small></span>
+      </div>}
       <div className="settings-group surface-card">
-        <div className="settings-group-title">PREFERENCES</div>
-        <SettingRow icon="bell" title="Notifications" description="Browser alerts for incoming messages" trailing={<Toggle checked={notificationsOn} onClick={onToggleNotifications} label="Toggle notifications" />} />
-        <SettingRow icon="palette" title="Appearance" description="Switch between dark and light mode" trailing={<Toggle checked={darkMode} onClick={onToggleDarkMode} label="Toggle dark mode" />} />
-        <SettingRow icon="eye" title="Chat presence" description="Show online/offline status in chats on this device" trailing={<Toggle checked={showPresenceStatus} onClick={onTogglePresenceStatus} label="Toggle chat presence status" />} />
-        <SettingRow icon="movie" title="Reels autoplay" description="Automatically play the active reel" trailing={<Toggle checked={reelsAutoplay} onClick={onToggleReelsAutoplay} label="Toggle Reels autoplay" />} />
-        <SettingRow icon="movie" title="Loop Reels" description="Repeat each video when it reaches the end" trailing={<Toggle checked={loopReels} onClick={onToggleLoopReels} label="Toggle Reels loop" />} />
+        {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} onClick={() => setSection(item.id)}>
+          <span className="setting-icon is-tinted" style={{ background: item.color }}><Icon name={item.icon} size={18} /></span>
+          <span className="setting-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
+          <Icon name="chevron" size={18} className="setting-chevron" />
+        </button>)}
+        {!listed.length && <p className="tg-empty">No setting matches that.</p>}
       </div>
       <div className="settings-group surface-card">
-        <div className="settings-group-title">SECURITY</div>
-        <TwoFactorSettings />
-      </div>
-      <div className="settings-group surface-card">
-        <div className="settings-group-title">ACCOUNT & STORAGE</div>
-        <div className="storage-summary">
-          <div className="storage-summary-heading"><span className="setting-icon"><Icon name="storage" size={19} /></span><span className="setting-copy"><strong>Shared local storage</strong><small>SQLite database and uploaded files · saved on this computer</small></span><strong className="storage-size">{formatBytes(storage.databaseBytes + (storage.mediaBytes ?? 0))}</strong></div>
-          <div className="storage-counts" aria-label="Shared local data metrics">
-            <span className="storage-metric"><strong>{storage.users}</strong><small>Accounts</small></span>
-            <span className="storage-metric"><strong>{storage.pendingRequests}</strong><small>Pending</small></span>
-            <span className="storage-metric"><strong>{storage.connections}</strong><small>Connections</small></span>
-            <span className="storage-metric"><strong>{storage.messages}</strong><small>Messages</small></span>
-            <span className="storage-metric"><strong>{storage.calls}</strong><small>Calls</small></span>
-            <span className="storage-metric"><strong>{storage.stories ?? 0}</strong><small>Updates</small></span>
-            <span className="storage-metric"><strong>{storage.mediaFiles ?? 0}</strong><small>Media files</small></span>
-            <span className="storage-metric"><strong>{storage.posts ?? 0}</strong><small>Posts</small></span>
-            <span className="storage-metric"><strong>{storage.reels ?? 0}</strong><small>Reels</small></span>
-            <span className="storage-metric"><strong>{storage.notes ?? 0}</strong><small>Notes</small></span>
-          </div>
-          <button className="danger-button" type="button" onClick={onClearStorage}>Clear my message and call history</button>
-          <small className="storage-preserve-note">Only your account view is cleared; other participants keep their messages.</small>
-        </div>
-        <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete local account data</button><small>This removes local app data and media; your Supabase sign-in identity remains.</small></div>
         <SettingRow icon="user" title="Sign out" description="Keep your account and history on this computer" onClick={onSignOut} />
-        <div className="settings-build"><span className="brand-mark small-mark">IN</span><span><strong>INChat</strong><small>Local two-app demo</small></span><small className="build-version">VERSION 1.0</small></div>
+        <div className="settings-build"><span className="brand-mark small-mark">IN</span><span><strong>INChat</strong><small>Local two-app demo</small></span><small className="build-version">VERSION 1.1</small></div>
       </div>
-    </div>
+    </div>}
+    {current && <div className="settings-screen" key={current.id}>
+      <div className="settings-screen-head">
+        <button type="button" className="icon-button" aria-label="Back to settings" onClick={() => setSection(null)}><Icon name="back" /></button>
+        <h1>{current.title}</h1>
+      </div>
+      <div className="settings-group surface-card">
+        {section === "account" && <>
+          <AccountSection user={user} onRenamed={onRenamed} />
+          <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete local account data</button><small>This removes local app data and media; your Supabase sign-in identity remains.</small></div>
+        </>}
+        {section === "notifications" && <>
+          {toggleRow("bell", "Desktop notifications", "Browser alerts while this tab is in the background", notificationsOn, onToggleNotifications)}
+          {toggleRow("eye", "Message preview", "Show the message text inside alerts", prefs.messagePreview, () => setPrefs({ messagePreview: !prefs.messagePreview }))}
+          {toggleRow("volumeUp", "Message sound", "Play a tone for new messages", prefs.messageSound, () => setPrefs({ messageSound: !prefs.messageSound }))}
+          {toggleRow("call", "Call sound", "Ring for incoming calls", prefs.callSound, () => setPrefs({ callSound: !prefs.callSound }))}
+          {toggleRow("chat", "Badge counter", "Unread count on the Chats tab and page title", prefs.badgeCount, () => setPrefs({ badgeCount: !prefs.badgeCount }))}
+          <p className="settings-hint">Mute a single chat from its ⋮ menu.</p>
+        </>}
+        {section === "privacy" && <>
+          {privacy && <>
+            {toggleRow("eye", "Last seen and online", "If off, you also cannot see other people's", privacy.lastSeen, () => togglePrivacy("lastSeen"))}
+            {toggleRow("check", "Read receipts", "If off, you also cannot see other people's", privacy.readReceipts, () => togglePrivacy("readReceipts"))}
+            {toggleRow("edit", "Typing indicator", "Let others see when you are typing", privacy.typing, () => togglePrivacy("typing"))}
+          </>}
+          {toggleRow("eye", "Show presence in my chats", "Show online status on this device", showPresenceStatus, onTogglePresenceStatus)}
+          {!isSupabaseChatMode && <BlockedUsers userId={user.id} onChanged={onChanged} />}
+          <TwoFactorSettings />
+        </>}
+        {section === "data" && <>
+          {usage && <div className="usage-block">
+            <strong className="usage-total">{formatBytes(usageTotal)}</strong><small>media in your chats and posts</small>
+            {usageRows.map(([label, bytes]) => <div className="usage-row" key={label}><span>{label}</span><i><b style={{ width: `${usageTotal ? Math.max(bytes ? 3 : 0, bytes / usageTotal * 100) : 0}%` }} /></i><em>{formatBytes(bytes)}</em></div>)}
+          </div>}
+          {toggleRow("image", "Load photos and videos automatically", "Turn off to save data", prefs.autoLoadMedia, () => setPrefs({ autoLoadMedia: !prefs.autoLoadMedia }))}
+          {toggleRow("movie", "Reels autoplay", "Automatically play the active reel", reelsAutoplay, onToggleReelsAutoplay)}
+          {toggleRow("movie", "Loop Reels", "Repeat each video when it ends", loopReels, onToggleLoopReels)}
+          <div className="storage-summary">
+            <button className="danger-button" type="button" onClick={onClearStorage}>Clear my message and call history</button>
+            <small className="storage-preserve-note">Only your account view is cleared; other participants keep their messages.</small>
+          </div>
+        </>}
+        {section === "appearance" && <ChatSettings darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
+        {section === "folders" && <FolderSettings chats={chats} />}
+        {section === "devices" && <DeviceSettings user={user} />}
+        {section === "power" && <>
+          <ToggleRow icon="power" title="Power saving mode" description="Turns off animations and effects on this device" checked={prefs.powerSaving} onClick={() => setPrefs({ powerSaving: !prefs.powerSaving })} />
+          <ToggleRow icon="movie" title="Reels autoplay" description="Off saves battery and data" checked={reelsAutoplay} onClick={onToggleReelsAutoplay} />
+          <ToggleRow icon="image" title="Auto-load media" description="Off waits for a tap" checked={prefs.autoLoadMedia} onClick={() => setPrefs({ autoLoadMedia: !prefs.autoLoadMedia })} />
+        </>}
+        {isSupabaseChatMode && (section === "privacy" || section === "data") && <p className="settings-hint">Server privacy and storage settings are not available in hosted chat mode.</p>}
+        {loadError && <p className="feed-error" role="alert">{loadError}</p>}
+      </div>
+    </div>}
+    {showQr && <MyQrCode user={user} onClose={() => setShowQr(false)} />}
     {deleteDialogOpen && <div className="profile-delete-backdrop" onClick={closeDeleteDialog}>
       <form className="profile-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-account-title" onSubmit={submitDelete} onClick={(event) => event.stopPropagation()}>
         <div className="profile-delete-icon"><Icon name="delete" size={22} /></div>

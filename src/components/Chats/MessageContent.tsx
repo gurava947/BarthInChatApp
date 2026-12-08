@@ -1,9 +1,44 @@
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { VoicePlayer } from "./Voice";
+import { usePrefs } from "../../utils/prefs";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import type { Message } from "../../types";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+}
+
+/** Full-screen photo viewer. With "tap to show next media", the side thirds move between the message's photos. */
+function PhotoViewer({ files, start, onClose }: { files: { url: string; name: string }[]; start: number; onClose: () => void }) {
+  const [index, setIndex] = useState(start);
+  const { tapNextMedia } = usePrefs();
+  const step = (by: number) => setIndex((current) => (current + by + files.length) % files.length);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+      if (event.key === "ArrowRight") step(1);
+      if (event.key === "ArrowLeft") step(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const file = files[index];
+  return createPortal(<div className="photo-viewer" role="dialog" aria-modal="true" aria-label={file.name} onClick={(event) => {
+    event.stopPropagation();
+    const side = event.clientX / window.innerWidth;
+    if (tapNextMedia && files.length > 1 && side > 0.67) step(1);
+    else if (tapNextMedia && files.length > 1 && side < 0.33) step(-1);
+    else onClose();
+  }}>
+    <img key={file.url} src={file.url} alt={file.name} />
+    <div className="photo-viewer-bar" onClick={(event) => event.stopPropagation()}>
+      <button type="button" aria-label="Close photo" onClick={onClose}><Icon name="close" /></button>
+      <span>{files.length > 1 ? `${index + 1} of ${files.length}` : file.name}</span>
+      <a href={file.url} download={file.name} aria-label="Download photo"><Icon name="down" /></a>
+    </div>
+  </div>, document.body);
 }
 
 function formattedDate(value: string) {
@@ -18,18 +53,24 @@ export function MessageContent({ message, onPollVote, onEventRsvp, onOpenProfile
   onOpenProfile: (userId: string) => void;
 }) {
   const payload = message.payload;
+  const { autoLoadMedia, distanceUnit } = usePrefs();
+  const [loadMedia, setLoadMedia] = useState(false);
+  const [viewing, setViewing] = useState<number | null>(null);
   if (!payload) return null;
 
   if (payload.kind === "media") return <div className="shared-media-list">
-    {payload.files.map((file) => file.mimeType.startsWith("image/")
-      ? <a href={file.url} target="_blank" rel="noreferrer" key={file.id} className="shared-media-image-link" aria-label={`Open ${file.name}`}>
+    {viewing !== null && <PhotoViewer files={payload.files.filter((file) => file.mimeType.startsWith("image/"))} start={viewing} onClose={() => setViewing(null)} />}
+    {payload.files.map((file) => !autoLoadMedia && !loadMedia && /^(image|video)\//.test(file.mimeType)
+      ? <button type="button" className="media-load-button" key={file.id} onClick={() => setLoadMedia(true)}><Icon name="image" size={18} />Load {file.mimeType.startsWith("image/") ? "photo" : "video"} · {Math.ceil(file.sizeBytes / 1024)} KB</button>
+      : file.mimeType.startsWith("image/")
+      ? <button type="button" key={file.id} className={`shared-media-image-link${file.name.startsWith("sticker-") ? " is-sticker" : ""}`} aria-label={`Open ${file.name}`} onClick={() => setViewing(payload.files.filter((item) => item.mimeType.startsWith("image/")).findIndex((item) => item.id === file.id))}>
         <img className="shared-media-image" src={file.url} alt={file.name} loading="lazy" />
         <span className="shared-media-name">{file.name}</span>
-      </a>
+      </button>
       : file.mimeType.startsWith("video/")
         ? <video key={file.id} className="shared-media-video" controls preload="metadata" src={file.url} aria-label={file.name} />
         : file.mimeType.startsWith("audio/")
-          ? <div className="shared-media-audio-card" key={file.id}><span><Icon name="mic" size={16} /><strong>{file.name}</strong></span><audio className="shared-media-audio" controls preload="metadata" src={file.url} aria-label={`Play ${file.name}`} /></div>
+          ? <VoicePlayer key={file.id} url={file.url} name={file.name} />
         : <a className="shared-media-document" href={file.url} download={file.name} key={file.id}>
           <Icon name="attach" size={18} /><span><strong>{file.name}</strong><small>{Math.ceil(file.sizeBytes / 1024)} KB</small></span><Icon name="chevron" size={18} />
         </a>)}
@@ -63,7 +104,9 @@ export function MessageContent({ message, onPollVote, onEventRsvp, onOpenProfile
       ? `${payload.latitude.toFixed(5)}, ${payload.longitude.toFixed(5)}`
       : null;
     const accuracy = typeof payload.accuracy === "number" && Number.isFinite(payload.accuracy)
-      ? ` · ±${Math.round(payload.accuracy)} m`
+      ? distanceUnit === "imperial" || (distanceUnit === "auto" && /^en-(US|LR|MM)/.test(navigator.language))
+        ? ` · ±${Math.round(payload.accuracy * 3.28084)} ft`
+        : ` · ±${Math.round(payload.accuracy)} m`
       : "";
     return <div className="shared-location-card">
       <span className="shared-location-icon"><Icon name="location" size={20} /></span>

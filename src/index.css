@@ -1,4 +1,12 @@
-@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..700,0..1,-50..200&display=swap');
+/* Icons: a 106 KB subset of Material Symbols Rounded served by the app itself (works offline, preloaded in
+   index.html). It holds only the icons in src/components/Icon/Icon.tsx; run `npm run icons:font` after adding one. */
+@font-face {
+  font-family: 'Material Symbols Rounded';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: block;
+  src: url('/fonts/material-symbols-rounded.woff2') format('woff2');
+}
 
 :root {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

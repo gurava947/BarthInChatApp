@@ -1,3 +1,4 @@
+export { ContactsPage } from "./ContactsPage";
 export { CallsPage } from "./CallsPage";
 export { ExplorePage } from "./ExplorePage";
 export { CallOverlay } from "./CallOverlay";

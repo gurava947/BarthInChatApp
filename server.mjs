@@ -6,11 +6,16 @@ import { DatabaseSync } from "node:sqlite";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import { Server } from "socket.io";
+import { createFeatures } from "./features.mjs";
+import { createGroups, groupEmailDomain } from "./groups.mjs";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
-const supabaseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+// Accept the same Supabase setting names as vite.config.ts (plain, VITE_ and NEXT_PUBLIC_; publishable or anon key).
+const firstEnv = (...names) => names.map((name) => process.env[name]?.trim()).find(Boolean);
+const supabaseUrl = firstEnv("SUPABASE_URL", "VITE_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
+const supabasePublishableKey = firstEnv("SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY", "VITE_SUPABASE_PUBLISHABLE_KEY",
+  "VITE_SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY");
 const supabaseAuth = supabaseUrl && supabasePublishableKey
   ? createClient(supabaseUrl, supabasePublishableKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
@@ -255,6 +260,8 @@ database.exec(`
   );
 `);
 
+const groups = createGroups({ database });
+const features = createFeatures({ database, uploadsDirectory });
 const app = express();
 const httpServer = createServer(app);
 const lanHost = process.env.INCHAT_LAN_HOST?.trim();
@@ -374,10 +381,16 @@ app.use("/api", async (request, response, next) => {
   }
   next();
 });
-const connectionExists = database.prepare("SELECT 1 FROM connections WHERE user_a_id = ? AND user_b_id = ?");
+features.register({ app, authEnabled: Boolean(supabaseAuth), isConnected: (a, b) => isConnected(a, b), emitUserChange: (...args) => emitUserChange(...args) });
+function hideConversation(userId, peerId, isGroup) {
+  const filter = isGroup ? "recipient_id = ?" : "(sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)";
+  const values = isGroup ? [peerId] : [userId, peerId, peerId, userId];
+  return Number(database.prepare(`INSERT OR IGNORE INTO hidden_messages (user_id, message_id, hidden_at) SELECT ?, id, ? FROM messages WHERE ${filter}`)
+    .run(userId, new Date().toISOString(), ...values).changes);
+}
+groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args), claims: (token) => tokenClaims(token), hideConversation });
 function isConnected(firstId, secondId) {
-  const [userAId, userBId] = [firstId, secondId].sort();
-  return Boolean(connectionExists.get(userAId, userBId));
+  return groups.canTalk(firstId, secondId);
 }
 function emitConnectionChanged(userIds) {
   for (const userId of userIds) io.to(`user:${userId}`).emit("data:changed", { type: "connection" });
@@ -439,7 +452,7 @@ function getStorageInfo() {
 }
 
 function emitUserChange(userIds, type, extra = {}) {
-  for (const userId of new Set(userIds.filter(Boolean))) {
+  for (const userId of new Set(userIds.filter(Boolean).flatMap(groups.audience))) {
     io.to(`user:${userId}`).emit("data:changed", { type, ...extra });
   }
 }
@@ -506,6 +519,7 @@ const allowedMediaTypes = new Map([
   ["audio/webm", ".webm"],
   ["audio/mpeg", ".mp3"],
   ["audio/ogg", ".ogg"],
+  ["audio/mp4", ".m4a"],
   ["audio/wav", ".wav"],
   ["application/pdf", ".pdf"],
 ]);
@@ -517,7 +531,7 @@ function mediaSignatureMatches(mimeType, bytes) {
   if (mimeType === "image/png") return startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
   if (mimeType === "image/webp") return bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
   if (mimeType === "image/gif") return ["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6));
-  if (mimeType === "video/mp4") return bytes.toString("ascii", 4, 8) === "ftyp";
+  if (mimeType === "video/mp4" || mimeType === "audio/mp4") return bytes.toString("ascii", 4, 8) === "ftyp";
   if (mimeType === "video/webm" || mimeType === "audio/webm") return startsWith(0x1a, 0x45, 0xdf, 0xa3);
   if (mimeType === "audio/mpeg") return bytes.toString("ascii", 0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
   if (mimeType === "audio/ogg") return bytes.toString("ascii", 0, 4) === "OggS";
@@ -732,6 +746,8 @@ app.delete("/api/account", (request, response) => {
     if (call.callerId === userId || call.recipientId === userId) finishCall(callId, "failed");
   }
 
+  for (const chat of groups.chatsOf(userId)) groups.leave(chat.id, userId);
+
   database.exec("BEGIN IMMEDIATE");
   try {
     database.prepare("UPDATE media_files SET recipient_id = NULL WHERE recipient_id = ? AND owner_id != ?").run(userId, userId);
@@ -768,6 +784,8 @@ app.post("/api/login", (request, response) => {
     return response.status(400).json({ error: "Enter a display name and valid email for this local demo account." });
   }
 
+  if (email.endsWith(groupEmailDomain)) return response.status(400).json({ error: "This email address is reserved." });
+
   const authUser = request.authenticatedSupabaseUser;
   if (supabaseAuth && (!authUser || authUser.email?.toLowerCase() !== email)) {
     return response.status(401).json({ error: "The signed-in Supabase account does not match this email." });
@@ -802,20 +820,21 @@ app.get("/api/bootstrap", (request, response) => {
     WHERE users.id != ?
     ORDER BY users.name COLLATE NOCASE
   `).all(userId, userId, userId);
+  contacts.push(...groups.chatsOf(userId));
   const allMessages = database.prepare(`
     WITH visible_messages AS (
       SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind,
         metadata_json AS payloadJson, created_at AS createdAt,
-        CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END AS peerId,
+        CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END AS peerId,
         ROW_NUMBER() OVER (
-          PARTITION BY CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END
+          PARTITION BY CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END
           ORDER BY id DESC
         ) AS conversationRank,
         COUNT(*) OVER (
-          PARTITION BY CASE WHEN sender_id = ? THEN recipient_id ELSE sender_id END
+          PARTITION BY CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END
         ) AS conversationCount
       FROM messages
-      WHERE (sender_id = ? OR recipient_id = ?)
+      WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
         AND NOT EXISTS (
           SELECT 1 FROM hidden_messages
           WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id
@@ -824,7 +843,7 @@ app.get("/api/bootstrap", (request, response) => {
     SELECT * FROM visible_messages
     WHERE conversationRank <= 100
     ORDER BY createdAt, id
-  `).all(userId, userId, userId, userId, userId, userId);
+  `).all(userId, userId, userId, userId, userId, userId, userId);
   const chats = contacts.map((contact) => {
     const [bg, fg] = avatarColors(contact.name);
     const contactMessages = allMessages.filter((message) => message.peerId === contact.id);
@@ -848,7 +867,12 @@ app.get("/api/bootstrap", (request, response) => {
       SELECT last_read_message_id AS lastReadMessageId, updated_at AS updatedAt
       FROM chat_reads WHERE user_id = ? AND peer_id = ?
     `).get(contact.id, userId);
-    const unread = readMarker
+    const unread = groups.groupOf(contact.id)
+      ? database.prepare(`SELECT COUNT(*) AS count FROM messages
+          WHERE recipient_id = ? AND sender_id != ? AND id > ?
+            AND NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)`)
+        .get(contact.id, userId, readMarker?.lastReadMessageId ?? 0, userId).count
+      : readMarker
       ? database.prepare(`SELECT COUNT(*) AS count FROM messages
           WHERE sender_id = ? AND recipient_id = ? AND id > ?
             AND NOT EXISTS (
@@ -862,7 +886,7 @@ app.get("/api/bootstrap", (request, response) => {
       name: contact.name,
       email: contact.email,
       initials: initials(contact.name),
-      preview: lastMessage?.text || (lastMessage?.kind === "feed" ? "Shared a post or reel" : lastMessage ? "Shared media" : "Start a conversation"),
+      preview: lastMessage?.text || (lastMessage?.kind === "feed" ? "Shared a post or reel" : lastMessage?.payload?.files?.[0]?.mimeType.startsWith("audio/") ? "🎤 Voice message" : lastMessage ? "Shared media" : "Start a conversation"),
       time: lastMessage ? lastMessage.time : "",
       unread,
       lastReadMessageId: readMarker?.lastReadMessageId ?? 0,
@@ -933,7 +957,7 @@ app.get("/api/bootstrap", (request, response) => {
     SELECT recipient_id AS contactId FROM connection_requests WHERE sender_id = ? AND status = 'pending'
   `).all(userId).map((request) => request.contactId));
   const directory = database.prepare(`
-    SELECT id, email, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? ORDER BY name COLLATE NOCASE
+    SELECT id, email, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid' ORDER BY name COLLATE NOCASE
   `).all(userId).map((contact) => {
     const [bg, fg] = avatarColors(contact.name);
     const status = connectedIds.has(contact.id)
@@ -1040,7 +1064,7 @@ app.get("/api/bootstrap", (request, response) => {
     updatedAt: preference.updatedAt,
   }));
   response.json({
-    user, chats, calls, directory, incomingRequests, storage: getStorageInfo(),
+    user, chats: chats.map((chat) => groups.decorateChat(features.decorateChat(chat, userId), userId)), calls, directory: directory.map((person) => features.decoratePerson(person, userId)), incomingRequests, storage: getStorageInfo(),
     feed, updates, notes, followRequests, following, locationShares, chatPreferences,
   });
 });
@@ -1056,11 +1080,12 @@ app.get("/api/chats/:contactId/messages", (request, response) => {
   if (!isValidUser(userId) || !isConnected(userId, contactId)) {
     return response.status(404).json({ error: "This conversation is not available." });
   }
+  const isGroupChat = Boolean(groups.groupOf(contactId));
   const rows = database.prepare(`
     SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind,
       metadata_json AS payloadJson, created_at AS createdAt
     FROM messages
-    WHERE ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
+    WHERE ${isGroupChat ? "recipient_id = ?" : "((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))"}
       AND id < ?
       AND NOT EXISTS (
         SELECT 1 FROM hidden_messages
@@ -1068,7 +1093,7 @@ app.get("/api/chats/:contactId/messages", (request, response) => {
       )
     ORDER BY id DESC
     LIMIT ?
-  `).all(userId, contactId, contactId, userId, beforeId, userId, requestedLimit + 1);
+  `).all(...(isGroupChat ? [contactId] : [userId, contactId, contactId, userId]), beforeId, userId, requestedLimit + 1);
   const hasMore = rows.length > requestedLimit;
   const messages = rows.slice(0, requestedLimit).reverse().map((message) => ({
     id: message.id,
@@ -1079,7 +1104,7 @@ app.get("/api/chats/:contactId/messages", (request, response) => {
     time: displayTime(message.createdAt),
     createdAt: message.createdAt,
   }));
-  response.json({ messages, hasMore });
+  response.json({ messages: messages.map((message) => features.decorate(message, userId)), hasMore });
 });
 
 app.post("/api/connection-requests", (request, response) => {
@@ -1090,7 +1115,10 @@ app.post("/api/connection-requests", (request, response) => {
   if (!userById.get(senderId) || !userById.get(recipientId)) {
     return response.status(404).json({ error: "One of these local accounts no longer exists." });
   }
-  if (isConnected(senderId, recipientId)) {
+  if (groups.groupOf(recipientId) || groups.hasBlocked(senderId, recipientId) || groups.hasBlocked(recipientId, senderId)) {
+    return response.status(403).json({ error: "This account is not available for connection." });
+  }
+  if (groups.isLinked(senderId, recipientId)) {
     return response.status(409).json({ error: "You are already connected to this account." });
   }
   const existing = database.prepare(`
@@ -1263,6 +1291,7 @@ app.get("/api/media/:mediaId", (request, response) => {
     Boolean(database.prepare("SELECT 1 FROM stories WHERE media_id = ? AND expires_at > ?").get(media.id, new Date().toISOString()));
   const mayRead = media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
+    (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
     isPublicPostMedia || isConnectedStoryMedia;
   if (!mayRead) return response.status(403).json({ error: "This media file is not shared with this account." });
   try {
@@ -1599,7 +1628,7 @@ app.post("/api/messages", (request, response) => {
     ? { ...request.body.payload }
     : {};
   if (Array.isArray(request.body.mediaIds)) payload.mediaIds = request.body.mediaIds;
-  if (!isValidUser(senderId) || !isValidUser(recipientId) || senderId === recipientId) {
+  if (!isValidUser(senderId) || !isValidUser(recipientId) || senderId === recipientId || groups.groupOf(senderId)) {
     return response.status(400).json({ error: "Valid, different senderId and recipientId accounts are required." });
   }
   if (!isConnected(senderId, recipientId)) {
@@ -1628,7 +1657,8 @@ app.post("/api/messages", (request, response) => {
     payload = { postId };
   } else if (kind === "contact") {
     const contactId = payload.contactId;
-    const contact = isValidUser(contactId) && isConnected(senderId, contactId) && isConnected(recipientId, contactId)
+    const contact = isValidUser(contactId) && !groups.groupOf(contactId) && (contactId === senderId
+      || (isConnected(senderId, contactId) && (Boolean(groups.groupOf(recipientId)) || isConnected(recipientId, contactId))))
       ? userById.get(contactId)
       : null;
     if (!contact) return response.status(403).json({ error: "Contact cards can only share a contact already connected to both chat participants." });
@@ -1680,6 +1710,7 @@ app.post("/api/messages", (request, response) => {
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(senderId, recipientId, body || "", createdAt, kind, Object.keys(payload).length ? JSON.stringify(payload) : null);
   const id = Number(result.lastInsertRowid);
+  features.setReply(id, request.body.replyToId, senderId, recipientId);
   database.prepare(`
     INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
@@ -1732,7 +1763,7 @@ app.post("/api/polls/:id/votes", (request, response) => {
     FROM messages WHERE id = ? AND content_type = 'poll'
   `).get(Number(request.params.id));
   if (!isValidUser(userId) || !Number.isSafeInteger(optionIndex)) return response.status(400).json({ error: "A valid userId and integer optionIndex are required." });
-  if (!message || ![message.senderId, message.recipientId].includes(userId)) return response.status(404).json({ error: "Poll not found in this account's chats." });
+  if (!message || !([message.senderId, message.recipientId].includes(userId) || groups.isMember(message.recipientId, userId))) return response.status(404).json({ error: "Poll not found in this account's chats." });
   const poll = parseJson(message.payloadJson, {});
   if (optionIndex < 0 || optionIndex >= poll.options.length) return response.status(400).json({ error: "optionIndex is outside the poll options." });
   database.prepare(`
@@ -1760,7 +1791,7 @@ app.post("/api/events/:id/rsvp", (request, response) => {
     FROM messages WHERE id = ? AND content_type = 'event'
   `).get(Number(request.params.id));
   if (!isValidUser(userId) || !["going", "maybe", "declined"].includes(status)) return response.status(400).json({ error: "A valid userId and status (going, maybe, declined) are required." });
-  if (!message || ![message.senderId, message.recipientId].includes(userId)) return response.status(404).json({ error: "Event not found in this account's chats." });
+  if (!message || !([message.senderId, message.recipientId].includes(userId) || groups.isMember(message.recipientId, userId))) return response.status(404).json({ error: "Event not found in this account's chats." });
   database.prepare(`
     INSERT INTO event_rsvps (message_id, user_id, status, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(message_id, user_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
@@ -1774,11 +1805,13 @@ app.post("/api/chats/:contactId/read", (request, response) => {
   const { userId } = request.body;
   const peerId = request.params.contactId;
   if (!isValidUser(userId) || !isValidUser(peerId) || userId === peerId) return response.status(400).json({ error: "A valid account and contactId are required." });
-  if (!isConnected(userId, peerId)) return response.status(403).json({ error: "Chat markers require an accepted connection." });
-  const lastMessageId = database.prepare(`
-    SELECT COALESCE(MAX(id), 0) AS id FROM messages
-    WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
-  `).get(userId, peerId, peerId, userId).id;
+  if (!groups.isLinked(userId, peerId)) return response.status(403).json({ error: "Chat markers require an accepted connection." });
+  const lastMessageId = groups.groupOf(peerId)
+    ? database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE recipient_id = ?").get(peerId).id
+    : database.prepare(`
+      SELECT COALESCE(MAX(id), 0) AS id FROM messages
+      WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+    `).get(userId, peerId, peerId, userId).id;
   const updatedAt = new Date().toISOString();
   database.prepare(`
     INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
@@ -1829,7 +1862,14 @@ app.delete("/api/chats/:contactId", (request, response) => {
   if (!isValidUser(userId) || !isValidUser(peerId) || userId === peerId) {
     return response.status(400).json({ error: "A valid userId and different contactId are required." });
   }
-  if (!isConnected(userId, peerId)) return response.status(403).json({ error: "Chat deletion requires an accepted connection." });
+  if (!groups.isLinked(userId, peerId)) return response.status(403).json({ error: "Chat deletion requires an accepted connection." });
+  if (groups.groupOf(peerId)) {
+    const members = groups.audience(peerId);
+    hideConversation(userId, peerId, true);
+    groups.leave(peerId, userId);
+    emitConnectionChanged(members);
+    return response.json({ deleted: true, deletedMessages: 0, deletedCalls: 0, contactId: peerId });
+  }
   const persistedActiveCall = database.prepare(`
     SELECT 1 FROM calls
     WHERE ((caller_id = ? AND recipient_id = ?) OR (caller_id = ? AND recipient_id = ?))
@@ -2008,7 +2048,7 @@ io.on("connection", (socket) => {
   socket.on("chat:typing", (payload) => {
     const recipientId = typeof payload?.recipientId === "string" ? payload.recipientId : "";
     if (typeof payload?.typing !== "boolean" || !recipientId || recipientId === userId
-      || !userById.get(recipientId) || !isConnected(userId, recipientId)) return;
+      || !userById.get(recipientId) || !isConnected(userId, recipientId) || !features.privacyOf(userId).typing) return;
     socket.to(`user:${recipientId}`).emit("chat:typing", {
       senderId: userId,
       recipientId,
@@ -2019,7 +2059,7 @@ io.on("connection", (socket) => {
   socket.on("call:start", (payload, acknowledge) => {
     const recipientId = typeof payload?.recipientId === "string" ? payload.recipientId : "";
     const kind = payload?.kind;
-    if (!["voice", "video"].includes(kind) || !recipientId || recipientId === userId || !userById.get(recipientId)) {
+    if (!["voice", "video"].includes(kind) || !recipientId || recipientId === userId || !userById.get(recipientId) || groups.groupOf(recipientId)) {
       acknowledge?.({ error: "Choose a valid connected account and call type." });
       return;
     }

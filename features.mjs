@@ -1,0 +1,257 @@
+// Messaging extras (replies, edits, reactions, pins, forwarding), per-chat flags and privacy settings.
+import { randomUUID } from "node:crypto";
+import { copyFileSync } from "node:fs";
+import { extname, resolve } from "node:path";
+
+export const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
+const defaultPrivacy = { lastSeen: true, readReceipts: true, typing: true };
+
+export function createFeatures({ database, uploadsDirectory }) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS user_settings (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      privacy_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS message_meta (
+      message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+      reply_to_id INTEGER,
+      forwarded_from TEXT,
+      edited_at TEXT,
+      pinned_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS message_reactions (
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      emoji TEXT NOT NULL,
+      PRIMARY KEY (message_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS chat_flags (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      peer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      muted INTEGER NOT NULL DEFAULT 0,
+      pinned INTEGER NOT NULL DEFAULT 0,
+      archived INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, peer_id)
+    );
+  `);
+
+  const privacyRow = database.prepare("SELECT privacy_json AS json FROM user_settings WHERE user_id = ?");
+  const groupSenderRow = database.prepare("SELECT messages.sender_id AS id, users.name FROM messages JOIN chat_groups ON chat_groups.id = messages.recipient_id JOIN users ON users.id = messages.sender_id WHERE messages.id = ?");
+  const metaRow = database.prepare("SELECT reply_to_id AS replyToId, forwarded_from AS forwardedFrom, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id = ?");
+  const replyRow = database.prepare(`
+    SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName
+    FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id = ?
+  `);
+  const reactionRows = database.prepare("SELECT user_id AS userId, emoji FROM message_reactions WHERE message_id = ?");
+  if (!database.prepare("PRAGMA table_info(chat_flags)").all().some((column) => column.name === "muted_until")) {
+    database.exec("ALTER TABLE chat_flags ADD COLUMN muted_until TEXT");
+  }
+  const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil FROM chat_flags WHERE user_id = ? AND peer_id = ?");
+
+  const privacyOf = (userId) => {
+    try {
+      return { ...defaultPrivacy, ...JSON.parse(privacyRow.get(userId)?.json ?? "{}") };
+    } catch {
+      return { ...defaultPrivacy };
+    }
+  };
+
+  // Like Telegram, hiding your own last seen or read receipts also hides other people's from you.
+  const bothAllow = (firstId, secondId, key) => privacyOf(firstId)[key] && privacyOf(secondId)[key];
+
+  const decorate = (message, viewerId) => {
+    const meta = metaRow.get(message.id);
+    const reactions = new Map();
+    for (const row of reactionRows.all(message.id)) {
+      const entry = reactions.get(row.emoji) ?? { emoji: row.emoji, count: 0, mine: false };
+      entry.count += 1;
+      entry.mine ||= row.userId === viewerId;
+      reactions.set(row.emoji, entry);
+    }
+    const reply = meta?.replyToId ? replyRow.get(meta.replyToId) : null;
+    return {
+      ...message,
+      senderName: groupSenderRow.get(message.id)?.name ?? null,
+      reactions: [...reactions.values()],
+      editedAt: meta?.editedAt ?? null,
+      pinned: Boolean(meta?.pinnedAt),
+      forwardedFrom: meta?.forwardedFrom ?? null,
+      replyTo: meta?.replyToId
+        ? { id: meta.replyToId, authorName: reply?.authorName ?? "", text: reply ? reply.body || (reply.kind === "media" ? "Attachment" : reply.kind) : "Deleted message" }
+        : null,
+    };
+  };
+
+  const decorateChat = (chat, viewerId) => {
+    const flags = flagsRow.get(viewerId, chat.id);
+    const showSeen = bothAllow(viewerId, chat.id, "lastSeen");
+    const showReads = bothAllow(viewerId, chat.id, "readReceipts");
+    return {
+      ...chat,
+      messages: chat.messages.map((message) => decorate(message, viewerId)),
+      muted: Boolean(flags?.muted) && (!flags.mutedUntil || flags.mutedUntil > new Date().toISOString()),
+      pinned: Boolean(flags?.pinned),
+      archived: Boolean(flags?.archived),
+      ...(showSeen ? {} : { online: false, lastSeenAt: null, presenceHidden: true }),
+      ...(showReads ? {} : { peerLastReadMessageId: 0, peerLastReadAt: null }),
+    };
+  };
+
+  const decoratePerson = (person, viewerId) => bothAllow(viewerId, person.id, "lastSeen")
+    ? person
+    : { ...person, online: false, lastSeenAt: null };
+
+  const setReply = (messageId, replyToId, senderId, recipientId) => {
+    if (!Number.isSafeInteger(replyToId)) return;
+    const target = database.prepare(`
+      SELECT 1 FROM messages WHERE id = ?
+        AND ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+          OR (recipient_id = ? AND recipient_id IN (SELECT id FROM chat_groups)))
+    `).get(replyToId, senderId, recipientId, recipientId, senderId, recipientId);
+    if (target) database.prepare("INSERT INTO message_meta (message_id, reply_to_id) VALUES (?, ?)").run(messageId, replyToId);
+  };
+
+  const register = ({ app, authEnabled, isConnected, emitUserChange }) => {
+    const actor = (request) => request.authenticatedLocalUserId
+      ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
+
+    // A message the actor takes part in, with a connection that still exists.
+    const findMessage = (request, response) => {
+      const userId = actor(request);
+      const id = Number(request.params.messageId);
+      const message = Number.isSafeInteger(id) && database.prepare(`
+        SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind, metadata_json AS payloadJson
+        FROM messages WHERE id = ? AND (sender_id = ? OR recipient_id = ?
+          OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
+      `).get(id, userId, userId, userId);
+      const inGroup = message && database.prepare("SELECT 1 FROM chat_groups WHERE id = ?").get(message.recipientId);
+      if (!message || !(inGroup ? isConnected(userId, message.recipientId) : isConnected(message.senderId, message.recipientId))) {
+        response.status(404).json({ error: "Message not found for this account." });
+        return null;
+      }
+      return { ...message, userId };
+    };
+    const changed = (message) => emitUserChange([message.senderId, message.recipientId], "message-updated", { messageId: message.id });
+    const setMeta = (messageId, column, value) => database.prepare(`
+      INSERT INTO message_meta (message_id, ${column}) VALUES (?, ?)
+      ON CONFLICT(message_id) DO UPDATE SET ${column} = excluded.${column}
+    `).run(messageId, value);
+
+    app.patch("/api/messages/:messageId", (request, response) => {
+      const message = findMessage(request, response);
+      if (!message) return;
+      const body = typeof request.body.body === "string" ? request.body.body.trim() : "";
+      if (message.senderId !== message.userId || message.kind !== "text") return response.status(403).json({ error: "Only your own text messages can be edited." });
+      if (!body || body.length > 2000) return response.status(400).json({ error: "Text messages must contain 1–2,000 characters." });
+      database.prepare("UPDATE messages SET body = ? WHERE id = ?").run(body, message.id);
+      setMeta(message.id, "edited_at", new Date().toISOString());
+      changed(message);
+      response.json({ edited: true });
+    });
+
+    app.put("/api/messages/:messageId/reaction", (request, response) => {
+      const message = findMessage(request, response);
+      if (!message) return;
+      const emoji = request.body.emoji;
+      if (emoji !== null && !reactionEmojis.includes(emoji)) return response.status(400).json({ error: "Unsupported reaction." });
+      if (emoji === null) database.prepare("DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?").run(message.id, message.userId);
+      else database.prepare(`
+        INSERT INTO message_reactions (message_id, user_id, emoji) VALUES (?, ?, ?)
+        ON CONFLICT(message_id, user_id) DO UPDATE SET emoji = excluded.emoji
+      `).run(message.id, message.userId, emoji);
+      changed(message);
+      response.json({ emoji });
+    });
+
+    app.put("/api/messages/:messageId/pin", (request, response) => {
+      const message = findMessage(request, response);
+      if (!message) return;
+      const pinned = request.body.pinned === true;
+      setMeta(message.id, "pinned_at", pinned ? new Date().toISOString() : null);
+      changed(message);
+      response.json({ pinned });
+    });
+
+    app.post("/api/messages/:messageId/forward", (request, response) => {
+      const message = findMessage(request, response);
+      if (!message) return;
+      const recipientId = typeof request.body.recipientId === "string" ? request.body.recipientId : "";
+      if (recipientId === message.userId || !isConnected(message.userId, recipientId)) {
+        return response.status(403).json({ error: "Forward to an accepted connection." });
+      }
+      let payload = {};
+      try { payload = JSON.parse(message.payloadJson ?? "{}") ?? {}; } catch { /* keep the empty payload */ }
+      const forwardable = ["text", "media", "feed"].includes(message.kind) || (message.kind === "location" && !payload.shareId);
+      if (!forwardable) return response.status(400).json({ error: "This kind of message cannot be forwarded." });
+      const createdAt = new Date().toISOString();
+      if (message.kind === "media") {
+        // Each upload is private to one conversation, so a forward gets its own copy of the file.
+        payload = { mediaIds: (payload.mediaIds ?? []).flatMap((mediaId) => {
+          const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(mediaId);
+          if (!media) return [];
+          const id = randomUUID();
+          const storageName = `${id}${extname(media.storage_name)}`;
+          copyFileSync(resolve(uploadsDirectory, media.storage_name), resolve(uploadsDirectory, storageName));
+          database.prepare("INSERT INTO media_files (id, owner_id, recipient_id, original_name, mime_type, byte_size, storage_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(id, message.userId, recipientId, media.original_name, media.mime_type, media.byte_size, storageName, createdAt);
+          return [id];
+        }) };
+      }
+      const id = Number(database.prepare("INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(message.userId, recipientId, message.body, createdAt, message.kind, Object.keys(payload).length ? JSON.stringify(payload) : null).lastInsertRowid);
+      const author = database.prepare("SELECT name FROM users WHERE id = ?").get(message.senderId)?.name ?? "";
+      setMeta(id, "forwarded_from", metaRow.get(message.id)?.forwardedFrom ?? author);
+      emitUserChange([message.userId, recipientId], "message", { messageId: id, senderId: message.userId, recipientId, body: message.body, kind: message.kind });
+      response.status(201).json({ id });
+    });
+
+    app.put("/api/chats/:contactId/flags", (request, response) => {
+      const userId = actor(request);
+      const peerId = request.params.contactId;
+      if (!userId || !isConnected(userId, peerId)) return response.status(403).json({ error: "Chat settings require an accepted connection." });
+      const current = flagsRow.get(userId, peerId) ?? { muted: 0, pinned: 0, archived: 0 };
+      const next = Object.fromEntries(["muted", "pinned", "archived"].map((key) => [
+        key, typeof request.body[key] === "boolean" ? Number(request.body[key]) : current[key],
+      ]));
+      const seconds = Number(request.body.muteSeconds);
+      const mutedUntil = typeof request.body.muted !== "boolean" ? current.mutedUntil ?? null
+        : request.body.muted && seconds > 0 ? new Date(Date.now() + seconds * 1000).toISOString() : null;
+      database.prepare(`
+        INSERT INTO chat_flags (user_id, peer_id, muted, pinned, archived, muted_until) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id, peer_id) DO UPDATE SET muted = excluded.muted, pinned = excluded.pinned, archived = excluded.archived, muted_until = excluded.muted_until
+      `).run(userId, peerId, next.muted, next.pinned, next.archived, mutedUntil);
+      emitUserChange([userId], "chat-flags");
+      response.json({ muted: Boolean(next.muted), pinned: Boolean(next.pinned), archived: Boolean(next.archived) });
+    });
+
+    app.get("/api/settings", (request, response) => {
+      const userId = actor(request);
+      if (!userId) return response.status(400).json({ error: "A valid userId is required." });
+      const usage = { photos: 0, videos: 0, voice: 0, files: 0 };
+      for (const media of database.prepare("SELECT mime_type AS type, byte_size AS bytes FROM media_files WHERE owner_id = ? OR recipient_id = ?").all(userId, userId)) {
+        const key = media.type.startsWith("image/") ? "photos" : media.type.startsWith("video/") ? "videos" : media.type.startsWith("audio/") ? "voice" : "files";
+        usage[key] += media.bytes;
+      }
+      response.json({ privacy: privacyOf(userId), usage });
+    });
+
+    app.put("/api/settings", (request, response) => {
+      const userId = actor(request);
+      if (!database.prepare("SELECT 1 FROM users WHERE id = ?").get(userId)) return response.status(400).json({ error: "A valid userId is required." });
+      const privacy = privacyOf(userId);
+      for (const key of Object.keys(defaultPrivacy)) {
+        if (typeof request.body.privacy?.[key] === "boolean") privacy[key] = request.body.privacy[key];
+      }
+      database.prepare(`
+        INSERT INTO user_settings (user_id, privacy_json) VALUES (?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET privacy_json = excluded.privacy_json
+      `).run(userId, JSON.stringify(privacy));
+      const peers = database.prepare("SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?")
+        .all(userId, userId, userId).map((row) => row.id);
+      emitUserChange([userId, ...peers], "privacy");
+      response.json({ privacy });
+    });
+  };
+
+  return { register, decorate, decorateChat, decoratePerson, privacyOf, setReply };
+}

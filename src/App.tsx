@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, TouchEvent } from "react";
+import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { io } from "socket.io-client";
 import type { Socket } from "socket.io-client";
 import { BottomNav, Topbar } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
-import { CallOverlay, CallsPage, ExplorePage, LoginPage, ProfilePage, ReelsPage, SettingsPage, UpdatesPage } from "./components/Pages";
+import { CallOverlay, CallsPage, ContactsPage, ExplorePage, LoginPage, ProfilePage, ReelsPage, SettingsPage, UpdatesPage } from "./components/Pages";
 import { Icon } from "./components/Icon";
 import { api, isSupabaseChatMode, realtimeUrl } from "./services/api";
+import { getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs } from "./utils/prefs";
+import { animateRemoval } from "./utils/animateRemoval";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
@@ -87,6 +90,29 @@ function App() {
   const liveLocationRef = useRef<ActiveLocationShare | null>(null);
   const locationExpiryTimer = useRef<number | null>(null);
   const lastLocationUpdate = useRef(0);
+  const { themeMode, badgeCount, callSound } = usePrefs();
+  const groupChatIds = useRef<Set<string>>(new Set());
+  const mutedChatIds = useRef<Set<string>>(new Set());
+  mutedChatIds.current = new Set(data?.chats.filter((chat) => chat.muted).map((chat) => chat.id));
+  useEffect(() => {
+    if (!user || themeMode !== "system") return;
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const follow = () => setDarkMode(query.matches);
+    follow();
+    query.addEventListener("change", follow);
+    return () => query.removeEventListener("change", follow);
+  }, [themeMode, user]);
+  groupChatIds.current = new Set(data?.chats.filter((chat) => chat.group?.kind === "group").map((chat) => chat.id));
+  useEffect(() => {
+    if (!user || themeMode !== "schedule") return;
+    const follow = () => {
+      const hour = new Date().getHours();
+      setDarkMode(hour >= 19 || hour < 7);
+    };
+    follow();
+    const timer = window.setInterval(follow, 60_000);
+    return () => window.clearInterval(timer);
+  }, [themeMode, user]);
   useEffect(() => {
     const isDark = Boolean(user && darkMode);
     document.documentElement.classList.toggle("theme-dark", isDark);
@@ -352,6 +378,12 @@ function App() {
     };
 
     load();
+    // One action can raise several events at once; reload only once for the burst.
+    let reloadTimer = 0;
+    const reload = () => {
+      window.clearTimeout(reloadTimer);
+      reloadTimer = window.setTimeout(load, 80);
+    };
     if (isSupabaseChatMode) {
       let channel: RealtimeChannel | null = null;
       void loadSupabase().then((supabase) => {
@@ -405,7 +437,7 @@ function App() {
       },
     });
     socketRef.current = socket;
-    socket.on("connect", load);
+    socket.on("connect", reload);
     socket.on("chat:typing", (event: { senderId?: unknown; recipientId?: unknown; typing?: unknown }) => {
       if (typeof event.senderId !== "string" || event.recipientId !== user.id || typeof event.typing !== "boolean") return;
       const senderId = event.senderId;
@@ -433,19 +465,25 @@ function App() {
         typingExpiryTimersRef.current.set(senderId, timer);
       }
     });
-    socket.on("data:changed", (event: { type?: string; recipientId?: string; body?: string }) => {
-      load();
-      if (event.type === "message" && event.recipientId === user.id && document.hidden && notificationsOn && "Notification" in window && Notification.permission === "granted") {
-        new Notification("New INChat message", { body: event.body ?? "" });
+    socket.on("data:changed", (event: { type?: string; senderId?: string; recipientId?: string; body?: string }) => {
+      reload();
+      if (event.type !== "message" || !event.senderId || event.senderId === user.id) return;
+      const chatId = event.recipientId === user.id ? event.senderId : event.recipientId ?? "";
+      if ((event.recipientId !== user.id && !groupChatIds.current.has(chatId)) || mutedChatIds.current.has(chatId)) return;
+      const prefs = getPrefs();
+      if (prefs.messageSound) playMessageSound();
+      if (document.hidden && notificationsOn && "Notification" in window && Notification.permission === "granted") {
+        new Notification("New INChat message", { body: prefs.messagePreview ? event.body ?? "" : "" });
       }
     });
-    socket.on("presence:changed", load);
-    socket.on("location:update", load);
-    socket.on("location:expired", load);
-    socket.on("location:revoked", load);
+    socket.on("presence:changed", reload);
+    socket.on("location:update", reload);
+    socket.on("location:expired", reload);
+    socket.on("location:revoked", reload);
     socket.on("connect_error", () => setServerError("Could not connect to the shared local service on port 3005."));
     return () => {
       active = false;
+      window.clearTimeout(reloadTimer);
       if (socketRef.current === socket) socketRef.current = null;
       for (const timer of typingExpiryTimersRef.current.values()) window.clearTimeout(timer);
       typingExpiryTimersRef.current.clear();
@@ -568,7 +606,7 @@ function App() {
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
     if (Math.abs(deltaX) < 85 || Math.abs(deltaX) < Math.abs(deltaY) * 1.35) return;
-    const pages: Page[] = ["Chats", "Updates", "Reels", "Calls", "Settings"];
+    const pages: Page[] = ["Chats", "Contacts", "Updates", "Reels", "Calls", "Settings"];
     const currentIndex = pages.indexOf(page);
     const nextIndex = Math.max(0, Math.min(pages.length - 1, currentIndex + (deltaX < 0 ? 1 : -1)));
     if (nextIndex !== currentIndex) openPage(pages[nextIndex]);
@@ -580,11 +618,26 @@ function App() {
     : defaultChatTheme);
   const unreadMessageCount = data?.chats.reduce((total, chat) => total + chat.unread, 0) ?? 0;
   useEffect(() => {
-    if (!user || page !== "Chats" || !selectedChat) return;
+    // On narrow screens the conversation is only visible once it has been opened.
+    if (!user || page !== "Chats" || !selectedChat || (!mobileChatOpen && window.matchMedia("(max-width: 767px)").matches)) return;
     void api.markChatRead(user.id, selectedChat.id)
       .then(() => isSupabaseChatMode ? refresh(user.id) : undefined)
-      .catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not mark this conversation as read."));
-  }, [notify, page, refresh, selectedChat?.id, selectedChatLastMessageId, user?.id]);
+      .catch((error: unknown) => {
+        if (error instanceof Error && /not (found|connected|a member)|forbidden|blocked|accepted connection/i.test(error.message)) return;
+        notify(error instanceof Error ? error.message : "Could not mark this conversation as read.");
+      });
+  }, [mobileChatOpen, notify, page, refresh, selectedChat?.id, selectedChatLastMessageId, user?.id]);
+
+  useEffect(() => {
+    document.title = user && badgeCount && unreadMessageCount ? `(${unreadMessageCount}) INChat` : "INChat";
+  }, [badgeCount, unreadMessageCount, user]);
+  const ringing = callSession.activeCall?.status === "incoming";
+  useEffect(() => {
+    if (!ringing || !callSound) return;
+    playMessageSound();
+    const timer = window.setInterval(playMessageSound, 1500);
+    return () => window.clearInterval(timer);
+  }, [callSound, ringing]);
 
   useEffect(() => () => {
     const active = liveLocationRef.current;
@@ -753,13 +806,16 @@ function App() {
     event.preventDefault();
     const text = draft.trim();
     if (!user || !selectedChat || !text) return;
+    // Clear at once so the next message can be typed; put the text back if sending fails.
+    setDraft("");
     try {
       await api.sendMessage(user.id, selectedChat.id, text);
-      setDraft("");
-      await refresh(user.id);
     } catch (error) {
+      setDraft((current) => current || text);
       notify(error instanceof Error ? error.message : "Could not send this message.");
+      return;
     }
+    await refresh(user.id).catch(() => undefined);
   };
 
   const sendTypedMessage = async (kind: Exclude<MessageKind, "text">, payload: MessagePayloadInput, body = "") => {
@@ -973,28 +1029,6 @@ function App() {
     void callSession.startCall(contactId, contact.name, kind).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not start this call."));
   };
 
-  const deleteChat = async (chat: Chat) => {
-    if (isSupabaseChatMode) {
-      notify("Deleting a whole conversation is not enabled in hosted Supabase chat yet.");
-      return;
-    }
-    if (!user || !(await confirmDelete(`This removes the conversation with ${chat.name}, its messages, call history, and connection for both accounts. This cannot be undone.`))) return;
-    try {
-      const result = await api.deleteChat(user.id, chat.id);
-      await refresh(user.id);
-      setMobileChatOpen(false);
-      notify(`Conversation deleted for both accounts (${result.deletedMessages} messages and ${result.deletedCalls} calls removed).`, 60_000);
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not delete this conversation.");
-    }
-  };
-
-  const requestDeleteMessage = (messageId: number) => {
-    const message = selectedChat?.messages.find((item) => item.id === messageId);
-    if (!user || message?.author !== "me") return Promise.resolve(false);
-    return confirmDelete("This message will be permanently removed for both participants.", "Delete message?");
-  };
-
   const deleteMessage = async (messageId: number) => {
     if (!user) throw new Error("Sign in before deleting a message.");
     try {
@@ -1008,7 +1042,7 @@ function App() {
         if (status !== "ok") setServerError("The message was deleted, but the other participant may need to refresh.");
       }
       await refresh(user.id);
-      notify("Message deleted.", 60_000);
+      notify("Message deleted.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not delete this message.");
       throw error;
@@ -1017,22 +1051,26 @@ function App() {
 
   const deleteCallHistoryEntry = async (callId: number) => {
     if (!user || !(await confirmDelete("This call record will be removed for both connected accounts. This cannot be undone."))) return;
+    const undoRemoval = await animateRemoval(`[data-call-id="${callId}"]`);
     try {
       await api.deleteCall(callId, user.id);
       await refresh(user.id);
-      notify("Call record deleted for both accounts.", 60_000);
+      notify("Call record deleted for both accounts.");
     } catch (error) {
+      undoRemoval();
       notify(error instanceof Error ? error.message : "Could not delete this call record.");
     }
   };
 
   const clearCallHistory = async () => {
     if (!user || !(await confirmDelete("All call history shared with your connected accounts will be removed for both participants. Active calls will not be affected."))) return;
+    const undoRemoval = await animateRemoval(".calls-page .call-row");
     try {
       const result = await api.clearCallHistory(user.id);
       await refresh(user.id);
-      notify(`${result.deletedCalls} call records deleted for both accounts.`, 60_000);
+      notify(`${result.deletedCalls} call records deleted for both accounts.`);
     } catch (error) {
+      undoRemoval();
       notify(error instanceof Error ? error.message : "Could not clear call history.");
     }
   };
@@ -1060,7 +1098,7 @@ function App() {
     if (!(await confirmDelete("This update and its saved media will be permanently deleted."))) return false;
     await api.deleteUpdate(updateId, user.id);
     await refresh(user.id);
-    notify("Update deleted.", 60_000);
+    notify("Update deleted.");
     return true;
   };
   const viewUpdate = async (updateId: string) => {
@@ -1072,9 +1110,15 @@ function App() {
   const deleteNote = async (noteId: string) => {
     if (!user) throw new Error("Sign in before deleting a note.");
     if (!(await confirmDelete("This note will be permanently deleted."))) return;
-    await api.deleteNote(noteId, user.id);
-    await refresh(user.id);
-    notify("Note deleted.", 60_000);
+    const undoRemoval = await animateRemoval(`[data-note-id="${noteId}"]`);
+    try {
+      await api.deleteNote(noteId, user.id);
+      await refresh(user.id);
+    } catch (error) {
+      undoRemoval();
+      throw error;
+    }
+    notify("Note deleted.");
   };
 
   const createFeedPost = async (kind: "post" | "reel", file: File | null, caption: string) => {
@@ -1121,7 +1165,7 @@ function App() {
     try {
       await api.deleteFeedPost(postId, user.id);
       await refresh(user.id);
-      notify("Post deleted.", 60_000);
+      notify("Post deleted.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not delete this post.");
     }
@@ -1156,9 +1200,12 @@ function App() {
   const toggleTheme = () => {
     if (!user) return;
     const next = !darkMode;
+    setPrefs({ themeMode: next ? "dark" : "light" });
     setDarkMode(next);
     localStorage.setItem(`inchat-theme-${user.id}`, next ? "dark" : "light");
   };
+
+  const revealTheme = (x: number, y: number) => revealThemeChange(() => flushSync(toggleTheme), x, y);
 
   const togglePresenceStatus = () => {
     if (!user) return;
@@ -1192,7 +1239,7 @@ function App() {
     try {
       await api.clearStorage(accountId);
       await refresh(accountId);
-      notify("Your message and call history were cleared. Connections were kept.", 60_000);
+      notify("Your message and call history were cleared. Connections were kept.", 5000);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not clear local storage.");
     }
@@ -1322,17 +1369,25 @@ function App() {
     <main className="main-content" onTouchStart={startPageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; }}>
       {page === "Chats" && (showNewMessage
         ? <NewMessageModal directory={data.directory} incomingRequests={data.incomingRequests} search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onChoose={openConnection} onRequest={sendConnectionRequest} onAccept={acceptConnectionRequest} onDecline={declineConnectionRequest} onOpenProfile={openProfile} />
-        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} onDeleteChat={(chat) => void deleteChat(chat)} onRequestDeleteMessage={requestDeleteMessage} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId) => void votePoll(pollId, optionId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareFiles={sendFiles} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={(theme) => changeChatTheme(theme)} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
+        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={data.chats} listActions={{ darkMode, stories: data.updates, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls"), onOpenUpdates: () => openPage("Updates") }} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId) => void votePoll(pollId, optionId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareFiles={sendFiles} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={(theme) => changeChatTheme(theme)} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
+      {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} />}
       {page === "Updates" && <UpdatesPage user={user} updates={data.updates} notes={data.notes} onAddUpdate={publishUpdate} onViewUpdate={viewUpdate} onCreateNote={createNote} onDeleteUpdate={deleteUpdate} onDeleteNote={deleteNote} notify={notify} onOpenProfile={openProfile} />}
       {page === "Explore" && <ExplorePage userId={user.id} people={data.directory} feed={data.feed} initialQuery={exploreQuery} onConnect={sendConnectionRequest} onOpenPost={openProfilePost} onOpenProfile={openProfile} />}
       {page === "Reels" && <ReelsPage feed={data.feed} chats={data.chats} userId={user.id} autoplayReels={reelsAutoplay} loopReels={loopReels} initialMode={reelsEntry.mode} initialPostId={reelsEntry.postId} onCreatePost={createFeedPost} onUpdatePost={updateFeedPost} onShare={shareFeedPost} onLike={(postId, active) => feedAction(postId, "like", active)} onSave={(postId, active) => feedAction(postId, "save", active)} onRepost={(postId, active) => feedAction(postId, "repost", active)} onComment={addFeedComment} onLoadComments={loadFeedComments} onConnect={sendConnectionRequest} onDeletePost={deleteFeedPost} onOpenProfile={openProfile} notify={notify} />}
       {page === "Calls" && <CallsPage calls={data.calls} onCall={(contactId, kind) => void startCall(contactId, kind)} onDeleteCall={(callId) => void deleteCallHistoryEntry(callId)} onClearCallHistory={() => void clearCallHistory()} onOpenProfile={openProfile} />}
       {page === "Profile" && <ProfilePage key={profileOwner.id} user={profileOwner} isOwnProfile={isOwnProfile} connectionStatus={isOwnProfile ? "self" : profileDirectoryUser?.status ?? "available"} connections={isOwnProfile ? data.chats.length : 0} connectionsList={isOwnProfile ? data.directory.filter((person) => person.status === "connected") : []} followingIds={data.following.filter((relation) => relation.status === "accepted").map((relation) => relation.followeeId)} feed={data.feed} updates={profileUpdates} updateCount={profileUpdates.length} directory={data.directory} onOpenProfile={openProfile} onGoBack={returnFromProfile} onOpenPost={(post) => openProfilePost(post.id, post.kind)} onOpenSettings={() => openPage("Settings")} onConnect={(personId) => void sendConnectionRequest(personId)} onToggleFollow={toggleProfileFollow} onCreatePost={() => openPage("Reels")} onDeletePost={(postId) => void deleteFeedPost(postId)} onDeleteUpdate={(updateId) => void deleteUpdate(updateId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not delete this update."))} onSaveProfile={saveProfile} />}
-      {page === "Settings" && <SettingsPage user={user} avatarUrl={profileAvatarUrl} storage={data.storage} notificationsOn={notificationsOn} darkMode={darkMode} showPresenceStatus={showPresenceStatus} reelsAutoplay={reelsAutoplay} loopReels={loopReels} onToggleNotifications={() => void toggleNotifications()} onToggleDarkMode={toggleTheme} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} />}
+      {page === "Settings" && <SettingsPage user={user} avatarUrl={profileAvatarUrl} storage={data.storage} notificationsOn={notificationsOn} darkMode={darkMode} showPresenceStatus={showPresenceStatus} reelsAutoplay={reelsAutoplay} loopReels={loopReels} onToggleNotifications={() => void toggleNotifications()} onThemeMode={(mode) => {
+        setPrefs({ themeMode: mode });
+        if (mode === "system" || mode === "schedule") return;
+        setDarkMode(mode === "dark");
+        localStorage.setItem(`inchat-theme-${user.id}`, mode);
+      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
     </main>
     {callSession.activeCall && <CallOverlay
       peerOnline={Boolean(data.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.online)}
       call={callSession.activeCall}
+      presenceHidden={Boolean(data.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.presenceHidden)}
+      cameraFacing={callSession.cameraFacing}
       localStream={callSession.localStream}
       remoteStream={callSession.remoteStream}
       muted={callSession.muted}
@@ -1351,7 +1406,7 @@ function App() {
       onToggleAudioTouchUp={callSession.toggleAudioTouchUp}
       onError={notify}
     />}
-    <BottomNav page={page} onNavigate={(nextPage) => nextPage === "Profile" ? openProfile(user.id) : openPage(nextPage)} supabaseChatMode={isSupabaseChatMode} />
+    <BottomNav page={page} onNavigate={(nextPage) => nextPage === "Profile" ? openProfile(user.id) : openPage(nextPage)} supabaseChatMode={isSupabaseChatMode} unreadCount={badgeCount ? unreadMessageCount : 0} />
     {deleteConfirmation && <div className="delete-confirm-backdrop" onClick={() => resolveDeleteConfirmation(false)} onKeyDown={(event) => {
       if (event.key === "Escape") resolveDeleteConfirmation(false);
     }}>

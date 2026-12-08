@@ -25,6 +25,7 @@ export function ChatToolsSheet({ contacts, onClose, onFile, onLocation, onPoll, 
   const [eventStartsAt, setEventStartsAt] = useState("");
   const [eventPlace, setEventPlace] = useState("");
   const [eventDescription, setEventDescription] = useState("");
+  const [contactQuery, setContactQuery] = useState("");
   const [locationMinutes, setLocationMinutes] = useState<5 | 10 | 15>(15);
   const galleryInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
@@ -96,17 +97,8 @@ export function ChatToolsSheet({ contacts, onClose, onFile, onLocation, onPoll, 
       </header>
 
       {mode === "menu" && <>
-        <div className="chat-tools-grid">
-          <button type="button" aria-label="Gallery" title="Gallery" disabled={busy} onClick={() => galleryInput.current?.click()}><Icon name="image" size={23} /></button>
-          <button type="button" aria-label="Camera" title="Camera" disabled={busy} onClick={() => cameraInput.current?.click()}><Icon name="camera" size={23} /></button>
-          <button type="button" aria-label="Location" title="Location" disabled={busy} onClick={() => setMode("location")}><Icon name="location" size={23} /></button>
-          <button type="button" aria-label="Contact" title="Contact" disabled={busy} onClick={() => setMode("contact")}><Icon name="contact" size={23} /></button>
-          <button type="button" aria-label="Document" title="Document" disabled={busy} onClick={() => documentInput.current?.click()}><Icon name="document" size={23} /></button>
-          <button type="button" aria-label="Poll" title="Poll" disabled={busy} onClick={() => setMode("poll")}><Icon name="poll" size={23} /></button>
-          <button type="button" aria-label="Event" title="Event" disabled={busy} onClick={() => setMode("event")}><Icon name="event" size={23} /></button>
-          <button type="button" aria-label="AI images (approval required)" title="AI images require an approved provider" disabled><Icon name="ai" size={23} /></button>
-        </div>
-        <p className="chat-tools-privacy">Files are stored on this device’s local INChat service. Maps and AI providers are not contacted.</p>
+        <button type="button" className="open-camera" disabled={busy} onClick={() => cameraInput.current?.click()}><Icon name="camera" size={22} />Open camera</button>
+        <p className="chat-tools-privacy">Pick a tab below. Files are stored on your INChat server. Maps and AI providers are not contacted.</p>
       </>}
 
       {mode === "location" && <div className="chat-tools-form">
@@ -126,7 +118,8 @@ export function ChatToolsSheet({ contacts, onClose, onFile, onLocation, onPoll, 
       </div>}
 
       {mode === "contact" && <div className="chat-tools-contact-list">
-        {contacts.map((contact) => <div className="chat-tools-contact-row" key={contact.id}>
+        <input className="tg-field" type="search" value={contactQuery} placeholder="Search contacts" aria-label="Search contacts" onChange={(event) => setContactQuery(event.target.value)} />
+        {contacts.filter((contact) => contact.name.toLowerCase().includes(contactQuery.trim().toLowerCase())).map((contact) => <div className="chat-tools-contact-row" key={contact.id}>
           <ProfileAvatarButton userId={contact.id} name={contact.name} initials={contact.initials} bg={contact.bg} fg={contact.fg} onOpenProfile={onOpenProfile} />
           <button className="chat-tools-contact-action" type="button" disabled={busy} onClick={() => void run(() => onContact(contact.id))}>
             <span><strong>{contact.name}</strong><small>{contact.email}</small></span>
@@ -134,7 +127,6 @@ export function ChatToolsSheet({ contacts, onClose, onFile, onLocation, onPoll, 
           </button>
         </div>)}
         {contacts.length === 0 && <p className="chat-tools-empty">No connected contacts are available to share.</p>}
-        <div className="chat-tools-actions"><button type="button" disabled={busy} onClick={() => setMode("menu")}>Back</button></div>
       </div>}
 
       {mode === "poll" && <form className="chat-tools-form" onSubmit={submitPoll}>
@@ -156,9 +148,17 @@ export function ChatToolsSheet({ contacts, onClose, onFile, onLocation, onPoll, 
 
       {error && <p className="chat-tools-error" role="alert">{error}</p>}
       {busy && <p className="chat-tools-busy" role="status">Saving to local storage…</p>}
+      <nav className="chat-tools-tabs" aria-label="Attachment type">
+        <button type="button" disabled={busy} onClick={() => galleryInput.current?.click()}><Icon name="image" size={21} />Gallery</button>
+        <button type="button" disabled={busy} onClick={() => documentInput.current?.click()}><Icon name="document" size={21} />File</button>
+        <button type="button" disabled={busy} aria-pressed={mode === "location"} onClick={() => setMode("location")}><Icon name="location" size={21} />Location</button>
+        <button type="button" disabled={busy} aria-pressed={mode === "poll"} onClick={() => setMode("poll")}><Icon name="poll" size={21} />Poll</button>
+        <button type="button" disabled={busy} aria-pressed={mode === "event"} onClick={() => setMode("event")}><Icon name="event" size={21} />Event</button>
+        <button type="button" disabled={busy} aria-pressed={mode === "contact"} onClick={() => setMode("contact")}><Icon name="contact" size={21} />Contact</button>
+      </nav>
       <input ref={galleryInput} type="file" accept="image/*,video/*" multiple hidden onChange={handleFiles} />
       <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={handleFiles} />
-      <input ref={documentInput} type="file" accept=".pdf,.txt,.doc,.docx,.odt,.rtf,application/pdf,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden onChange={handleFiles} />
+      <input ref={documentInput} type="file" accept=".pdf,application/pdf" hidden onChange={handleFiles} />
     </section>
   </div>;
 }
