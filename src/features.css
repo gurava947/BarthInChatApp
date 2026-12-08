@@ -394,3 +394,16 @@ html[data-wallpaper="doodle"] .app-shell .chat-theme-wallpaper-none .message-are
   .reel-page-tabs button { min-height: 44px; padding: 0 10px; }
   .tg-row input[type="checkbox"], .tg-check input[type="checkbox"] { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--accent, var(--green)); }
 }
+
+/* ===== Sign-in page and phone inputs ===== */
+/* The sign-in page is the first screen of the public site: readable labels, buttons and links on every screen size. */
+.login-card > label { font-size: 13px; }
+.login-card input { font-size: 15px; }
+.login-card .login-submit { height: 46px; font-size: 15px; }
+.login-card .text-button { min-height: 40px; padding: 0 10px; font-size: 14px; font-weight: 600; }
+/* Phones zoom the page into any text field under 16px when it is tapped; keep every text field at 16px there. */
+@media (pointer: coarse) {
+  .login-card input, .modal-search input,
+  .app-shell :is(input[type="text"], input[type="search"], input[type="email"], input[type="password"], input[type="url"], input[type="tel"], input:not([type]), textarea) { font-size: 16px; }
+  .login-card .text-button { min-height: 44px; }
+}
