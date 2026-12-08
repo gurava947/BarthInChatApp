@@ -1,16 +1,58 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    host: "0.0.0.0",
-    port: 3001,
-    strictPort: true,
-    allowedHosts: true,
-    proxy: {
-      "/api": { target: "http://127.0.0.1:3005", changeOrigin: true },
-      "/socket.io": { target: "http://127.0.0.1:3005", changeOrigin: true, ws: true },
+// Hosts such as Vercel are often set up with Next.js-style or plain names for the Supabase
+// settings. Accept the common names, but pass only these two public values to the browser.
+const supabaseUrlNames = ["VITE_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL"];
+const supabaseKeyNames = [
+  "VITE_SUPABASE_PUBLISHABLE_KEY",
+  "VITE_SUPABASE_ANON_KEY",
+  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+  "SUPABASE_PUBLISHABLE_KEY",
+  "SUPABASE_ANON_KEY",
+];
+
+/** True for keys that must never reach a browser: new "sb_secret_" keys and service_role JWTs. */
+function isSecretSupabaseKey(key: string) {
+  if (key.startsWith("sb_secret_")) return true;
+  const payload = key.split(".")[1];
+  if (!payload) return false;
+  try {
+    return JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).role === "service_role";
+  } catch {
+    return false;
+  }
+}
+
+export default defineConfig(({ mode }) => {
+  // The empty prefix reads every variable from the .env files and the shell, so all the names above work.
+  const env = loadEnv(mode, process.cwd(), "");
+  const pick = (names: string[]) => names.map((name) => env[name]?.trim()).find(Boolean);
+  const supabaseUrl = pick(supabaseUrlNames);
+  const supabaseKey = pick(supabaseKeyNames);
+  if (supabaseKey && isSecretSupabaseKey(supabaseKey)) {
+    throw new Error("The Supabase key for the app is a secret (service_role) key. Use the publishable or anon key; the secret key must never be sent to browsers.");
+  }
+
+  const define: Record<string, string> = {};
+  if (supabaseUrl) define["import.meta.env.VITE_SUPABASE_URL"] = JSON.stringify(supabaseUrl);
+  if (supabaseKey) define["import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"] = JSON.stringify(supabaseKey);
+  // A Vercel deployment serves only the static app (there is no Node API server there), so it always uses hosted Supabase chat.
+  if (process.env.VERCEL) define["import.meta.env.VITE_CHAT_BACKEND"] = JSON.stringify("supabase");
+
+  return {
+    plugins: [react()],
+    define,
+    server: {
+      host: "0.0.0.0",
+      port: 3001,
+      strictPort: true,
+      allowedHosts: true,
+      proxy: {
+        "/api": { target: "http://127.0.0.1:3005", changeOrigin: true },
+        "/socket.io": { target: "http://127.0.0.1:3005", changeOrigin: true, ws: true },
+      },
     },
-  },
+  };
 });

@@ -1,0 +1,11 @@
+# Vercel builds only the static web app. Upload just what that build needs, so the local
+# database and uploads (data/), .env files, the mobile app and design files never leave this computer.
+/*
+!/index.html
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/vite.config.ts
+!/vercel.json
+!/public
+!/src

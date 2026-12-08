@@ -18,13 +18,14 @@ Hosted mode currently supports verified Supabase accounts, people lookup, connec
 
 Hosted mode does not yet support calls, media uploads, social feed/story features, or deleting a whole conversation. Those features still depend on the local API and are intentionally unavailable in hosted chat mode. The local SQLite database and uploads are not migrated automatically.
 
-For Vercel, set these build-time environment variables for Preview and Production:
+For Vercel, set these build-time environment variables for Preview and Production, then redeploy (Vite puts them into the build):
 
 ```text
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
-VITE_CHAT_BACKEND=supabase
 ```
+
+`vite.config.ts` also accepts `VITE_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `..._PUBLISHABLE_KEY`) and the plain `SUPABASE_URL` / `SUPABASE_ANON_KEY` names, and passes only the URL and key to the browser. The build stops if the key is a secret (service_role) key. On Vercel the app always uses hosted Supabase chat, so `VITE_CHAT_BACKEND` is not needed there. `vercel.json` sets the Vite build, the `dist` output and caching; `.vercelignore` limits a CLI upload to the files the build needs.
 
 In Supabase Auth, enable Email/Password. Add `http://localhost:3001/**`, `http://localhost:3002/**`, and your exact deployed Vercel URL (including any custom domain) to the redirect allow-list; use the deployed site as the production Site URL. Apply the migration before signing in to hosted chat. Never put a Supabase secret/service-role key in a `VITE_` variable. If retaining existing local data is required, migrate it separately before switching users to the hosted app.
 
