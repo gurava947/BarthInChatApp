@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { io, type Socket } from "socket.io-client";
-import { realtimeUrl } from "../services/api";
+import { openLive, type LiveConnection } from "../services/live";
 import { isSupabaseChatMode } from "../services/chatBackend";
 import type { User } from "../types";
 
@@ -67,7 +66,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       audioTouchUp: Boolean(supported?.autoGainControl),
     };
   }, []);
-  const socketRef = useRef<Socket | null>(null);
+  const socketRef = useRef<LiveConnection | null>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const activeCallRef = useRef<CallView | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -114,28 +113,28 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const emitWithAck = useCallback(<T,>(event: string, payload: object) => new Promise<T>((resolve, reject) => {
     const socket = socketRef.current;
     if (!socket?.connected) {
-      reject(new Error("The call connection to the local server was lost."));
+      reject(new Error("The call connection to the server was lost."));
       return;
     }
     socket.emit(event, payload, (response: T & { error?: string }) => {
-      if (response.error) reject(new Error(response.error));
+      if (response?.error) reject(new Error(response.error));
       else resolve(response);
     });
   }), []);
 
   const waitForSocket = useCallback(async () => {
     const socket = socketRef.current;
-    if (!socket) throw new Error("The local call service is not ready yet.");
+    if (!socket) throw new Error("The call service is not ready yet.");
     if (socket.connected) return;
     await new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => reject(new Error("Could not connect to the local call service.")), 5000);
+      const timeout = window.setTimeout(() => reject(new Error("Could not connect to the call service.")), 15_000);
       socket.once("connect", () => {
         window.clearTimeout(timeout);
         resolve();
       });
       socket.once("connect_error", () => {
         window.clearTimeout(timeout);
-        reject(new Error("Could not connect to the local call service."));
+        reject(new Error("Could not connect to the call service."));
       });
     });
   }, []);
@@ -143,7 +142,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const sendSignal = useCallback((callId: string, toUserId: string, signal: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => new Promise<void>((resolve, reject) => {
     const socket = socketRef.current;
     if (!socket?.connected) {
-      reject(new Error("The call connection to the local server was lost."));
+      reject(new Error("The call connection to the server was lost."));
       return;
     }
     socket.emit("call:signal", { callId, toUserId, ...signal }, (response: { error?: string }) => {
@@ -211,19 +210,12 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
 
   useEffect(() => {
     if (!user || isSupabaseChatMode) return;
-    const socket = io(realtimeUrl, {
-      query: { userId: user.id },
-      // The server rejects sockets without a Supabase token; read it again on every reconnect.
-      auth: (callback) => {
-        void import("../services/supabase")
-          .then(({ supabase }) => supabase.auth.getSession())
-          .then(({ data }) => callback({ accessToken: data.session?.access_token ?? "" }))
-          .catch(() => callback({}));
-      },
-    });
+    const socket = openLive(user.id);
     socketRef.current = socket;
 
     socket.on("call:incoming", (event: { callId: string; callerId: string; callerName: string; kind: CallKind }) => {
+      // A page that starts listening again is sent the ringing call again; it is already showing it.
+      if (activeCallRef.current?.id === event.callId) return;
       if (activeCallRef.current) {
         socket.emit("call:decline", { callId: event.callId });
         return;
@@ -302,7 +294,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     return () => {
       const call = activeCallRef.current;
       if (call) socket.emit("call:end", { callId: call.id, status: "failed" });
-      socket.disconnect();
+      socket.close();
       if (socketRef.current === socket) socketRef.current = null;
       releaseMedia();
     };

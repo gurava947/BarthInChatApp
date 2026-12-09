@@ -1,4 +1,4 @@
-# Vercel builds only the static web app. Upload just what that build needs, so the local
+# Vercel builds the web app and the /api function. Upload just what those need, so the local
 # database and uploads (data/), .env files, the mobile app and design files never leave this computer.
 /*
 !/index.html
@@ -9,3 +9,8 @@
 !/vercel.json
 !/public
 !/src
+!/api
+!/server
+!/server.mjs
+!/features.mjs
+!/groups.mjs

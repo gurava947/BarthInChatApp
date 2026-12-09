@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, TouchEvent } from "react";
 import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { io } from "socket.io-client";
-import type { Socket } from "socket.io-client";
 import { BottomNav, Topbar } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
 import { CallOverlay, CallsPage, ContactsPage, ExplorePage, LoginPage, ProfilePage, ReelsPage, SettingsPage, UpdatesPage } from "./components/Pages";
 import { Icon } from "./components/Icon";
-import { api, isSupabaseChatMode, realtimeUrl } from "./services/api";
+import { api, isSupabaseChatMode } from "./services/api";
+import { openLive, type LiveConnection } from "./services/live";
 import { getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
 import { supabaseChatTopic } from "./services/chatBackend";
@@ -78,7 +77,7 @@ function App() {
   const [reelsEntry, setReelsEntry] = useState<ReelsEntry>({ mode: "reels", postId: null });
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [typingUserIds, setTypingUserIds] = useState<Set<string>>(() => new Set());
-  const socketRef = useRef<Socket | null>(null);
+  const liveRef = useRef<LiveConnection | null>(null);
   const chatChannelRef = useRef<RealtimeChannel | null>(null);
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const toastTimerRef = useRef<number | null>(null);
@@ -323,7 +322,7 @@ function App() {
       });
       return;
     }
-    socketRef.current?.emit("chat:typing", { recipientId, typing });
+    liveRef.current?.emit("chat:typing", { recipientId, typing });
   }, [selectedId, user]);
 
   useEffect(() => {
@@ -420,23 +419,8 @@ function App() {
         setTypingUserIds(new Set());
       };
     }
-    const socket = io(realtimeUrl, {
-      query: { userId: user.id },
-      auth: (callback) => {
-        void loadSupabase().then((supabase) => supabase.auth.getSession()).then(({ data, error }) => {
-          if (error) {
-            setServerError(`Could not read the sign-in session: ${error.message}`);
-            callback({});
-            return;
-          }
-          callback({ accessToken: data.session?.access_token ?? "" });
-        }).catch((error: unknown) => {
-          setServerError(error instanceof Error ? error.message : "Could not read the sign-in session.");
-          callback({});
-        });
-      },
-    });
-    socketRef.current = socket;
+    const socket = openLive(user.id);
+    liveRef.current = socket;
     socket.on("connect", reload);
     socket.on("chat:typing", (event: { senderId?: unknown; recipientId?: unknown; typing?: unknown }) => {
       if (typeof event.senderId !== "string" || event.recipientId !== user.id || typeof event.typing !== "boolean") return;
@@ -480,15 +464,17 @@ function App() {
     socket.on("location:update", reload);
     socket.on("location:expired", reload);
     socket.on("location:revoked", reload);
-    socket.on("connect_error", () => setServerError("Could not connect to the shared local service on port 3005."));
+    socket.on("connect_error", (error?: unknown) => setServerError(error instanceof Error && error.message && !/xhr poll|websocket/i.test(error.message)
+      ? `Live updates are unavailable: ${error.message}`
+      : "Could not connect to the INChat server for live updates."));
     return () => {
       active = false;
       window.clearTimeout(reloadTimer);
-      if (socketRef.current === socket) socketRef.current = null;
+      if (liveRef.current === socket) liveRef.current = null;
       for (const timer of typingExpiryTimersRef.current.values()) window.clearTimeout(timer);
       typingExpiryTimersRef.current.clear();
       setTypingUserIds(new Set());
-      socket.disconnect();
+      socket.close();
     };
   }, [user, notificationsOn, notify, setActiveLocation]);
 

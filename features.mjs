@@ -1,12 +1,11 @@
 // Messaging extras (replies, edits, reactions, pins, forwarding), per-chat flags and privacy settings.
 import { randomUUID } from "node:crypto";
-import { copyFileSync } from "node:fs";
-import { extname, resolve } from "node:path";
+import { extname } from "node:path";
 
 export const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
 const defaultPrivacy = { lastSeen: true, readReceipts: true, typing: true };
 
-export function createFeatures({ database, uploadsDirectory }) {
+export function createFeatures({ database, mediaStore }) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS user_settings (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -172,7 +171,7 @@ export function createFeatures({ database, uploadsDirectory }) {
       response.json({ pinned });
     });
 
-    app.post("/api/messages/:messageId/forward", (request, response) => {
+    app.post("/api/messages/:messageId/forward", async (request, response) => {
       const message = findMessage(request, response);
       if (!message) return;
       const recipientId = typeof request.body.recipientId === "string" ? request.body.recipientId : "";
@@ -186,16 +185,23 @@ export function createFeatures({ database, uploadsDirectory }) {
       const createdAt = new Date().toISOString();
       if (message.kind === "media") {
         // Each upload is private to one conversation, so a forward gets its own copy of the file.
-        payload = { mediaIds: (payload.mediaIds ?? []).flatMap((mediaId) => {
+        const mediaIds = [];
+        for (const mediaId of payload.mediaIds ?? []) {
           const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(mediaId);
-          if (!media) return [];
+          if (!media) continue;
           const id = randomUUID();
           const storageName = `${id}${extname(media.storage_name)}`;
-          copyFileSync(resolve(uploadsDirectory, media.storage_name), resolve(uploadsDirectory, storageName));
+          try {
+            await mediaStore.copy(media.storage_name, storageName, media.mime_type);
+          } catch (error) {
+            console.error("Could not copy a forwarded file:", error);
+            continue;
+          }
           database.prepare("INSERT INTO media_files (id, owner_id, recipient_id, original_name, mime_type, byte_size, storage_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
             .run(id, message.userId, recipientId, media.original_name, media.mime_type, media.byte_size, storageName, createdAt);
-          return [id];
-        }) };
+          mediaIds.push(id);
+        }
+        payload = { mediaIds };
       }
       const id = Number(database.prepare("INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json) VALUES (?, ?, ?, ?, ?, ?)")
         .run(message.userId, recipientId, message.body, createdAt, message.kind, Object.keys(payload).length ? JSON.stringify(payload) : null).lastInsertRowid);

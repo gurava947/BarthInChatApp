@@ -5,7 +5,7 @@ const apiBase = "/api";
 export const realtimeUrl = window.location.origin;
 export { isSupabaseChatMode };
 
-async function authorizationHeaders(headers?: HeadersInit): Promise<Headers> {
+export async function authorizationHeaders(headers?: HeadersInit): Promise<Headers> {
   const result = new Headers(headers);
   const { supabase } = await import("./supabase");
   const { data, error } = await supabase.auth.getSession();
@@ -13,6 +13,55 @@ async function authorizationHeaders(headers?: HeadersInit): Promise<Headers> {
   if (!data.session?.access_token) throw new Error("Your session has expired. Sign in again.");
   result.set("Authorization", `Bearer ${data.session.access_token}`);
   return result;
+}
+
+/** How this server delivers live updates and takes uploads: locally, or as Vercel functions. */
+export interface ServerInfo {
+  live: "socket" | "broadcast";
+  uploads: "server" | "direct";
+}
+let serverInfoRequest: Promise<ServerInfo> | null = null;
+export function serverInfo(): Promise<ServerInfo> {
+  serverInfoRequest ??= fetch(`${apiBase}/health`)
+    .then((response): Promise<Partial<ServerInfo>> | Partial<ServerInfo> => response.ok ? response.json() : {})
+    .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server" } as const))
+    .catch((error: unknown) => {
+      serverInfoRequest = null;
+      throw error instanceof Error ? error : new Error("Cannot reach the INChat server.");
+    });
+  return serverInfoRequest;
+}
+
+// Hosted (Vercel) requests are limited to about 4.5 MB, so bigger files go straight to storage.
+const largeFileBytes = 4 * 1024 * 1024;
+const fileExtensions: Record<string, string> = {
+  "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
+  "video/mp4": ".mp4", "video/webm": ".webm",
+  "audio/webm": ".webm", "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/wav": ".wav",
+  "application/pdf": ".pdf",
+};
+
+async function uploadToStorage(userId: string, file: File): Promise<MediaFile> {
+  const mimeType = file.type || "application/octet-stream";
+  const extension = file.name.toLowerCase().endsWith(".jpeg") && mimeType === "image/jpeg" ? ".jpeg" : fileExtensions[mimeType];
+  if (!extension) throw new Error("This media type is not supported.");
+  const pathname = `media/${userId}/${crypto.randomUUID()}${extension}`;
+  const { uploadPresigned } = await import("@vercel/blob/client");
+  try {
+    await uploadPresigned(pathname, file, {
+      access: "private",
+      contentType: mimeType,
+      handleUploadUrl: `${apiBase}/media/upload-url`,
+      headers: Object.fromEntries(await authorizationHeaders()),
+    });
+  } catch (error) {
+    throw new Error(error instanceof Error && error.message ? `Upload failed: ${error.message}` : "Cannot upload media to the INChat server.");
+  }
+  const result = await request<{ media: MediaFile }>("/media/complete", {
+    method: "POST",
+    body: JSON.stringify({ pathname, name: file.name, mimeType }),
+  });
+  return absoluteMedia(result.media);
 }
 
 function absoluteMedia(media: MediaFile): MediaFile {
@@ -93,6 +142,7 @@ export const api = {
   },
   uploadMedia: async (userId: string, file: File) => {
     if (isSupabaseChatMode) throw new Error("Media uploads are not enabled in hosted chat yet.");
+    if (file.size > largeFileBytes && (await serverInfo()).uploads === "direct") return uploadToStorage(userId, file);
     const headers = await authorizationHeaders();
     headers.set("Content-Type", file.type || "application/octet-stream");
     headers.set("X-User-Id", userId);

@@ -38,8 +38,6 @@ export default defineConfig(({ mode }) => {
   const define: Record<string, string> = {};
   if (supabaseUrl) define["import.meta.env.VITE_SUPABASE_URL"] = JSON.stringify(supabaseUrl);
   if (supabaseKey) define["import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"] = JSON.stringify(supabaseKey);
-  // A Vercel deployment serves only the static app (there is no Node API server there), so it always uses hosted Supabase chat.
-  if (process.env.VERCEL) define["import.meta.env.VITE_CHAT_BACKEND"] = JSON.stringify("supabase");
 
   return {
     plugins: [react()],

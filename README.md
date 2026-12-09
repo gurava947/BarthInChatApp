@@ -10,24 +10,36 @@ Sign-in and sign-up use Supabase email/password authentication and require a ver
 
 The Postgres schema, row-level access policies, private media bucket, and Realtime publication are in `supabase/migrations/20261203203000_inchat_core.sql`. Review and back up existing Supabase data before applying it in the Supabase SQL Editor. The migration creates an Auth-to-profile trigger but does not move local SQLite records or uploaded files.
 
-### Hosted Supabase chat mode
+## Deploying on Vercel (all features)
 
-The local demo remains the default in development. To use the hosted chat path, set `VITE_CHAT_BACKEND=supabase`; production builds select this mode unless explicitly set to `sqlite`.
+On Vercel the same Express server (`server.mjs`) runs as one function, `api/index.mjs`, for every `/api` request, and Vercel serves the built web app. A function keeps no files, memory or open sockets between requests, so the server switches three things when `VERCEL` is set (or `INCHAT_HOSTED=1` locally):
 
-Hosted mode currently supports verified Supabase accounts, people lookup, connection requests, text messages, message deletion by the sender, chat themes, read markers, chronological history paging, and Supabase Realtime message/typing updates. PostgreSQL is the source of truth; realtime events trigger a fresh ordered read so a disconnect does not lose messages. RLS restricts message rows to participants and sending to accepted connections. Private typing channels are restricted to connected participants. Accounts with a verified TOTP factor must complete MFA before accessing chat rows.
+| Local server | On Vercel |
+| --- | --- |
+| SQLite file in `data/` | Postgres (Neon), schema `inchat` (`inchat_preview` for Preview deployments). `server/pg.mjs` translates the SQLite queries. |
+| Uploads in `data/uploads` | Private Vercel Blob store. Files over 4 MB go from the browser straight to Blob and are checked by `/api/media/complete`; downloads over 4 MB use a signed link that expires within the hour. |
+| Socket.IO | The server publishes through Supabase Realtime broadcast, on a secret topic per account. The page sends typing and call events to `/api/realtime/events` and reports in every 20 seconds. Calls and online state are stored in the database. |
 
-Hosted mode does not yet support calls, media uploads, social feed/story features, or deleting a whole conversation. Those features still depend on the local API and are intentionally unavailable in hosted chat mode. The local SQLite database and uploads are not migrated automatically.
-
-For Vercel, set these build-time environment variables for Preview and Production, then redeploy (Vite puts them into the build):
+Environment variables for the Vercel project (Production and Preview):
 
 ```text
-VITE_SUPABASE_URL=https://your-project.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your-key
+NEXT_PUBLIC_SUPABASE_URL               public; also built into the web app
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY   public; also built into the web app
+DATABASE_URL, DATABASE_URL_UNPOOLED    added by connecting the Neon database (the server uses the unpooled one)
+BLOB_STORE_ID, BLOB_WEBHOOK_PUBLIC_KEY added by connecting the private Blob store (the function signs in with Vercel OIDC)
+INCHAT_REALTIME_SECRET                 random secret; each account's private broadcast topic is derived from it
+INCHAT_HEALTH_TOKEN                    random secret; /api/health with header x-health-token also tests Blob and Realtime
 ```
 
-`vite.config.ts` also accepts `VITE_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `..._PUBLISHABLE_KEY`) and the plain `SUPABASE_URL` / `SUPABASE_ANON_KEY` names, and passes only the URL and key to the browser. The build stops if the key is a secret (service_role) key. On Vercel the app always uses hosted Supabase chat, so `VITE_CHAT_BACKEND` is not needed there. `vercel.json` sets the Vite build, the `dist` output and caching; `.vercelignore` limits a CLI upload to the files the build needs.
+`vite.config.ts` also accepts the `VITE_` and plain `SUPABASE_` names, passes only the URL and key to the browser, and stops the build if the key is a secret (service_role) key. `vercel.json` sets the build, the `sin1` region (next to the database and Blob store), the `/api` rewrite and caching. `.vercelignore` limits a CLI upload to the files the build and the function need, so `data/` and `.env` files are never uploaded.
 
-In Supabase Auth, enable Email/Password. Add `http://localhost:3001/**`, `http://localhost:3002/**`, and your exact deployed Vercel URL (including any custom domain) to the redirect allow-list; use the deployed site as the production Site URL. Apply the migration before signing in to hosted chat. Never put a Supabase secret/service-role key in a `VITE_` variable. If retaining existing local data is required, migrate it separately before switching users to the hosted app.
+After a deploy, `curl https://<your-domain>/api/health` should answer `{"status":"ok","live":"broadcast","uploads":"direct","database":true}`.
+
+In Supabase Auth, enable Email/Password. Add `http://localhost:3001/**`, `http://localhost:3002/**` and the deployed URL (and any custom domain) to the redirect allow-list, and use the deployed site as the Site URL. For real users, set up custom SMTP in Supabase: the built-in email sender allows only a few sign-up and reset emails per hour. Calls connect directly between browsers; on some mobile networks that needs a TURN server, which is not set up yet.
+
+### Supabase-only chat mode (optional)
+
+`VITE_CHAT_BACKEND=supabase` builds an older mode that reads and writes Supabase tables directly, without the Node API (`supabase/migrations/20261203203000_inchat_core.sql`). It has text chats, connection requests, themes and read markers only: no calls, media, feed or stories. Every other build, including Vercel, uses the full API.
 
 ## Run two local apps
 

@@ -1,13 +1,16 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, extname, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { pipeline } from "node:stream/promises";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import { Server } from "socket.io";
 import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
+import { createHostedRealtime } from "./server/hosted-realtime.mjs";
+import { createBlobStore, createDiskStore } from "./server/media-store.mjs";
+import { createPostgresDatabase } from "./server/pg.mjs";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -24,6 +27,15 @@ const supabaseAuth = supabaseUrl && supabasePublishableKey
 if (process.env.NODE_ENV === "production" && !supabaseAuth) {
   throw new Error("Supabase URL and publishable key are required in production.");
 }
+
+// Hosted (Vercel functions): Postgres replaces the SQLite file, Blob replaces the uploads folder, and
+// Supabase Realtime plus HTTP replace Socket.IO, because a function keeps no files, memory or sockets.
+const hosted = Boolean(process.env.VERCEL) || process.env.INCHAT_HOSTED === "1";
+const databaseUrl = firstEnv("DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING", "DATABASE_URL", "POSTGRES_URL");
+if (hosted && !databaseUrl) throw new Error("The hosted server needs a Postgres connection string in DATABASE_URL.");
+if (hosted && !supabaseAuth) throw new Error("The hosted server needs the Supabase URL and publishable key.");
+let keepAlive = (promise) => promise;
+if (process.env.VERCEL) ({ waitUntil: keepAlive } = await import("@vercel/functions"));
 
 const port = Number(process.env.PORT ?? process.env.INCHAT_PORT ?? 3005);
 const databasePath = resolve(process.env.INCHAT_DB_PATH ?? "data/inchat.sqlite");
@@ -51,9 +63,18 @@ const legacyChatThemes = {
   sunset: { bubble: "nature-2", wallpaper: "gradient-4" },
   midnight: { bubble: "live-3", wallpaper: "live-3" },
 };
-mkdirSync(resolve(databasePath, ".."), { recursive: true });
-
-const database = new DatabaseSync(databasePath);
+async function openDatabase() {
+  if (hosted) {
+    const schema = process.env.INCHAT_DB_SCHEMA ?? (process.env.VERCEL_ENV === "preview" ? "inchat_preview" : "inchat");
+    const postgres = createPostgresDatabase({ connectionString: databaseUrl, schema });
+    postgres.exec("SELECT pg_advisory_lock(823100)"); // one instance at a time creates the tables
+    return postgres;
+  }
+  const { DatabaseSync } = await import("node:sqlite");
+  mkdirSync(resolve(databasePath, ".."), { recursive: true });
+  return new DatabaseSync(databasePath);
+}
+const database = await openDatabase();
 database.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA secure_delete = ON;
@@ -127,9 +148,12 @@ if (!callColumns.has("status")) database.exec("ALTER TABLE calls ADD COLUMN stat
 if (!callColumns.has("accepted_at")) database.exec("ALTER TABLE calls ADD COLUMN accepted_at TEXT");
 if (!callColumns.has("ended_at")) database.exec("ALTER TABLE calls ADD COLUMN ended_at TEXT");
 if (!callColumns.has("duration_seconds")) database.exec("ALTER TABLE calls ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0");
-const serverRestartedAt = new Date().toISOString();
-database.prepare("UPDATE calls SET status = 'missed', ended_at = COALESCE(ended_at, ?) WHERE status = 'ringing'").run(serverRestartedAt);
-database.prepare("UPDATE calls SET status = 'completed', ended_at = COALESCE(ended_at, ?) WHERE status = 'active'").run(serverRestartedAt);
+// Calls live in this process's memory locally, so a restart ends them. Hosted instances start often and must not.
+if (!hosted) {
+  const serverRestartedAt = new Date().toISOString();
+  database.prepare("UPDATE calls SET status = 'missed', ended_at = COALESCE(ended_at, ?) WHERE status = 'ringing'").run(serverRestartedAt);
+  database.prepare("UPDATE calls SET status = 'completed', ended_at = COALESCE(ended_at, ?) WHERE status = 'active'").run(serverRestartedAt);
+}
 
 const messageColumns = new Set(database.prepare("PRAGMA table_info(messages)").all().map((column) => column.name));
 if (!messageColumns.has("content_type")) database.exec("ALTER TABLE messages ADD COLUMN content_type TEXT NOT NULL DEFAULT 'text'");
@@ -260,8 +284,11 @@ database.exec(`
   );
 `);
 
+const mediaStore = hosted && process.env.INCHAT_MEDIA !== "disk"
+  ? await createBlobStore({ keepAlive })
+  : createDiskStore(uploadsDirectory);
 const groups = createGroups({ database });
-const features = createFeatures({ database, uploadsDirectory });
+const features = createFeatures({ database, mediaStore });
 const app = express();
 const httpServer = createServer(app);
 const lanHost = process.env.INCHAT_LAN_HOST?.trim();
@@ -281,14 +308,25 @@ const allowedOrigins = new Set([
   "http://127.0.0.1:3002",
 ]);
 if (lanHost) allowedOrigins.add(`http://${lanHost}:3001`);
-const io = new Server(httpServer, {
+const realtime = hosted
+  ? createHostedRealtime({ database, supabaseUrl, supabaseKey: supabasePublishableKey, secret: process.env.INCHAT_REALTIME_SECRET || databaseUrl, keepAlive })
+  : null;
+if (hosted) database.exec("SELECT pg_advisory_unlock(823100)");
+const io = realtime?.io ?? new Server(httpServer, {
   // This demo has no credentialed browser session; reflect the requesting origin so the
   // same service works behind the Webdev preview proxy and its published HTTPS origin.
   cors: { origin: true },
 });
 const activeSockets = new Map();
-const activeCalls = new Map();
+const activeCalls = realtime?.calls ?? new Map();
 const ringTimeoutMs = 90_000;
+
+// Who is online: open sockets locally, recent heartbeats when hosted.
+function onlineChecker() {
+  if (!realtime) return (userId) => (activeSockets.get(userId)?.size ?? 0) > 0;
+  const online = new Set(realtime.onlineUserIds());
+  return (userId) => online.has(userId);
+}
 
 app.use(express.json({ limit: "1mb" }));
 app.use((request, response, next) => {
@@ -429,7 +467,7 @@ function getStorageInfo() {
   const mediaCount = database.prepare("SELECT COUNT(*) AS count FROM media_files").get().count;
   const mediaBytes = database.prepare("SELECT COALESCE(SUM(byte_size), 0) AS bytes FROM media_files").get().bytes;
   return {
-    databaseBytes: statSync(databasePath).size,
+    databaseBytes: hosted ? database.prepare("SELECT pg_database_size(current_database()) AS bytes").get().bytes : statSync(databasePath).size,
     mediaBytes,
     mediaFiles: mediaCount,
     users: database.prepare("SELECT COUNT(*) AS count FROM users").get().count,
@@ -491,7 +529,7 @@ function cleanExpiredEphemeral() {
   database.prepare("UPDATE live_location_shares SET latitude = NULL, longitude = NULL, accuracy = NULL WHERE expires_at <= ? AND revoked_at IS NULL").run(now);
 }
 
-const ephemeralCleanupTimer = setInterval(() => {
+function expireEphemeral() {
   const now = new Date().toISOString();
   const expiredShares = database.prepare(`
     SELECT id, sender_id AS senderId, recipient_id AS recipientId
@@ -506,8 +544,8 @@ const ephemeralCleanupTimer = setInterval(() => {
   } catch (error) {
     console.error("Ephemeral data cleanup failed:", error);
   }
-}, 60_000);
-ephemeralCleanupTimer.unref();
+}
+if (!hosted) setInterval(expireEphemeral, 60_000).unref();
 
 const allowedMediaTypes = new Map([
   ["image/jpeg", ".jpg"],
@@ -524,6 +562,8 @@ const allowedMediaTypes = new Map([
   ["application/pdf", ".pdf"],
 ]);
 const maximumUploadBytes = 25 * 1024 * 1024;
+// Above this size, hosted uploads and downloads go straight between the browser and Blob storage.
+const largeFileBytes = 4 * 1024 * 1024;
 
 function mediaSignatureMatches(mimeType, bytes) {
   const startsWith = (...values) => values.every((value, index) => bytes[index] === value);
@@ -543,11 +583,7 @@ function mediaSignatureMatches(mimeType, bytes) {
 function removeMedia(mediaId, ownerId) {
   const media = database.prepare("SELECT storage_name FROM media_files WHERE id = ? AND owner_id = ?").get(mediaId, ownerId);
   if (!media) return false;
-  try {
-    unlinkSync(resolve(uploadsDirectory, media.storage_name));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
+  mediaStore.remove(media.storage_name);
   database.prepare("DELETE FROM media_files WHERE id = ? AND owner_id = ?").run(mediaId, ownerId);
   return true;
 }
@@ -707,7 +743,8 @@ function deliverIncomingCall(call) {
     finishCall(call.id, "missed");
     return;
   }
-  if (!(activeSockets.get(call.recipientId)?.size ?? 0)) return;
+  // Hosted: publish anyway; the account gets it if its page is connected, and again when it checks in.
+  if (!realtime && !(activeSockets.get(call.recipientId)?.size ?? 0)) return;
   const caller = userById.get(call.callerId);
   if (!caller) return;
   call.incomingNotified = true;
@@ -719,7 +756,25 @@ function deliverIncomingCall(call) {
   });
 }
 
-app.get("/api/health", (_request, response) => response.json({ status: "ok" }));
+// "live" tells the page how to receive live updates: a Socket.IO connection, or Supabase broadcast.
+app.get("/api/health", async (request, response) => {
+  const uploads = mediaStore.kind === "blob" ? "direct" : "server";
+  if (!realtime) return response.json({ status: "ok", live: "socket", uploads });
+  const checks = { status: "ok", live: "broadcast", uploads, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
+  // Deploy check: with the right token, also write and read a file and send a live update.
+  const expected = Buffer.from(process.env.INCHAT_HEALTH_TOKEN ?? "");
+  const given = Buffer.from(request.get("x-health-token") ?? "");
+  if (expected.length && given.length === expected.length && timingSafeEqual(given, expected)) {
+    const name = `health-${randomUUID()}.txt`;
+    await mediaStore.put(name, Buffer.from("ok"), "text/plain");
+    const file = await mediaStore.open(name);
+    const bytes = Buffer.isBuffer(file.body) ? file.body : Buffer.concat(await file.body.toArray());
+    mediaStore.remove(name);
+    await realtime.broadcast([{ topic: realtime.topicOf("health-check"), event: "inchat", payload: {}, private: false }]);
+    Object.assign(checks, { media: bytes.toString() === "ok", mediaStore: mediaStore.kind, realtime: true });
+  }
+  response.json(checks);
+});
 app.post("/api/logout", (_request, response) => {
   clearSessionCookie(response);
   response.json({ signedOut: true });
@@ -760,8 +815,8 @@ app.delete("/api/account", (request, response) => {
   }
 
   for (const media of ownedMedia) {
-    try { unlinkSync(resolve(uploadsDirectory, media.storageName)); }
-    catch (error) { if (error.code !== "ENOENT") console.warn(`Could not remove account media ${media.id}:`, error); }
+    try { mediaStore.remove(media.storageName); }
+    catch (error) { console.warn(`Could not remove account media ${media.id}:`, error); }
   }
   for (const media of receivedMedia) {
     try { cleanupMediaIfUnreferenced(media.id, media.ownerId); }
@@ -809,6 +864,7 @@ app.get("/api/bootstrap", (request, response) => {
   const user = userById.get(userId);
   if (!user) return response.status(404).json({ error: "Local account not found. Please sign in again." });
   cleanExpiredEphemeral();
+  const isOnline = onlineChecker();
 
   const contacts = database.prepare(`
     SELECT users.id, users.email, users.name, users.created_at AS createdAt, users.last_seen_at AS lastSeenAt
@@ -896,7 +952,7 @@ app.get("/api/bootstrap", (request, response) => {
       theme: storedChatTheme(parseJson(preference?.themeJson)),
       bg,
       fg,
-      online: (activeSockets.get(contact.id)?.size ?? 0) > 0,
+      online: isOnline(contact.id),
       lastSeenAt: contact.lastSeenAt,
       hasMoreMessages: Boolean(contactMessages.length && contactMessages[0].conversationCount > contactMessages.length),
       messages,
@@ -972,7 +1028,7 @@ app.get("/api/bootstrap", (request, response) => {
       initials: initials(contact.name),
       bg,
       fg,
-      online: (activeSockets.get(contact.id)?.size ?? 0) > 0,
+      online: isOnline(contact.id),
       lastSeenAt: contact.lastSeenAt,
       status,
     };
@@ -1239,15 +1295,40 @@ app.post("/api/connection-requests/:requestId/decline", (request, response) => {
   response.json({ declined: true });
 });
 
-app.post("/api/media", express.raw({ type: () => true, limit: maximumUploadBytes }), (request, response) => {
+/** The file name and type rules for every upload. */
+function checkUpload(mimeType, originalName) {
+  const expectedExtension = allowedMediaTypes.get(mimeType);
+  if (!expectedExtension) return { status: 415, error: "This media type is not supported." };
+  if (
+    originalName.length < 1 || originalName.length > 120 ||
+    basename(originalName) !== originalName ||
+    /[\\/:*?"<>|\u0000-\u001f]/.test(originalName) ||
+    originalName.endsWith(".") || originalName.endsWith(" ") || originalName === "." || originalName === ".."
+  ) return { status: 400, error: "X-File-Name must be a plain, safe file name (1–120 characters)." };
+  const extension = extname(originalName).toLowerCase();
+  if (extension !== expectedExtension && !(mimeType === "image/jpeg" && extension === ".jpeg")) {
+    return { status: 415, error: "The filename extension does not match Content-Type." };
+  }
+  return { extension: expectedExtension };
+}
+
+function saveMediaRow(ownerId, originalName, mimeType, byteSize, storageName) {
+  const id = randomUUID();
+  database.prepare(`
+    INSERT INTO media_files (id, owner_id, original_name, mime_type, byte_size, storage_name, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, ownerId, originalName, mimeType, byteSize, storageName, new Date().toISOString());
+  return id;
+}
+
+app.post("/api/media", express.raw({ type: () => true, limit: maximumUploadBytes }), async (request, response) => {
   const ownerId = request.get("x-user-id");
   if (!isValidUser(ownerId)) return response.status(400).json({ error: "A valid X-User-Id header is required." });
   if (!Buffer.isBuffer(request.body) || request.body.length < 1) {
     return response.status(400).json({ error: "Upload a non-empty raw file body." });
   }
   const mimeType = (request.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  const expectedExtension = allowedMediaTypes.get(mimeType);
-  if (!expectedExtension) return response.status(415).json({ error: "This media type is not supported." });
+  if (!allowedMediaTypes.has(mimeType)) return response.status(415).json({ error: "This media type is not supported." });
   if (!mediaSignatureMatches(mimeType, request.body)) return response.status(415).json({ error: "The file signature does not match Content-Type." });
   let originalName;
   try {
@@ -1255,34 +1336,69 @@ app.post("/api/media", express.raw({ type: () => true, limit: maximumUploadBytes
   } catch {
     return response.status(400).json({ error: "X-File-Name must be URL encoded." });
   }
-  if (
-    originalName.length < 1 || originalName.length > 120 ||
-    basename(originalName) !== originalName ||
-    /[\\/:*?"<>|\u0000-\u001f]/.test(originalName) ||
-    originalName.endsWith(".") || originalName.endsWith(" ") || originalName === "." || originalName === ".."
-  ) return response.status(400).json({ error: "X-File-Name must be a plain, safe file name (1–120 characters)." });
-  const extension = extname(originalName).toLowerCase();
-  const jpegExtension = mimeType === "image/jpeg" && extension === ".jpeg";
-  if (extension !== expectedExtension && !jpegExtension) {
-    return response.status(415).json({ error: "The filename extension does not match Content-Type." });
-  }
-  const id = randomUUID();
-  const storageName = `${id}${expectedExtension}`;
-  mkdirSync(uploadsDirectory, { recursive: true });
+  const checked = checkUpload(mimeType, originalName);
+  if (checked.error) return response.status(checked.status).json({ error: checked.error });
+  const storageName = `${randomUUID()}${checked.extension}`;
+  await mediaStore.put(storageName, request.body, mimeType);
+  let id;
   try {
-    writeFileSync(resolve(uploadsDirectory, storageName), request.body, { flag: "wx" });
-    database.prepare(`
-      INSERT INTO media_files (id, owner_id, original_name, mime_type, byte_size, storage_name, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(id, ownerId, originalName, mimeType, request.body.length, storageName, new Date().toISOString());
+    id = saveMediaRow(ownerId, originalName, mimeType, request.body.length, storageName);
   } catch (error) {
-    try { unlinkSync(resolve(uploadsDirectory, storageName)); } catch {}
+    mediaStore.remove(storageName);
     throw error;
   }
   response.status(201).json({ media: mediaById(id) });
 });
 
-app.get("/api/media/:mediaId", (request, response) => {
+// Files too big for one function request are uploaded by the browser straight to Blob, into its own folder,
+// and then checked here like any other upload before they can be shared.
+if (mediaStore.kind === "blob") {
+  const uploadPath = (request, pathname) => {
+    const match = typeof pathname === "string" ? pathname.match(/^media\/([\w-]+)\/[0-9a-f-]{36}(\.[a-z0-9]{2,5})$/) : null;
+    return match && match[1] === request.authenticatedLocalUserId ? { storageName: pathname.slice("media/".length), extension: match[2] } : null;
+  };
+
+  app.post("/api/media/upload-url", async (request, response) => {
+    let allowed = true;
+    const answer = await mediaStore.signUpload(request, request.body, (pathname) => {
+      const target = uploadPath(request, pathname);
+      const types = [...allowedMediaTypes].filter(([, extension]) => extension === target?.extension || (extension === ".jpg" && target?.extension === ".jpeg")).map(([type]) => type);
+      if (!types.length) {
+        allowed = false;
+        throw new Error("This upload is not allowed.");
+      }
+      return { allowedContentTypes: types, maximumSizeInBytes: maximumUploadBytes };
+    }).catch((error) => {
+      if (allowed) throw error;
+      return null;
+    });
+    if (!answer) return response.status(400).json({ error: "This upload is not allowed." });
+    response.json(answer);
+  });
+
+  app.post("/api/media/complete", async (request, response) => {
+    const { pathname, name, mimeType } = request.body ?? {};
+    const target = uploadPath(request, pathname);
+    if (!target || typeof name !== "string" || typeof mimeType !== "string") return response.status(400).json({ error: "This upload is not allowed." });
+    const checked = checkUpload(mimeType, name);
+    if (checked.error) return response.status(checked.status).json({ error: checked.error });
+    if (target.extension !== checked.extension && !(mimeType === "image/jpeg" && target.extension === ".jpeg")) {
+      return response.status(415).json({ error: "The filename extension does not match Content-Type." });
+    }
+    if (database.prepare("SELECT 1 FROM media_files WHERE storage_name = ?").get(target.storageName)) {
+      return response.status(409).json({ error: "This upload was already saved." });
+    }
+    const file = await mediaStore.inspect(target.storageName);
+    if (!file) return response.status(404).json({ error: "The upload did not arrive. Try again." });
+    if (file.size < 1 || file.size > maximumUploadBytes || !mediaSignatureMatches(mimeType, file.start)) {
+      mediaStore.remove(target.storageName);
+      return response.status(415).json({ error: "The file signature does not match Content-Type." });
+    }
+    response.status(201).json({ media: mediaById(saveMediaRow(request.authenticatedLocalUserId, name, mimeType, file.size, target.storageName)) });
+  });
+}
+
+app.get("/api/media/:mediaId", async (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(request.params.mediaId);
   if (!media) return response.status(404).json({ error: "Media file not found." });
@@ -1294,19 +1410,26 @@ app.get("/api/media/:mediaId", (request, response) => {
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
     isPublicPostMedia || isConnectedStoryMedia;
   if (!mayRead) return response.status(403).json({ error: "This media file is not shared with this account." });
-  try {
-    const bytes = readFileSync(resolve(uploadsDirectory, media.storage_name));
-    response.setHeader("Content-Type", media.mime_type);
-    response.setHeader("Content-Length", bytes.length);
-    response.setHeader("X-Content-Type-Options", "nosniff");
-    const asciiName = media.original_name.replace(/[^ -~]/g, "_").replace(/["\\]/g, "_");
-    const encodedName = encodeURIComponent(media.original_name).replace(/'/g, "%27");
-    response.setHeader("Content-Disposition", `inline; filename="${asciiName}"; filename*=UTF-8''${encodedName}`);
-    response.send(bytes);
-  } catch (error) {
-    if (error.code === "ENOENT") return response.status(404).json({ error: "Media file is unavailable on disk." });
-    throw error;
+  // A function response is limited to about 4.5 MB, so big files are fetched by the browser from
+  // the store itself, through a link that is signed for this file and expires within the hour.
+  if (mediaStore.kind === "blob" && media.byte_size > largeFileBytes) {
+    response.setHeader("Cache-Control", "private, no-store");
+    return response.redirect(302, await mediaStore.urlFor(media.storage_name));
   }
+  const file = await mediaStore.open(media.storage_name, request.headers.range);
+  if (!file) return response.status(404).json({ error: "Media file is unavailable on disk." });
+  response.status(file.status);
+  response.setHeader("Content-Type", media.mime_type);
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  for (const [name, value] of Object.entries(file.headers)) response.setHeader(name, value);
+  const asciiName = media.original_name.replace(/[^ -~]/g, "_").replace(/["\\]/g, "_");
+  const encodedName = encodeURIComponent(media.original_name).replace(/'/g, "%27");
+  response.setHeader("Content-Disposition", `inline; filename="${asciiName}"; filename*=UTF-8''${encodedName}`);
+  if (Buffer.isBuffer(file.body)) return response.send(file.body);
+  await pipeline(file.body, response).catch((error) => {
+    // The browser stopped reading, e.g. while seeking or when the player was closed.
+    if (!["ERR_STREAM_PREMATURE_CLOSE", "ERR_STREAM_UNABLE_TO_PIPE"].includes(error.code)) throw error;
+  });
 });
 
 app.delete("/api/media/:mediaId", (request, response) => {
@@ -2041,10 +2164,45 @@ io.on("connection", (socket) => {
   socket.data.userId = userId;
   socket.join(`user:${userId}`);
   io.emit("presence:changed");
-  for (const call of activeCalls.values()) {
-    if (call.recipientId === userId) deliverIncomingCall(call);
-  }
+  deliverCallsTo(userId);
+  registerSocketHandlers(socket, userId);
 
+  socket.on("disconnect", () => {
+    const userSockets = activeSockets.get(userId);
+    userSockets?.delete(socket.id);
+    if (userSockets?.size === 0) {
+      activeSockets.delete(userId);
+      leaveCalls(userId);
+    }
+    io.emit("presence:changed");
+  });
+});
+
+// A page that comes online is told about calls ringing for it; a page that goes away ends its calls.
+function deliverCallsTo(userId, resend = false) {
+  for (const call of activeCalls.values()) {
+    if (call.recipientId !== userId) continue;
+    if (resend && call.status === "ringing") call.incomingNotified = false;
+    deliverIncomingCall(call);
+  }
+}
+function leaveCalls(userId) {
+  database.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?").run(new Date().toISOString(), userId);
+  for (const call of [...activeCalls.values()]) {
+    if (call.recipientId === userId && call.status === "ringing") {
+      call.incomingNotified = false;
+      continue;
+    }
+    if (call.callerId === userId && call.status === "ringing") {
+      finishCall(call.id, "missed");
+      continue;
+    }
+    if ([call.callerId, call.recipientId].includes(userId)) finishCall(call.id, "completed");
+  }
+}
+
+// The live events a signed-in page sends: over Socket.IO locally, and as POST /api/realtime/events when hosted.
+function registerSocketHandlers(socket, userId) {
   socket.on("chat:typing", (payload) => {
     const recipientId = typeof payload?.recipientId === "string" ? payload.recipientId : "";
     if (typeof payload?.typing !== "boolean" || !recipientId || recipientId === userId
@@ -2092,7 +2250,8 @@ io.on("connection", (socket) => {
       deadlineAt: Date.now() + ringTimeoutMs,
       timeout: null,
     };
-    call.timeout = setTimeout(() => finishCall(call.id, "missed"), ringTimeoutMs);
+    // Hosted servers keep no timers; unanswered calls are closed when pages check in (hostedHousekeeping).
+    if (!realtime) call.timeout = setTimeout(() => finishCall(call.id, "missed"), ringTimeoutMs);
     activeCalls.set(call.id, call);
     acknowledge?.({ callId: call.id, createdAt, kind, status: "ringing" });
     emitCallDataChanged(call);
@@ -2160,39 +2319,39 @@ io.on("connection", (socket) => {
     });
     acknowledge?.({ delivered: true });
   });
+}
 
-  socket.on("disconnect", () => {
-    const userSockets = activeSockets.get(userId);
-    userSockets?.delete(socket.id);
-    if (userSockets?.size === 0) {
-      activeSockets.delete(userId);
-      database.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?").run(new Date().toISOString(), userId);
-      for (const call of [...activeCalls.values()]) {
-        if (call.recipientId === userId && call.status === "ringing") {
-          call.incomingNotified = false;
-          continue;
-        }
-        if (call.callerId === userId && call.status === "ringing") {
-          finishCall(call.id, "missed");
-          continue;
-        }
-        if ([call.callerId, call.recipientId].includes(userId)) finishCall(call.id, "completed");
-      }
-    }
-    io.emit("presence:changed");
-  });
-});
-
-const distDirectory = resolve("dist");
-app.use(express.static(distDirectory));
-app.use((request, response, next) => {
-  if (request.method === "GET" && !request.path.startsWith("/api/") && !request.path.startsWith("/socket.io")) {
-    return response.sendFile(resolve(distDirectory, "index.html"), (error) => {
-      if (error) next(error);
-    });
+// Hosted servers keep no timers, so expired items and unanswered or abandoned calls are tidied up
+// whenever a page checks in (every 20 seconds per open page).
+let lastEphemeralCleanup = 0;
+function hostedHousekeeping() {
+  if (Date.now() - lastEphemeralCleanup >= 60_000) {
+    lastEphemeralCleanup = Date.now();
+    expireEphemeral();
   }
-  return next();
-});
+  const calls = [...activeCalls.values()];
+  if (!calls.length) return;
+  const isOnline = onlineChecker();
+  for (const call of calls) {
+    if (call.status === "ringing" && (Date.now() >= call.deadlineAt || !isOnline(call.callerId))) finishCall(call.id, "missed");
+    else if (call.status === "active" && !(isOnline(call.callerId) && isOnline(call.recipientId))) finishCall(call.id, "completed");
+  }
+}
+realtime?.register({ app, registerSocketHandlers, onArrive: deliverCallsTo, onLeave: leaveCalls, onHeartbeat: hostedHousekeeping });
+
+// On Vercel the built page is served by Vercel itself; this server only answers /api.
+if (!process.env.VERCEL) {
+  const distDirectory = resolve("dist");
+  app.use(express.static(distDirectory));
+  app.use((request, response, next) => {
+    if (request.method === "GET" && !request.path.startsWith("/api/") && !request.path.startsWith("/socket.io")) {
+      return response.sendFile(resolve(distDirectory, "index.html"), (error) => {
+        if (error) next(error);
+      });
+    }
+    return next();
+  });
+}
 
 app.use((error, request, response, _next) => {
   console.error("Local API error:", error);
@@ -2207,8 +2366,12 @@ app.use((error, request, response, _next) => {
   }
 });
 
-const listenHost = process.env.HOST ?? (process.env.NODE_ENV === "production" ? "0.0.0.0" : lanHost || "127.0.0.1");
-httpServer.listen(port, listenHost, () => {
-  console.log(`INChat local API listening at http://${listenHost}:${port}`);
-  console.log(`SQLite database: ${databasePath}`);
-});
+if (!process.env.VERCEL) {
+  const listenHost = process.env.HOST ?? (process.env.NODE_ENV === "production" ? "0.0.0.0" : lanHost || "127.0.0.1");
+  httpServer.listen(port, listenHost, () => {
+    console.log(`INChat local API listening at http://${listenHost}:${port}`);
+    console.log(hosted ? `Postgres database, ${mediaStore.kind} media, broadcast live updates` : `SQLite database: ${databasePath}`);
+  });
+}
+
+export default app;
