@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
-import QRCode from "qrcode";
 import { Avatar } from "../Avatar";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
@@ -10,6 +9,7 @@ import { formatLastActive } from "../../utils/presence";
 import { cleanUsername } from "../../utils/username";
 import "./Features.css";
 import { ProfileOptions } from "./ProfileOptions";
+import { GradientQr } from "./SettingsSections";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -71,7 +71,6 @@ export function ProfilePage({ viewerId = "", user, isOwnProfile, connectionStatu
   const cropDrag = useRef<{ startX: number; startY: number; cropX: number; cropY: number; panX: number; panY: number } | null>(null);
   const [profileSaveError, setProfileSaveError] = useState("");
   const [shareMessage, setShareMessage] = useState("");
-  const [qrCodeUrl, setQrCodeUrl] = useState("");
   const myPosts = feed.filter((post) => post.authorId === user.id);
   const posts = myPosts.filter((post) => post.kind === "post");
   const reels = myPosts.filter((post) => post.kind === "reel");
@@ -87,14 +86,6 @@ export function ProfilePage({ viewerId = "", user, isOwnProfile, connectionStatu
     setFields(readProfile(user));
   }, [user.id]);
 
-  useEffect(() => {
-    if (modal !== "share") return;
-    let active = true;
-    void QRCode.toDataURL(profileUrl, { width: 220, margin: 2, errorCorrectionLevel: "M", color: { dark: "#14231a", light: "#ffffff" } })
-      .then((url) => { if (active) setQrCodeUrl(url); })
-      .catch(() => { if (active) setQrCodeUrl(""); });
-    return () => { active = false; };
-  }, [modal, profileUrl]);
 
   const cropPhoto = (source: string, zoom: number, x: number, y: number) => new Promise<string>((resolve, reject) => {
     const image = new Image();
@@ -237,7 +228,7 @@ export function ProfilePage({ viewerId = "", user, isOwnProfile, connectionStatu
         <div className="profile-modal-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="primary-button" type="submit"><Icon name="check" size={15} />Save</button></div>
       </form>
     </div>}
-    {modal === "share" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-profile-title" onClick={() => setModal(null)}><div className="profile-modal share-profile-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">SHARE YOUR PROFILE</p><h2 id="share-profile-title">{fields.name}</h2><small>@{fields.username}</small></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="share-qr-wrap">{qrCodeUrl ? <img className="profile-qr-image" src={qrCodeUrl} alt={`Scannable QR code for ${fields.name}'s profile`} /> : <span className="profile-qr-loading">Preparing QR code…</span>}<span>Scan to view @{fields.username}</span></div><div className="share-social-grid" aria-label="Share profile on social media">{shareTargets.map((target) => <a className={`share-social-button share-social-${target.id}`} href={target.buildUrl(profileUrl, `View ${fields.name}'s INChat profile`)} target="_blank" rel="noreferrer" key={target.id}><Icon name={target.icon} size={16} /><span>{target.label}</span></a>)}</div><div className="share-profile-actions"><button type="button" className="primary-button" onClick={() => void shareProfile()}><Icon name="share" size={15} />Share profile</button><button type="button" onClick={() => setModal("discover")}><Icon name="search" size={15} />Find people</button></div></div></div>}
+    {modal === "share" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-profile-title" onClick={() => setModal(null)}><div className="profile-modal share-profile-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">SHARE YOUR PROFILE</p><h2 id="share-profile-title">{fields.name}</h2><small>@{fields.username}</small></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="share-qr-wrap"><GradientQr value={profileUrl} label={`Scannable QR code for ${fields.name}'s profile`} name={fields.name} /><span className="qr-caption-line">Scan to view <b>@{fields.username}</b></span></div><div className="share-social-grid" aria-label="Share profile on social media">{shareTargets.map((target) => <a className={`share-social-button share-social-${target.id}`} href={target.buildUrl(profileUrl, `View ${fields.name}'s INChat profile`)} target="_blank" rel="noreferrer" key={target.id}><Icon name={target.icon} size={16} /><span>{target.label}</span></a>)}</div><div className="share-profile-actions"><button type="button" className="primary-button" onClick={() => void shareProfile()}><Icon name="share" size={15} />Share profile</button><button type="button" onClick={() => setModal("discover")}><Icon name="search" size={15} />Find people</button></div></div></div>}
     {modal === "discover" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="discover-title" onClick={() => setModal(null)}><div className="profile-modal discover-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">DISCOVER PEOPLE</p><h2 id="discover-title">People you may know</h2></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="discover-list">{directory.filter((person) => person.id !== user.id).map((person) => <div className="discover-row" key={person.id}><ProfileAvatarButton userId={person.id} name={person.name} initials={person.initials} bg={person.bg} fg={person.fg} online={person.online} onOpenProfile={onOpenProfile} /><span><strong>{person.name}</strong><small>{person.email}</small></span><button type="button" disabled={person.status !== "available"} onClick={() => onConnect(person.id)}>{person.status === "connected" ? "Following" : person.status === "outgoing" ? "Requested" : "Follow"}</button></div>)}{directory.length <= 1 && <p className="profile-modal-empty">More people will appear here when another local account signs in.</p>}</div></div></div>}
   </section>;
 }

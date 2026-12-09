@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { Icon } from "../Icon";
 import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
@@ -21,11 +21,41 @@ export function ToggleRow({ icon, title, description, checked, onClick }: { icon
   </div>;
 }
 
+/** A modern dropdown: the current choice on a pill, options in a floating list with a check mark. */
 export function Choices<Value extends string | number>({ label, value, options, onChange }: { label: string; value: Value; options: readonly (readonly [Value, string])[]; onChange: (value: Value) => void }) {
-  return <>
-    <span className="settings-label">{label}</span>
-    <div className="segmented is-wrap" role="group" aria-label={label}>{options.map(([option, text]) => <button type="button" key={option} aria-pressed={value === option} onClick={() => onChange(option)}>{text}</button>)}</div>
-  </>;
+  const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const toggle = () => {
+    if (!open && box.current) {
+      const rect = box.current.getBoundingClientRect();
+      const nav = document.querySelector(".bottom-nav")?.getBoundingClientRect();
+      const floor = nav && nav.height > 0 && nav.top > rect.bottom ? nav.top : window.innerHeight;
+      const needed = Math.min(290, options.length * 42 + 16);
+      setUp(floor - rect.bottom < needed && rect.top > needed);
+    }
+    setOpen((state) => !state);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", key); };
+  }, [open]);
+  const current = options.find(([option]) => option === value)?.[1] ?? "";
+  return <div className={`select-row${open ? " is-open" : ""}${up ? " opens-up" : ""}`} ref={box}>
+    <span className="select-row-label">{label}</span>
+    <button type="button" className="select-trigger" aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${current}`} onClick={toggle}>
+      <span>{current}</span><Icon name="down" size={18} />
+    </button>
+    {open && <div className="select-menu" role="listbox" aria-label={label}>
+      {options.map(([option, text]) => <button type="button" role="option" aria-selected={value === option} key={option} className={value === option ? "is-selected" : ""} onClick={() => { onChange(option); setOpen(false); }}>
+        <span>{text}</span>{value === option && <Icon name="check" size={17} />}
+      </button>)}
+    </div>}
+  </div>;
 }
 
 export const Heading = ({ children }: { children: ReactNode }) => <h2 className="settings-subheading">{children}</h2>;
@@ -79,12 +109,7 @@ export function ChatSettings({ darkMode, onThemeMode, onToggleTheme }: {
     <ToggleRow icon="image" title="Tap to show next media" description="Tap the sides of an open photo" checked={prefs.tapNextMedia} onClick={() => setPrefs({ tapNextMedia: !prefs.tapNextMedia })} />
     <ToggleRow icon="mic" title="Pause media while recording" description="Stops audio and video playing in INChat" checked={prefs.pauseWhileRecording} onClick={() => setPrefs({ pauseWhileRecording: !prefs.pauseWhileRecording })} />
     <ToggleRow icon="volumeUp" title="Play one thing at a time" description="Pause other media when a voice message plays" checked={prefs.pauseOthersWhilePlaying} onClick={() => setPrefs({ pauseOthersWhilePlaying: !prefs.pauseOthersWhilePlaying })} />
-    <label className="settings-label">Microphone for voice messages
-      <select value={prefs.microphoneId} onChange={(event) => setPrefs({ microphoneId: event.target.value })}>
-        <option value="">System default</option>
-        {microphones.map((device, index) => <option value={device.deviceId} key={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}
-      </select>
-    </label>
+    <Choices label="Microphone for voice messages" value={prefs.microphoneId} options={[["", "System default"] as const, ...microphones.map((device, index) => [device.deviceId, device.label || `Microphone ${index + 1}`] as const)]} onChange={(microphoneId) => setPrefs({ microphoneId })} />
 
     <Heading>Other</Heading>
     <ToggleRow icon="send" title="Send with Enter" description="Off: Enter adds a line, Ctrl+Enter sends" checked={prefs.sendWithEnter} onClick={() => setPrefs({ sendWithEnter: !prefs.sendWithEnter })} />
@@ -177,12 +202,27 @@ export function DeviceSettings({ user }: { user: User }) {
 }
 
 export function MyQrCode({ user, onClose }: { user: User; onClose: () => void }) {
-  const [image, setImage] = useState("");
-  useEffect(() => {
-    void QRCode.toDataURL(window.location.origin, { width: 440, margin: 1 }).then(setImage).catch(() => setImage(""));
-  }, []);
   return <Sheet title="My QR code" onClose={onClose}>
-    {image && <img className="my-qr" src={image} alt="QR code that opens INChat" />}
-    <p className="tg-sheet-text">Scanning opens INChat at {window.location.origin}. Ask your friend to search for <strong>{user.name}</strong> and send a request.</p>
+    <GradientQr value={window.location.origin} label="QR code that opens INChat" name={user.name} />
+    <div className="qr-caption">
+      <strong>Scan to open INChat</strong>
+      <span>Then search for <b>{user.name}</b> to connect.</span>
+    </div>
   </Sheet>;
+}
+
+/** A QR code painted with the INChat gradient, on a white card so every scanner can read it. */
+export function GradientQr({ value, label, name }: { value: string; label: string; name?: string }) {
+  const [mask, setMask] = useState("");
+  useEffect(() => {
+    let active = true;
+    void QRCode.toDataURL(value, { width: 520, margin: 1, errorCorrectionLevel: "H", color: { dark: "#000000ff", light: "#00000000" } })
+      .then((url) => { if (active) setMask(url); }).catch(() => { if (active) setMask(""); });
+    return () => { active = false; };
+  }, [value]);
+  const initials = (name ?? "").trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+  return <div className="gradient-qr" role="img" aria-label={label}>
+    {mask ? <span className="gradient-qr-code" style={{ WebkitMaskImage: `url(${mask})`, maskImage: `url(${mask})` }} /> : <span className="gradient-qr-loading">Preparing QR code…</span>}
+    {mask && <span className="gradient-qr-badge">{initials || "IN"}</span>}
+  </div>;
 }

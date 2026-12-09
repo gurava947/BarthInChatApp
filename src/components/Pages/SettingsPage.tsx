@@ -192,9 +192,10 @@ const sections: { id: Section; icon: IconName; title: string; description: strin
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
-function AccountSection({ user, onRenamed }: { user: User; onRenamed: (user: User) => void }) {
+function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl: string; onRenamed: (user: User) => void }) {
   const [name, setName] = useState(user.name);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -248,23 +249,64 @@ function AccountSection({ user, onRenamed }: { user: User; onRenamed: (user: Use
     return "Other devices will be signed out.";
   });
 
-  return <>
-    <form className="settings-form" onSubmit={saveName}>
-      <label>Display name<input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} /></label>
-      <button className="primary-button" type="submit" disabled={busy || !name.trim() || name.trim() === user.name}>Save name</button>
-    </form>
-    <form className="settings-form" onSubmit={saveDetails}>
-      <label>Username<input value={details.username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(event) => setDetails({ ...details, username: event.target.value.replace(/\s+/g, "").replace(/^@+/, "") })} /><small className="settings-field-hint">Letters, numbers, dots and underscores. No spaces.</small></label>
-      <label>Bio<textarea rows={2} value={details.bio} maxLength={150} onChange={(event) => setDetails({ ...details, bio: event.target.value })} /></label>
-      <button className="primary-button" type="submit">Save profile details</button>
-    </form>
-    <form className="settings-form" onSubmit={savePassword}>
-      <label>New password (at least 12 characters)<input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-      <button className="primary-button" type="submit" disabled={busy || password.length < 12}>Change password</button>
-    </form>
-    <SettingRow icon="lock" title="Sign out other devices" description="Keep only this session signed in" onClick={endOtherSessions} />
-    {status && <p className="settings-status" role="status">{status}</p>}
-  </>;
+  const username = details.username || user.email.split("@")[0];
+  const strength = password.length === 0 ? 0 : Math.min(4, (password.length >= 12 ? 1 : 0) + (/[A-Z]/.test(password) && /[a-z]/.test(password) ? 1 : 0) + (/\d/.test(password) ? 1 : 0) + (/[^A-Za-z0-9]/.test(password) ? 1 : 0));
+  const strengthText = ["", "Weak", "Okay", "Good", "Strong"][strength];
+
+  return <div className="account-page">
+    <div className="account-hero">
+      <span className="account-hero-avatar">{avatarUrl ? <img src={avatarUrl} alt="" /> : initials(user.name || "?")}</span>
+      <div className="account-hero-text">
+        <strong>{user.name}</strong>
+        <span>@{username}</span>
+        <small>{user.email}</small>
+      </div>
+    </div>
+
+    <section className="account-card">
+      <header><Icon name="user" /><div><h2>Public profile</h2><p>How people see you in chats and on your profile.</p></div></header>
+      <form className="account-inline-form" onSubmit={saveName}>
+        <label className="account-field">
+          <span className="account-field-top"><span>Display name</span><small>{name.length}/60</small></span>
+          <span className="account-input-wrap"><input value={name} maxLength={60} placeholder="Your name" onChange={(event) => setName(event.target.value)} /></span>
+        </label>
+        <button className="account-save" type="submit" disabled={busy || !name.trim() || name.trim() === user.name}>Save name</button>
+      </form>
+      <form className="account-stack-form" onSubmit={saveDetails}>
+        <label className="account-field">
+          <span className="account-field-top"><span>Username</span><small>{details.username.length}/30</small></span>
+          <span className="account-input-wrap has-prefix"><b aria-hidden="true">@</b><input value={details.username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="username" onChange={(event) => setDetails({ ...details, username: event.target.value.replace(/\s+/g, "").replace(/^@+/, "") })} /></span>
+          <small className="account-hint">Letters, numbers, dots and underscores. No spaces.</small>
+        </label>
+        <label className="account-field">
+          <span className="account-field-top"><span>Bio</span><small>{details.bio.length}/150</small></span>
+          <span className="account-input-wrap"><textarea rows={3} value={details.bio} maxLength={150} placeholder="A few words about you" onChange={(event) => setDetails({ ...details, bio: event.target.value })} /></span>
+        </label>
+        <button className="account-save is-wide" type="submit">Save profile details</button>
+      </form>
+    </section>
+
+    <section className="account-card">
+      <header><Icon name="lock" /><div><h2>Password</h2><p>Use at least 12 characters. Mixing cases, numbers and symbols makes it stronger.</p></div></header>
+      <form className="account-stack-form" onSubmit={savePassword}>
+        <label className="account-field">
+          <span className="account-field-top"><span>New password</span>{strength > 0 && <small className={`account-strength-text is-${strength}`}>{strengthText}</small>}</span>
+          <span className="account-input-wrap has-action"><input type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} placeholder="At least 12 characters" onChange={(event) => setPassword(event.target.value)} /><button type="button" className="account-eye" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}><Icon name="eye" /></button></span>
+          <span className={`account-strength is-${strength}`} aria-hidden="true"><i /><i /><i /><i /></span>
+        </label>
+        <button className="account-save is-wide" type="submit" disabled={busy || password.length < 12}>Change password</button>
+      </form>
+    </section>
+
+    <section className="account-card is-compact">
+      <button type="button" className="account-session-row" onClick={endOtherSessions} disabled={busy}>
+        <Icon name="devices" />
+        <span><strong>Sign out other devices</strong><small>Keep only this session signed in</small></span>
+        <Icon name="chevron" />
+      </button>
+    </section>
+    {status && <p className="settings-status account-status" role="status">{status}</p>}
+  </div>;
 }
 
 export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged }: {
@@ -390,7 +432,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       </div>
       <div className="settings-group surface-card">
         {section === "account" && <>
-          <AccountSection user={user} onRenamed={onRenamed} />
+          <AccountSection user={user} avatarUrl={avatarUrl} onRenamed={onRenamed} />
           <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete local account data</button><small>This removes local app data and media; your Supabase sign-in identity remains.</small></div>
         </>}
         {section === "notifications" && <>
