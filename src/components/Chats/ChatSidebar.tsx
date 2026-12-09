@@ -170,6 +170,13 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
   const [searching, setSearching] = useState(false);
   const [tab, setTab] = useState<SearchTab>("Chats");
   const [newGroup, setNewGroup] = useState(false);
+  const [fabOpen, setFabOpen] = useState(false);
+  useEffect(() => {
+    if (!fabOpen) return;
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setFabOpen(false); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [fabOpen]);
   const [deleting, setDeleting] = useState<Chat[] | null>(null);
   const [folderChats, setFolderChats] = useState<string[] | null>(null);
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
@@ -357,8 +364,13 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
       {!searching && !visible.length && <p className="tg-empty">{folder ? "No chats in this folder yet. Long-press a chat to add it." : "No chats yet. Use + to find people."}</p>}
     </div>
 
-    <button className="icon-button new-chat-button" aria-label={`Find people and connection requests${pendingRequestCount ? `, ${pendingRequestCount} pending` : ""}`} onClick={onNewMessage}>
-      <Icon name="plus" />{pendingRequestCount > 0 && <span className="request-count-badge">{pendingRequestCount}</span>}
+    {fabOpen && <button type="button" className="fab-scrim" aria-label="Close menu" onClick={() => setFabOpen(false)} />}
+    {fabOpen && <div className="fab-dial-menu chats-dial-menu" role="menu" aria-label="Start something new">
+      <button type="button" role="menuitem" style={{ animationDelay: "40ms" }} onClick={() => { setFabOpen(false); setNewGroup(true); }}><span className="fab-dial-label">New group</span><span className="fab-dial-icon is-group"><Icon name="group" size={21} /></span></button>
+      <button type="button" role="menuitem" style={{ animationDelay: "0ms" }} onClick={() => { setFabOpen(false); onNewMessage(); }}><span className="fab-dial-label">New contact{pendingRequestCount > 0 ? ` · ${pendingRequestCount} request${pendingRequestCount === 1 ? "" : "s"}` : ""}</span><span className="fab-dial-icon is-contact"><Icon name="invite" size={21} /></span></button>
+    </div>}
+    <button className={`icon-button new-chat-button${fabOpen ? " is-dial-open" : ""}`} aria-haspopup="menu" aria-expanded={fabOpen} aria-label={fabOpen ? "Close new chat menu" : `New contact or group${pendingRequestCount ? `, ${pendingRequestCount} pending requests` : ""}`} onClick={() => setFabOpen((open) => !open)}>
+      <Icon name="plus" />{pendingRequestCount > 0 && !fabOpen && <span className="request-count-badge">{pendingRequestCount}</span>}
     </button>
     {undo && <div className="tg-undo" role="status">
       <span className="tg-countdown">{undo.seconds}</span><span>{undo.text}</span>

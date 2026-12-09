@@ -855,3 +855,14 @@ html.has-accent .gradient-qr-code { background: linear-gradient(135deg, var(--ac
 .app-shell.app-shell .reel-page-mode .reel-time-range:active::-webkit-slider-thumb, .app-shell.app-shell .reel-page-mode .reel-time-range:focus-visible::-webkit-slider-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
 /* Reels page: whole page incl. bottom nav goes dark */
 .app-shell.is-reels-page .bottom-nav { border-top-color: #1f1f1f; background: #000 !important; }
+
+/* ---- Round 7b: speed-dial lives on the Chats + button ---- */
+.app-shell.is-chats-page .chats-dial-menu { position: absolute; z-index: 18; right: 26px; bottom: 150px; }
+.app-shell.is-chats-page .new-chat-button.is-dial-open { z-index: 18; }
+.app-shell .new-chat-button .material-icon { transition: transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+.app-shell .new-chat-button.is-dial-open .material-icon { transform: rotate(135deg); }
+.fab-scrim { z-index: 17; }
+@media (max-width: 720px) { .app-shell.is-chats-page .chats-dial-menu { right: 20px; bottom: 143px; } }
+@media (min-width: 721px) and (max-width: 1023px) { .app-shell.is-chats-page .chats-dial-menu { bottom: 86px; } }
+.app-shell.is-chats-page .new-chat-button.is-dial-open { z-index: 19 !important; background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af) !important; color: #fff !important; box-shadow: 0 10px 24px rgba(221, 42, 123, .4); }
+.app-shell .new-chat-button.is-dial-open .material-icon { color: #fff !important; }
