@@ -52,6 +52,13 @@ export type Prefs = {
   folders: ChatFolder[];
   recentChats: string[];
   recentEmojis: string[];
+  /** Deleting: ask first, what "Delete" does by default, and how long Undo stays on screen. */
+  deleteConfirm: boolean;
+  deleteDefault: "ask" | "me" | "everyone";
+  deleteUndoSeconds: 0 | 5 | 10;
+  reelsAutoScroll: boolean;
+  reduceMotion: boolean;
+  wallpaperDim: number;
 };
 
 const defaults: Prefs = {
@@ -80,6 +87,12 @@ const defaults: Prefs = {
   folders: [],
   recentChats: [],
   recentEmojis: [],
+  deleteConfirm: true,
+  deleteDefault: "ask",
+  deleteUndoSeconds: 5,
+  reelsAutoScroll: false,
+  reduceMotion: false,
+  wallpaperDim: 0,
 };
 const storageKey = "inchat-prefs";
 const listeners = new Set<() => void>();
@@ -94,14 +107,15 @@ function load(): Prefs {
 
 let current = load();
 
-export const animationsEnabled = () => current.animations && !current.powerSaving
+export const animationsEnabled = () => current.animations && !current.powerSaving && !current.reduceMotion
   && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function applyPrefs() {
   const root = document.documentElement;
   const theme = colorThemes.find((option) => option.id === current.colorTheme) ?? colorThemes[0];
   root.classList.toggle("has-accent", Boolean(theme.color));
-  root.classList.toggle("no-animations", !current.animations || current.powerSaving);
+  root.classList.toggle("no-animations", !current.animations || current.powerSaving || current.reduceMotion);
+  root.style.setProperty("--wallpaper-dim", String(Math.min(0.8, Math.max(0, current.wallpaperDim)) ));
   for (const [name, value] of [["--accent", theme.color], ["--accent-gradient", theme.gradient]]) {
     if (value) root.style.setProperty(name, value);
     else root.style.removeProperty(name);

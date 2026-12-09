@@ -19,7 +19,7 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onViewUpdate, o
   user: User;
   updates: StoryUpdate[];
   notes: UserNote[];
-  onAddUpdate: (file: File | null, caption: string) => Promise<void>;
+  onAddUpdate: (file: File | null, caption: string, audience?: "all" | "close") => Promise<void>;
   onViewUpdate: (updateId: string) => Promise<void>;
   onCreateNote: (text: string) => Promise<void>;
   onDeleteUpdate: (updateId: string) => Promise<boolean>;
@@ -64,12 +64,13 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onViewUpdate, o
     markStoryViewed(group.items[index]);
   };
 
+  const [closeOnly, setCloseOnly] = useState(false);
   const submitUpdate = async (file: File | null | undefined, caption = "") => {
     if ((!file && !caption.trim()) || busy) return;
     setBusy(true);
     try {
-      await onAddUpdate(file ?? null, caption.trim());
-      notify("Update shared.");
+      await onAddUpdate(file ?? null, caption.trim(), closeOnly ? "close" : "all");
+      notify(closeOnly ? "Shared with close friends." : "Update shared.");
     } catch (cause) {
       notify(cause instanceof Error ? cause.message : "Could not share this update.");
     } finally {
@@ -105,10 +106,10 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onViewUpdate, o
     setBusy(true);
     setError("");
     try {
-      await onAddUpdate(null, text);
+      await onAddUpdate(null, text, closeOnly ? "close" : "all");
       setStoryText("");
       setStoryTextOpen(false);
-      notify("Update shared.");
+      notify(closeOnly ? "Shared with close friends." : "Update shared.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not share this story.");
     } finally {
@@ -140,6 +141,7 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onViewUpdate, o
       <div className="updates-section-heading">
         <div><span className="eyebrow">LAST 24 HOURS</span><h2>Updates</h2></div>
         <div className="updates-heading-actions">
+          <button type="button" className={`story-audience-toggle${closeOnly ? " is-close" : ""}`} aria-pressed={closeOnly} title="Who sees the stories you share next" onClick={() => setCloseOnly((value) => !value)}><Icon name="user" size={15} />{closeOnly ? "Close friends" : "Everyone"}</button>
           <button type="button" onClick={() => { setError(""); setStoryTextOpen(true); }}>Text story</button>
           <button className="primary-button" type="button" onClick={() => { setError(""); setNoteOpen(true); }}><Icon name="plus" size={16} />Add note</button>
         </div>
@@ -178,6 +180,7 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onViewUpdate, o
       <form className="feed-composer-modal story-text-composer" role="dialog" aria-modal="true" aria-labelledby="story-composer-title" onSubmit={submitTextStory} onClick={(event) => event.stopPropagation()}>
         <div className="feed-modal-heading"><div><div className="eyebrow">24-HOUR STORY</div><h2 id="story-composer-title">Share a text story</h2></div><button type="button" className="icon-button" disabled={busy} aria-label="Close story composer" onClick={() => setStoryTextOpen(false)}><Icon name="close" /></button></div>
         <label className="feed-caption-label">Your story<textarea autoFocus value={storyText} onChange={(event) => setStoryText(event.target.value)} maxLength={1000} rows={5} required placeholder="Write a moment to share for 24 hours…" /></label>
+        <label className="tg-check"><input type="checkbox" checked={closeOnly} onChange={(event) => setCloseOnly(event.target.checked)} />Close friends only</label>
         {error && <p className="feed-error" role="alert">{error}</p>}
         <div className="feed-modal-actions"><button type="button" disabled={busy} onClick={() => setStoryTextOpen(false)}>Cancel</button><button className="primary-button" type="submit" disabled={busy || !storyText.trim()}>{busy ? "Sharing…" : "Share story"}</button></div>
       </form>
@@ -186,7 +189,7 @@ export function UpdatesPage({ user, updates, notes, onAddUpdate, onViewUpdate, o
     {activeStory && <div className="story-viewer-backdrop" role="dialog" aria-modal="true" aria-label={`${activeGroup?.authorName}'s story`} onClick={() => setStoryAuthor(null)}>
       <div className="story-viewer" onClick={(event) => event.stopPropagation()}>
         <div className="story-progress"><span style={{ width: `${((storyIndex + 1) / (activeGroup?.items.length ?? 1)) * 100}%` }} /></div>
-        <div className="story-viewer-header"><ProfileAvatarButton userId={activeStory.authorId} name={activeStory.authorName} initials={activeStory.initials ?? initials(activeStory.authorName)} bg="#e2f3e8" fg="#159b62" className="mini-avatar-link" avatarClassName="mini-avatar" onOpenProfile={onOpenProfile} /><strong>{activeStory.authorName}</strong><small>{formattedExpiry(activeStory.expiresAt)}</small>{activeStory.authorId === user.id && <button className="story-delete-button" type="button" aria-label="Delete this update" onClick={() => { void onDeleteUpdate(activeStory.id).then((deleted) => { if (deleted) setStoryAuthor(null); }).catch((cause: unknown) => notify(cause instanceof Error ? cause.message : "Could not delete this update.")); }}><Icon name="delete" size={16} /></button>}<button type="button" aria-label="Close story" onClick={() => setStoryAuthor(null)}><Icon name="close" /></button></div>
+        <div className="story-viewer-header"><ProfileAvatarButton userId={activeStory.authorId} name={activeStory.authorName} initials={activeStory.initials ?? initials(activeStory.authorName)} bg="#e2f3e8" fg="#159b62" className="mini-avatar-link" avatarClassName="mini-avatar" onOpenProfile={onOpenProfile} /><strong>{activeStory.authorName}</strong>{activeStory.audience === "close" && <span className="story-close-badge">Close friends</span>}<small>{formattedExpiry(activeStory.expiresAt)}</small>{activeStory.authorId === user.id && <button className="story-delete-button" type="button" aria-label="Delete this update" onClick={() => { void onDeleteUpdate(activeStory.id).then((deleted) => { if (deleted) setStoryAuthor(null); }).catch((cause: unknown) => notify(cause instanceof Error ? cause.message : "Could not delete this update.")); }}><Icon name="delete" size={16} /></button>}<button type="button" aria-label="Close story" onClick={() => setStoryAuthor(null)}><Icon name="close" /></button></div>
         <div className={`story-media${!activeStory.media ? " text-story" : ""}`}>
           {activeStory.media?.mimeType.startsWith("video/") && <video src={activeStory.media.url} controls autoPlay playsInline />}
           {activeStory.media?.mimeType.startsWith("image/") && <img src={activeStory.media.url} alt={activeStory.caption || `${activeStory.authorName}'s update`} />}

@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import type { Chat, PrivacySettings, StorageInfo, StorageUsage, User } from "../../types";
+import { CollectionsSettings, DeleteSettings, HiddenWordsSettings, PeopleListsSettings, StoryArchiveSettings } from "./ExtraSettings";
 import { BlockedUsers, ChatSettings, DeviceSettings, FolderSettings, MyQrCode, ToggleRow } from "./SettingsSections";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
@@ -172,11 +173,16 @@ function SettingRow({ icon, title, description, trailing, onClick }: { icon: Ico
     : <div className="setting-row">{contents}</div>;
 }
 
-type Section = "account" | "appearance" | "privacy" | "notifications" | "data" | "folders" | "devices" | "power";
+type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "power";
 const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
   { id: "privacy", icon: "lock", title: "Privacy and security", description: "Last seen, blocked users, two-step verification", color: "#8e8e93", words: "read receipts typing presence block" },
+  { id: "deleting", icon: "delete", title: "Deleting messages", description: "Confirmation, default action, undo time", color: "#d14343", words: "delete undo remove everyone confirm" },
+  { id: "lists", icon: "user", title: "Close friends and lists", description: "Close friends, hide story, restricted, favorites", color: "#1fa855", words: "close friends restrict favorite story hide" },
+  { id: "hiddenWords", icon: "eye", title: "Hidden words", description: "Fold away messages and comments with these words", color: "#6e6e73", words: "filter offensive mute words comments" },
+  { id: "archive", icon: "calendar", title: "Stories archive", description: "Every story you shared", color: "#c2410c", words: "story stories archive history" },
+  { id: "collections", icon: "bookmark", title: "Saved collections", description: "Group your saved posts", color: "#0e7490", words: "saved bookmark collection" },
   { id: "notifications", icon: "bell", title: "Notifications", description: "Sounds, calls, badges", color: "#e5484d", words: "preview alerts ringtone" },
   { id: "data", icon: "storage", title: "Data and storage", description: "Storage used, media loading, reels", color: "#17935f", words: "autoplay loop clear history" },
   { id: "folders", icon: "folder", title: "Chat folders", description: "Group chats into tabs", color: "#3aa0d8", words: "tabs", local: true },
@@ -413,17 +419,24 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           {toggleRow("image", "Load photos and videos automatically", "Turn off to save data", prefs.autoLoadMedia, () => setPrefs({ autoLoadMedia: !prefs.autoLoadMedia }))}
           {toggleRow("movie", "Reels autoplay", "Automatically play the active reel", reelsAutoplay, onToggleReelsAutoplay)}
           {toggleRow("movie", "Loop Reels", "Repeat each video when it ends", loopReels, onToggleLoopReels)}
+          {toggleRow("down", "Reels auto scroll", "Move to the next reel when one ends", prefs.reelsAutoScroll, () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }))}
           <div className="storage-summary">
             <button className="danger-button" type="button" onClick={onClearStorage}>Clear my message and call history</button>
             <small className="storage-preserve-note">Only your account view is cleared; other participants keep their messages.</small>
           </div>
         </>}
         {section === "appearance" && <ChatSettings darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
+        {section === "deleting" && <DeleteSettings />}
+        {section === "lists" && <PeopleListsSettings userId={user.id} chats={chats} />}
+        {section === "hiddenWords" && <HiddenWordsSettings userId={user.id} />}
+        {section === "archive" && <StoryArchiveSettings userId={user.id} />}
+        {section === "collections" && <CollectionsSettings userId={user.id} />}
         {section === "folders" && <FolderSettings chats={chats} />}
         {section === "devices" && <DeviceSettings user={user} />}
         {section === "power" && <>
           <ToggleRow icon="power" title="Power saving mode" description="Turns off animations and effects on this device" checked={prefs.powerSaving} onClick={() => setPrefs({ powerSaving: !prefs.powerSaving })} />
           <ToggleRow icon="movie" title="Reels autoplay" description="Off saves battery and data" checked={reelsAutoplay} onClick={onToggleReelsAutoplay} />
+          <ToggleRow icon="sun" title="Reduce motion" description="Fewer animations everywhere, for comfort" checked={prefs.reduceMotion} onClick={() => setPrefs({ reduceMotion: !prefs.reduceMotion })} />
           <ToggleRow icon="image" title="Auto-load media" description="Off waits for a tap" checked={prefs.autoLoadMedia} onClick={() => setPrefs({ autoLoadMedia: !prefs.autoLoadMedia })} />
         </>}
         {isSupabaseChatMode && (section === "privacy" || section === "data") && <p className="settings-hint">Server privacy and storage settings are not available in hosted chat mode.</p>}

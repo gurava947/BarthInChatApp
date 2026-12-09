@@ -21,14 +21,14 @@ export function ToggleRow({ icon, title, description, checked, onClick }: { icon
   </div>;
 }
 
-function Choices<Value extends string | number>({ label, value, options, onChange }: { label: string; value: Value; options: readonly (readonly [Value, string])[]; onChange: (value: Value) => void }) {
+export function Choices<Value extends string | number>({ label, value, options, onChange }: { label: string; value: Value; options: readonly (readonly [Value, string])[]; onChange: (value: Value) => void }) {
   return <>
     <span className="settings-label">{label}</span>
     <div className="segmented is-wrap" role="group" aria-label={label}>{options.map(([option, text]) => <button type="button" key={option} aria-pressed={value === option} onClick={() => onChange(option)}>{text}</button>)}</div>
   </>;
 }
 
-const Heading = ({ children }: { children: ReactNode }) => <h2 className="settings-subheading">{children}</h2>;
+export const Heading = ({ children }: { children: ReactNode }) => <h2 className="settings-subheading">{children}</h2>;
 const swipeNames = { archive: "Archive", pin: "Pin", mute: "Mute", delete: "Delete", read: "Mark read", folder: "Add to folder", off: "Off" } as const;
 const wallpapers = [["doodle", "Doodle"], ["dots", "Dots"], ["waves", "Waves"], ["plain", "Plain"]] as const;
 

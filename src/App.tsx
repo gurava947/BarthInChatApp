@@ -14,6 +14,7 @@ import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
 import type { Chat, ChatTheme, MessageKind, MessagePayloadInput, Page, User } from "./types";
+import { loadExtras } from "./services/extras";
 
 const userStorageKey = "inchat-local-user";
 const presenceStatusStorageKey = (userId: string) => `inchat-show-presence-${userId}`;
@@ -93,6 +94,7 @@ function App() {
   const groupChatIds = useRef<Set<string>>(new Set());
   const mutedChatIds = useRef<Set<string>>(new Set());
   mutedChatIds.current = new Set(data?.chats.filter((chat) => chat.muted).map((chat) => chat.id));
+  useEffect(() => { if (user?.id) loadExtras(user.id); }, [user?.id]);
   useEffect(() => {
     if (!user || themeMode !== "system") return;
     const query = window.matchMedia("(prefers-color-scheme: dark)");
@@ -1061,11 +1063,11 @@ function App() {
     }
   };
 
-  const publishUpdate = async (file: File | null, caption: string) => {
+  const publishUpdate = async (file: File | null, caption: string, audience: "all" | "close" = "all") => {
     if (!user) throw new Error("Sign in before sharing an update.");
     const media = file ? await api.uploadMedia(user.id, file) : null;
     try {
-      await api.createUpdate(user.id, media?.id ?? null, caption);
+      await api.createUpdate(user.id, media?.id ?? null, caption, audience);
     } catch (error) {
       if (media) return cleanupUploadedMedia(user.id, [media.id], error);
       throw error;
@@ -1361,7 +1363,7 @@ function App() {
       {page === "Explore" && <ExplorePage userId={user.id} people={data.directory} feed={data.feed} initialQuery={exploreQuery} onConnect={sendConnectionRequest} onOpenPost={openProfilePost} onOpenProfile={openProfile} />}
       {page === "Reels" && <ReelsPage feed={data.feed} chats={data.chats} userId={user.id} autoplayReels={reelsAutoplay} loopReels={loopReels} initialMode={reelsEntry.mode} initialPostId={reelsEntry.postId} onCreatePost={createFeedPost} onUpdatePost={updateFeedPost} onShare={shareFeedPost} onLike={(postId, active) => feedAction(postId, "like", active)} onSave={(postId, active) => feedAction(postId, "save", active)} onRepost={(postId, active) => feedAction(postId, "repost", active)} onComment={addFeedComment} onLoadComments={loadFeedComments} onConnect={sendConnectionRequest} onDeletePost={deleteFeedPost} onOpenProfile={openProfile} notify={notify} />}
       {page === "Calls" && <CallsPage calls={data.calls} onCall={(contactId, kind) => void startCall(contactId, kind)} onDeleteCall={(callId) => void deleteCallHistoryEntry(callId)} onClearCallHistory={() => void clearCallHistory()} onOpenProfile={openProfile} />}
-      {page === "Profile" && <ProfilePage key={profileOwner.id} user={profileOwner} isOwnProfile={isOwnProfile} connectionStatus={isOwnProfile ? "self" : profileDirectoryUser?.status ?? "available"} connections={isOwnProfile ? data.chats.length : 0} connectionsList={isOwnProfile ? data.directory.filter((person) => person.status === "connected") : []} followingIds={data.following.filter((relation) => relation.status === "accepted").map((relation) => relation.followeeId)} feed={data.feed} updates={profileUpdates} updateCount={profileUpdates.length} directory={data.directory} onOpenProfile={openProfile} onGoBack={returnFromProfile} onOpenPost={(post) => openProfilePost(post.id, post.kind)} onOpenSettings={() => openPage("Settings")} onConnect={(personId) => void sendConnectionRequest(personId)} onToggleFollow={toggleProfileFollow} onCreatePost={() => openPage("Reels")} onDeletePost={(postId) => void deleteFeedPost(postId)} onDeleteUpdate={(updateId) => void deleteUpdate(updateId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not delete this update."))} onSaveProfile={saveProfile} />}
+      {page === "Profile" && <ProfilePage key={profileOwner.id} viewerId={user.id} user={profileOwner} isOwnProfile={isOwnProfile} connectionStatus={isOwnProfile ? "self" : profileDirectoryUser?.status ?? "available"} connections={isOwnProfile ? data.chats.length : 0} connectionsList={isOwnProfile ? data.directory.filter((person) => person.status === "connected") : []} followingIds={data.following.filter((relation) => relation.status === "accepted").map((relation) => relation.followeeId)} feed={data.feed} updates={profileUpdates} updateCount={profileUpdates.length} directory={data.directory} onOpenProfile={openProfile} onGoBack={returnFromProfile} onOpenPost={(post) => openProfilePost(post.id, post.kind)} onOpenSettings={() => openPage("Settings")} onConnect={(personId) => void sendConnectionRequest(personId)} onToggleFollow={toggleProfileFollow} onCreatePost={() => openPage("Reels")} onDeletePost={(postId) => void deleteFeedPost(postId)} onDeleteUpdate={(updateId) => void deleteUpdate(updateId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not delete this update."))} onSaveProfile={saveProfile} />}
       {page === "Settings" && <SettingsPage user={user} avatarUrl={profileAvatarUrl} storage={data.storage} notificationsOn={notificationsOn} darkMode={darkMode} showPresenceStatus={showPresenceStatus} reelsAutoplay={reelsAutoplay} loopReels={loopReels} onToggleNotifications={() => void toggleNotifications()} onThemeMode={(mode) => {
         setPrefs({ themeMode: mode });
         if (mode === "system" || mode === "schedule") return;

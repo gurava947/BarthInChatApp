@@ -9,6 +9,7 @@ import type { ImageCropSettings } from "../../utils/cropImage";
 import { formatLastActive } from "../../utils/presence";
 import { cleanUsername } from "../../utils/username";
 import "./Features.css";
+import { ProfileOptions } from "./ProfileOptions";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -34,8 +35,9 @@ const shareTargets = [
   { id: "x", label: "X", icon: "share", buildUrl: (url: string, text: string) => `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}` },
 ] as const;
 
-export function ProfilePage({ user, isOwnProfile, connectionStatus, connections, connectionsList, followingIds, feed, updates, updateCount, directory, onOpenProfile, onGoBack, onOpenPost, onOpenSettings, onConnect, onToggleFollow, onCreatePost, onDeletePost, onDeleteUpdate, onSaveProfile }: {
+export function ProfilePage({ viewerId = "", user, isOwnProfile, connectionStatus, connections, connectionsList, followingIds, feed, updates, updateCount, directory, onOpenProfile, onGoBack, onOpenPost, onOpenSettings, onConnect, onToggleFollow, onCreatePost, onDeletePost, onDeleteUpdate, onSaveProfile }: {
   user: User;
+  viewerId?: string;
   isOwnProfile: boolean;
   connectionStatus: DirectoryUser["status"] | "self";
   connections: number;
@@ -199,7 +201,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connections,
   };
 
   return <section className={`page-section profile-page${isOwnProfile ? "" : " profile-readonly"}`} onTouchStart={onProfileTouchStart} onTouchEnd={onProfileTouchEnd} onTouchCancel={() => { swipeStart.current = null; }}>
-    <div className="profile-page-heading"><div><h1>{isOwnProfile ? "Profile" : `${fields.name}'s profile`}</h1></div><div className="profile-heading-actions"><button className="profile-back-button" type="button" onClick={onGoBack}><Icon name="back" size={17} />Back</button><button className="profile-share-button" type="button" aria-label={`Share ${isOwnProfile ? "your" : `${fields.name}'s`} profile`} title="Share profile" onClick={() => setModal("share")}><Icon name="share" size={18} /></button><button className="profile-settings-button" type="button" aria-label="Settings" title="Settings" onClick={onOpenSettings}><Icon name="settings" size={19} /></button></div></div>
+    <div className="profile-page-heading"><div><h1>{isOwnProfile ? "Profile" : `${fields.name}'s profile`}</h1></div><div className="profile-heading-actions"><button className="profile-back-button" type="button" onClick={onGoBack}><Icon name="back" size={17} />Back</button><button className="profile-share-button" type="button" aria-label={`Share ${isOwnProfile ? "your" : `${fields.name}'s`} profile`} title="Share profile" onClick={() => setModal("share")}><Icon name="share" size={18} /></button>{!isOwnProfile && viewerId && <ProfileOptions viewerId={viewerId} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} onShowQr={() => setModal("share")} />}<button className="profile-settings-button" type="button" aria-label="Settings" title="Settings" onClick={onOpenSettings}><Icon name="settings" size={19} /></button></div></div>
     <section className="profile-hero surface-card" aria-label="Your account details">
       {isOwnProfile ? <button className="profile-page-avatar-button" type="button" onClick={() => setModal("edit")} aria-label="Edit profile photo"><Avatar initials={initials(fields.name)} imageUrl={fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar" /><span className="profile-photo-plus"><Icon name="plus" size={13} /></span></button> : <Avatar initials={initials(fields.name)} imageUrl={fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar profile-readonly-avatar" />}
       <div className="profile-identity"><h2>{fields.name}</h2><p>@{fields.username} · {user.email}</p>{fields.pronouns && <small>{fields.pronouns}</small>}{fields.bio && <p className="profile-bio">{fields.bio}</p>}{isOwnProfile && <small>{joinedText}</small>}</div>

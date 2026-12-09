@@ -1,4 +1,4 @@
-import type { BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 
 const apiBase = "/api";
@@ -195,7 +195,17 @@ export const api = {
     method: "PUT",
     body: JSON.stringify({ userId, ...flags }),
   }),
-  getSettings: (userId: string) => request<{ privacy: PrivacySettings; usage: StorageUsage }>(`/settings?userId=${encodeURIComponent(userId)}`),
+  getSettings: (userId: string) => request<{ privacy: PrivacySettings; extras: AccountExtras; usage: StorageUsage }>(`/settings?userId=${encodeURIComponent(userId)}`),
+  saveExtras: (userId: string, extras: Partial<AccountExtras>) => request<{ extras: AccountExtras }>("/settings", {
+    method: "PUT",
+    body: JSON.stringify({ userId, extras }),
+  }),
+  setDisappearing: (userId: string, contactId: string, seconds: number) => request<{ seconds: number }>(`/chats/${encodeURIComponent(contactId)}/disappearing`, {
+    method: "PUT",
+    body: JSON.stringify({ userId, seconds }),
+  }),
+  storyArchive: (userId: string) => request<{ stories: ArchivedStory[] }>(`/updates/archive?userId=${encodeURIComponent(userId)}`),
+  deleteArchivedStory: (userId: string, id: string) => request<{ deleted: boolean }>(`/updates/archive/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   savePrivacy: (userId: string, privacy: Partial<PrivacySettings>) => request<{ privacy: PrivacySettings }>("/settings", {
     method: "PUT",
     body: JSON.stringify({ userId, privacy }),
@@ -231,9 +241,9 @@ export const api = {
   getFeedComments: (postId: string, userId: string) => request<{ comments: FeedComment[] }>(`/feed/${encodeURIComponent(postId)}/comments?userId=${encodeURIComponent(userId)}`),
   deleteMedia: (mediaId: string, userId: string) => request<{ deleted: boolean }>(`/media/${encodeURIComponent(mediaId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   deleteFeedPost: (postId: string, userId: string) => request<{ deleted: boolean }>(`/feed/${encodeURIComponent(postId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  createUpdate: (userId: string, mediaId: string | null, caption: string) => request<{ update: StoryUpdate }>("/updates", {
+  createUpdate: (userId: string, mediaId: string | null, caption: string, audience: "all" | "close" = "all") => request<{ update: StoryUpdate }>("/updates", {
     method: "POST",
-    body: JSON.stringify({ userId, mediaId, caption }),
+    body: JSON.stringify({ userId, mediaId, caption, audience }),
   }),
   viewUpdate: (updateId: string) => request<{ viewed: boolean }>(`/updates/${encodeURIComponent(updateId)}/view`, { method: "POST" }),
   deleteUpdate: (updateId: string, userId: string) => request<{ deleted: boolean }>(`/updates/${encodeURIComponent(updateId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),

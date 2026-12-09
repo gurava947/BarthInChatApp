@@ -68,6 +68,19 @@ export type Message = {
   replyTo?: { id: number; authorName: string; text: string } | null;
 };
 export type PrivacySettings = { lastSeen: boolean; readReceipts: boolean; typing: boolean };
+export type SavedCollection = { id: string; name: string; postIds: string[] };
+/** Account-level lists, kept on the server so they follow the account to every device. */
+export type AccountExtras = {
+  closeFriends: string[];
+  hideStoryFrom: string[];
+  hiddenWords: string[];
+  restricted: string[];
+  favorites: string[];
+  notInterested: string[];
+  interested: string[];
+  collections: SavedCollection[];
+};
+export type ArchivedStory = { id: string; body: string; hadMedia: boolean; audience: "all" | "close"; createdAt: string };
 export type StorageUsage = { photos: number; videos: number; voice: number; files: number };
 
 export type Chat = {
@@ -90,6 +103,7 @@ export type Chat = {
   muted?: boolean;
   pinned?: boolean;
   archived?: boolean;
+  disappearSeconds?: number;
   presenceHidden?: boolean;
   blocked?: boolean;
   unavailable?: boolean;
@@ -149,6 +163,7 @@ export type StoryUpdate = {
   createdAt: string;
   expiresAt: string;
   viewed?: boolean;
+  audience?: "all" | "close";
 };
 export type UserNote = {
   id: string;

@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { bubbleThemeGroups, chatBubbleThemes, chatWallpaperThemes, defaultChatTheme, wallpaperThemeGroups } from "../../data/chatThemes";
 import type { ChatTheme } from "../../types";
 import { Icon } from "../Icon";
+import { setPrefs, usePrefs } from "../../utils/prefs";
 
 type ThemeSection = "bubbles" | "wallpapers" | "ai";
 
@@ -34,6 +35,7 @@ export function ChatThemePicker({ theme, onChange, onClose }: {
   onClose: () => void;
 }) {
   const [section, setSection] = useState<ThemeSection>("bubbles");
+  const [previewing, setPreviewing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const selectedBubble = chatBubbleThemes.find((option) => option.id === theme.bubble) ?? chatBubbleThemes[0];
@@ -70,7 +72,9 @@ export function ChatThemePicker({ theme, onChange, onClose }: {
       <header className="chat-theme-heading">
         <button className="icon-button" type="button" aria-label="Back to chat" title="Back to chat" disabled={saving} onClick={onClose}><Icon name="back" size={19} /></button>
         <h2 id="chat-theme-title">Chat theme</h2>
+        <button className="chat-theme-preview-open" type="button" disabled={saving} onClick={() => setPreviewing(true)}><Icon name="image" size={16} /> Preview</button>
       </header>
+      {previewing && <ThemePreview theme={theme} saving={saving} onApply={(next) => void saveTheme(next).then(() => setPreviewing(false))} onClose={() => setPreviewing(false)} />}
       <div className="chat-theme-sections" role="tablist" aria-label="Chat theme types">
         <button type="button" role="tab" aria-selected={section === "bubbles"} className={section === "bubbles" ? "selected" : ""} onClick={() => setSection("bubbles")}>
           <Icon name="chat" size={19} /><span>Chat bubble</span>
@@ -154,5 +158,62 @@ export function ChatThemePicker({ theme, onChange, onClose }: {
         </span>
       </footer>
     </section>
+  </div>;
+}
+
+/** Full-screen preview: swipe (or use the arrows) through bubble themes on this chat's wallpaper, dim the wallpaper, then apply. */
+function ThemePreview({ theme, saving, onApply, onClose }: {
+  theme: ChatTheme;
+  saving: boolean;
+  onApply: (theme: ChatTheme) => void;
+  onClose: () => void;
+}) {
+  const { wallpaperDim } = usePrefs();
+  const start = Math.max(0, chatBubbleThemes.findIndex((option) => option.id === theme.bubble));
+  const [index, setIndex] = useState(start);
+  const [touchX, setTouchX] = useState<number | null>(null);
+  const option = chatBubbleThemes[index];
+  const wallpaper = chatWallpaperThemes.find((item) => item.id === theme.wallpaper)?.background ?? "var(--chat-wallpaper-background, #e9efe9)";
+  const move = (step: number) => setIndex((current) => (current + step + chatBubbleThemes.length) % chatBubbleThemes.length);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowLeft") move(-1);
+      if (event.key === "ArrowRight") move(1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return <div className="theme-preview-screen" role="dialog" aria-modal="true" aria-label="Theme preview"
+    onTouchStart={(event) => setTouchX(event.touches[0].clientX)}
+    onTouchEnd={(event) => {
+      if (touchX === null) return;
+      const distance = event.changedTouches[0].clientX - touchX;
+      if (Math.abs(distance) > 40) move(distance < 0 ? 1 : -1);
+      setTouchX(null);
+    }}>
+    <header className="theme-preview-header">
+      <button className="icon-button" type="button" aria-label="Close preview" onClick={onClose}><Icon name="back" size={19} /></button>
+      <h2>Preview</h2>
+      <button className="theme-preview-apply" type="button" aria-label={`Apply ${option.label}`} disabled={saving} onClick={() => onApply({ ...theme, bubble: option.id })}><Icon name="check" size={20} /></button>
+    </header>
+    <div className="theme-preview-stage" style={{ ...bubbleStyle(option), background: wallpaper }}>
+      <div className="theme-preview-dim" style={{ opacity: wallpaperDim }} />
+      <div className="theme-preview-messages">
+        <span className="theme-preview-day">Today</span>
+        <p className="theme-preview-in">Swipe left or right to preview more themes 🎨✨<small>{time}</small></p>
+        <p className="theme-preview-out">Only this chat will change.<small>{time} ✓✓</small></p>
+        <p className="theme-preview-in">Use the slider to dim the wallpaper.<small>{time}</small></p>
+      </div>
+      <label className="theme-preview-slider">
+        <Icon name="sun" size={16} />
+        <input type="range" min={0} max={0.7} step={0.05} value={wallpaperDim} aria-label="Wallpaper dimming" onChange={(event) => setPrefs({ wallpaperDim: Number(event.target.value) })} />
+      </label>
+      <div className="theme-preview-nav">
+        <button className="icon-button" type="button" aria-label="Previous theme" onClick={() => move(-1)}><Icon name="back" size={18} /></button>
+        <span className="theme-preview-name"><i style={{ background: option.mine }} />{option.label} · {index + 1}/{chatBubbleThemes.length}</span>
+        <button className="icon-button theme-preview-next" type="button" aria-label="Next theme" onClick={() => move(1)}><Icon name="back" size={18} /></button>
+      </div>
+    </div>
   </div>;
 }

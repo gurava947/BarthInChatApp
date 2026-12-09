@@ -214,6 +214,15 @@ database.exec(`
     expires_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS stories_expiry_idx ON stories(expires_at);
+  CREATE TABLE IF NOT EXISTS story_archive (
+    id TEXT PRIMARY KEY,
+    author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    had_media INTEGER NOT NULL DEFAULT 0,
+    audience TEXT NOT NULL DEFAULT 'all',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS story_archive_author_idx ON story_archive(author_id, created_at);
   CREATE TABLE IF NOT EXISTS story_views (
     story_id TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
     viewer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -283,6 +292,10 @@ database.exec(`
     PRIMARY KEY (message_id, user_id)
   );
 `);
+
+if (!database.prepare("PRAGMA table_info(stories)").all().some((column) => column.name === "audience")) {
+  database.exec("ALTER TABLE stories ADD COLUMN audience TEXT NOT NULL DEFAULT 'all'");
+}
 
 const mediaStore = hosted && process.env.INCHAT_MEDIA !== "disk"
   ? await createBlobStore({ keepAlive })
@@ -522,6 +535,7 @@ function storedChatTheme(value) {
 
 function cleanExpiredEphemeral() {
   const now = new Date().toISOString();
+  features.expireDisappearing();
   const expiredStories = database.prepare("SELECT id, author_id AS authorId, media_id AS mediaId FROM stories WHERE expires_at <= ?").all(now);
   database.prepare("DELETE FROM stories WHERE expires_at <= ?").run(now);
   for (const story of expiredStories) if (story.mediaId) cleanupMediaIfUnreferenced(story.mediaId, story.authorId);
@@ -1064,13 +1078,14 @@ app.get("/api/bootstrap", (request, response) => {
   }));
   const visibleIds = new Set([userId, ...contacts.map((contact) => contact.id)]);
   const updates = database.prepare(`
-    SELECT stories.id, stories.author_id AS authorId, users.name AS authorName, stories.body,
+    SELECT stories.id, stories.author_id AS authorId, users.name AS authorName, stories.body, stories.audience,
       stories.media_id AS mediaId, stories.created_at AS createdAt, stories.expires_at AS expiresAt,
       EXISTS (SELECT 1 FROM story_views WHERE story_views.story_id = stories.id AND story_views.viewer_id = ?) AS viewed
     FROM stories JOIN users ON users.id = stories.author_id
     WHERE stories.expires_at > ?
     ORDER BY stories.created_at DESC LIMIT 200
-  `).all(userId, new Date().toISOString()).filter((story) => visibleIds.has(story.authorId)).map((story) => ({
+  `).all(userId, new Date().toISOString()).filter((story) => visibleIds.has(story.authorId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
+    audience: story.audience === "close" ? "close" : "all",
     id: story.id,
     authorId: story.authorId,
     authorName: story.authorName,
@@ -1404,7 +1419,8 @@ app.get("/api/media/:mediaId", async (request, response) => {
   if (!media) return response.status(404).json({ error: "Media file not found." });
   const isPublicPostMedia = isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ?").get(media.id));
   const isConnectedStoryMedia = userId && isConnected(media.owner_id, userId) &&
-    Boolean(database.prepare("SELECT 1 FROM stories WHERE media_id = ? AND expires_at > ?").get(media.id, new Date().toISOString()));
+    database.prepare("SELECT author_id AS authorId, audience FROM stories WHERE media_id = ? AND expires_at > ?").all(media.id, new Date().toISOString())
+      .some((story) => features.canSeeStory(story.authorId, userId, story.audience));
   const mayRead = media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
@@ -1576,24 +1592,45 @@ app.post("/api/updates", (request, response) => {
   const id = randomUUID();
   const createdAt = new Date();
   const expiresAt = new Date(createdAt.getTime() + 24 * 60 * 60 * 1000);
-  database.prepare("INSERT INTO stories (id, author_id, body, media_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(id, userId, body, mediaId, createdAt.toISOString(), expiresAt.toISOString());
+  const audience = request.body.audience === "close" ? "close" : "all";
+  database.prepare("INSERT INTO stories (id, author_id, body, media_id, created_at, expires_at, audience) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(id, userId, body, mediaId, createdAt.toISOString(), expiresAt.toISOString(), audience);
+  // Only the author sees the archive; media is not kept after the story ends.
+  database.prepare("INSERT INTO story_archive (id, author_id, body, had_media, audience, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(id, userId, body, mediaId ? 1 : 0, audience, createdAt.toISOString());
   emitUserChange([userId], "updates", { updateId: id });
   response.status(201).json({ update: { id, authorId: userId, authorName: userById.get(userId).name, initials: initials(userById.get(userId).name), connectionStatus: "self", body, caption: body, media: mediaId ? mediaById(mediaId) : null, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() } });
 });
 
 app.post("/api/updates/:id/view", (request, response) => {
   const viewerId = request.authenticatedLocalUserId;
-  const story = database.prepare("SELECT author_id AS authorId FROM stories WHERE id = ? AND expires_at > ?")
+  const story = database.prepare("SELECT author_id AS authorId, audience FROM stories WHERE id = ? AND expires_at > ?")
     .get(request.params.id, new Date().toISOString());
   if (!story) return response.status(404).json({ error: "This story has expired or does not exist." });
   if (story.authorId === viewerId) return response.json({ viewed: false });
-  if (!isConnected(story.authorId, viewerId)) return response.status(403).json({ error: "Only an accepted connection can view this story." });
+  if (!isConnected(story.authorId, viewerId) || !features.canSeeStory(story.authorId, viewerId, story.audience)) return response.status(403).json({ error: "Only an accepted connection can view this story." });
   database.prepare(`
     INSERT INTO story_views (story_id, viewer_id, viewed_at) VALUES (?, ?, ?)
     ON CONFLICT (story_id, viewer_id) DO NOTHING
   `).run(request.params.id, viewerId, new Date().toISOString());
   response.json({ viewed: true });
+});
+
+app.get("/api/updates/archive", (request, response) => {
+  const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
+  if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
+  const stories = database.prepare(`
+    SELECT id, body, had_media AS hadMedia, audience, created_at AS createdAt FROM story_archive
+    WHERE author_id = ? ORDER BY created_at DESC LIMIT 300
+  `).all(userId).map((story) => ({ ...story, hadMedia: Boolean(story.hadMedia) }));
+  response.json({ stories });
+});
+
+app.delete("/api/updates/archive/:id", (request, response) => {
+  const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
+  const result = database.prepare("DELETE FROM story_archive WHERE id = ? AND author_id = ?").run(request.params.id, userId);
+  if (!Number(result?.changes)) return response.status(404).json({ error: "This story is not in your archive." });
+  response.json({ deleted: true });
 });
 
 app.delete("/api/updates/:id", (request, response) => {

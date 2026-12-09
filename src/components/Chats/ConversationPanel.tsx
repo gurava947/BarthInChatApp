@@ -7,8 +7,9 @@ import { MessageContent } from "./MessageContent";
 import { chatBubbleThemes, chatWallpaperThemes } from "../../data/chatThemes";
 import { formatLastActive } from "../../utils/presence";
 import { dissolve } from "../../utils/dust";
-import { usePrefs } from "../../utils/prefs";
-import { ConfirmSheet, ReportSheet } from "./Dialogs";
+import { getPrefs, usePrefs } from "../../utils/prefs";
+import { hasHiddenWord, useExtras } from "../../services/extras";
+import { ConfirmSheet, ReportSheet, Sheet } from "./Dialogs";
 import { EmojiPanel } from "./EmojiPanel";
 import { MessageText } from "./MessageText";
 import { VoiceRecorder } from "./Voice";
@@ -22,6 +23,25 @@ const snippet = (message: Message) => message.text
   || (message.payload?.kind === "media" ? (message.payload.files[0]?.mimeType.startsWith("audio/") ? "Voice message" : "Attachment") : message.kind);
 
 const muteChoices = [["For 1 hour", 3600], ["For 8 hours", 28800], ["For 2 days", 172800], ["Until I turn it on", 0]] as const;
+const disappearChoices = [["Off", 0], ["24 hours", 86_400], ["7 days", 604_800], ["90 days", 7_776_000]] as const;
+const disappearLabel = (seconds = 0) => disappearChoices.find(([, value]) => value === seconds)?.[0] ?? "Off";
+const linkPattern = /https?:\/\/[^\s<>"']+/gi;
+
+/** Saves the loaded conversation as a plain text file. */
+function exportChat(chat: Chat, userName: string) {
+  const lines = chat.messages.map((message) => {
+    const when = new Date(message.createdAt).toLocaleString();
+    const who = message.author === "me" ? userName : message.senderName ?? chat.name;
+    const files = message.payload?.kind === "media" ? message.payload.files.map((file) => `<${file.name}>`).join(" ") : "";
+    return `[${when}] ${who}: ${[message.text, files].filter(Boolean).join(" ") || `(${message.kind})`}`;
+  });
+  const blob = new Blob([`INChat conversation with ${chat.name}\nExported ${new Date().toLocaleString()}\n\n${lines.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `INChat - ${chat.name.replace(/[\\/:*?"<>|]/g, "_")}.txt`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
 
 // One character, including multi-part emoji such as skin tones and joined families.
 const lastGrapheme = /(?:\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?(?:‍\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?)*|[\s\S])$/u;
@@ -133,6 +153,11 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   const [confirming, setConfirming] = useState<"" | "clear" | "block" | "leave">("");
   const [reporting, setReporting] = useState(false);
   const [muteOpen, setMuteOpen] = useState(false);
+  const [disappearOpen, setDisappearOpen] = useState(false);
+  const [mediaTab, setMediaTab] = useState<"" | "media" | "links" | "docs">("");
+  const [revealedIds, setRevealedIds] = useState<Set<number>>(() => new Set());
+  const [pendingDelete, setPendingDelete] = useState<{ count: number; left: number; undo: () => void } | null>(null);
+  const { hiddenWords } = useExtras();
   const [searchList, setSearchList] = useState(false);
   const { sendWithEnter } = usePrefs();
   const isGroup = chat.group?.kind === "group";
@@ -274,12 +299,39 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [menuMessageId]);
+  // Settings → Chat settings → Deleting messages decides whether to ask, what Delete does, and the Undo time.
+  const requestDelete = (targets: Message[]) => {
+    const prefs = getPrefs();
+    if (prefs.deleteConfirm || (prefs.deleteDefault === "ask" && targets.some((message) => message.author === "me") && !isSaved && !isSupabaseChatMode)) {
+      setDeleteTargets(targets);
+      return;
+    }
+    void deleteMessages(targets, prefs.deleteDefault === "everyone");
+  };
   // "Delete for everyone" removes your own messages; everything else is only hidden on your side.
   const deleteMessages = async (targets: Message[], forEveryone: boolean) => {
     const ids = targets.map((message) => message.id);
     setSelected([]);
     setDeletingMessageIds((current) => new Set([...current, ...ids]));
     const undoRemoval = await dissolve(ids.map((id) => `.message-row[data-message-id="${id}"]`).join(","));
+    const undoSeconds = getPrefs().deleteUndoSeconds;
+    if (undoSeconds > 0) {
+      const undone = await new Promise<boolean>((resolve) => {
+        let left = undoSeconds;
+        const finish = (value: boolean) => { window.clearInterval(timer); setPendingDelete(null); resolve(value); };
+        const timer = window.setInterval(() => {
+          left -= 1;
+          if (left <= 0) finish(false);
+          else setPendingDelete((current) => current && { ...current, left });
+        }, 1000);
+        setPendingDelete({ count: ids.length, left, undo: () => finish(true) });
+      });
+      if (undone) {
+        undoRemoval();
+        setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
+        return;
+      }
+    }
     try {
       const everyone = targets.filter((message) => message.author === "me" && (forEveryone || isSaved || isSupabaseChatMode)).map((message) => message.id);
       for (const id of everyone) await onDeleteMessage(id);
@@ -460,7 +512,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
         <strong>{selectedMessages.length} selected</strong>
         {selectedMessages.some((message) => message.text) && <button type="button" className="icon-button" aria-label="Copy" onClick={() => { void navigator.clipboard?.writeText(selectedMessages.map((message) => message.text).filter(Boolean).join("\n")); setSelected([]); }}><Icon name="copy" /></button>}
         {!isSupabaseChatMode && selectedMessages.every(canForward) && <button type="button" className="icon-button" aria-label="Forward" onClick={() => setForwarding(selectedMessages)}><Icon name="forward" /></button>}
-        {(!isSupabaseChatMode || selectedMessages.every((message) => message.author === "me")) && <button type="button" className="icon-button" aria-label="Delete" onClick={() => setDeleteTargets(selectedMessages)}><Icon name="delete" /></button>}
+        {(!isSupabaseChatMode || selectedMessages.every((message) => message.author === "me")) && <button type="button" className="icon-button" aria-label="Delete" onClick={() => requestDelete(selectedMessages)}><Icon name="delete" /></button>}
       </div>}
       <button className="mobile-back icon-button" aria-label="Back to chats" onClick={onBack}><Icon name="back" /></button>
       <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />
@@ -468,6 +520,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
         <strong title={chat.name}>{chat.name}</strong>
         {isGroup && <span className="conversation-presence-label" title={chat.group!.members.map((member) => member.name).join(", ")}>{chat.group!.members.length} {chat.group!.members.length === 1 ? "member" : "members"}</span>}
         {isSaved && <span className="conversation-presence-label">Notes and files only you can see</span>}
+        {Boolean(chat.disappearSeconds) && <span className="conversation-disappear-label" title="Disappearing messages are on"><Icon name="calendar" size={12} /> Messages disappear after {disappearLabel(chat.disappearSeconds)}</span>}
         {showPresenceStatus && !chat.group && chat.presenceHidden && <span className="conversation-presence-label">last seen recently</span>}
         {showPresenceStatus && !chat.group && !chat.presenceHidden && <span className={`conversation-presence-label${chat.online ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
           <span className="presence-indicator" aria-hidden="true" />
@@ -478,9 +531,20 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
         {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <><button className="icon-button conversation-call-action" type="button" aria-label={`Start audio call with ${chat.name}`} title={`Start audio call with ${chat.name}`} onClick={() => onCall(chat.id, "voice")}><Icon name="call" size={18} /></button>
         <button className="icon-button conversation-call-action conversation-video-action" type="button" aria-label={`Start video call with ${chat.name}`} title={`Start video call with ${chat.name}`} onClick={() => onCall(chat.id, "video")}><Icon name="video" size={18} /></button></>}
         <div className="chat-more-wrap">
-          <button className="icon-button subtle-action more-contact" aria-label="Chat options" aria-expanded={chatMenuOpen} onClick={() => { setMuteOpen(false); setChatMenuOpen((open) => !open); }}><Icon name="moreVertical" /></button>
+          <button className="icon-button subtle-action more-contact" aria-label="Chat options" aria-expanded={chatMenuOpen} onClick={() => { setMuteOpen(false); setDisappearOpen(false); setChatMenuOpen((open) => !open); }}><Icon name="moreVertical" /></button>
           {chatMenuOpen && <><div className="tg-menu-catcher" onClick={() => setChatMenuOpen(false)} /><div className="chat-more-menu">
-            {muteOpen ? <>
+            {disappearOpen ? <>
+              <button type="button" onClick={() => setDisappearOpen(false)}><Icon name="back" size={16} /> Back</button>
+              {disappearChoices.map(([label, seconds]) => <button type="button" key={label} aria-pressed={(chat.disappearSeconds ?? 0) === seconds} onClick={() => {
+                setChatMenuOpen(false);
+                setDisappearOpen(false);
+                void runAction(async () => {
+                  await api.setDisappearing(user.id, chat.id, seconds);
+                  setNotice(seconds ? `New messages will disappear after ${label}.` : "Disappearing messages are off.");
+                  await onRefreshChat();
+                });
+              }}>{(chat.disappearSeconds ?? 0) === seconds ? <Icon name="check" size={16} /> : <span className="menu-icon-space" />} {label}</button>)}
+            </> : muteOpen ? <>
               <button type="button" onClick={() => setMuteOpen(false)}><Icon name="back" size={16} /> Back</button>
               {muteChoices.map(([label, seconds]) => <button type="button" key={label} onClick={() => { setChatMenuOpen(false); void runAction(() => api.setChatFlags(user.id, chat.id, { muted: true, muteSeconds: seconds })); }}><Icon name="mute" size={16} /> {label}</button>)}
             </> : <>
@@ -490,6 +554,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
                 void runAction(() => api.setChatFlags(user.id, chat.id, { muted: false }));
               }}><Icon name={chat.muted ? "bell" : "mute"} size={16} /> {chat.muted ? "Unmute" : "Mute"}</button>}
               <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} /> Search</button>
+              <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} /> Media, links and docs</button>
+              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} /> Disappearing messages<small className="menu-value">{disappearLabel(chat.disappearSeconds)}</small></button>}
+              <button type="button" onClick={() => { setChatMenuOpen(false); exportChat(chat, user.name); setNotice("Chat exported as a text file."); }}><Icon name="down" size={16} /> Export chat</button>
               <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} /> Chat theme</button>
               {!isSupabaseChatMode && <>
                 {!isSaved && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => { setChatMenuOpen(false); void runAction(() => onShareContact(user.id)); }}><Icon name="contact" size={16} /> Share my contact</button>}
@@ -594,8 +661,12 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
             {isGroup && item.message.author === "them" && <strong className="sender-name">{item.message.senderName}</strong>}
             {item.message.forwardedFrom && <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>}
             {item.message.replyTo && <button type="button" className="reply-quote" onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span></button>}
-            {item.message.text && <MessageText text={item.message.text} />}
-            <MessageContent message={item.message} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onOpenProfile={onOpenProfile} />
+            {item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)
+              ? <button type="button" className="hidden-word-message" onClick={() => setRevealedIds((ids) => new Set([...ids, item.message.id]))}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
+              : <>
+                {item.message.text && <MessageText text={item.message.text} />}
+                <MessageContent message={item.message} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onOpenProfile={onOpenProfile} />
+              </>}
             {Boolean(item.message.reactions?.length) && <span className="message-reactions">{item.message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => react(item.message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
             <span className="message-time">{item.message.pinned && <Icon name="pin" size={11} />}{item.message.editedAt ? "edited · " : ""}{messageTimestamp(item.message.createdAt)}{item.message.author === "me" && <Icon name={isSaved || item.message.id <= peerLastReadMessageId ? "checkAll" : "check"} size={14} />}</span>
             {!chat.group && item.message.id === seenMessageId && <span className="message-seen" title={`Seen by ${chat.name}`} aria-label={chat.peerLastReadAt ? `Seen by ${chat.name} at ${new Date(chat.peerLastReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Seen by ${chat.name}`}>Seen{chat.peerLastReadAt ? ` · ${new Date(chat.peerLastReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span>}
@@ -615,7 +686,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
               <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setSelected([item.message.id]); }}><Icon name="check" size={14} />Select</button>
               {(!isSupabaseChatMode || item.message.author === "me") && <button className="is-danger" type="button" role="menuitem" disabled={deletingMessageIds.has(item.message.id)} onClick={() => {
                 setMenuMessageId(null);
-                setDeleteTargets([item.message]);
+                requestDelete([item.message]);
               }}><Icon name="delete" size={14} />Delete</button>}
             </div>}
           </div>
@@ -646,6 +717,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
       const nextTarget = event.relatedTarget;
       if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) setEmojiOpen(false);
     }}>
+      {pendingDelete && <div className="undo-delete-bar" role="status">
+        <span>{pendingDelete.count > 1 ? `${pendingDelete.count} messages deleted` : "Message deleted"}</span>
+        <button type="button" onClick={pendingDelete.undo}>Undo <small>{pendingDelete.left}s</small></button>
+      </div>}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
       {(isSendingVoice || voiceError || actionError) && <div className={`voice-message-status${voiceError || actionError ? " is-error" : ""}`} role={voiceError || actionError ? "alert" : "status"} aria-live="polite">
         {voiceError || actionError || "Sending voice message…"}
@@ -699,12 +774,13 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
         }}><span style={{ background: target.bg, color: target.fg }}>{target.initials}</span>{target.name}</button>)}
       </div>
     </div>}
+    {mediaTab && <MediaLinksDocs chat={chat} tab={mediaTab} onTab={setMediaTab} onClose={() => setMediaTab("")} onJump={(id) => { setMediaTab(""); jumpToMessage(id); }} />}
     {deleteTargets && <ConfirmSheet
       title={deleteTargets.length > 1 ? `Delete ${deleteTargets.length} messages` : "Delete message"}
       message={deleteTargets.length > 1 ? "Delete the selected messages?" : "Delete this message?"}
       action="Delete"
       option={!isSaved && !isSupabaseChatMode && deleteTargets.some((message) => message.author === "me") ? `Also delete for ${isGroup ? "everyone" : chat.name}` : undefined}
-      optionDefault
+      optionDefault={getPrefs().deleteDefault !== "me"}
       onClose={() => setDeleteTargets(null)}
       onConfirm={(forEveryone) => void deleteMessages(deleteTargets, forEveryone)}
     />}
@@ -739,4 +815,39 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     />}
     {themePickerOpen && <ChatThemePicker theme={theme} onChange={onThemeChange} onClose={() => setThemePickerOpen(false)} />}
   </section>;
+}
+
+/** Everything shared in this chat, in three tabs; tapping an item jumps to its message. */
+function MediaLinksDocs({ chat, tab, onTab, onClose, onJump }: {
+  chat: Chat;
+  tab: "media" | "links" | "docs";
+  onTab: (tab: "media" | "links" | "docs") => void;
+  onClose: () => void;
+  onJump: (messageId: number) => void;
+}) {
+  const files = chat.messages.flatMap((message) => message.payload?.kind === "media" ? message.payload.files.map((file) => ({ file, message })) : []);
+  const media = files.filter(({ file }) => file.mimeType.startsWith("image/") || file.mimeType.startsWith("video/"));
+  const docs = files.filter(({ file }) => !file.mimeType.startsWith("image/") && !file.mimeType.startsWith("video/"));
+  const links = chat.messages.flatMap((message) => (message.text.match(linkPattern) ?? []).map((url) => ({ url, message })));
+  const counts = { media: media.length, links: links.length, docs: docs.length };
+  return <Sheet title="Media, links and docs" onClose={onClose}>
+    <div className="mld-tabs" role="tablist">
+      {(["media", "links", "docs"] as const).map((name) => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "selected" : ""} onClick={() => onTab(name)}>{name === "media" ? "Media" : name === "links" ? "Links" : "Docs"} <small>{counts[name]}</small></button>)}
+    </div>
+    {tab === "media" && (media.length ? <div className="mld-grid">{media.map(({ file, message }) => <button type="button" key={file.id} aria-label={`Open ${file.name}`} onClick={() => onJump(message.id)}>
+      {file.mimeType.startsWith("image/") ? <img src={file.url} alt={file.name} loading="lazy" /> : <span className="mld-video"><Icon name="play" size={22} /></span>}
+    </button>)}</div> : <p className="mld-empty">No photos or videos in this chat yet.</p>)}
+    {tab === "links" && (links.length ? <div className="mld-list">{links.map(({ url, message }, index) => <div key={`${message.id}-${index}`} className="mld-row">
+      <Icon name="link" size={18} />
+      <a href={url} target="_blank" rel="noreferrer noopener">{url.replace(/^https?:\/\//, "")}</a>
+      <button type="button" className="icon-button" aria-label="Show in chat" onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
+    </div>)}</div> : <p className="mld-empty">No links in this chat yet.</p>)}
+    {tab === "docs" && (docs.length ? <div className="mld-list">{docs.map(({ file, message }) => <div key={file.id} className="mld-row">
+      <Icon name={file.mimeType.startsWith("audio/") ? "mic" : "document"} size={18} />
+      <a href={file.url} target="_blank" rel="noreferrer noopener">{file.name}</a>
+      <small>{(file.sizeBytes / 1024).toFixed(0)} KB</small>
+      <button type="button" className="icon-button" aria-label="Show in chat" onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
+    </div>)}</div> : <p className="mld-empty">No documents or voice messages in this chat yet.</p>)}
+    {chat.hasMoreMessages && <p className="mld-note">Showing what is loaded. Scroll up in the chat to load older messages.</p>}
+  </Sheet>;
 }

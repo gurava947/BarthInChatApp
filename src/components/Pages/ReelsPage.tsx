@@ -7,6 +7,12 @@ import type { Chat, FeedComment, FeedPost } from "../../types";
 import { cropImageFile, getImageCropGeometry } from "../../utils/cropImage";
 import type { ImageCropAspect, ImageCropSettings } from "../../utils/cropImage";
 import "./Features.css";
+import { Sheet } from "../Chats/Dialogs";
+import { api } from "../../services/api";
+import { hasHiddenWord, saveExtras, toggleInList, useExtras } from "../../services/extras";
+import { setPrefs, usePrefs } from "../../utils/prefs";
+
+const reelReportReasons = ["Spam", "Violence", "Scam or fraud", "Illegal adult content", "Copyright", "I don't like it", "Other"];
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -83,7 +89,7 @@ function FeedCard({ post, userId, onLike, onSave, onRepost, onOpenComments, onSh
   </article>;
 }
 
-function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLike, onSave, onOpenComments, onShare, onConnect, onEdit, onOpenProfile, notify }: {
+function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLike, onSave, onOpenComments, onShare, onConnect, onEdit, onOpenProfile, notify, onMore, onEnded }: {
   post: FeedPost;
   userId: string;
   isActive: boolean;
@@ -97,7 +103,10 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
   onEdit: (post: FeedPost) => void;
   onOpenProfile: (userId: string) => void;
   notify: (message: string) => void;
+  onMore: (post: FeedPost) => void;
+  onEnded: () => void;
 }) {
+  const { reelsAutoScroll } = usePrefs();
   const videoRef = useRef<HTMLVideoElement>(null);
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const lastTap = useRef<{ x: number; y: number; at: number } | null>(null);
@@ -204,7 +213,8 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
           className="reel-viewer-media"
           src={post.media.url}
           muted={muted}
-          loop={loopReels}
+          loop={loopReels && !reelsAutoScroll}
+          onEnded={() => { if (reelsAutoScroll) onEnded(); }}
           playsInline
           preload="metadata"
           aria-label={`${post.authorName}'s reel`}
@@ -238,6 +248,7 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
         <button type="button" className="reel-viewer-action" aria-label={`View ${post.commentCount} comments`} onClick={() => onOpenComments(post)}><Icon name="chat" size={25} /><span>{formatCount(post.commentCount)}</span></button>
         <button type="button" className="reel-viewer-action" aria-label={`Share reel by ${post.authorName}`} onClick={() => onShare(post)}><Icon name="share" size={24} /></button>
         <button type="button" className={`reel-viewer-action${post.saved ? " is-saved" : ""}`} aria-label={post.saved ? "Unsave reel" : "Save reel"} aria-pressed={post.saved} onClick={() => onSave(post.id, !post.saved)}><Icon name="bookmark" size={24} /></button>
+        <button type="button" className="reel-viewer-action" aria-label="More options for this reel" onClick={() => onMore(post)}><Icon name="moreVertical" size={24} /></button>
         {post.authorId === userId && <button type="button" className="reel-viewer-action feed-owner-edit" aria-label="Edit your reel caption" onClick={() => onEdit(post)}><Icon name="edit" size={22} /><span>Edit</span></button>}
       </div>
       <div className="reel-viewer-caption">
@@ -270,6 +281,27 @@ function ReelViewer({ reels, initialPostId, userId, autoplayReels, loopReels, on
   const feedRef = useRef<HTMLDivElement>(null);
   const reelRefs = useRef(new Map<string, HTMLElement>());
   const [activeReelId, setActiveReelId] = useState(initialPostId);
+  const [menuPost, setMenuPost] = useState<FeedPost | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const prefs = usePrefs();
+  const extras = useExtras();
+  const nextReel = () => feedRef.current?.scrollBy({ top: feedRef.current.clientHeight || window.innerHeight, behavior: "smooth" });
+  const closeMenu = () => { setMenuPost(null); setReporting(false); };
+  const markInterest = (post: FeedPost, interested: boolean) => {
+    closeMenu();
+    const wanted = interested ? "interested" : "notInterested";
+    const other = interested ? "notInterested" : "interested";
+    void toggleInList(userId, other, post.id, false)
+      .then(() => toggleInList(userId, wanted, post.id, true))
+      .then(() => notify(interested ? "We'll show more reels like this." : "Got it. This reel is hidden."))
+      .catch((cause: unknown) => notify(cause instanceof Error ? cause.message : "Could not save that."));
+  };
+  const report = (post: FeedPost, reason: string) => {
+    closeMenu();
+    void api.report(userId, `post:${post.id}`, reason, "")
+      .then(() => notify("Thanks for reporting. We'll review this reel."))
+      .catch((cause: unknown) => notify(cause instanceof Error ? cause.message : "Could not send the report."));
+  };
 
   useLayoutEffect(() => {
     const feedElement = feedRef.current;
@@ -320,9 +352,18 @@ function ReelViewer({ reels, initialPostId, userId, autoplayReels, loopReels, on
         }}
         data-reel-id={post.id}
       >
-        <ReelViewerCard post={post} userId={userId} isActive={activeReelId === post.id} autoplayReels={autoplayReels} loopReels={loopReels} onLike={onLike} onSave={(id, active) => void onSave(id, active)} onOpenComments={onOpenComments} onShare={onShare} onConnect={onConnect} onEdit={onEdit} onOpenProfile={onOpenProfile} notify={notify} />
+        <ReelViewerCard post={post} userId={userId} isActive={activeReelId === post.id} autoplayReels={autoplayReels} loopReels={loopReels} onLike={onLike} onSave={(id, active) => void onSave(id, active)} onOpenComments={onOpenComments} onShare={onShare} onConnect={onConnect} onEdit={onEdit} onOpenProfile={onOpenProfile} notify={notify} onMore={setMenuPost} onEnded={nextReel} />
       </div>)}
     </div>
+    {menuPost && <Sheet title={reporting ? "Why are you reporting this reel?" : "Reel options"} onClose={closeMenu}>
+      {!reporting && <>
+        {menuPost.authorId !== userId && <button type="button" className="tg-row" onClick={() => markInterest(menuPost, true)}><Icon name="heart" size={18} /><span>Interested</span>{extras.interested.includes(menuPost.id) && <Icon name="check" size={16} />}</button>}
+        {menuPost.authorId !== userId && <button type="button" className="tg-row" onClick={() => markInterest(menuPost, false)}><Icon name="eye" size={18} /><span>Not interested</span></button>}
+        <button type="button" className="tg-row" role="switch" aria-checked={prefs.reelsAutoScroll} onClick={() => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll })}><Icon name="down" size={18} /><span>Auto scroll</span><small>{prefs.reelsAutoScroll ? "On" : "Off"}</small></button>
+        {menuPost.authorId !== userId && <button type="button" className="tg-row is-danger" onClick={() => setReporting(true)}><Icon name="report" size={18} /><span>Report</span></button>}
+      </>}
+      {reporting && reelReportReasons.map((reason) => <button type="button" className="tg-row" key={reason} onClick={() => report(menuPost, reason)}><span>{reason}</span></button>)}
+    </Sheet>}
   </div>;
 }
 
@@ -369,8 +410,20 @@ export function ReelsPage({ feed, chats, userId, autoplayReels, loopReels, initi
   const [editingPost, setEditingPost] = useState<FeedPost | null>(null);
   const [editCaption, setEditCaption] = useState("");
   const [editBusy, setEditBusy] = useState(false);
-  const reels = feed.filter((post) => post.kind === "reel");
-  const posts = feed.filter((post) => post.kind === "post");
+  const extras = useExtras();
+  const reels = feed
+    .filter((post) => post.kind === "reel" && (post.authorId === userId || !extras.notInterested.includes(post.id)))
+    .map((post, index) => ({ post, index, rank: extras.favorites.includes(post.authorId) ? 0 : 1 }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((item) => item.post);
+  const [postFilter, setPostFilter] = useState("all");
+  const [collectingPost, setCollectingPost] = useState<FeedPost | null>(null);
+  const activeCollection = extras.collections.find((item) => item.id === postFilter);
+  const posts = feed.filter((post) => post.kind === "post" && (postFilter === "all" || (postFilter === "saved" ? post.saved : Boolean(activeCollection?.postIds.includes(post.id)))));
+  const toggleInCollection = (collectionId: string, postId: string) => {
+    const collections = extras.collections.map((item) => item.id !== collectionId ? item : { ...item, postIds: item.postIds.includes(postId) ? item.postIds.filter((id) => id !== postId) : [...item.postIds, postId] });
+    saveExtras(userId, { collections }).catch((cause: unknown) => notify(cause instanceof Error ? cause.message : "Could not update the collection."));
+  };
   useEffect(() => {
     if (!postFile) {
       setPostPreviewUrl("");
@@ -532,10 +585,18 @@ export function ReelsPage({ feed, chats, userId, autoplayReels, loopReels, initi
     <input ref={postFileInput} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={selectPostImage} tabIndex={-1} aria-hidden="true" />
     {feedMode === "posts" && <div className="reel-posts-header"><div className="reel-page-tabs"><button type="button" onClick={browseReels}>Reels</button><strong>Posts</strong></div><div className="feed-create-actions"><button className="reel-create-button" type="button" disabled={publishingPost} onClick={() => setPostComposerOpen(true)}><Icon name="plus" size={18} /><span>Create post</span></button><button className="reel-create-button" type="button" disabled={publishingReel} onClick={chooseReelVideo}><Icon name="camera" size={19} /><span>{publishingReel ? "Publishing…" : "Create reel"}</span></button></div></div>}
     {feedMode === "posts" && <div className="feed-layout"><div className="reels-feed" aria-label="Posts">
+      <div className="post-filter-chips" role="tablist" aria-label="Show posts">
+        {[["all", "All"], ["saved", "Saved"], ...extras.collections.map((item) => [item.id, item.name])].map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={postFilter === id} onClick={() => setPostFilter(id)}>{label}</button>)}
+      </div>
       {posts.length
-        ? posts.map((post) => <FeedCard key={post.id} post={post} userId={userId} onLike={(id, active) => runAction(() => onLike(id, active))} onSave={(id, active) => void runAction(() => onSave(id, active))} onRepost={(id, active) => void runAction(() => onRepost(id, active))} onOpenComments={(postToOpen) => void openComments(postToOpen)} onShare={setSharingPost} onConnect={(id) => void runAction(() => onConnect(id), "Connection request sent.")} onEdit={openEditPost} onDelete={(id) => void runAction(() => onDeletePost(id))} onOpenReel={(postToOpen) => { setFeedMode("reels"); setActiveReelId(postToOpen.id); }} onOpenProfile={onOpenProfile} />)
+        ? posts.map((post) => <FeedCard key={post.id} post={post} userId={userId} onLike={(id, active) => runAction(() => onLike(id, active))} onSave={(id, active) => { void runAction(() => onSave(id, active)); const target = posts.find((item) => item.id === id); if (active && target && extras.collections.length) setCollectingPost(target); }} onRepost={(id, active) => void runAction(() => onRepost(id, active))} onOpenComments={(postToOpen) => void openComments(postToOpen)} onShare={setSharingPost} onConnect={(id) => void runAction(() => onConnect(id), "Connection request sent.")} onEdit={openEditPost} onDelete={(id) => void runAction(() => onDeletePost(id))} onOpenReel={(postToOpen) => { setFeedMode("reels"); setActiveReelId(postToOpen.id); }} onOpenProfile={onOpenProfile} />)
+        : postFilter !== "all" ? <div className="feed-empty-state reels-empty-state" role="status"><span className="empty-search-icon"><Icon name="bookmark" size={22} /></span><strong>Nothing here yet</strong><p>{postFilter === "saved" ? "Tap the bookmark on a post to save it." : "Save a post, then add it to this collection."}</p></div>
         : <div className="feed-empty-state reels-empty-state" role="status"><span className="empty-search-icon"><Icon name="image" size={22} /></span><strong>No posts yet</strong><p>Share a photo or a thought to start your feed.</p><button className="primary-button" type="button" onClick={() => setPostComposerOpen(true)}><Icon name="plus" size={17} />Create your first post</button></div>}
     </div></div>}
+    {collectingPost && <Sheet title="Add to collection" onClose={() => setCollectingPost(null)}>
+      {extras.collections.map((item) => <button type="button" className="tg-row" key={item.id} role="switch" aria-checked={item.postIds.includes(collectingPost.id)} onClick={() => toggleInCollection(item.id, collectingPost.id)}><Icon name="folder" size={18} /><span>{item.name}</span>{item.postIds.includes(collectingPost.id) && <Icon name="check" size={16} />}</button>)}
+      <p className="tg-hint">Saved. Create more collections in Settings › Saved collections.</p>
+    </Sheet>}
 
     {feedMode === "reels" && reels.length > 0 && <ReelViewer
       reels={reels}
@@ -609,7 +670,7 @@ export function ReelsPage({ feed, chats, userId, autoplayReels, loopReels, initi
         <div className="feed-modal-heading"><div><div className="eyebrow">CONVERSATION</div><h2 id="feed-comments-title">Comments</h2></div><button type="button" className="icon-button" aria-label="Close comments" onClick={() => setActiveComments(null)}><Icon name="close" /></button></div>
         <p className="feed-comment-caption">{activeComments.caption || "Post conversation"}</p>
         <div className="feed-comments-list">
-          {(activeComments.comments ?? []).map((comment) => <div className="feed-comment-row" key={comment.id}><ProfileAvatarButton userId={comment.authorId} name={comment.authorName} initials={initials(comment.authorName)} bg="#e2f3e8" fg="#159b62" className="mini-avatar-link" avatarClassName="mini-avatar" onOpenProfile={onOpenProfile} /><span><strong>{comment.authorName}</strong><small>{comment.text}</small></span></div>)}
+          {(activeComments.comments ?? []).filter((comment) => comment.authorId === userId || !extras.restricted.includes(comment.authorId)).map((comment) => <div className="feed-comment-row" key={comment.id}><ProfileAvatarButton userId={comment.authorId} name={comment.authorName} initials={initials(comment.authorName)} bg="#e2f3e8" fg="#159b62" className="mini-avatar-link" avatarClassName="mini-avatar" onOpenProfile={onOpenProfile} /><span><strong>{comment.authorName}</strong>{comment.authorId !== userId && hasHiddenWord(comment.text, extras.hiddenWords) ? <small className="hidden-word-comment">Hidden by your hidden words</small> : <small>{comment.text}</small>}</span></div>)}
           {commentsLoading && <p className="feed-comments-empty">Loading comments…</p>}
           {!commentsLoading && (!activeComments.comments || activeComments.comments.length === 0) && <p className="feed-comments-empty">No comments yet. Start the conversation.</p>}
         </div>

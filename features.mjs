@@ -4,6 +4,9 @@ import { extname } from "node:path";
 
 export const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
 const defaultPrivacy = { lastSeen: true, readReceipts: true, typing: true };
+// Account-level lists that follow the account to every device.
+const extraLists = ["closeFriends", "hideStoryFrom", "hiddenWords", "restricted", "favorites", "notInterested", "interested"];
+const disappearChoices = [0, 86_400, 604_800, 7_776_000];
 
 export function createFeatures({ database, mediaStore }) {
   database.exec(`
@@ -45,7 +48,40 @@ export function createFeatures({ database, mediaStore }) {
   if (!database.prepare("PRAGMA table_info(chat_flags)").all().some((column) => column.name === "muted_until")) {
     database.exec("ALTER TABLE chat_flags ADD COLUMN muted_until TEXT");
   }
-  const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil FROM chat_flags WHERE user_id = ? AND peer_id = ?");
+  if (!database.prepare("PRAGMA table_info(chat_flags)").all().some((column) => column.name === "disappear_seconds")) {
+    database.exec("ALTER TABLE chat_flags ADD COLUMN disappear_seconds INTEGER NOT NULL DEFAULT 0");
+    database.exec("ALTER TABLE chat_flags ADD COLUMN disappear_since TEXT");
+  }
+  if (!database.prepare("PRAGMA table_info(user_settings)").all().some((column) => column.name === "extras_json")) {
+    database.exec("ALTER TABLE user_settings ADD COLUMN extras_json TEXT");
+  }
+  const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ? AND peer_id = ?");
+  const extrasRow = database.prepare("SELECT extras_json AS json FROM user_settings WHERE user_id = ?");
+  const extrasOf = (userId) => {
+    let stored = {};
+    try { stored = JSON.parse(extrasRow.get(userId)?.json ?? "{}") ?? {}; } catch { /* keep the defaults */ }
+    const extras = Object.fromEntries(extraLists.map((key) => [key, Array.isArray(stored[key]) ? stored[key].filter((value) => typeof value === "string") : []]));
+    extras.collections = Array.isArray(stored.collections) ? stored.collections.filter((item) => typeof item?.id === "string" && typeof item?.name === "string" && Array.isArray(item?.postIds)) : [];
+    return extras;
+  };
+  /** Story visibility: hidden from people on the author's "hide story from" list; close-friends stories only for that list. */
+  const canSeeStory = (authorId, viewerId, audience) => {
+    if (authorId === viewerId) return true;
+    const extras = extrasOf(authorId);
+    if (extras.hideStoryFrom.includes(viewerId)) return false;
+    return audience !== "close" || extras.closeFriends.includes(viewerId);
+  };
+  // Disappearing messages: each side of a chat stores the same timer; messages sent after it was set expire.
+  const expireDisappearing = () => {
+    const timers = database.prepare("SELECT user_id AS a, peer_id AS b, disappear_seconds AS seconds, disappear_since AS since FROM chat_flags WHERE disappear_seconds > 0 AND user_id < peer_id").all();
+    for (const timer of timers) {
+      const cutoff = new Date(Date.now() - timer.seconds * 1000).toISOString();
+      database.prepare(`
+        DELETE FROM messages WHERE ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
+          AND created_at >= ? AND created_at < ?
+      `).run(timer.a, timer.b, timer.b, timer.a, timer.since ?? cutoff, cutoff);
+    }
+  };
 
   const privacyOf = (userId) => {
     try {
@@ -91,6 +127,7 @@ export function createFeatures({ database, mediaStore }) {
       muted: Boolean(flags?.muted) && (!flags.mutedUntil || flags.mutedUntil > new Date().toISOString()),
       pinned: Boolean(flags?.pinned),
       archived: Boolean(flags?.archived),
+      disappearSeconds: Number(flags?.disappearSeconds ?? 0),
       ...(showSeen ? {} : { online: false, lastSeenAt: null, presenceHidden: true }),
       ...(showReads ? {} : { peerLastReadMessageId: 0, peerLastReadAt: null }),
     };
@@ -230,6 +267,23 @@ export function createFeatures({ database, mediaStore }) {
       response.json({ muted: Boolean(next.muted), pinned: Boolean(next.pinned), archived: Boolean(next.archived) });
     });
 
+    app.put("/api/chats/:contactId/disappearing", (request, response) => {
+      const userId = actor(request);
+      const peerId = request.params.contactId;
+      const seconds = Number(request.body.seconds);
+      if (!userId || !isConnected(userId, peerId)) return response.status(403).json({ error: "Disappearing messages need an accepted connection." });
+      if (!disappearChoices.includes(seconds)) return response.status(400).json({ error: "Choose Off, 24 hours, 7 days or 90 days." });
+      const since = seconds ? new Date().toISOString() : null;
+      for (const [owner, peer] of [[userId, peerId], [peerId, userId]]) {
+        database.prepare(`
+          INSERT INTO chat_flags (user_id, peer_id, disappear_seconds, disappear_since) VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id, peer_id) DO UPDATE SET disappear_seconds = excluded.disappear_seconds, disappear_since = excluded.disappear_since
+        `).run(owner, peer, seconds, since);
+      }
+      emitUserChange([userId, peerId], "chat-flags");
+      response.json({ seconds });
+    });
+
     app.get("/api/settings", (request, response) => {
       const userId = actor(request);
       if (!userId) return response.status(400).json({ error: "A valid userId is required." });
@@ -238,7 +292,7 @@ export function createFeatures({ database, mediaStore }) {
         const key = media.type.startsWith("image/") ? "photos" : media.type.startsWith("video/") ? "videos" : media.type.startsWith("audio/") ? "voice" : "files";
         usage[key] += media.bytes;
       }
-      response.json({ privacy: privacyOf(userId), usage });
+      response.json({ privacy: privacyOf(userId), extras: extrasOf(userId), usage });
     });
 
     app.put("/api/settings", (request, response) => {
@@ -248,16 +302,30 @@ export function createFeatures({ database, mediaStore }) {
       for (const key of Object.keys(defaultPrivacy)) {
         if (typeof request.body.privacy?.[key] === "boolean") privacy[key] = request.body.privacy[key];
       }
+      const extras = extrasOf(userId);
+      const incoming = request.body.extras ?? {};
+      for (const key of extraLists) {
+        if (!Array.isArray(incoming[key])) continue;
+        const values = [...new Set(incoming[key].filter((value) => typeof value === "string" && value.trim()).map((value) => value.trim().slice(0, key === "hiddenWords" ? 40 : 80)))];
+        if (values.length > 500) return response.status(400).json({ error: "This list is too long." });
+        extras[key] = values;
+      }
+      if (Array.isArray(incoming.collections)) {
+        if (incoming.collections.length > 50) return response.status(400).json({ error: "You can have up to 50 collections." });
+        extras.collections = incoming.collections
+          .filter((item) => typeof item?.name === "string" && item.name.trim() && Array.isArray(item.postIds))
+          .map((item) => ({ id: typeof item.id === "string" ? item.id.slice(0, 60) : randomUUID(), name: item.name.trim().slice(0, 40), postIds: [...new Set(item.postIds.filter((id) => typeof id === "string"))].slice(0, 500) }));
+      }
       database.prepare(`
-        INSERT INTO user_settings (user_id, privacy_json) VALUES (?, ?)
-        ON CONFLICT(user_id) DO UPDATE SET privacy_json = excluded.privacy_json
-      `).run(userId, JSON.stringify(privacy));
+        INSERT INTO user_settings (user_id, privacy_json, extras_json) VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET privacy_json = excluded.privacy_json, extras_json = excluded.extras_json
+      `).run(userId, JSON.stringify(privacy), JSON.stringify(extras));
       const peers = database.prepare("SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?")
         .all(userId, userId, userId).map((row) => row.id);
       emitUserChange([userId, ...peers], "privacy");
-      response.json({ privacy });
+      response.json({ privacy, extras });
     });
   };
 
-  return { register, decorate, decorateChat, decoratePerson, privacyOf, setReply };
+  return { register, decorate, decorateChat, decoratePerson, privacyOf, setReply, extrasOf, canSeeStory, expireDisappearing };
 }

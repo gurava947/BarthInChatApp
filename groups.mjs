@@ -154,7 +154,9 @@ export function createGroups({ database }) {
       const userId = actor(request);
       const { targetId, reason } = request.body;
       const details = typeof request.body.details === "string" ? request.body.details.trim().slice(0, 1000) : "";
-      if (!reportReasons.includes(reason) || !isLinked(userId, String(targetId))) return response.status(400).json({ error: "Choose a conversation and a reason." });
+      const postId = String(targetId ?? "").startsWith("post:") ? String(targetId).slice(5) : "";
+      const validTarget = postId ? Boolean(database.prepare("SELECT 1 AS found FROM posts WHERE id = ?").get(postId)) : isLinked(userId, String(targetId));
+      if (!reportReasons.includes(reason) || !validTarget) return response.status(400).json({ error: "Choose a conversation and a reason." });
       database.prepare("INSERT INTO reports (reporter_id, target_id, reason, details, created_at) VALUES (?, ?, ?, ?, ?)")
         .run(userId, targetId, reason, details, new Date().toISOString());
       response.status(201).json({ reported: true });
