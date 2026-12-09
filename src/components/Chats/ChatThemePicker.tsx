@@ -60,8 +60,10 @@ export function ChatThemePicker({ theme, onChange, onClose }: {
     setSaveError("");
     try {
       await onChange(nextTheme);
+      return true;
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not save this chat theme.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -74,7 +76,7 @@ export function ChatThemePicker({ theme, onChange, onClose }: {
         <h2 id="chat-theme-title">Chat theme</h2>
         <button className="chat-theme-preview-open" type="button" disabled={saving} onClick={() => setPreviewing(true)}><Icon name="image" size={16} /> Preview</button>
       </header>
-      {previewing && <ThemePreview theme={theme} saving={saving} onApply={(next) => void saveTheme(next).then(() => setPreviewing(false))} onClose={() => setPreviewing(false)} />}
+      {previewing && <ThemePreview theme={theme} saving={saving} onApply={(next) => void saveTheme(next).then((saved) => { setPreviewing(false); if (saved) onClose(); })} onClose={() => setPreviewing(false)} />}
       <div className="chat-theme-sections" role="tablist" aria-label="Chat theme types">
         <button type="button" role="tab" aria-selected={section === "bubbles"} className={section === "bubbles" ? "selected" : ""} onClick={() => setSection("bubbles")}>
           <Icon name="chat" size={19} /><span>Chat bubble</span>

@@ -118,6 +118,13 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
 }) {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!chatMenuOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setChatMenuOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [chatMenuOpen]);
+  useEffect(() => { setChatMenuOpen(false); setDisappearOpen(false); }, [chat.id]);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
@@ -143,6 +150,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     "--chat-bubble-mine-text": bubbleTheme.mineText,
     "--chat-bubble-theirs": bubbleTheme.theirs,
     "--chat-bubble-theirs-text": bubbleTheme.theirsText,
+    "--chat-accent": bubbleTheme.mine,
+    "--chat-accent-text": bubbleTheme.mineText,
     ...(wallpaperTheme ? { "--chat-wallpaper-background": wallpaperTheme.background } : {}),
   } as CSSProperties;
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
@@ -479,7 +488,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   }, [chat.id, onTypingChange]);
 
   return <section
-    className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper}`}
+    className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper}${theme.bubble !== "featured-1" || theme.wallpaper !== "none" ? " is-themed" : ""}`}
     style={themeStyle}
     aria-label={`Conversation with ${chat.name}`}
     onClick={(event) => {
@@ -556,7 +565,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
               <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} /> Search</button>
               <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} /> Media, links and docs</button>
               {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} /> Disappearing messages<small className="menu-value">{disappearLabel(chat.disappearSeconds)}</small></button>}
-              <button type="button" onClick={() => { setChatMenuOpen(false); exportChat(chat, user.name); setNotice("Chat exported as a text file."); }}><Icon name="down" size={16} /> Export chat</button>
+              <button type="button" onClick={() => { setChatMenuOpen(false); exportChat(chat, user.name); setNotice("Chat exported as a text file."); }}><Icon name="document" size={16} /> Export chat</button>
               <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} /> Chat theme</button>
               {!isSupabaseChatMode && <>
                 {!isSaved && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => { setChatMenuOpen(false); void runAction(() => onShareContact(user.id)); }}><Icon name="contact" size={16} /> Share my contact</button>}
@@ -621,7 +630,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
           }}>
           {selected.length > 0 && <span className="select-circle" aria-hidden="true">{selected.includes(item.message.id) && <Icon name="check" size={14} />}</span>}
           {item.message.author === "them" && <ProfileAvatarButton userId={chat.id} name={item.message.senderName ?? chat.name} initials={item.message.senderName ? initials(item.message.senderName) : chat.initials} bg={chat.bg} fg={chat.fg} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />}
-          <div className={`message-bubble ${item.message.author === "me" ? "mine-bubble" : "their-bubble"}`}
+          <div className={`message-bubble ${item.message.author === "me" ? "mine-bubble" : "their-bubble"}${item.message.payload?.kind && item.message.payload.kind !== "text" ? ` has-card is-${item.message.payload.kind}` : ""}`}
             onContextMenu={(event) => {
               event.preventDefault();
               if (tap.current.held || selected.length) return;
@@ -664,7 +673,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
             {item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)
               ? <button type="button" className="hidden-word-message" onClick={() => setRevealedIds((ids) => new Set([...ids, item.message.id]))}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
               : <>
-                {item.message.text && <MessageText text={item.message.text} />}
+                {item.message.text && !(item.message.payload?.kind === "location" && item.message.text === "Live location shared") && <MessageText text={item.message.text} />}
                 <MessageContent message={item.message} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onOpenProfile={onOpenProfile} />
               </>}
             {Boolean(item.message.reactions?.length) && <span className="message-reactions">{item.message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => react(item.message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}

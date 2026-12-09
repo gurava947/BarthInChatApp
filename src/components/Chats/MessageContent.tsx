@@ -108,14 +108,19 @@ export function MessageContent({ message, onPollVote, onEventRsvp, onOpenProfile
         ? ` · ±${Math.round(payload.accuracy * 3.28084)} ft`
         : ` · ±${Math.round(payload.accuracy)} m`
       : "";
-    return <div className="shared-location-card">
-      <span className="shared-location-icon"><Icon name="location" size={20} /></span>
-      <span><strong>{payload.liveShareId ? "Live location" : "Current location"}</strong>
+    const live = Boolean(payload.liveShareId);
+    const ended = Boolean(payload.expiresAt && Date.parse(payload.expiresAt) <= Date.now());
+    const mapUrl = coordinates !== null ? `https://www.openstreetmap.org/?mlat=${payload.latitude}&mlon=${payload.longitude}#map=16/${payload.latitude}/${payload.longitude}` : "";
+    return <div className={`shared-location-card${live && !ended ? " is-live" : ""}`}>
+      <div className="shared-location-map" aria-hidden="true"><span className="shared-location-pin"><Icon name="location" size={22} /></span>{live && !ended && <span className="shared-location-pulse" />}</div>
+      <div className="shared-location-body">
+        <span className="shared-location-title"><strong>{live ? "Live location" : "Location"}</strong>{live && !ended && <em>LIVE</em>}</span>
         <small>{coordinates !== null
           ? `${coordinates}${accuracy}`
-          : payload.liveShareId ? "Location is no longer available" : "Coordinates unavailable"}</small>
-        {payload.expiresAt && <small>{Date.parse(payload.expiresAt) > Date.now() ? `Sharing until ${formattedDate(payload.expiresAt)}` : "Location sharing ended"}</small>}
-      </span>
+          : live ? "Location is no longer available" : "Coordinates unavailable"}</small>
+        {payload.expiresAt && <small>{ended ? "Location sharing ended" : `Sharing until ${formattedDate(payload.expiresAt)}`}</small>}
+        {mapUrl && <a className="shared-location-open" href={mapUrl} target="_blank" rel="noreferrer noopener">Open in Maps</a>}
+      </div>
     </div>;
   }
 

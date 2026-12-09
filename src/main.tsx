@@ -5,6 +5,8 @@ import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./index.css";
 import "./polish.css";
 import "./features.css";
+// Shared page styles (live location bar, cards) are used outside the lazy pages too.
+import "./components/Pages/Features.css";
 import { applyPrefs } from "./utils/prefs";
 
 applyPrefs();

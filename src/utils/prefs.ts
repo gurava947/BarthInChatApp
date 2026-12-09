@@ -56,6 +56,7 @@ export type Prefs = {
   deleteConfirm: boolean;
   deleteDefault: "ask" | "me" | "everyone";
   deleteUndoSeconds: 0 | 5 | 10;
+  deleteAnimation: "dust" | "slide" | "none";
   reelsAutoScroll: boolean;
   reduceMotion: boolean;
   wallpaperDim: number;
@@ -90,6 +91,7 @@ const defaults: Prefs = {
   deleteConfirm: true,
   deleteDefault: "ask",
   deleteUndoSeconds: 5,
+  deleteAnimation: "dust",
   reelsAutoScroll: false,
   reduceMotion: false,
   wallpaperDim: 0,

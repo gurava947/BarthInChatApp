@@ -60,7 +60,7 @@ function FeedCard({ post, userId, onLike, onSave, onRepost, onOpenComments, onSh
       setLikeBusy(false);
     }
   };
-  return <article className={`feed-post-card${post.kind === "reel" ? " is-reel" : " is-post"}`}>
+  return <article className={`feed-post-card${post.kind === "reel" ? " is-reel" : " is-post"}`} data-post-id={post.id}>
     <header className="feed-post-header">
       <ProfileAvatarButton userId={post.authorId} name={post.authorName} initials={initials(post.authorName)} bg="#e2f3e8" fg="#159b62" onOpenProfile={onOpenProfile} />
       <span className="feed-post-author"><strong>{post.authorName}</strong><small>{new Date(post.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</small></span>
@@ -108,8 +108,13 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
 }) {
   const { reelsAutoScroll } = usePrefs();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const pointerStart = useRef<{ x: number; y: number } | null>(null);
+  const pointerStart = useRef<{ x: number; y: number; at: number } | null>(null);
   const lastTap = useRef<{ x: number; y: number; at: number } | null>(null);
+  const tapTimer = useRef<number | null>(null);
+  const holdTimer = useRef<number | null>(null);
+  const holding = useRef<"" | "pause" | "fast">("");
+  const [hold, setHold] = useState<"" | "pause" | "fast">("");
+  const [flash, setFlash] = useState<{ kind: "play" | "pause" | "back" | "forward"; key: number } | null>(null);
   const likeBusyRef = useRef(false);
   const heartTimer = useRef<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -140,6 +145,8 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
 
   useEffect(() => () => {
     if (heartTimer.current !== null) window.clearTimeout(heartTimer.current);
+    if (tapTimer.current !== null) window.clearTimeout(tapTimer.current);
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
   }, []);
 
   const updateLike = async (active: boolean) => {
@@ -164,33 +171,104 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
     }, 750);
     if (!post.liked) void updateLike(true);
   };
+  const showFlash = (kind: "play" | "pause" | "back" | "forward") => setFlash({ kind, key: Date.now() });
+  const clearTimers = () => {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  };
+  const endHold = () => {
+    clearTimers();
+    const video = videoRef.current;
+    if (holding.current === "fast" && video) video.playbackRate = 1;
+    if (holding.current === "pause" && video && isActive) void video.play().catch(() => undefined);
+    holding.current = "";
+    setHold("");
+  };
+  const zoneOf = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width;
+    return x < 0.3 ? "left" : x > 0.7 ? "right" : "center";
+  };
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.target instanceof Element && event.target.closest("button")) {
       pointerStart.current = null;
       return;
     }
-    pointerStart.current = { x: event.clientX, y: event.clientY };
+    pointerStart.current = { x: event.clientX, y: event.clientY, at: Date.now() };
+    const zone = zoneOf(event);
+    clearTimers();
+    // Press and hold: pause and hide the controls, or play at 2x on the right edge.
+    holdTimer.current = window.setTimeout(() => {
+      const video = videoRef.current;
+      if (!video || !pointerStart.current) return;
+      if (zone === "right" && !video.paused) {
+        video.playbackRate = 2;
+        holding.current = "fast";
+        setHold("fast");
+      } else {
+        video.pause();
+        holding.current = "pause";
+        setHold("pause");
+      }
+      navigator.vibrate?.(12);
+    }, 380);
+  };
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const start = pointerStart.current;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) clearTimers();
   };
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const start = pointerStart.current;
     pointerStart.current = null;
+    clearTimers();
+    if (holding.current) {
+      endHold();
+      lastTap.current = null;
+      return;
+    }
     if (!start || (event.target instanceof Element && event.target.closest("button"))) {
       lastTap.current = null;
       return;
     }
-    const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
-    if (moved > 18) {
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    // Swipe left on a reel opens the author's profile.
+    if (dx < -70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      lastTap.current = null;
+      onOpenProfile(post.authorId);
+      return;
+    }
+    if (Math.hypot(dx, dy) > 18) {
       lastTap.current = null;
       return;
     }
+    const zone = zoneOf(event);
     const previousTap = lastTap.current;
     const now = Date.now();
-    if (previousTap && now - previousTap.at <= 330 && Math.hypot(event.clientX - previousTap.x, event.clientY - previousTap.y) <= 56) {
+    if (previousTap && now - previousTap.at <= 300 && Math.hypot(event.clientX - previousTap.x, event.clientY - previousTap.y) <= 80) {
       lastTap.current = null;
-      showHeart();
-    } else {
-      lastTap.current = { x: event.clientX, y: event.clientY, at: now };
+      if (tapTimer.current !== null) window.clearTimeout(tapTimer.current);
+      tapTimer.current = null;
+      const video = videoRef.current;
+      // Double tap on the edges skips 5 seconds, in the middle it likes.
+      if (zone !== "center" && video && Number.isFinite(video.duration)) {
+        video.currentTime = Math.max(0, Math.min(video.duration - 0.1, video.currentTime + (zone === "right" ? 5 : -5)));
+        showFlash(zone === "right" ? "forward" : "back");
+      } else {
+        showHeart();
+      }
+      return;
     }
+    lastTap.current = { x: event.clientX, y: event.clientY, at: now };
+    // Single tap plays or pauses, once we know it is not the start of a double tap.
+    if (tapTimer.current !== null) window.clearTimeout(tapTimer.current);
+    tapTimer.current = window.setTimeout(() => {
+      tapTimer.current = null;
+      const video = videoRef.current;
+      if (!video) return;
+      showFlash(video.paused ? "play" : "pause");
+      togglePlayback();
+    }, 260);
   };
   const togglePlayback = () => {
     const video = videoRef.current;
@@ -205,9 +283,9 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
     }
   };
 
-  return <section className="reel-viewer-item" aria-label={`Reel by ${post.authorName}`}>
+  return <section className={`reel-viewer-item${hold === "pause" ? " is-holding" : ""}`} aria-label={`Reel by ${post.authorName}`}>
     <div className="reel-viewer-frame">
-      <div className="reel-viewer-media-area" onPointerDown={handlePointerDown} onPointerUp={handlePointerUp} onPointerCancel={() => { pointerStart.current = null; lastTap.current = null; }}>
+      <div className="reel-viewer-media-area" onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={() => { pointerStart.current = null; lastTap.current = null; endHold(); }} onContextMenu={(event) => event.preventDefault()}>
         {post.media?.mimeType.startsWith("video/") && <video
           ref={videoRef}
           className="reel-viewer-media"
@@ -227,6 +305,8 @@ function ReelViewerCard({ post, userId, isActive, autoplayReels, loopReels, onLi
         {post.media?.mimeType.startsWith("image/") && <img className="reel-viewer-media" src={post.media.url} alt={post.caption || `${post.authorName}'s reel`} />}
         {!post.media && <div className="reel-viewer-unavailable">This reel has no media.</div>}
         {heartBurst && <span className="reel-viewer-heart-burst" aria-hidden="true"><Icon name="heart" size={88} /></span>}
+        {flash && <span key={flash.key} className={`reel-gesture-flash is-${flash.kind}`} aria-hidden="true">{flash.kind === "back" ? "« 5s" : flash.kind === "forward" ? "5s »" : <Icon name={flash.kind} size={40} />}</span>}
+        {hold === "fast" && <span className="reel-speed-badge" aria-live="polite">2× speed</span>}
       </div>
       <div className="reel-viewer-gradient" aria-hidden="true" />
       {post.media?.mimeType.startsWith("video/") && playbackDuration > 0 && <div className="reel-time-range-wrap" onPointerDown={(event) => event.stopPropagation()}>

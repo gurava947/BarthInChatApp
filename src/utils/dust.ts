@@ -1,4 +1,4 @@
-import { animationsEnabled } from "./prefs";
+import { animationsEnabled, getPrefs } from "./prefs";
 
 const duration = 700;
 
@@ -8,7 +8,27 @@ const duration = 700;
  */
 export async function dissolve(selector: string): Promise<() => void> {
   const rows = Array.from(document.querySelectorAll<HTMLElement>(selector));
-  if (!rows.length || !animationsEnabled()) return () => undefined;
+  if (!rows.length) return () => undefined;
+  const style = getPrefs().deleteAnimation;
+  if (style === "slide" && animationsEnabled()) {
+    // Slide out to the side, then close the gap.
+    const slides = rows.map((row) => {
+      const height = `${row.getBoundingClientRect().height}px`;
+      row.style.overflow = "hidden";
+      return row.animate([
+        { height, opacity: 1, transform: "translateX(0)" },
+        { height, opacity: 0, transform: "translateX(60px)", offset: 0.6 },
+        { height: "0px", opacity: 0, transform: "translateX(60px)", marginTop: row.classList.contains("message-row") ? "-13px" : "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px" },
+      ], { duration: 360, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" });
+    });
+    await Promise.all(slides.map((animation) => animation.finished.catch(() => undefined)));
+    return () => { slides.forEach((animation) => animation.cancel()); rows.forEach((row) => { row.style.overflow = ""; }); };
+  }
+  if (style === "none" || !animationsEnabled()) {
+    // No motion: just hide the rows, so an undo can bring them back.
+    rows.forEach((row) => { row.style.display = "none"; });
+    return () => rows.forEach((row) => { row.style.display = ""; });
+  }
   const pieces = rows.map((row) => {
     const bubble = row.querySelector<HTMLElement>(".message-bubble") ?? row;
     const box = bubble.getBoundingClientRect();
@@ -70,7 +90,7 @@ export async function dissolve(selector: string): Promise<() => void> {
   const collapses = pieces.map(({ row }) => {
     const height = row.getBoundingClientRect().height;
     row.style.overflow = "hidden";
-    return row.animate([{ height: `${height}px` }, { height: "0px", marginTop: "-13px", opacity: 0 }], { duration: 200, easing: "ease-in-out", fill: "forwards" });
+    return row.animate([{ height: `${height}px` }, { height: "0px", marginTop: row.classList.contains("message-row") ? "-13px" : "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px", opacity: 0 }], { duration: 200, easing: "ease-in-out", fill: "forwards" });
   });
   await Promise.race([
     Promise.all(collapses.map((animation) => animation.finished.catch(() => undefined))),

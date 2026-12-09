@@ -19,12 +19,14 @@ export async function authorizationHeaders(headers?: HeadersInit): Promise<Heade
 export interface ServerInfo {
   live: "socket" | "broadcast";
   uploads: "server" | "direct";
+  maxUploadBytes: number;
 }
+export type UploadProgress = (fraction: number) => void;
 let serverInfoRequest: Promise<ServerInfo> | null = null;
 export function serverInfo(): Promise<ServerInfo> {
   serverInfoRequest ??= fetch(`${apiBase}/health`)
     .then((response): Promise<Partial<ServerInfo>> | Partial<ServerInfo> => response.ok ? response.json() : {})
-    .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server" } as const))
+    .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024 } as const))
     .catch((error: unknown) => {
       serverInfoRequest = null;
       throw error instanceof Error ? error : new Error("Cannot reach the INChat server.");
@@ -41,7 +43,7 @@ const fileExtensions: Record<string, string> = {
   "application/pdf": ".pdf",
 };
 
-async function uploadToStorage(userId: string, file: File): Promise<MediaFile> {
+async function uploadToStorage(userId: string, file: File, onProgress?: UploadProgress): Promise<MediaFile> {
   const mimeType = file.type || "application/octet-stream";
   const extension = file.name.toLowerCase().endsWith(".jpeg") && mimeType === "image/jpeg" ? ".jpeg" : fileExtensions[mimeType];
   if (!extension) throw new Error("This media type is not supported.");
@@ -52,6 +54,9 @@ async function uploadToStorage(userId: string, file: File): Promise<MediaFile> {
       access: "private",
       contentType: mimeType,
       handleUploadUrl: `${apiBase}/media/upload-url`,
+      // Big files go up in parallel parts that retry on their own.
+      multipart: file.size > 12 * 1024 * 1024,
+      onUploadProgress: onProgress ? ({ percentage }) => onProgress(Math.min(0.99, percentage / 100)) : undefined,
       headers: Object.fromEntries(await authorizationHeaders()),
     });
   } catch (error) {
@@ -140,27 +145,38 @@ export const api = {
     );
     return { ...result, messages: result.messages.map(normalizeMessage) };
   },
-  uploadMedia: async (userId: string, file: File) => {
+  uploadMedia: async (userId: string, file: File, onProgress?: UploadProgress) => {
     if (isSupabaseChatMode) throw new Error("Media uploads are not enabled in hosted chat yet.");
-    if (file.size > largeFileBytes && (await serverInfo()).uploads === "direct") return uploadToStorage(userId, file);
+    const info = await serverInfo().catch(() => null);
+    const limit = info?.maxUploadBytes ?? 25 * 1024 * 1024;
+    // Say so before sending anything, instead of failing after a long upload.
+    if (file.size > limit) throw new Error(`"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB. Files can be up to ${Math.round(limit / 1048576)} MB.`);
+    if (file.size === 0) throw new Error(`"${file.name}" is empty.`);
+    if (file.size > largeFileBytes && info?.uploads === "direct") return uploadToStorage(userId, file, onProgress);
     const headers = await authorizationHeaders();
     headers.set("Content-Type", file.type || "application/octet-stream");
     headers.set("X-User-Id", userId);
     headers.set("X-File-Name", encodeURIComponent(file.name));
-    let response: Response;
-    try {
-      response = await fetch(`${apiBase}/media`, {
-        method: "POST",
-        headers,
-        body: file,
-      });
-    } catch {
-      throw new Error("Cannot upload media to the INChat server.");
-    }
-    const result = await response.json() as { media?: MediaFile; error?: string };
-    if (!response.ok) throw new Error(result.error ?? `Media upload failed (${response.status}).`);
-    if (!result.media) throw new Error("The server did not return the uploaded media.");
-    return absoluteMedia(result.media);
+    // XMLHttpRequest, because fetch cannot report upload progress.
+    const result = await new Promise<{ status: number; body: { media?: MediaFile; error?: string } }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${apiBase}/media`);
+      headers.forEach((value, key) => xhr.setRequestHeader(key, value));
+      if (onProgress) xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.min(0.99, event.loaded / event.total)); };
+      xhr.onload = () => {
+        let body: { media?: MediaFile; error?: string } = {};
+        try { body = JSON.parse(xhr.responseText) as typeof body; } catch { /* not JSON */ }
+        resolve({ status: xhr.status, body });
+      };
+      xhr.onerror = () => reject(new Error("Cannot upload media to the INChat server. Check your connection and try again."));
+      xhr.ontimeout = xhr.onerror;
+      xhr.send(file);
+    });
+    if (result.status === 413) throw new Error(`"${file.name}" is too big for this server.`);
+    if (result.status < 200 || result.status >= 300) throw new Error(result.body.error ?? `Media upload failed (${result.status}).`);
+    if (!result.body.media) throw new Error("The server did not return the uploaded media.");
+    onProgress?.(1);
+    return absoluteMedia(result.body.media);
   },
   sendMessage: async (senderId: string, recipientId: string, body: string, kind: MessageKind = "text", payload?: MessagePayloadInput) =>
     isSupabaseChatMode

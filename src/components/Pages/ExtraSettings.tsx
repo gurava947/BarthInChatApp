@@ -2,23 +2,66 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Icon } from "../Icon";
-import type { AccountExtras, ArchivedStory, Chat } from "../../types";
+import type { AccountExtras, ArchivedStory, Chat, IconName } from "../../types";
+import { dissolve } from "../../utils/dust";
 import { api } from "../../services/api";
 import { saveExtras, toggleInList, useExtras } from "../../services/extras";
 import { setPrefs, usePrefs } from "../../utils/prefs";
-import { Choices, Heading, ToggleRow } from "./SettingsSections";
+import { Heading, ToggleRow } from "./SettingsSections";
 
 const errorText = (cause: unknown) => cause instanceof Error ? cause.message : "Could not save. Try again.";
 
+type Option<Value> = { value: Value; title: string; hint: string; icon: IconName };
+
+/** A modern radio group: one card per choice, with a short explanation. */
+function OptionCards<Value extends string | number>({ label, value, options, onChange }: { label: string; value: Value; options: Option<Value>[]; onChange: (value: Value) => void }) {
+  return <fieldset className="option-cards">
+    <legend>{label}</legend>
+    <div className="option-cards-grid" role="radiogroup" aria-label={label}>
+      {options.map((option) => <button type="button" role="radio" aria-checked={value === option.value} key={option.value} className={`option-card${value === option.value ? " is-selected" : ""}`} onClick={() => onChange(option.value)}>
+        <span className="option-card-icon"><Icon name={option.icon} size={18} /></span>
+        <span className="option-card-copy"><strong>{option.title}</strong><small>{option.hint}</small></span>
+        <span className="option-card-check" aria-hidden="true"><Icon name="check" size={14} /></span>
+      </button>)}
+    </div>
+  </fieldset>;
+}
+
 export function DeleteSettings() {
   const prefs = usePrefs();
+  const [playing, setPlaying] = useState(false);
+  const preview = async () => {
+    if (playing) return;
+    setPlaying(true);
+    const restore = await dissolve(".delete-demo .message-row");
+    window.setTimeout(() => { restore(); setPlaying(false); }, 650);
+  };
   return <>
-    <ToggleRow icon="delete" title="Ask before deleting" description="Show a confirmation every time you delete messages" checked={prefs.deleteConfirm} onClick={() => setPrefs({ deleteConfirm: !prefs.deleteConfirm })} />
-    <div className="settings-choice-block">
-      <Choices label="When deleting my own messages" value={prefs.deleteDefault} options={[["ask", "Ask me"], ["me", "Delete for me"], ["everyone", "Delete for everyone"]] as const} onChange={(deleteDefault) => setPrefs({ deleteDefault })} />
-      <Choices label="Undo time" value={prefs.deleteUndoSeconds} options={[[0, "Off"], [5, "5 seconds"], [10, "10 seconds"]] as const} onChange={(deleteUndoSeconds) => setPrefs({ deleteUndoSeconds })} />
+    <div className="settings-intro-card">
+      <span className="settings-intro-icon"><Icon name="delete" size={22} /></span>
+      <span><strong>Make deleting feel right</strong><small>These choices apply to messages, calls, notes, stories and posts on this device.</small></span>
     </div>
-    <p className="settings-hint">With an undo time, deleted messages wait a few seconds before they are removed, so you can take it back. "Delete for everyone" only applies to messages you sent.</p>
+    <ToggleRow icon="delete" title="Ask before deleting" description="Show a confirmation every time you delete something" checked={prefs.deleteConfirm} onClick={() => setPrefs({ deleteConfirm: !prefs.deleteConfirm })} />
+    <OptionCards label="When I delete my own messages" value={prefs.deleteDefault} onChange={(deleteDefault) => setPrefs({ deleteDefault })} options={[
+      { value: "ask", title: "Ask me each time", hint: "Choose for me or for everyone", icon: "chat" },
+      { value: "me", title: "Delete for me", hint: "Others keep their copy", icon: "user" },
+      { value: "everyone", title: "Delete for everyone", hint: "Removes it in both chats", icon: "contacts" },
+    ]} />
+    <OptionCards label="Undo time" value={prefs.deleteUndoSeconds} onChange={(deleteUndoSeconds) => setPrefs({ deleteUndoSeconds })} options={[
+      { value: 0, title: "Off", hint: "Delete straight away", icon: "close" },
+      { value: 5, title: "5 seconds", hint: "Quick second chance", icon: "back" },
+      { value: 10, title: "10 seconds", hint: "More time to undo", icon: "calendar" },
+    ]} />
+    <OptionCards label="Delete animation" value={prefs.deleteAnimation} onChange={(deleteAnimation) => setPrefs({ deleteAnimation })} options={[
+      { value: "dust", title: "Dust", hint: "Breaks into particles", icon: "ai" },
+      { value: "slide", title: "Slide", hint: "Slides away to the side", icon: "send" },
+      { value: "none", title: "None", hint: "Disappears instantly", icon: "eye" },
+    ]} />
+    <div className="delete-demo">
+      <div className="message-row mine"><div className="message-bubble mine-bubble">This message will be deleted ✨</div></div>
+      <button type="button" className="delete-demo-play" disabled={playing} onClick={() => void preview()}><Icon name="play" size={16} />Preview</button>
+    </div>
+    <p className="settings-hint">"Delete for everyone" only applies to messages you sent. With an undo time, a bar lets you take the delete back before it is final.</p>
   </>;
 }
 

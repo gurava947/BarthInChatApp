@@ -576,6 +576,8 @@ const allowedMediaTypes = new Map([
   ["application/pdf", ".pdf"],
 ]);
 const maximumUploadBytes = 25 * 1024 * 1024;
+// Direct browser-to-storage uploads skip the server body limit, so they can be bigger.
+const maximumDirectUploadBytes = 100 * 1024 * 1024;
 // Above this size, hosted uploads and downloads go straight between the browser and Blob storage.
 const largeFileBytes = 4 * 1024 * 1024;
 
@@ -773,8 +775,9 @@ function deliverIncomingCall(call) {
 // "live" tells the page how to receive live updates: a Socket.IO connection, or Supabase broadcast.
 app.get("/api/health", async (request, response) => {
   const uploads = mediaStore.kind === "blob" ? "direct" : "server";
-  if (!realtime) return response.json({ status: "ok", live: "socket", uploads });
-  const checks = { status: "ok", live: "broadcast", uploads, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
+  const maxUploadBytes = mediaStore.kind === "blob" ? maximumDirectUploadBytes : maximumUploadBytes;
+  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes });
+  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
   // Deploy check: with the right token, also write and read a file and send a live update.
   const expected = Buffer.from(process.env.INCHAT_HEALTH_TOKEN ?? "");
   const given = Buffer.from(request.get("x-health-token") ?? "");
@@ -1382,7 +1385,7 @@ if (mediaStore.kind === "blob") {
         allowed = false;
         throw new Error("This upload is not allowed.");
       }
-      return { allowedContentTypes: types, maximumSizeInBytes: maximumUploadBytes };
+      return { allowedContentTypes: types, maximumSizeInBytes: maximumDirectUploadBytes };
     }).catch((error) => {
       if (allowed) throw error;
       return null;
@@ -1405,7 +1408,7 @@ if (mediaStore.kind === "blob") {
     }
     const file = await mediaStore.inspect(target.storageName);
     if (!file) return response.status(404).json({ error: "The upload did not arrive. Try again." });
-    if (file.size < 1 || file.size > maximumUploadBytes || !mediaSignatureMatches(mimeType, file.start)) {
+    if (file.size < 1 || file.size > maximumDirectUploadBytes || !mediaSignatureMatches(mimeType, file.start)) {
       mediaStore.remove(target.storageName);
       return response.status(415).json({ error: "The file signature does not match Content-Type." });
     }
