@@ -657,3 +657,30 @@ html[data-wallpaper="doodle"] .app-shell .chat-theme-wallpaper-none .message-are
 .app-shell .profile-page .profile-heading-actions :is(.profile-share-button, .profile-settings-button) { width: 40px !important; height: 40px !important; min-width: 40px; padding: 0 !important; border: 1px solid var(--line) !important; border-radius: 50% !important; background: var(--card) !important; color: var(--ink) !important; box-shadow: none !important; }
 .app-shell .profile-page .profile-heading-actions .profile-back-button { min-height: 40px; border: 1px solid var(--line); border-radius: 999px; }
 @media (max-width: 560px) { .updates-heading-actions { justify-content: flex-start; } }
+
+/* Day/night: a light bulb you tap. Lit = day, off = night. */
+.theme-bulb { position: relative; display: grid; width: 42px; height: 42px; flex: 0 0 auto; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: #f5a623; cursor: pointer; transition: background .35s, border-color .35s, box-shadow .35s, transform .15s; }
+.theme-bulb:active { transform: scale(.9); }
+.theme-bulb:focus-visible { outline: 2px solid #d62976; outline-offset: 2px; }
+.theme-bulb svg { overflow: visible; }
+.theme-bulb-glass { fill: #ffd54a; stroke: #e89b0c; stroke-width: 1.6; transition: fill .35s, stroke .35s, filter .35s; }
+.theme-bulb-filament { stroke: #c26a00; transition: stroke .35s; }
+.theme-bulb-base { fill: #8a8f98; transition: fill .35s; }
+.theme-bulb-rays { transform-origin: 24px 22px; transition: opacity .3s, transform .4s cubic-bezier(.3, 1.5, .5, 1); }
+.theme-bulb.is-on { border-color: color-mix(in srgb, #f5a623 45%, var(--line)); background: radial-gradient(circle at 50% 45%, #fff6d6, var(--card) 70%); box-shadow: 0 0 0 4px rgba(245, 166, 35, .12), 0 6px 18px rgba(245, 166, 35, .35); }
+.theme-bulb.is-on .theme-bulb-glass { filter: drop-shadow(0 0 5px rgba(255, 200, 40, .85)); }
+.theme-bulb.is-on .theme-bulb-rays { animation: bulb-rays 2.4s ease-in-out infinite; }
+.theme-bulb.is-off { color: #8b8fa8; background: var(--card); box-shadow: none; }
+.theme-bulb.is-off .theme-bulb-glass { fill: transparent; stroke: #8b8fa8; }
+.theme-bulb.is-off .theme-bulb-filament { stroke: #6b6f85; }
+.theme-bulb.is-off .theme-bulb-base { fill: #5a5d70; }
+.theme-bulb.is-off .theme-bulb-rays { opacity: 0; transform: scale(.4); }
+.theme-bulb.is-off:hover .theme-bulb-glass { stroke: #c9cbe0; }
+@keyframes bulb-rays { 50% { opacity: .55; transform: scale(1.08); } }
+.no-animations .theme-bulb-rays { animation: none !important; }
+
+/* Chat list: breathing room between chat cards and below the folder tabs */
+.chat-list { display: flex; flex-direction: column; gap: 6px; padding-top: 8px !important; }
+.tg-chat-row { flex: 0 0 auto; }
+.tg-tabs + .chat-list { padding-top: 10px !important; }
+.theme-dark .theme-bulb.is-off { border-color: #3a3a46; }
