@@ -1,20 +1,30 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { NewGroupSheet } from "../Chats/Dialogs";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import { formatLastActive } from "../../utils/presence";
 import type { Chat } from "../../types";
 
-export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenCalls, onAdd, notify, onOpenProfile }: {
+export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenCalls, onAdd, onCreateGroup, notify, onOpenProfile }: {
   contacts: Chat[];
   showPresenceStatus: boolean;
   onOpenChat: (chat: Chat) => void;
   onOpenCalls: () => void;
   onAdd: () => void;
+  onCreateGroup: (name: string, memberIds: string[]) => void;
   notify: (message: string) => void;
   onOpenProfile: (userId: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [byName, setByName] = useState(false);
+  const [fabOpen, setFabOpen] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(false);
+  useEffect(() => {
+    if (!fabOpen) return;
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setFabOpen(false); };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [fabOpen]);
   const needle = query.trim().toLowerCase();
   const seenAt = (chat: Chat) => chat.online ? Number.MAX_SAFE_INTEGER : Date.parse(chat.lastSeenAt ?? "") || 0;
   const people = contacts.filter((chat) => !chat.group && chat.name.toLowerCase().includes(needle))
@@ -50,6 +60,14 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
       </div>)}
       {!people.length && <p className="tg-empty">{needle ? "No contact matches that search." : "No contacts yet. Add someone with the button below."}</p>}
     </div>
-    <button className="icon-button new-chat-button contacts-add" type="button" aria-label="Add contact" onClick={onAdd}><Icon name="invite" /></button>
+    {fabOpen && <button type="button" className="fab-scrim" aria-label="Close menu" onClick={() => setFabOpen(false)} />}
+    <div className={`fab-dial${fabOpen ? " is-open" : ""}`}>
+      {fabOpen && <div className="fab-dial-menu" role="menu" aria-label="Add">
+        <button type="button" role="menuitem" style={{ animationDelay: "40ms" }} onClick={() => { setFabOpen(false); setGroupOpen(true); }}><span className="fab-dial-label">New group</span><span className="fab-dial-icon is-group"><Icon name="group" size={21} /></span></button>
+        <button type="button" role="menuitem" style={{ animationDelay: "0ms" }} onClick={() => { setFabOpen(false); onAdd(); }}><span className="fab-dial-label">New contact</span><span className="fab-dial-icon is-contact"><Icon name="invite" size={21} /></span></button>
+      </div>}
+      <button className="icon-button new-chat-button contacts-add" type="button" aria-label={fabOpen ? "Close add menu" : "Add contact or group"} aria-haspopup="menu" aria-expanded={fabOpen} onClick={() => setFabOpen((open) => !open)}><Icon name="plus" /></button>
+    </div>
+    {groupOpen && <NewGroupSheet contacts={contacts.filter((chat) => !chat.group)} onClose={() => setGroupOpen(false)} onCreate={(name, members) => { setGroupOpen(false); onCreateGroup(name, members); }} />}
   </section>;
 }

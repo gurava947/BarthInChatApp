@@ -139,11 +139,11 @@ function App() {
     return () => window.clearInterval(timer);
   }, [themeMode, user]);
   useEffect(() => {
-    const isDark = Boolean(user && darkMode);
+    const isDark = Boolean(user && (darkMode || page === "Reels"));
     document.documentElement.classList.toggle("theme-dark", isDark);
     document.body.classList.toggle("theme-dark", isDark);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", isDark ? "#121212" : "#fafafa");
-  }, [darkMode, user]);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", page === "Reels" && user ? "#000000" : isDark ? "#121212" : "#fafafa");
+  }, [darkMode, page, user]);
 
   useEffect(() => {
     let active = true;
@@ -1460,8 +1460,8 @@ function App() {
   const isOwnProfile = profileOwner.id === user.id;
   const profileUpdates = data.updates.filter((update) => update.authorId === profileOwner.id);
 
-  return <div className={`app-shell is-authenticated${darkMode ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${page === "Chats" && mobileChatOpen ? " is-mobile-chat" : ""}`}>
-    {page !== "Reels" && page !== "Profile" && <Topbar onHome={() => openPage("Chats")} onProfile={() => openProfile(user.id)} userName={user.name} avatarUrl={profileAvatarUrl} unreadCount={unreadMessageCount} darkMode={darkMode} onToggleTheme={revealTheme} />}
+  return <div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${page === "Chats" && mobileChatOpen ? " is-mobile-chat" : ""}`}>
+    {page === "Chats" && <Topbar onHome={() => openPage("Chats")} onProfile={() => openProfile(user.id)} userName={user.name} avatarUrl={profileAvatarUrl} unreadCount={unreadMessageCount} darkMode={darkMode} onToggleTheme={revealTheme} />}
     {serverError && <div className="connection-banner" role="alert">{serverError}</div>}
     {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
     {upload && <div className="upload-progress-pill" role="status" aria-live="polite">
@@ -1475,7 +1475,7 @@ function App() {
       {page === "Chats" && (showNewMessage
         ? <NewMessageModal directory={data.directory} incomingRequests={data.incomingRequests} search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onChoose={openConnection} onRequest={sendConnectionRequest} onAccept={acceptConnectionRequest} onDecline={declineConnectionRequest} onOpenProfile={openProfile} />
         : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={data.chats} listActions={{ darkMode, stories: data.updates, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls"), onOpenUpdates: () => openPage("Updates") }} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId) => void votePoll(pollId, optionId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareFiles={sendFiles} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={(theme) => changeChatTheme(theme)} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
-      {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} />}
+      {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} onCreateGroup={(name, members) => { api.createGroup(user.id, name, members).then(async ({ id }) => { await refresh(user.id); openPage("Chats"); setSelectedId(id); setMobileChatOpen(true); }).catch(() => notify("The group could not be created.")); }} notify={notify} onOpenProfile={openProfile} />}
       {page === "Updates" && <UpdatesPage user={user} updates={data.updates} notes={data.notes} onAddUpdate={publishUpdate} onViewUpdate={viewUpdate} onCreateNote={createNote} onDeleteUpdate={deleteUpdate} onDeleteNote={deleteNote} notify={notify} onOpenProfile={openProfile} />}
       {page === "Explore" && <ExplorePage userId={user.id} people={data.directory} feed={data.feed} initialQuery={exploreQuery} onConnect={sendConnectionRequest} onOpenPost={openProfilePost} onOpenProfile={openProfile} />}
       {page === "Reels" && <ReelsPage feed={data.feed} chats={data.chats} userId={user.id} autoplayReels={reelsAutoplay} loopReels={loopReels} initialMode={reelsEntry.mode} initialPostId={reelsEntry.postId} onCreatePost={createFeedPost} onUpdatePost={updateFeedPost} onShare={shareFeedPost} onLike={(postId, active) => feedAction(postId, "like", active)} onSave={(postId, active) => feedAction(postId, "save", active)} onRepost={(postId, active) => feedAction(postId, "repost", active)} onComment={addFeedComment} onLoadComments={loadFeedComments} onConnect={sendConnectionRequest} onDeletePost={deleteFeedPost} onOpenProfile={openProfile} notify={notify} />}

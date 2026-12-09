@@ -819,3 +819,39 @@ html.has-accent .gradient-qr-code { background: linear-gradient(135deg, var(--ac
 .theme-toggle.is-night svg { transform: none; }
 .theme-toggle.is-night .theme-toggle-cut { transform: translate(-6px, 4px); }
 .app-shell .profile-page .profile-tabs button { padding-bottom: 7px !important; }
+
+/* ---- Round 7: Contacts speed-dial (floating add menu) ---- */
+.fab-scrim { position: fixed; z-index: 14; inset: 0; border: 0; background: rgba(10, 8, 20, .28); backdrop-filter: blur(2px); animation: ui-fade .18s ease; cursor: default; }
+.app-shell .contacts-add { background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af); color: #fff; box-shadow: 0 10px 24px rgba(221, 42, 123, .35); transition: transform .25s cubic-bezier(.3, 1.4, .5, 1), box-shadow .2s; }
+.app-shell .contacts-add .material-icon { transition: transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+.fab-dial.is-open .contacts-add .material-icon { transform: rotate(135deg); }
+.fab-dial-menu { position: fixed; z-index: 16; right: max(18px, calc(50vw - 310px)); bottom: 150px; display: grid; justify-items: end; gap: 14px; }
+.fab-dial-menu button { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; animation: fab-item-in .24s cubic-bezier(.2, 1.3, .4, 1) both; }
+.fab-dial-label { padding: 8px 14px; border-radius: 10px; background: var(--card); color: var(--ink); font-size: 14px; font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, .16); white-space: nowrap; }
+.fab-dial-icon { width: 46px; height: 46px; margin-right: 4px; display: grid; place-items: center; border-radius: 15px; color: #fff; box-shadow: 0 8px 18px rgba(0, 0, 0, .2); }
+.fab-dial-icon.is-contact { background: linear-gradient(135deg, #f58529, #dd2a7b); }
+.fab-dial-icon.is-group { background: linear-gradient(135deg, #8134af, #515bd4); }
+.fab-dial-menu button:active .fab-dial-icon { transform: scale(.92); }
+.app-shell.theme-dark .fab-dial-label { background: #262630; }
+@keyframes fab-item-in { from { opacity: 0; transform: translateY(14px) scale(.85); } }
+.no-animations .fab-dial-menu button, .no-animations .fab-scrim { animation: none; }
+
+/* ---- Round 7: Reels — plain icons (no backing) and a thin progress line flush at the bottom ---- */
+.app-shell.app-shell .reel-page-mode .reel-viewer-actions .reel-viewer-action,
+.app-shell.app-shell .reel-page-mode .reel-viewer-actions .reel-viewer-action:hover,
+.app-shell.app-shell .reel-page-mode .reel-viewer-actions .reel-viewer-action:active,
+.app-shell.app-shell .reel-page-mode .reel-viewer-actions .reel-viewer-action[aria-pressed="true"],
+.app-shell.app-shell .reel-page-mode .reel-viewer-actions .reel-viewer-action.feed-owner-edit {
+  border: 0 !important; background: transparent !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; filter: none !important; color: #fff;
+}
+.app-shell.app-shell .reel-page-mode .reel-viewer-action .material-icon { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); transition: transform .15s; }
+.app-shell.app-shell .reel-page-mode .reel-viewer-action > span:not(.material-icon) { font-size: 11px; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.app-shell.app-shell .reel-page-mode .reel-viewer-action:active .material-icon { transform: scale(.86); }
+.app-shell.app-shell .reel-page-mode .reel-time-range-wrap { right: 0 !important; bottom: 0 !important; left: 0 !important; height: 14px !important; padding: 0 !important; align-items: flex-end !important; }
+.app-shell.app-shell .reel-page-mode .reel-time-range { display: block; height: 2px !important; border-radius: 0 !important; background-color: rgba(255, 255, 255, .3) !important; background-image: linear-gradient(to right, transparent var(--played, 0%), rgba(255, 255, 255, .3) var(--played, 0%)), linear-gradient(90deg, #f58529, #dd2a7b 55%, #8134af) !important; transition: height .15s; }
+.app-shell.app-shell .reel-page-mode .reel-time-range::-webkit-slider-thumb { width: 2px; height: 2px; border: 0; background: transparent; box-shadow: none; transition: all .15s; }
+.app-shell.app-shell .reel-page-mode .reel-time-range::-moz-range-thumb { width: 2px; height: 2px; border: 0; background: transparent; box-shadow: none; }
+.app-shell.app-shell .reel-page-mode .reel-time-range-wrap:hover .reel-time-range, .app-shell.app-shell .reel-page-mode .reel-time-range:active, .app-shell.app-shell .reel-page-mode .reel-time-range:focus-visible { height: 4px !important; }
+.app-shell.app-shell .reel-page-mode .reel-time-range:active::-webkit-slider-thumb, .app-shell.app-shell .reel-page-mode .reel-time-range:focus-visible::-webkit-slider-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+/* Reels page: whole page incl. bottom nav goes dark */
+.app-shell.is-reels-page .bottom-nav { border-top-color: #1f1f1f; background: #000 !important; }
