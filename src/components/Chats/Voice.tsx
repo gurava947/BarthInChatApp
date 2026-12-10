@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { getPrefs } from "../../utils/prefs";
+import { ShareIcon } from "./share/ShareIcons";
 
 const maximumSeconds = 300;
 const barCount = 36;
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
-/** Replaces the composer while a voice message is being recorded: timer, live level, cancel and send. */
-export function VoiceRecorder({ onSend, onClose, onError }: {
+/** Over the composer while recording: slide up to lock, left to cancel, pause to listen, then send. */
+export function VoiceRecorder({ onSend, onClose, onError, hold }: {
+  /** Where the finger went down, when recording began by holding the button. */
+  hold?: { x: number; y: number } | null;
   onSend: (file: File) => void;
   onClose: () => void;
   onError: (message: string) => void;
@@ -16,6 +19,14 @@ export function VoiceRecorder({ onSend, onClose, onError }: {
   const [seconds, setSeconds] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
   const [ready, setReady] = useState(false);
+  const [locked, setLocked] = useState(!hold);
+  const [pull, setPull] = useState({ x: 0, y: 0 });
+  const [draft, setDraft] = useState<string | null>(null);
+  const pausedRef = useRef(false);
+  const readyRef = useRef(false);
+  const parts = useRef<Blob[]>([]);
+  const every = useRef<number[]>([]);
+  useEffect(() => () => { if (draft) URL.revokeObjectURL(draft); }, [draft]);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const sendOnStop = useRef(false);
   const callbacks = useRef({ onSend, onClose, onError });
@@ -39,11 +50,11 @@ export function VoiceRecorder({ onSend, onClose, onError }: {
     };
     const start = async () => {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-        return fail("Voice messages need a supported browser on localhost or HTTPS.");
+        return fail("Voice messages do not work in this browser.");
       }
       const mimeType = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"]
         .find((type) => MediaRecorder.isTypeSupported(type));
-      if (!mimeType) return fail("This browser does not support a compatible voice recording format.");
+      if (!mimeType) return fail("Voice messages do not work in this browser.");
       const { microphoneId, pauseWhileRecording } = getPrefs();
       if (pauseWhileRecording) document.querySelectorAll<HTMLMediaElement>("audio, video:not([autoplay])").forEach((media) => media.pause());
       try {
@@ -54,6 +65,7 @@ export function VoiceRecorder({ onSend, onClose, onError }: {
       }
       if (cancelled) return release();
       const chunks: Blob[] = [];
+      parts.current = chunks;
       const recorder = new MediaRecorder(stream, { mimeType });
       recorderRef.current = recorder;
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
@@ -68,19 +80,27 @@ export function VoiceRecorder({ onSend, onClose, onError }: {
         callbacks.current.onClose();
       };
       recorder.start(250);
+      readyRef.current = true;
       setReady(true);
+      navigator.vibrate?.(12);
 
       context = new AudioContext();
       const analyser = context.createAnalyser();
       analyser.fftSize = 256;
       context.createMediaStreamSource(stream).connect(analyser);
       const samples = new Uint8Array(analyser.fftSize);
-      const startedAt = Date.now();
+      let spent = 0;
+      let last = Date.now();
       timer = window.setInterval(() => {
+        const now = Date.now();
+        if (!pausedRef.current) spent += now - last;
+        last = now;
+        if (pausedRef.current) return;
         analyser.getByteTimeDomainData(samples);
         const peak = samples.reduce((max, sample) => Math.max(max, Math.abs(sample - 128)), 0) / 128;
-        setLevels((current) => [...current.slice(-(barCount - 1)), peak]);
-        const elapsed = (Date.now() - startedAt) / 1000;
+        every.current.push(peak);
+        setLevels((current) => [...current.slice(-59), peak]);
+        const elapsed = spent / 1000;
         setSeconds(elapsed);
         if (elapsed >= maximumSeconds) {
           sendOnStop.current = true;
@@ -104,25 +124,83 @@ export function VoiceRecorder({ onSend, onClose, onError }: {
     else onClose();
   };
 
-  return <div className="voice-recorder" role="group" aria-label="Recording voice message" onKeyDown={(event) => { if (event.key === "Escape") finish(false); }}>
-    <button type="button" className="composer-tool voice-cancel" aria-label="Cancel voice message" onClick={() => finish(false)}><Icon name="delete" /></button>
-    <span className="voice-recording-dot" aria-hidden="true" />
-    <span className="voice-clock" role="timer">{clock(seconds)}</span>
-    <span className="voice-levels" aria-hidden="true">{levels.map((level, index) => <i key={index} style={{ height: `${Math.max(12, Math.min(100, level * 220))}%` }} />)}</span>
-    <button type="button" className="send-button" aria-label="Send voice message" disabled={!ready} onClick={() => finish(true)} autoFocus><Icon name="send" size={19} /></button>
+  const pause = () => {
+    const recorder = recorderRef.current;
+    if (!recorder || recorder.state === "inactive") return;
+    if (recorder.state === "paused") {
+      pausedRef.current = false;
+      setDraft(null);
+      recorder.resume();
+      return;
+    }
+    pausedRef.current = true;
+    recorder.addEventListener("dataavailable", () => setDraft(URL.createObjectURL(new Blob(parts.current, { type: recorder.mimeType }))), { once: true });
+    recorder.pause();
+    recorder.requestData();
+  };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  // Holding the button: let go to send, slide up to keep recording, slide left to throw it away.
+  useEffect(() => {
+    if (!hold || locked) return;
+    const began = Date.now();
+    const move = (event: PointerEvent) => {
+      const x = Math.min(0, event.clientX - hold.x);
+      const y = Math.min(0, event.clientY - hold.y);
+      if (y < -78) { navigator.vibrate?.(18); setPull({ x: 0, y: 0 }); setLocked(true); return; }
+      if (x < -110) return finishRef.current(false);
+      setPull(Math.abs(x) > Math.abs(y) ? { x, y: 0 } : { x: 0, y });
+    };
+    const up = () => {
+      // A quick tap, or a permission question in between, carries on hands-free.
+      if (!readyRef.current || Date.now() - began < 450) setLocked(true);
+      else finishRef.current(true);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [hold, locked]);
+
+  return <div className={`voice-recorder${locked ? " is-locked" : " is-held"}${draft ? " is-paused" : ""}`} role="group" aria-label="Recording voice message" onKeyDown={(event) => { if (event.key === "Escape") finish(false); }}>
+    {locked
+      ? <button type="button" className="composer-tool voice-cancel" aria-label="Cancel voice message" onClick={() => finish(false)}><Icon name="delete" /></button>
+      : <span className="voice-recording-dot" aria-hidden="true" />}
+    {draft
+      ? <VoicePlayer url={draft} name="your message" bars={every.current} seconds={seconds} />
+      : <>
+        {locked && <span className="voice-recording-dot" aria-hidden="true" />}
+        <span className="voice-clock" role="timer">{clock(seconds)}</span>
+        {locked
+          ? <span className="voice-levels" aria-hidden="true">{levels.map((level, index) => <i key={index} style={{ height: `${Math.max(10, Math.min(100, level * 220))}%` }} />)}</span>
+          : <span className="voice-slide" style={{ transform: `translateX(${pull.x * 0.6}px)`, opacity: 1 + pull.x / 120 }}><Icon name="back" size={17} /> Slide to cancel</span>}
+      </>}
+    {locked && <button type="button" className="composer-tool voice-pause" aria-label={draft ? "Continue recording" : "Pause recording"} disabled={!ready} onClick={pause}><Icon name={draft ? "mic" : "pause"} size={21} /></button>}
+    {locked
+      ? <button type="button" className="send-button" aria-label="Send voice message" disabled={!ready} onClick={() => finish(true)} autoFocus><Icon name="send" size={19} /></button>
+      : <><span className="voice-lock" style={{ transform: `translateY(${pull.y * 0.4}px)` }} aria-hidden="true"><ShareIcon name="lock" size={18} /><ShareIcon name="up" size={16} /></span><span className="voice-held" style={{ transform: `translate(${pull.x}px, ${pull.y}px) scale(${1.5 + (levels[levels.length - 1] ?? 0) * 0.9})` }} aria-hidden="true"><Icon name="mic" size={19} /></span></>}
   </div>;
 }
 
 /** Waveform player with seeking and playback speed. */
-export function VoicePlayer({ url, name }: { url: string; name: string }) {
+export function VoicePlayer({ url, name, bars: given, seconds }: { url: string; name: string; bars?: number[]; seconds?: number }) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [bars, setBars] = useState<number[]>(() => Array.from({ length: barCount }, () => 0.25));
-  const [duration, setDuration] = useState(0);
+  const [bars, setBars] = useState<number[]>(() => {
+    if (!given?.length) return Array.from({ length: barCount }, () => 0.25);
+    const most = Math.max(...given, 0.01);
+    return Array.from({ length: barCount }, (_value, bar) => Math.max(0.14, Math.max(...given.slice(Math.floor(bar * given.length / barCount), Math.floor((bar + 1) * given.length / barCount) + 1), 0) / most));
+  });
+  const [duration, setDuration] = useState(seconds ?? 0);
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [rate, setRate] = useState(1);
 
   useEffect(() => {
+    if (given) return;
     let active = true;
     const load = async () => {
       const response = await fetch(url);
@@ -148,7 +226,7 @@ export function VoicePlayer({ url, name }: { url: string; name: string }) {
     // The plain audio element still plays the file if the waveform cannot be decoded.
     void load().catch(() => undefined);
     return () => { active = false; };
-  }, [url]);
+  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = () => {
     const audio = audioRef.current;
@@ -168,7 +246,7 @@ export function VoicePlayer({ url, name }: { url: string; name: string }) {
     setPosition(fraction * duration);
   };
 
-  return <div className="voice-player">
+  return <div className={`voice-player${playing ? " is-playing" : ""}`}>
     <button type="button" className="voice-play" aria-label={playing ? "Pause voice message" : `Play ${name}`} onClick={toggle}><Icon name={playing ? "pause" : "play"} size={22} /></button>
     <span className="voice-body">
       <span className="voice-wave" role="slider" tabIndex={0} aria-label="Seek voice message" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(position)}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
+import { Logo } from "../Brand/Logo";
 import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
@@ -9,6 +10,7 @@ import { animateRemoval } from "../../utils/animateRemoval";
 import { Glyph } from "../Social/Glyph";
 import { AccountsToFollow, NotesRow } from "../Social/Notes";
 import { useSocial } from "../Social/context";
+import { PullToRefresh } from "../Social/usePull";
 import type { Chat, IconName, Message } from "../../types";
 
 export type ChatListActions = {
@@ -163,7 +165,7 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
   onOpenProfile: (userId: string) => void;
 }) {
   const prefs = usePrefs();
-  const { username } = useSocial();
+  const { username, refresh: reload } = useSocial();
   const [checked, setChecked] = useState<string[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [folderId, setFolderId] = useState("");
@@ -311,6 +313,7 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
       </div>
       : <div className="tg-head">
         {viewingArchive && <button type="button" className="icon-button" aria-label="Back to chats" onClick={() => setShowArchived(false)}><Icon name="back" /></button>}
+        {!viewingArchive && <Logo height={34} className="head-logo" />}
         <h1>{viewingArchive ? "Archived" : username}</h1>
         {!isSupabaseChatMode && !viewingArchive && <button type="button" className="icon-button" aria-label="Calls" title="Calls" onClick={actions.onOpenCalls}><Glyph name="call" /></button>}
         {!viewingArchive && <button type="button" className="icon-button" aria-label="New message" title="New message" onClick={onNewMessage}><Glyph name="compose" /></button>}
@@ -343,6 +346,7 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
     {error && <p className="feed-error" role="alert">{error}</p>}
 
     <div className="chat-list">
+      <PullToRefresh onRefresh={reload} />
       {!isSupabaseChatMode && !searching && !viewingArchive && <>
         <NotesRow />
         <div className="so-section-head so-chat-head"><strong>Messages</strong><button type="button" onClick={onNewMessage}>{pendingRequestCount > 0 ? `Requests (${pendingRequestCount})` : "Requests"}</button></div>

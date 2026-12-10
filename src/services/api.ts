@@ -1,15 +1,32 @@
-import type { AccountExtras, ArchivedStory, BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 
 const apiBase = "/api";
 export const realtimeUrl = window.location.origin;
 export { isSupabaseChatMode };
 
+/** The server answered, and refused. `field` names the input that is wrong, when one is. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code = "", readonly field = "", readonly method = "") {
+    super(message);
+  }
+}
+/** The server could not be reached at all; the same request may work once the connection is back. */
+export class OfflineError extends Error {}
+/** Fired on window when the server wants the two-factor code before anything else. */
+export const secondStepEvent = "inchat:second-step";
+
+function refusal(status: number, body: { error?: string; code?: string; field?: string; method?: string }, fallback: string) {
+  const error = new ApiError(body.error ?? fallback, status, body.code, body.field, body.method);
+  if (error.code === "mfa_required") window.dispatchEvent(new CustomEvent(secondStepEvent, { detail: error.method }));
+  return error;
+}
+
 export async function authorizationHeaders(headers?: HeadersInit): Promise<Headers> {
   const result = new Headers(headers);
   const { supabase } = await import("./supabase");
   const { data, error } = await supabase.auth.getSession();
-  if (error) throw new Error(`Could not read the sign-in session: ${error.message}`);
+  if (error) throw new OfflineError(`Could not read the sign-in session: ${error.message}`);
   if (!data.session?.access_token) throw new Error("Your session has expired. Sign in again.");
   result.set("Authorization", `Bearer ${data.session.access_token}`);
   return result;
@@ -29,7 +46,7 @@ export function serverInfo(): Promise<ServerInfo> {
     .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024 } as const))
     .catch((error: unknown) => {
       serverInfoRequest = null;
-      throw error instanceof Error ? error : new Error("Cannot reach the INChat server.");
+      throw new OfflineError("You are offline. Check your connection and try again.");
     });
   return serverInfoRequest;
 }
@@ -38,21 +55,44 @@ export function serverInfo(): Promise<ServerInfo> {
 const largeFileBytes = 4 * 1024 * 1024;
 const fileExtensions: Record<string, string> = {
   "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
-  "video/mp4": ".mp4", "video/webm": ".webm",
+  "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov",
   "audio/webm": ".webm", "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/wav": ".wav",
-  "application/pdf": ".pdf",
+  "application/pdf": ".pdf", "application/zip": ".zip", "text/plain": ".txt", "text/csv": ".csv",
+  "application/msword": ".doc", "application/vnd.ms-excel": ".xls", "application/vnd.ms-powerpoint": ".ppt",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
 };
+const extensionOf = (name: string) => /\.[a-z0-9]{1,5}$/.exec(name.toLowerCase())?.[0].replace(/^\.jpeg$/, ".jpg") ?? "";
+/** Documents people can send, for the file picker. */
+export const documentTypes = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip";
 
-async function uploadToStorage(userId: string, file: File, onProgress?: UploadProgress): Promise<MediaFile> {
-  const mimeType = file.type || "application/octet-stream";
-  const extension = file.name.toLowerCase().endsWith(".jpeg") && mimeType === "image/jpeg" ? ".jpeg" : fileExtensions[mimeType];
-  if (!extension) throw new Error("This media type is not supported.");
-  const pathname = `media/${userId}/${crypto.randomUUID()}${extension}`;
+/** The same file under a type and name the server accepts. Devices disagree about both (for example, ZIP files on Windows). */
+function readyFile(file: File): File {
+  const extension = extensionOf(file.name);
+  let type = file.type.split(";")[0].toLowerCase();
+  if (!fileExtensions[type] || fileExtensions[type] !== extension) {
+    const byName = Object.entries(fileExtensions).filter(([, value]) => value === extension).map(([key]) => key);
+    // ".webm" can hold sound or video: keep what the device says.
+    if (byName.length && !byName.includes(type)) type = byName.find((key) => key.split("/")[0] === type.split("/")[0]) ?? byName[0];
+  }
+  const wanted = fileExtensions[type];
+  if (!wanted) throw new Error(`"${file.name}" cannot be sent. Choose a photo, a video, a sound, a PDF, an Office file, a text file or a ZIP.`);
+  const base = file.name.slice(0, file.name.length - (extension ? file.name.length - file.name.lastIndexOf(".") : 0))
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/^\.+|[. ]+$/g, "").slice(0, 100) || "file";
+  const name = `${base}${wanted}`;
+  return name === file.name && type === file.type ? file : new File([file], name, { type, lastModified: file.lastModified });
+}
+
+async function uploadToStorage(userId: string, file: File, onProgress?: UploadProgress, signal?: AbortSignal): Promise<MediaFile> {
+  const mimeType = file.type;
+  const pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[mimeType]}`;
   const { uploadPresigned } = await import("@vercel/blob/client");
   try {
     await uploadPresigned(pathname, file, {
       access: "private",
       contentType: mimeType,
+      abortSignal: signal,
       handleUploadUrl: `${apiBase}/media/upload-url`,
       // Big files go up in parallel parts that retry on their own.
       multipart: file.size > 12 * 1024 * 1024,
@@ -60,7 +100,8 @@ async function uploadToStorage(userId: string, file: File, onProgress?: UploadPr
       headers: Object.fromEntries(await authorizationHeaders()),
     });
   } catch (error) {
-    throw new Error(error instanceof Error && error.message ? `Upload failed: ${error.message}` : "Cannot upload media to the INChat server.");
+    if (signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
+    throw new OfflineError(error instanceof Error && error.message ? `Upload failed: ${error.message}` : "The file could not be uploaded. Try again.");
   }
   const result = await request<{ media: MediaFile }>("/media/complete", {
     method: "POST",
@@ -73,7 +114,10 @@ function absoluteMedia(media: MediaFile): MediaFile {
   return { ...media, url: new URL(media.url, realtimeUrl).toString() };
 }
 
-function normalizeMessage(message: Message): Message {
+export function normalizeMessage(message: Message): Message {
+  if (message.payload?.kind === "event" && message.payload.event.coverMedia) {
+    return { ...message, payload: { ...message.payload, event: { ...message.payload.event, coverMedia: absoluteMedia(message.payload.event.coverMedia) } } };
+  }
   if (message.payload?.kind === "media") {
     return { ...message, payload: { ...message.payload, files: message.payload.files.map(absoluteMedia) } };
   }
@@ -100,7 +144,7 @@ function normalizeBootstrap(data: BootstrapData): BootstrapData {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (isSupabaseChatMode) {
-    throw new Error("This feature is not available in Supabase chat mode yet.");
+    throw new Error("This is not available here yet.");
   }
   const headers = await authorizationHeaders(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -113,11 +157,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       keepalive: init?.method === "DELETE",
     });
   } catch {
-    throw new Error("Cannot reach the INChat server. Check that the app service is running.");
+    throw new OfflineError("You are offline. Check your connection and try again.");
   }
 
-  const result = await response.json() as T & { error?: string };
-  if (!response.ok) throw new Error(result.error ?? `Local API request failed (${response.status}).`);
+  const result = await response.json().catch(() => ({})) as T & { error?: string };
+  if (!response.ok) throw refusal(response.status, result, "Something went wrong. Try again in a moment.");
   return result;
 }
 
@@ -145,20 +189,21 @@ export const api = {
     );
     return { ...result, messages: result.messages.map(normalizeMessage) };
   },
-  uploadMedia: async (userId: string, file: File, onProgress?: UploadProgress) => {
-    if (isSupabaseChatMode) throw new Error("Media uploads are not enabled in hosted chat yet.");
+  uploadMedia: async (userId: string, original: File, onProgress?: UploadProgress, signal?: AbortSignal) => {
+    if (isSupabaseChatMode) throw new Error("Files cannot be sent here yet.");
+    const file = readyFile(original);
     const info = await serverInfo().catch(() => null);
     const limit = info?.maxUploadBytes ?? 25 * 1024 * 1024;
     // Say so before sending anything, instead of failing after a long upload.
     if (file.size > limit) throw new Error(`"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB. Files can be up to ${Math.round(limit / 1048576)} MB.`);
     if (file.size === 0) throw new Error(`"${file.name}" is empty.`);
-    if (file.size > largeFileBytes && info?.uploads === "direct") return uploadToStorage(userId, file, onProgress);
+    if (file.size > largeFileBytes && info?.uploads === "direct") return uploadToStorage(userId, file, onProgress, signal);
     const headers = await authorizationHeaders();
-    headers.set("Content-Type", file.type || "application/octet-stream");
+    headers.set("Content-Type", file.type);
     headers.set("X-User-Id", userId);
     headers.set("X-File-Name", encodeURIComponent(file.name));
     // XMLHttpRequest, because fetch cannot report upload progress.
-    const result = await new Promise<{ status: number; body: { media?: MediaFile; error?: string } }>((resolve, reject) => {
+    const result = await new Promise<{ status: number; body: { media?: MediaFile; error?: string; code?: string; method?: string } }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${apiBase}/media`);
       headers.forEach((value, key) => xhr.setRequestHeader(key, value));
@@ -168,29 +213,28 @@ export const api = {
         try { body = JSON.parse(xhr.responseText) as typeof body; } catch { /* not JSON */ }
         resolve({ status: xhr.status, body });
       };
-      xhr.onerror = () => reject(new Error("Cannot upload media to the INChat server. Check your connection and try again."));
+      xhr.onerror = () => reject(new OfflineError("The file could not be uploaded. Check your connection and try again."));
       xhr.ontimeout = xhr.onerror;
+      xhr.onabort = () => reject(new DOMException("Cancelled.", "AbortError"));
+      if (signal?.aborted) return xhr.onabort(new ProgressEvent("abort"));
+      signal?.addEventListener("abort", () => xhr.abort(), { once: true });
       xhr.send(file);
     });
-    if (result.status === 413) throw new Error(`"${file.name}" is too big for this server.`);
-    if (result.status < 200 || result.status >= 300) throw new Error(result.body.error ?? `Media upload failed (${result.status}).`);
-    if (!result.body.media) throw new Error("The server did not return the uploaded media.");
+    if (result.status === 413) throw new Error(`"${file.name}" is too big to send.`);
+    if (result.status < 200 || result.status >= 300) throw refusal(result.status, result.body, "The file could not be uploaded. Try again.");
+    if (!result.body.media) throw new Error("The file could not be uploaded. Try again.");
     onProgress?.(1);
     return absoluteMedia(result.body.media);
   },
-  sendMessage: async (senderId: string, recipientId: string, body: string, kind: MessageKind = "text", payload?: MessagePayloadInput) =>
+  sendMessage: async (senderId: string, recipientId: string, body: string, kind: MessageKind = "text", payload?: MessagePayloadInput, extra: { clientId?: string; replyToId?: number } = {}) =>
     isSupabaseChatMode
       ? kind === "text"
         ? (await import("./supabaseChat")).sendSupabaseTextMessage(senderId, recipientId, body)
-        : Promise.reject(new Error("Only text messages are enabled in hosted chat yet."))
+        : Promise.reject(new Error("Only text messages can be sent here yet."))
       : request<{ id: number; createdAt: string }>("/messages", {
         method: "POST",
-        body: JSON.stringify({ senderId, recipientId, body, kind, ...(payload ? { payload } : {}) }),
+        body: JSON.stringify({ senderId, recipientId, body, kind, ...(payload ? { payload } : {}), ...extra }),
       }),
-  sendReply: (senderId: string, recipientId: string, body: string, replyToId: number) => request<{ id: number }>("/messages", {
-    method: "POST",
-    body: JSON.stringify({ senderId, recipientId, body, kind: "text", replyToId }),
-  }),
   editMessage: (userId: string, messageId: number, body: string) => request<{ edited: boolean }>(`/messages/${messageId}`, {
     method: "PATCH",
     body: JSON.stringify({ userId, body }),
@@ -251,7 +295,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ userId, text, parentId }),
     });
-    if (!result.comment) throw new Error("The server did not return the saved comment.");
+    if (!result.comment) throw new Error("Your comment could not be saved. Try again.");
     return result.comment;
   },
   getFeedComments: (postId: string, userId: string) => request<{ comments: FeedComment[] }>(`/feed/${encodeURIComponent(postId)}/comments?userId=${encodeURIComponent(userId)}`),
@@ -280,11 +324,11 @@ export const api = {
     method: "POST",
     body: JSON.stringify({ userId }),
   }),
-  setChatTheme: (userId: string, contactId: string, theme: ChatTheme) => isSupabaseChatMode
+  setChatTheme: (userId: string, contactId: string, theme: ChatTheme, everyone = false) => isSupabaseChatMode
     ? import("./supabaseChat").then(({ saveSupabaseChatTheme }) => saveSupabaseChatTheme(userId, contactId, theme))
     : request<{ contactId: string; theme: ChatTheme; updatedAt: string }>(`/chats/${encodeURIComponent(contactId)}/preferences`, {
       method: "PUT",
-      body: JSON.stringify({ userId, theme }),
+      body: JSON.stringify({ userId, theme, ...(everyone ? { scope: "everyone" } : {}) }),
     }),
   deleteChat: (userId: string, contactId: string) => request<{ deleted: boolean; deletedMessages: number; deletedCalls: number }>(`/chats/${encodeURIComponent(contactId)}`, {
     method: "DELETE",
@@ -302,9 +346,9 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ userId }),
   }),
-  votePoll: (userId: string, pollId: number, optionId: number) => request<{ voted: boolean }>(`/polls/${pollId}/votes`, {
+  votePoll: (userId: string, pollId: number, optionId: number, selected = true) => request<{ voted: boolean }>(`/polls/${pollId}/votes`, {
     method: "POST",
-    body: JSON.stringify({ userId, optionId }),
+    body: JSON.stringify({ userId, optionId, selected }),
   }),
   rsvpEvent: (userId: string, eventId: number, response: "going" | "interested" | "not_going") => request<{ saved: boolean }>(`/events/${eventId}/rsvp`, {
     method: "POST",
@@ -351,6 +395,22 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ followerId, followeeId }),
   }),
+  saveProfile: (userId: string, fields: { username: string; bio: string; pronouns: string; avatarMediaId?: string | null }) => request<{ profile: ProfileFields }>("/profile", { method: "PUT", body: JSON.stringify({ userId, ...fields }) }),
+  getPrefs: (userId: string) => request<{ prefs: Record<string, unknown>; updatedAt: string | null }>(`/prefs?userId=${encodeURIComponent(userId)}`),
+  savePrefs: (userId: string, prefs: Record<string, unknown>, source: string) => request<{ updatedAt: string }>("/prefs", { method: "PUT", body: JSON.stringify({ userId, prefs, source }) }),
+  pushKey: () => request<{ key: string }>("/push/key"),
+  subscribePush: (userId: string, subscription: PushSubscriptionJSON, timeZone: string) => request<{ subscribed: boolean }>("/push/subscribe", { method: "POST", body: JSON.stringify({ userId, subscription, timeZone }) }),
+  unsubscribePush: (userId: string, endpoint: string) => request<{ subscribed: boolean }>("/push/unsubscribe", { method: "POST", body: JSON.stringify({ userId, endpoint }) }),
+  testPush: (userId: string) => request<{ sent: boolean }>("/push/test", { method: "POST", body: JSON.stringify({ userId }) }),
+  twoFactor: () => request<TwoFactorStatus>("/two-factor"),
+  setUpTwoFactor: (userId: string) => request<{ secret: string; uri: string }>("/two-factor/setup", { method: "POST", body: JSON.stringify({ userId }) }),
+  enableTwoFactor: (userId: string, code: string) => request<{ codes: string[] }>("/two-factor/enable", { method: "POST", body: JSON.stringify({ userId, code }) }),
+  newBackupCodes: (userId: string, code: string) => request<{ codes: string[] }>("/two-factor/codes", { method: "POST", body: JSON.stringify({ userId, code }) }),
+  disableTwoFactor: (userId: string, code: string) => request<{ disabled: boolean }>("/two-factor/disable", { method: "POST", body: JSON.stringify({ userId, code }) }),
+  forgetTrustedDevice: (userId: string, id: string) => request<TwoFactorStatus>(`/two-factor/trusted/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ userId }) }),
+  cancelRecovery: (userId: string) => request<TwoFactorStatus>("/two-factor/recovery", { method: "DELETE", body: JSON.stringify({ userId }) }),
+  verifySecondStep: (code: string, trust: boolean) => request<{ verified: boolean; usedBackupCode: boolean; codesLeft: number }>("/two-factor/verify", { method: "POST", body: JSON.stringify({ code, trust }) }),
+  startRecovery: () => request<{ done: boolean; readyAt?: string }>("/two-factor/recovery", { method: "POST", body: JSON.stringify({}) }),
   clearStorage: (userId: string) => request<{ cleared: boolean; hiddenMessages: number; hiddenCalls: number; storage: StorageInfo }>("/storage", {
     method: "DELETE",
     body: JSON.stringify({ userId }),

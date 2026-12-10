@@ -1,26 +1,49 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
+import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
-import { ChatToolsSheet } from "./ChatToolsSheet";
+import { AttachTray, type AttachChoice } from "./share/AttachTray";
+import { ChatCamera } from "./share/ChatCamera";
+import { MediaReview } from "./share/MediaReview";
+import { ContactsSheet, EventSheet, LocationSheet, PollSheet } from "./share/ShareSheets";
+import type { Spot } from "./share/TileMap";
 import { ChatThemePicker } from "./ChatThemePicker";
 import { MessageContent } from "./MessageContent";
 import { chatBubbleThemes, chatWallpaperThemes } from "../../data/chatThemes";
 import { formatLastActive } from "../../utils/presence";
 import { dissolve } from "../../utils/dust";
-import { getPrefs, usePrefs } from "../../utils/prefs";
+import { getPrefs, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { discardMessage, justSent, retryMessage, sendFiles, sendText } from "../../utils/outbox";
+import { themeById, themeVariables, isThemeId } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, ReportSheet, Sheet } from "./Dialogs";
 import { EmojiPanel } from "./EmojiPanel";
 import { MessageText } from "./MessageText";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
-import type { CallEntry, Chat, ChatTheme, Message, User } from "../../types";
+import type { CallEntry, Chat, ChatTheme, EventDraft, Message, User } from "../../types";
 
 const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
 const canForward = (message: Message) => ["text", "media", "feed"].includes(message.kind)
   || (message.payload?.kind === "location" && !message.payload.liveShareId);
-const snippet = (message: Message) => message.text
-  || (message.payload?.kind === "media" ? (message.payload.files[0]?.mimeType.startsWith("audio/") ? "Voice message" : "Attachment") : message.kind);
+const snippet = (message: Message) => {
+  const payload = message.payload;
+  if (message.text && payload?.kind !== "location") return message.text;
+  if (payload?.kind === "media") {
+    const file = payload.files[0];
+    if (!file) return "File";
+    if (file.name.startsWith("sticker-")) return "Sticker";
+    if (file.name.startsWith("videonote-")) return "Round video";
+    if (file.name.startsWith("voice-message-")) return "Voice message";
+    const many = payload.files.length > 1;
+    return file.mimeType === "image/gif" ? "GIF" : file.mimeType.startsWith("image/") ? (many ? `${payload.files.length} photos` : "Photo") : file.mimeType.startsWith("video/") ? "Video" : file.name;
+  }
+  if (payload?.kind === "poll") return `Poll: ${payload.poll.question}`;
+  if (payload?.kind === "event") return `Event: ${payload.event.title}`;
+  if (payload?.kind === "contact") return payload.contact ? `Contact: ${payload.contact.name}` : "Contact";
+  if (payload?.kind === "location") return payload.liveShareId ? "Live location" : payload.label || "Location";
+  return payload?.kind === "feed" ? "Post" : message.text;
+};
 
 const muteChoices = [["For 1 hour", 3600], ["For 8 hours", 28800], ["For 2 days", 172800], ["Until I turn it on", 0]] as const;
 const disappearChoices = [["Off", 0], ["24 hours", 86_400], ["7 days", 604_800], ["90 days", 7_776_000]] as const;
@@ -89,12 +112,15 @@ function callOutcome(call: CallEntry) {
   }
 }
 
-export function ConversationPanel({ user, chat, chats, calls, theme, showPresenceStatus, draft, setDraft, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareFiles, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
+const Clock = () => <svg className="message-clock" viewBox="0 0 24 24" width="12" height="12" role="img" aria-label="Sending" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>;
+
+export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, showPresenceStatus, draft, setDraft, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
   user: User;
   chat: Chat;
   chats: Chat[];
   calls: CallEntry[];
   theme: ChatTheme;
+  darkMode: boolean;
   showPresenceStatus: boolean;
   draft: string;
   setDraft: (value: string) => void;
@@ -106,17 +132,22 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   onDeleteMessage: (messageId: number) => Promise<void>;
   onLoadOlderMessages: (contactId: string, beforeMessageId: number) => Promise<number>;
   onRefreshChat: () => Promise<void>;
-  onPollVote: (pollId: number, optionId: number) => void;
+  onPollVote: (pollId: number, optionId: number, selected: boolean) => void;
   onEventRsvp: (eventId: number, response: "going" | "interested" | "not_going") => void;
-  onShareFiles: (files: File[]) => Promise<void>;
-  onShareLocation: (mode: "current" | "live", durationMinutes: 5 | 10 | 15) => Promise<void>;
-  onCreatePoll: (question: string, options: string[]) => Promise<void>;
-  onCreateEvent: (event: { title: string; startsAt: string; place: string; description: string }) => Promise<void>;
-  onShareContact: (contactId: string) => Promise<void>;
-  onThemeChange: (theme: ChatTheme) => Promise<void>;
+  onShareLocation: (mode: "current" | "live", durationMinutes: 5 | 10 | 15, spot?: Spot, accuracy?: number | null, label?: string) => Promise<void>;
+  onCreatePoll: (question: string, options: string[], multiple: boolean) => Promise<void>;
+  onCreateEvent: (event: EventDraft, cover: File | null) => Promise<void>;
+  onShareContact: (contactIds: string[]) => Promise<void>;
+  onThemeChange: (theme: ChatTheme, everyone: boolean) => Promise<void>;
   onOpenProfile: (userId: string) => void;
 }) {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [sharing, setSharing] = useState<"" | AttachChoice>("");
+  const [reviewing, setReviewing] = useState<{ files: File[]; asDocument: boolean } | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const [moreMenu, setMoreMenu] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  const cameraGallery = useRef<HTMLInputElement>(null);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
   useEffect(() => {
     if (!chatMenuOpen) return;
@@ -124,11 +155,12 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [chatMenuOpen]);
-  useEffect(() => { setChatMenuOpen(false); setDisappearOpen(false); }, [chat.id]);
+  useEffect(() => { setChatMenuOpen(false); setDisappearOpen(false); setToolsOpen(false); setSharing(""); setReviewing(null); setListOpen(false); }, [chat.id]);
+  useEffect(() => { if (!chatMenuOpen) setMoreMenu(false); }, [chatMenuOpen]);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
-  const [isSendingVoice, setIsSendingVoice] = useState(false);
+  const voiceHold = useRef<{ x: number; y: number } | null>(null);
   const [voiceError, setVoiceError] = useState("");
   const [deletingMessageIds, setDeletingMessageIds] = useState<Set<number>>(() => new Set());
   const [isRefreshingChat, setIsRefreshingChat] = useState(false);
@@ -143,9 +175,24 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   const followLatestMessage = useRef(true);
   const pendingHistoryScroll = useRef<{ height: number; top: number; firstMessageId: number } | null>(null);
   const loadingOlderMessages = useRef<string | null>(null);
+  // A chat wears the app's theme, one of the app's other themes, or bubbles and a wallpaper of its own.
+  const { colorTheme, folders } = usePrefs();
+  const trial = useThemeOnTrial();
+  const chatThemeId = theme.bubble.startsWith("app-") ? theme.bubble.slice(4) : "";
+  const followsApp = !chatThemeId && theme.bubble === "featured-1" && theme.wallpaper === "none";
   const bubbleTheme = chatBubbleThemes.find((option) => option.id === theme.bubble) ?? chatBubbleThemes[0];
   const wallpaperTheme = theme.wallpaper === "none" ? undefined : chatWallpaperThemes.find((option) => option.id === theme.wallpaper);
-  const themeStyle = {
+  const live = followsApp || isThemeId(chatThemeId) ? themeById(chatThemeId || (trial ?? colorTheme)).live : undefined;
+  const themeStyle = followsApp || chatThemeId ? {
+    ...(isThemeId(chatThemeId) ? themeVariables(themeById(chatThemeId), darkMode) : {}),
+    "--chat-bubble-mine": "var(--bubble-mine)",
+    "--chat-bubble-mine-text": "var(--bubble-mine-text)",
+    "--chat-bubble-theirs": "var(--bubble-theirs)",
+    "--chat-bubble-theirs-text": "var(--bubble-theirs-text)",
+    "--chat-accent": "var(--accent)",
+    "--chat-accent-text": "var(--on-accent)",
+    "--chat-wallpaper-background": "var(--wall)",
+  } as CSSProperties : {
     "--chat-bubble-mine": bubbleTheme.mine,
     "--chat-bubble-mine-text": bubbleTheme.mineText,
     "--chat-bubble-theirs": bubbleTheme.theirs,
@@ -173,6 +220,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   const isSaved = chat.group?.kind === "saved";
   const toggleSelected = (messageId: number) => setSelected((ids) => ids.includes(messageId) ? ids.filter((id) => id !== messageId) : [...ids, messageId]);
   const [actionError, setActionError] = useState("");
+  const [farFromEnd, setFarFromEnd] = useState(false);
+  useEffect(() => { setFarFromEnd(false); }, [chat.id]);
   const [notice, setNotice] = useState("");
   useEffect(() => {
     if (!notice) return;
@@ -207,12 +256,82 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     setIsRecordingVoice(false);
     setVoiceError("");
   }, [chat.id]);
-  const sendVoice = (file: File) => {
-    setIsSendingVoice(true);
-    void onShareFiles([file]).catch((error: unknown) => {
-      setVoiceError(error instanceof Error ? error.message : "Could not send this voice message.");
-    }).finally(() => setIsSendingVoice(false));
+  const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, text: snippet(message) });
+  const send = (files: File[], caption = "") => {
+    followLatestMessage.current = true;
+    sendFiles(chat.id, files, caption, replyingTo ? quoteOf(replyingTo) : undefined);
+    setReplyingTo(null);
   };
+  const canShareFiles = !isSupabaseChatMode && !chat.blocked && !chat.unavailable;
+  const review = (files: File[], asDocument = false) => {
+    if (!canShareFiles || !files.length) return;
+    setToolsOpen(false);
+    setReviewing({ files, asDocument: asDocument || !files.every((file) => /^(image|video)\//.test(file.type)) });
+  };
+  const startVoice = (hold: { x: number; y: number } | null) => {
+    if (isRecordingVoice) return;
+    voiceHold.current = hold;
+    setVoiceError("");
+    setEmojiOpen(false);
+    setToolsOpen(false);
+    setIsRecordingVoice(true);
+  };
+  const startReply = (message: Message) => {
+    if (editing) setDraft("");
+    setEditing(null);
+    setReplyingTo(message);
+    composerInputRef.current?.focus();
+  };
+  // Pulling a message to the right answers it.
+  const replySwipe = useRef<{ row: HTMLElement; id: number; x: number; y: number; on: boolean; ready: boolean } | null>(null);
+  const endReplySwipe = () => {
+    const swipe = replySwipe.current;
+    replySwipe.current = null;
+    if (!swipe?.on) return;
+    swipe.row.style.removeProperty("--reply-pull");
+    swipe.row.classList.remove("is-pulled", "is-pull-ready");
+    const message = swipe.ready && chat.messages.find((item) => item.id === swipe.id);
+    if (message) startReply(message);
+  };
+  useEffect(() => {
+    const area = messageAreaRef.current;
+    if (!area) return;
+    const start = (event: TouchEvent) => {
+      replySwipe.current = null;
+      const touch = event.touches[0];
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>(".message-row[data-message-id]") : null;
+      const id = Number(row?.dataset.messageId);
+      if (event.touches.length !== 1 || !row || id < 0 || touch.clientX < 30 || isSupabaseChatMode || (event.target as Element).closest(".voice-wave, .message-menu, video")) return;
+      replySwipe.current = { row, id, x: touch.clientX, y: touch.clientY, on: false, ready: false };
+    };
+    const move = (event: TouchEvent) => {
+      const swipe = replySwipe.current;
+      if (!swipe) return;
+      const dx = event.touches[0].clientX - swipe.x;
+      const dy = event.touches[0].clientY - swipe.y;
+      if (!swipe.on) {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        if (dx < 12 || Math.abs(dy) > dx * 0.7) { replySwipe.current = null; return; }
+        swipe.on = true;
+        cancelLongPress();
+        swipe.row.classList.add("is-pulled");
+      }
+      event.preventDefault();
+      const pull = Math.min(84, Math.max(0, dx - 12) * 0.7);
+      swipe.row.style.setProperty("--reply-pull", `${pull}px`);
+      if (pull > 46 !== swipe.ready) {
+        swipe.ready = pull > 46;
+        swipe.row.classList.toggle("is-pull-ready", swipe.ready);
+        if (swipe.ready) navigator.vibrate?.(12);
+      }
+    };
+    area.addEventListener("touchstart", start, { passive: true });
+    area.addEventListener("touchmove", move, { passive: false });
+    return () => {
+      area.removeEventListener("touchstart", start);
+      area.removeEventListener("touchmove", move);
+    };
+  }, [chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const runAction = async (action: () => Promise<unknown>) => {
     setActionError("");
     try {
@@ -389,7 +508,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   const timeline = [
     ...chat.messages.map((message) => ({
       type: "message" as const,
-      key: `message-${message.id}`,
+      key: `message-${message.clientId ?? message.id}`,
       timestamp: message.createdAt,
       message,
     })),
@@ -410,10 +529,21 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
       }] : []),
     ]),
   ].sort((first, second) => Date.parse(first.timestamp) - Date.parse(second.timestamp));
+  // Messages one person sends within a few minutes sit close together, as one group.
+  const joined = (first: number, second: number) => {
+    const one = timeline[first];
+    const two = timeline[second];
+    return one?.type === "message" && two?.type === "message" && one.message.author === two.message.author
+      && (one.message.author === "me" || one.message.senderName === two.message.senderName)
+      && dayKey(one.timestamp) === dayKey(two.timestamp) && Date.parse(two.timestamp) - Date.parse(one.timestamp) < 300_000;
+  };
+  const startsRun = (index: number) => !joined(index - 1, index);
+  const endsRun = (index: number) => !joined(index, index + 1);
+  const lastMessageId = chat.messages[chat.messages.length - 1]?.id ?? 0;
+  const seenToHere = useRef(lastMessageId);
+  useEffect(() => { if (!farFromEnd) seenToHere.current = lastMessageId; }, [farFromEnd, lastMessageId, chat.id]);
+  const missed = farFromEnd ? chat.messages.filter((message) => message.author === "them" && message.id > seenToHere.current).length : 0;
   const peerLastReadMessageId = chat.peerLastReadMessageId ?? 0;
-  const seenMessageId = peerLastReadMessageId > 0
-    ? chat.messages.reduce((latestId, message) => message.author === "me" && message.id <= peerLastReadMessageId ? message.id : latestId, 0)
-    : 0;
 
   useLayoutEffect(() => {
     if (previousChatId.current !== chat.id) {
@@ -436,6 +566,21 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     }
   });
 
+  // On a computer: Ctrl+F searches this chat, and typing anywhere goes into the writing box.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.querySelector('[role="dialog"][aria-modal="true"]') || !messageAreaRef.current?.offsetParent) return;
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setSearchQuery((query) => query ?? "");
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (event.key.length === 1 && event.key !== " " && event.key !== "?" && !event.ctrlKey && !event.metaKey && !event.altKey && !target?.closest("input, textarea, select, button, a, [role='slider']")) composerInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chat.id]);
   const stopTyping = () => {
     if (typingTimerRef.current !== null) window.clearTimeout(typingTimerRef.current);
     typingTimerRef.current = null;
@@ -460,23 +605,23 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   const submitMessage = (event: FormEvent<HTMLFormElement>) => {
     stopTyping();
     setEmojiOpen(false);
-    if (!editing && !replyingTo) return onSend(event);
+    if (isSupabaseChatMode) return onSend(event);
     event.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    const target = editing ?? replyingTo!;
-    const isEdit = Boolean(editing);
+    const target = editing;
     setDraft("");
     setEditing(null);
     setReplyingTo(null);
-    followLatestMessage.current = true;
-    void runAction(() => isEdit
-      ? api.editMessage(user.id, target.id, text)
-      : api.sendReply(user.id, chat.id, text, target.id)).then((sent) => {
-      if (sent) return;
+    if (!target) {
+      followLatestMessage.current = true;
+      sendText(chat.id, text, replyingTo ? quoteOf(replyingTo) : undefined);
+      return;
+    }
+    void runAction(() => api.editMessage(user.id, target.id, text)).then((saved) => {
+      if (saved) return;
       setDraft(text);
-      if (isEdit) setEditing(target);
-      else setReplyingTo(target);
+      setEditing(target);
     });
   };
 
@@ -488,17 +633,30 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
   }, [chat.id, onTypingChange]);
 
   return <section
-    className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper}${theme.bubble !== "featured-1" || theme.wallpaper !== "none" ? " is-themed" : ""}`}
+    className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper}${followsApp || chatThemeId ? " is-app-theme" : " is-themed"}${isGroup ? " is-group" : ""}`}
     style={themeStyle}
     aria-label={`Conversation with ${chat.name}`}
     onClick={(event) => {
-      if (emojiOpen && !(event.target instanceof Element && event.target.closest(".composer-wrap"))) setEmojiOpen(false);
+      if ((emojiOpen || toolsOpen) && !(event.target instanceof Element && event.target.closest(".composer-wrap"))) { setEmojiOpen(false); setToolsOpen(false); }
     }}
     onKeyDown={(event) => {
-      if (emojiOpen && event.key === "Escape") {
+      if ((emojiOpen || toolsOpen) && event.key === "Escape") {
         setEmojiOpen(false);
+        setToolsOpen(false);
         emojiButtonRef.current?.focus();
       }
+    }}
+    onDragOver={(event) => {
+      if (!canShareFiles || !event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      setDropping(true);
+    }}
+    onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDropping(false); }}
+    onDrop={(event) => {
+      if (!event.dataTransfer.files.length) return;
+      event.preventDefault();
+      setDropping(false);
+      review(Array.from(event.dataTransfer.files));
     }}
     onTouchStart={(event) => {
       const touch = event.changedTouches[0];
@@ -556,24 +714,28 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
             </> : muteOpen ? <>
               <button type="button" onClick={() => setMuteOpen(false)}><Icon name="back" size={16} /> Back</button>
               {muteChoices.map(([label, seconds]) => <button type="button" key={label} onClick={() => { setChatMenuOpen(false); void runAction(() => api.setChatFlags(user.id, chat.id, { muted: true, muteSeconds: seconds })); }}><Icon name="mute" size={16} /> {label}</button>)}
-            </> : <>
+            </> : moreMenu ? <>
+              <button type="button" onClick={() => setMoreMenu(false)}><Icon name="back" size={16} /> Back</button>
               {!isSupabaseChatMode && !isSaved && <button type="button" onClick={() => {
                 if (!chat.muted) return setMuteOpen(true);
                 setChatMenuOpen(false);
                 void runAction(() => api.setChatFlags(user.id, chat.id, { muted: false }));
               }}><Icon name={chat.muted ? "bell" : "mute"} size={16} /> {chat.muted ? "Unmute" : "Mute"}</button>}
-              <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} /> Search</button>
-              <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} /> Media, links and docs</button>
-              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} /> Disappearing messages<small className="menu-value">{disappearLabel(chat.disappearSeconds)}</small></button>}
-              <button type="button" onClick={() => { setChatMenuOpen(false); exportChat(chat, user.name); setNotice("Chat exported as a text file."); }}><Icon name="document" size={16} /> Export chat</button>
-              <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} /> Chat theme</button>
+              {!isSupabaseChatMode && !isSaved && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => { setChatMenuOpen(false); void runAction(() => onShareContact([user.id])); }}><Icon name="contact" size={16} /> Send my contact</button>}
+              <button type="button" onClick={() => { setChatMenuOpen(false); exportChat(chat, user.name); setNotice("Chat saved as a text file."); }}><Icon name="document" size={16} /> Export chat</button>
+              <button type="button" onClick={() => { setChatMenuOpen(false); setListOpen(true); }}><Icon name="folder" size={16} /> Add to list</button>
               {!isSupabaseChatMode && <>
-                {!isSaved && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => { setChatMenuOpen(false); void runAction(() => onShareContact(user.id)); }}><Icon name="contact" size={16} /> Share my contact</button>}
-                <button type="button" onClick={() => { setChatMenuOpen(false); setConfirming("clear"); }}><Icon name="clear" size={16} /> Clear history</button>
+                <button type="button" onClick={() => { setChatMenuOpen(false); setConfirming("clear"); }}><Icon name="clear" size={16} /> Clear chat</button>
                 {!isSaved && <button type="button" onClick={() => { setChatMenuOpen(false); setReporting(true); }}><Icon name="report" size={16} /> Report</button>}
                 {!chat.group && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("block"); }}><Icon name="block" size={16} /> Delete and block</button>}
                 {isGroup && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("leave"); }}><Icon name="delete" size={16} /> Leave group</button>}
               </>}
+            </> : <>
+              <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} /> Search</button>
+              <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} /> Media, links and docs</button>
+              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} /> Disappearing messages<small className="menu-value">{disappearLabel(chat.disappearSeconds)}</small></button>}
+              <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} /> Chat theme</button>
+              <button type="button" onClick={() => setMoreMenu(true)}><Icon name="more" size={16} /> More<Icon name="chevron" size={17} className="menu-next" /></button>
             </>}
           </div></>}
         </div>
@@ -600,19 +762,24 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
       <Icon name="pin" size={16} />
       <span><strong>Pinned message{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{snippet(pinnedMessage)}</small></span>
     </button>}
+    <div className="chat-body">
+    <div className="chat-wall" data-live={live} aria-hidden="true">{live && Array.from({ length: live === "petals" ? 10 : 3 }, (_, index) => <i key={index} />)}</div>
     <div className="message-area" ref={messageAreaRef} aria-busy={isRefreshingChat || isLoadingOlderMessages} onTouchStart={(event) => {
       const touch = event.touches[0];
       refreshTouchStart.current = touch && event.currentTarget.scrollTop <= 0 ? { x: touch.clientX, y: touch.clientY } : null;
     }} onTouchEnd={(event) => {
+      endReplySwipe();
       const start = refreshTouchStart.current;
       refreshTouchStart.current = null;
       const touch = event.changedTouches[0];
       if (start && touch && touch.clientY - start.y >= 72 && Math.abs(touch.clientX - start.x) < 40 && event.currentTarget.scrollTop <= 0) {
         void refreshChat();
       }
-    }} onTouchCancel={() => { refreshTouchStart.current = null; }} onScroll={(event) => {
+    }} onTouchCancel={() => { refreshTouchStart.current = null; endReplySwipe(); }} onScroll={(event) => {
       const area = event.currentTarget;
-      followLatestMessage.current = area.scrollHeight - area.scrollTop - area.clientHeight < 80;
+      const below = area.scrollHeight - area.scrollTop - area.clientHeight;
+      followLatestMessage.current = below < 80;
+      setFarFromEnd(below > 260);
     }}>
       {isRefreshingChat && <div className="chat-refresh-indicator" role="status"><span className="chat-refresh-spinner" />Refreshing conversation…</div>}
       {chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? "Loading older messages…" : "Load older messages"}</button>}
@@ -620,26 +787,27 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
       {timeline.map((item, index) => <Fragment key={item.key}>
         {(index === 0 || dayKey(timeline[index - 1].timestamp) !== dayKey(item.timestamp)) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
         {item.type === "message"
-        ? <div data-message-id={item.message.id} className={`message-row ${item.message.author === "me" ? "mine" : "theirs"}${deletingMessageIds.has(item.message.id) ? " is-deleting" : ""}${menuMessageId === item.message.id ? " is-menu-open" : ""}${selected.length ? " is-selecting" : ""}${selected.includes(item.message.id) ? " is-selected" : ""}`}
+        ? <div data-message-id={item.message.id} className={`message-row ${item.message.author === "me" ? "mine" : "theirs"}${startsRun(index) ? " starts-run" : ""}${endsRun(index) ? " ends-run" : ""}${item.message.reactions?.length ? " has-reactions" : ""}${item.message.sending ? ` is-${item.message.sending}` : ""}${justSent(item.message.clientId) ? " is-flying" : item.message.author === "them" && Date.now() - Date.parse(item.message.createdAt) < 1600 ? " is-arriving" : ""}${deletingMessageIds.has(item.message.id) ? " is-deleting" : ""}${menuMessageId === item.message.id ? " is-menu-open" : ""}${selected.length ? " is-selecting" : ""}${selected.includes(item.message.id) ? " is-selected" : ""}`}
           onClickCapture={(event) => {
-            if (!selected.length) return;
+            if (!selected.length || item.message.id < 0) return;
             event.preventDefault();
             event.stopPropagation();
             if (tap.current.held) tap.current.held = false;
             else toggleSelected(item.message.id);
           }}>
           {selected.length > 0 && <span className="select-circle" aria-hidden="true">{selected.includes(item.message.id) && <Icon name="check" size={14} />}</span>}
-          {item.message.author === "them" && <ProfileAvatarButton userId={chat.id} name={item.message.senderName ?? chat.name} initials={item.message.senderName ? initials(item.message.senderName) : chat.initials} bg={chat.bg} fg={chat.fg} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />}
-          <div className={`message-bubble ${item.message.author === "me" ? "mine-bubble" : "their-bubble"}${item.message.payload?.kind && item.message.payload.kind !== "text" ? ` has-card is-${item.message.payload.kind}` : ""}`}
+          {isGroup && item.message.author === "them" && <ProfileAvatarButton userId={chat.id} name={item.message.senderName ?? chat.name} initials={item.message.senderName ? initials(item.message.senderName) : chat.initials} bg={chat.bg} fg={chat.fg} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />}
+          <div className={`message-bubble ${item.message.author === "me" ? "mine-bubble" : "their-bubble"}${item.message.payload?.kind && item.message.payload.kind !== "text" ? ` has-card is-${item.message.payload.kind}${item.message.payload.kind === "media" && !item.message.text && item.message.payload.files.every((file) => /^(image|video)\//.test(file.mimeType) && !file.name.startsWith("sticker-")) ? " is-picture" : ""}` : " is-text"}`}
             onContextMenu={(event) => {
               event.preventDefault();
-              if (tap.current.held || selected.length) return;
+              if (tap.current.held || selected.length || item.message.id < 0) return;
               cancelLongPress();
               openMenu(item.message.id, event.currentTarget);
             }}
             onClick={(event) => {
               // Touch: one tap opens the menu, two taps react, a long press selects.
               if (tap.current.held) { tap.current.held = false; return; }
+              if (item.message.id < 0) return;
               if ((event.nativeEvent as PointerEvent).pointerType !== "touch" || (event.target as Element).closest("button, a, video, audio, input, label, .voice-player")) return;
               window.clearTimeout(tap.current.timer);
               const anchor = event.currentTarget;
@@ -652,14 +820,14 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
             onPointerDown={(event) => {
               cancelLongPress();
               tap.current.held = false;
-              if (event.pointerType !== "touch" || selected.length) return;
+              if (event.pointerType !== "touch" || selected.length || item.message.id < 0) return;
               const messageId = item.message.id;
+              const anchor = event.currentTarget;
               longPress.current = { x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
                 tap.current.held = true;
-                setMenuMessageId(null);
-                toggleSelected(messageId);
+                openMenu(messageId, anchor);
                 navigator.vibrate?.(15);
-              }, 480) };
+              }, 430) };
             }}
             onPointerMove={(event) => {
               if (longPress.current && Math.hypot(event.clientX - longPress.current.x, event.clientY - longPress.current.y) > 10) cancelLongPress();
@@ -667,24 +835,26 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
             onPointerUp={cancelLongPress}
             onPointerCancel={cancelLongPress}
           >
-            {isGroup && item.message.author === "them" && <strong className="sender-name">{item.message.senderName}</strong>}
+            {isGroup && item.message.author === "them" && startsRun(index) && <strong className="sender-name">{item.message.senderName}</strong>}
             {item.message.forwardedFrom && <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>}
             {item.message.replyTo && <button type="button" className="reply-quote" onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span></button>}
             {item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)
               ? <button type="button" className="hidden-word-message" onClick={() => setRevealedIds((ids) => new Set([...ids, item.message.id]))}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
               : <>
-                {item.message.text && !(item.message.payload?.kind === "location" && item.message.text === "Live location shared") && <MessageText text={item.message.text} />}
-                <MessageContent message={item.message} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onOpenProfile={onOpenProfile} />
+                {item.message.text && item.message.payload?.kind !== "location" && item.message.payload?.kind !== "media" && <MessageText text={item.message.text} />}
+                <MessageContent message={item.message} me={user.id} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onOpenProfile={onOpenProfile} onCall={chat.group || chat.unavailable ? undefined : (kind) => onCall(chat.id, kind)} />
+                {item.message.text && item.message.payload?.kind === "media" && <MessageText text={item.message.text} />}
               </>}
+            <span className="message-time" title={item.message.author === "me" && !chat.group && item.message.id > 0 && item.message.id <= peerLastReadMessageId && chat.peerLastReadAt ? `Seen ${new Date(chat.peerLastReadAt).toLocaleString()}` : undefined}>{item.message.pinned && <Icon name="pin" size={11} />}{item.message.editedAt ? "edited · " : ""}{messageTimestamp(item.message.createdAt)}{item.message.author === "me" && (item.message.sending === "queued" ? <Clock /> : item.message.sending === "failed" ? null : <span className={`message-ticks${item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId) ? " is-read" : ""}`} role="img" aria-label={isSaved || (item.message.id > 0 && item.message.id <= peerLastReadMessageId) ? "Seen" : "Sent"}><Icon name={item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId) ? "checkAll" : "check"} size={14} /></span>)}</span>
+            {item.message.sending === "failed" && <span className="message-failed" role="alert">{item.message.error ?? "Not sent"} <button type="button" onClick={() => retryMessage(item.message.clientId!)}>Try again</button><button type="button" onClick={() => discardMessage(item.message.clientId!)}>Remove</button></span>}
             {Boolean(item.message.reactions?.length) && <span className="message-reactions">{item.message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => react(item.message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
-            <span className="message-time">{item.message.pinned && <Icon name="pin" size={11} />}{item.message.editedAt ? "edited · " : ""}{messageTimestamp(item.message.createdAt)}{item.message.author === "me" && <Icon name={isSaved || item.message.id <= peerLastReadMessageId ? "checkAll" : "check"} size={14} />}</span>
-            {!chat.group && item.message.id === seenMessageId && <span className="message-seen" title={`Seen by ${chat.name}`} aria-label={chat.peerLastReadAt ? `Seen by ${chat.name} at ${new Date(chat.peerLastReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Seen by ${chat.name}`}>Seen{chat.peerLastReadAt ? ` · ${new Date(chat.peerLastReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span>}
           </div>
-          <div className="message-actions" style={{ order: item.message.author === "me" ? -1 : 1 }}>
+          {item.message.id > 0 && <div className="message-actions" style={{ order: item.message.author === "me" ? -1 : 1 }}>
+            {!isSupabaseChatMode && item.message.payload?.kind === "media" && <button className="message-forward" type="button" aria-label="Forward" title="Forward" onClick={() => setForwarding([item.message])}><Icon name="forward" size={17} /></button>}
             <button className="message-more" type="button" aria-label="Message options" aria-haspopup="menu" aria-expanded={menuMessageId === item.message.id} onClick={(event) => menuMessageId === item.message.id ? setMenuMessageId(null) : openMenu(item.message.id, event.currentTarget)}><Icon name="moreVertical" size={15} /></button>
             {menuMessageId === item.message.id && <div className={`message-menu${menuOpensDown ? " opens-down" : ""}`} role="menu">
               {!isSupabaseChatMode && <div className="reaction-picker" role="group" aria-label="React">{reactionEmojis.map((emoji) => <button type="button" key={emoji} aria-label={`React ${emoji}`} onClick={() => { setMenuMessageId(null); react(item.message, emoji); }}>{emoji}</button>)}</div>}
-              {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); if (editing) setDraft(""); setEditing(null); setReplyingTo(item.message); composerInputRef.current?.focus(); }}><Icon name="reply" size={14} />Reply</button>}
+              {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); startReply(item.message); }}><Icon name="reply" size={14} />Reply</button>}
               {item.message.text && <button type="button" role="menuitem" onClick={() => {
                 setMenuMessageId(null);
                 void navigator.clipboard?.writeText(item.message.text);
@@ -698,7 +868,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
                 requestDelete([item.message]);
               }}><Icon name="delete" size={14} />Delete</button>}
             </div>}
-          </div>
+          </div>}
         </div>
         : <button
           type="button"
@@ -722,18 +892,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
         </div>
       </div>}
     </div>
-    <div className="composer-wrap" onBlur={(event) => {
-      const nextTarget = event.relatedTarget;
-      if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) setEmojiOpen(false);
-    }}>
+    {farFromEnd && <button type="button" className="jump-end" aria-label={missed ? `${missed} new messages, go to the last one` : "Go to the last message"} onClick={() => messageAreaRef.current?.scrollTo({ top: messageAreaRef.current.scrollHeight, behavior: "smooth" })}><Icon name="down" size={24} />{missed > 0 && <b>{missed}</b>}</button>}
+    </div>
+    <div className="composer-wrap">
       {pendingDelete && <div className="undo-delete-bar" role="status">
         <span>{pendingDelete.count > 1 ? `${pendingDelete.count} messages deleted` : "Message deleted"}</span>
         <button type="button" onClick={pendingDelete.undo}>Undo <small>{pendingDelete.left}s</small></button>
       </div>}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
-      {(isSendingVoice || voiceError || actionError) && <div className={`voice-message-status${voiceError || actionError ? " is-error" : ""}`} role={voiceError || actionError ? "alert" : "status"} aria-live="polite">
-        {voiceError || actionError || "Sending voice message…"}
-      </div>}
+      {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{voiceError || actionError}</div>}
       {(editing || replyingTo) && <div className="compose-context">
         <Icon name={editing ? "edit" : "reply"} size={18} />
         <span><strong>{editing ? "Edit message" : `Reply to ${replyingTo!.author === "me" ? "yourself" : chat.name}`}</strong><small>{snippet(editing ?? replyingTo!)}</small></span>
@@ -748,27 +915,48 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
         ? <div className="composer composer-blocked">{chat.blocked
           ? <button type="button" onClick={() => void runAction(() => api.setBlocked(user.id, chat.id, false))}>Unblock {chat.name}</button>
           : <span>You can’t send messages to this person.</span>}</div>
-        : isRecordingVoice
-        ? <div className="composer"><VoiceRecorder key={chat.id} onSend={sendVoice} onClose={() => setIsRecordingVoice(false)} onError={setVoiceError} /></div>
-        : <form className="composer" onSubmit={submitMessage}>
-          <button ref={emojiButtonRef} type="button" className="composer-tool emoji-tool" aria-label="Choose an emoji" aria-haspopup="true" aria-expanded={emojiOpen} onClick={() => setEmojiOpen((open) => !open)}><Icon name={emojiOpen ? "keyboard" : "smile"} /></button>
+        : <form className={`composer${isRecordingVoice ? " is-recording" : ""}`} onSubmit={submitMessage}>
+          {isRecordingVoice && <VoiceRecorder key={chat.id} hold={voiceHold.current} onSend={(file) => send([file])} onClose={() => setIsRecordingVoice(false)} onError={setVoiceError} />}
+          <button ref={emojiButtonRef} type="button" className="composer-tool emoji-tool" aria-label="Choose an emoji" aria-haspopup="true" aria-expanded={emojiOpen} onClick={() => {
+            setToolsOpen(false);
+            if (emojiOpen) composerInputRef.current?.focus();
+            else composerInputRef.current?.blur();
+            setEmojiOpen(!emojiOpen);
+          }}><Icon name={emojiOpen ? "keyboard" : "smile"} /></button>
           {/* Hosted (Supabase) chat sends text only, so attachments and voice notes are not offered there. */}
-          {!isSupabaseChatMode && <button type="button" className="composer-tool" aria-label="Open message tools" aria-expanded={toolsOpen} onClick={() => setToolsOpen(true)}><Icon name="attach" /></button>}
-          <textarea ref={composerInputRef} rows={1} value={draft} onFocus={() => setEmojiOpen(false)} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => {
+          <textarea ref={composerInputRef} rows={1} value={draft} onFocus={() => { setEmojiOpen(false); setToolsOpen(false); }} onPaste={(event) => {
+            const files = Array.from(event.clipboardData.files);
+            if (!files.length || !canShareFiles) return;
+            event.preventDefault();
+            review(files);
+          }} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => {
             if (event.key === "Escape" && (editing || replyingTo)) cancelCompose();
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !(sendWithEnter || event.ctrlKey || event.metaKey)) return;
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }} placeholder={isSaved ? "Note to self…" : `Message ${chat.name.split(" ")[0]}...`} aria-label="Write a message" />
+          {!isSupabaseChatMode && !editing && <button type="button" className={`composer-tool attach-tool${toolsOpen ? " is-open" : ""}`} aria-label="Attach" aria-expanded={toolsOpen} onClick={() => {
+            setEmojiOpen(false);
+            composerInputRef.current?.blur();
+            followLatestMessage.current ||= !farFromEnd;
+            setToolsOpen(!toolsOpen);
+          }}><Icon name="attach" /></button>}
+          {!isSupabaseChatMode && !editing && !draft && <button type="button" className="composer-tool camera-tool" aria-label="Open camera" onClick={() => { setToolsOpen(false); setEmojiOpen(false); setSharing("camera"); }}><Icon name="camera" /></button>}
           {draft.trim() || editing || isSupabaseChatMode
             ? <button key="send" type="submit" className="send-button composer-swap" aria-label={editing ? "Save edit" : "Send message"} disabled={!draft.trim()}><Icon name={editing ? "check" : "send"} size={19} /></button>
-            : <button key="mic" type="button" className="send-button composer-swap voice-message-button" aria-label="Record voice message" title="Record voice message" disabled={isSendingVoice} onClick={(event) => { event.preventDefault(); setVoiceError(""); setEmojiOpen(false); setIsRecordingVoice(true); }}><Icon name="mic" size={19} /></button>}
+            : <button key="mic" type="button" className="send-button composer-swap voice-message-button" aria-label="Record voice message" title="Hold to record, or tap" onContextMenu={(event) => event.preventDefault()} onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                event.currentTarget.releasePointerCapture(event.pointerId);
+                startVoice({ x: event.clientX, y: event.clientY });
+              }} onClick={(event) => { event.preventDefault(); startVoice(null); }}><Icon name="mic" size={19} /></button>}
         </form>}
       {emojiOpen && !selectedMessages.length && !chat.blocked && !chat.unavailable && !isRecordingVoice && <EmojiPanel
         onPick={(emoji) => updateDraft(`${draft}${emoji}`)}
         onBackspace={() => updateDraft(draft.replace(lastGrapheme, ""))}
-        onSticker={isSupabaseChatMode ? undefined : (file) => { setEmojiOpen(false); void runAction(() => onShareFiles([file])); }}
+        gifs={chats.flatMap((item) => item.messages).flatMap((message) => message.payload?.kind === "media" && !message.sending ? message.payload.files.filter((file) => file.mimeType === "image/gif") : []).filter((file, place, all) => all.findIndex((other) => other.name === file.name) === place).slice(-40).reverse()}
+        onSticker={isSupabaseChatMode ? undefined : (file) => { setEmojiOpen(false); send([file]); }}
       />}
+      {toolsOpen && !selectedMessages.length && canShareFiles && !isRecordingVoice && <AttachTray onFiles={review} onChoose={(choice) => { setToolsOpen(false); setSharing(choice); }} />}
     </div>
     {forwarding && <div className="forward-backdrop" onClick={() => setForwarding(null)}>
       <div className="forward-sheet" role="dialog" aria-modal="true" aria-label="Forward message" onClick={(event) => event.stopPropagation()}>
@@ -780,7 +968,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
           void runAction(async () => {
             for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
           });
-        }}><span style={{ background: target.bg, color: target.fg }}>{target.initials}</span>{target.name}</button>)}
+        }}><MiniFace id={target.id} initials={target.initials} bg={target.bg} fg={target.fg} />{target.name}</button>)}
       </div>
     </div>}
     {mediaTab && <MediaLinksDocs chat={chat} tab={mediaTab} onTab={setMediaTab} onClose={() => setMediaTab("")} onJump={(id) => { setMediaTab(""); jumpToMessage(id); }} />}
@@ -812,17 +1000,29 @@ export function ConversationPanel({ user, chat, chats, calls, theme, showPresenc
     {reporting && <ReportSheet name={chat.name} onClose={() => setReporting(false)} onReport={(reason, details) => {
       void runAction(() => api.report(user.id, chat.id, reason, details)).then((sent) => { if (sent) setNotice("Report sent. Thank you."); });
     }} />}
-    {toolsOpen && <ChatToolsSheet
-      contacts={chats.filter((contact) => !contact.group)}
-      onClose={() => setToolsOpen(false)}
-      onFile={onShareFiles}
-      onLocation={onShareLocation}
-      onPoll={onCreatePoll}
-      onEvent={onCreateEvent}
-      onContact={onShareContact}
-      onOpenProfile={onOpenProfile}
-    />}
-    {themePickerOpen && <ChatThemePicker theme={theme} onChange={onThemeChange} onClose={() => setThemePickerOpen(false)} />}
+    {dropping && <div className="drop-here" aria-hidden="true"><span><Icon name="attach" size={30} />Let go to send to {chat.name}</span></div>}
+    {sharing === "camera" && <ChatCamera onClose={() => setSharing("")} onGallery={() => cameraGallery.current?.click()} onCapture={(file) => { setSharing(""); review([file]); }} />}
+    <input ref={cameraGallery} type="file" accept="image/*,video/*" multiple hidden onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) { setSharing(""); review(files); } }} />
+    {reviewing && <MediaReview files={reviewing.files} asDocument={reviewing.asDocument} to={chat.name} onClose={() => setReviewing(null)} onSend={(files, caption) => { setReviewing(null); send(files, caption); }} />}
+    {sharing === "location" && <LocationSheet onClose={() => setSharing("")} onSend={(spot, accuracy, label) => onShareLocation("current", 15, spot, accuracy, label)} onLive={(minutes) => onShareLocation("live", minutes)} />}
+    {sharing === "contact" && <ContactsSheet contacts={chats.filter((contact) => !contact.group && contact.id !== chat.id)} me={{ id: user.id, name: user.name, initials: initials(user.name) }} onClose={() => setSharing("")} onSend={onShareContact} />}
+    {sharing === "poll" && <PollSheet onClose={() => setSharing("")} onSend={onCreatePoll} />}
+    {sharing === "event" && <EventSheet group={isGroup} onClose={() => setSharing("")} onSend={onCreateEvent} />}
+    {listOpen && <Sheet title="Add to list" onClose={() => setListOpen(false)}>
+      {folders.map((folder) => {
+        const on = folder.chatIds.includes(chat.id);
+        return <button type="button" className="tg-row" key={folder.id} aria-pressed={on} onClick={() => setPrefs({ folders: getPrefs().folders.map((item) => item.id === folder.id ? { ...item, chatIds: on ? item.chatIds.filter((id) => id !== chat.id) : [...item.chatIds, chat.id] } : item) })}><Icon name="folder" size={18} /><span>{folder.name}</span>{on && <Icon name="check" size={18} />}</button>;
+      })}
+      <form className="new-list" onSubmit={(event) => {
+        event.preventDefault();
+        const field = event.currentTarget.elements.namedItem("list") as HTMLInputElement;
+        const name = field.value.trim();
+        if (!name) return;
+        setPrefs({ folders: [...getPrefs().folders, { id: `f${Date.now()}`, name, chatIds: [chat.id] }] });
+        field.value = "";
+      }}><input name="list" className="tg-field" maxLength={24} placeholder="New list" aria-label="New list name" /><button type="submit" className="pill-button">Add</button></form>
+    </Sheet>}
+    {themePickerOpen && <ChatThemePicker theme={theme} darkMode={darkMode} canShare={!isSupabaseChatMode && !isSaved} chatName={chat.name} onChange={onThemeChange} onClose={() => setThemePickerOpen(false)} />}
   </section>;
 }
 

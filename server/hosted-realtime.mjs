@@ -5,7 +5,7 @@
 import { createHmac } from "node:crypto";
 
 const onlineWindowMs = 75_000; // heartbeats come every 20 s; background tabs may stretch them to a minute
-const callFields = ["id", "databaseId", "callerId", "recipientId", "kind", "status", "acceptedAt", "callerReady", "incomingNotified", "deadlineAt"];
+const callFields = ["id", "databaseId", "callerId", "recipientId", "kind", "status", "acceptedAt", "callerReady", "incomingNotified", "pushed", "deadlineAt"];
 
 export function createHostedRealtime({ database, supabaseUrl, supabaseKey, secret, keepAlive }) {
   database.exec(`

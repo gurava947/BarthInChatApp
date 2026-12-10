@@ -134,7 +134,7 @@ async function openBroadcast(hub: Hub, isStopped: () => boolean): Promise<Transp
     emit(event, payload, acknowledge) {
       void call<{ ack?: unknown }>("events", { event, payload })
         .then((result) => acknowledge?.(result.ack ?? {}))
-        .catch((error: unknown) => acknowledge?.({ error: error instanceof Error ? error.message : "Could not reach the server." }));
+        .catch((error: unknown) => acknowledge?.({ error: error instanceof Error ? error.message : "You seem to be offline." }));
     },
     close() {
       connected = false;

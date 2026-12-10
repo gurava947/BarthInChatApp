@@ -1,4 +1,5 @@
 // Home: stories on top, then everyone's posts and reels.
+import { Logo } from "../Brand/Logo";
 import { useEffect, useRef, useState } from "react";
 import { Glyph } from "../Social/Glyph";
 import { PostCard } from "../Social/PostCard";
@@ -35,7 +36,7 @@ export function HomePage({ hasNews }: { hasNews: boolean }) {
   return <section className="so-page so-home" aria-label="Home">
     <header className="so-bar so-home-bar" ref={header}>
       <button type="button" className="so-icon" aria-label="Create" onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
-      <h1 className="so-wordmark">INChat</h1>
+      <h1 className="so-wordmark"><Logo height={30} />INChat</h1>
       <button type="button" className="so-icon" aria-label={hasNews ? "Notifications, new" : "Notifications"} onClick={() => openPage("Notifications")}><Glyph name="heart" size={26} />{hasNews && <i className="so-dot" />}</button>
     </header>
     <PullToRefresh onRefresh={refresh} />

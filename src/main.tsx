@@ -9,9 +9,15 @@ import "./features.css";
 import "./components/Pages/Features.css";
 // The feed-style pages, last so they win over the earlier styles.
 import "./social.css";
+// The theme colours, messages, dialogs and motion.
+import "./theme/app.css";
+import "./theme/share.css";
+import "./theme/studio.css";
 import { applyPrefs } from "./utils/prefs";
+import { watchDialogs } from "./utils/ghosts";
 
 applyPrefs();
+watchDialogs();
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {

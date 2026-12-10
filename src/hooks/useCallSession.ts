@@ -11,6 +11,9 @@ if (turnUrls.length) {
   iceServers.push({ urls: turnUrls, username: import.meta.env.VITE_TURN_USERNAME, credential: import.meta.env.VITE_TURN_CREDENTIAL });
 }
 
+/** Tells this page apart from this account's other devices. */
+const thisDevice = Math.random().toString(36).slice(2);
+
 type CallKind = "voice" | "video";
 type CallStatus = "incoming" | "outgoing" | "connecting" | "connected";
 type CallView = {
@@ -113,7 +116,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const emitWithAck = useCallback(<T,>(event: string, payload: object) => new Promise<T>((resolve, reject) => {
     const socket = socketRef.current;
     if (!socket?.connected) {
-      reject(new Error("The call connection to the server was lost."));
+      reject(new Error("The call dropped because the connection was lost."));
       return;
     }
     socket.emit(event, payload, (response: T & { error?: string }) => {
@@ -142,7 +145,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const sendSignal = useCallback((callId: string, toUserId: string, signal: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => new Promise<void>((resolve, reject) => {
     const socket = socketRef.current;
     if (!socket?.connected) {
-      reject(new Error("The call connection to the server was lost."));
+      reject(new Error("The call dropped because the connection was lost."));
       return;
     }
     socket.emit("call:signal", { callId, toUserId, ...signal }, (response: { error?: string }) => {
@@ -158,6 +161,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     connection.onicecandidate = (event) => {
       if (!event.candidate) return;
       void sendSignal(callId, peerId, { candidate: event.candidate.toJSON() }).catch((error: unknown) => {
+        // That call is over: its late answers must not disturb the next one.
+        if (peerRef.current !== connection) return;
         reportFailure(error);
         socketRef.current?.emit("call:end", { callId, status: "failed" });
         releaseMedia();
@@ -170,6 +175,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       setRemoteStream(streamFromTrack);
     };
     connection.onconnectionstatechange = () => {
+      if (peerRef.current !== connection) return;
       if (connection.connectionState === "connected") {
         if (connectionTimerRef.current !== null) window.clearTimeout(connectionTimerRef.current);
         connectionTimerRef.current = null;
@@ -245,6 +251,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         await connection.setLocalDescription(offer);
         await sendSignal(call.id, call.peerId, { description: connection.localDescription?.toJSON() });
       } catch (error) {
+        if (activeCallRef.current?.id !== call.id) return;
         reportFailure(error);
         socket.emit("call:end", { callId: call.id, status: "failed" });
         releaseMedia();
@@ -274,6 +281,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
           else pendingCandidatesRef.current.push(event.candidate);
         }
       } catch (error) {
+        if (activeCallRef.current?.id !== call.id) return;
         reportFailure(error);
         socket.emit("call:end", { callId: call.id, status: "failed" });
         releaseMedia();
@@ -281,12 +289,20 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       }
     });
 
+    // Answered on another of this person's devices: stop ringing here.
+    socket.on("call:answered", (event: { callId: string; device?: string }) => {
+      const call = activeCallRef.current;
+      if (!call || call.id !== event.callId || event.device === thisDevice || call.direction !== "incoming" || call.status !== "incoming") return;
+      releaseMedia();
+      onHistoryChanged();
+    });
+
     socket.on("call:ended", (event: { callId: string; status: string }) => {
       if (activeCallRef.current?.id !== event.callId) return;
       releaseMedia();
       if (event.status === "missed") onProblem("No answer. This call was saved as missed.");
       else if (event.status === "declined") onProblem("The other account did not answer. This call was saved as missed.");
-      else if (event.status === "failed") onProblem("The call ended because the peer-to-peer connection failed.");
+      else if (event.status === "failed") onProblem("The call could not connect. Check the internet on both phones and try again.");
       else if (event.status === "cancelled") onProblem("The other account cancelled the call.");
       onHistoryChanged();
     });
@@ -379,7 +395,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       void detectCameras(stream);
       createPeer(call.id, call.peerId, stream);
       updateCall({ status: "connecting" });
-      await emitWithAck<{ accepted: boolean }>("call:accept", { callId: call.id });
+      await emitWithAck<{ accepted: boolean }>("call:accept", { callId: call.id, device: thisDevice });
       onHistoryChanged();
     } catch (error) {
       socketRef.current?.emit("call:decline", { callId: call.id });

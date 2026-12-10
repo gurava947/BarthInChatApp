@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { useFloating } from "../../hooks/useFloating";
+import { useFace } from "../../utils/faces";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 
 type CallOverlayProps = {
   peerOnline: boolean;
   call: {
+    peerId: string;
     peerName: string;
     kind: "voice" | "video";
     direction: "incoming" | "outgoing";
@@ -101,6 +104,41 @@ export function CallOverlay({
   const [speakerMuted, setSpeakerMuted] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const peerPhoto = useFace(call.peerId);
+  // A call that is ringing here shows as a card at the top until it is answered or tapped.
+  const ringing = call.status === "incoming" && !opened;
+  const small = minimized && call.status !== "incoming";
+  const withPicture = call.kind === "video" && Boolean(remoteStream);
+  const floating = useFloating(small, withPicture ? 1.36 : 0.5, withPicture ? { start: 148, least: 112, most: 380 } : { start: 196, least: 176, most: 300 });
+  const full = !small && !ringing;
+  const popOut = () => {
+    const video = remoteVideo.current;
+    if (!video) return;
+    void (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => onError("This browser could not open the small window."));
+  };
+  // Escape, and so the phone's Back button, makes the call small instead of leaving it.
+  useEffect(() => {
+    if (!full || settingsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      if (call.status === "incoming") setOpened(false);
+      else setMinimized(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full, settingsOpen, call.status]);
+  // The screen stays on during a call.
+  useEffect(() => {
+    if (call.status !== "connected" || !("wakeLock" in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let over = false;
+    const keep = () => { if (!document.hidden) void navigator.wakeLock.request("screen").then((next) => { if (over) void next.release(); else lock = next; }).catch(() => undefined); };
+    keep();
+    document.addEventListener("visibilitychange", keep);
+    return () => { over = true; document.removeEventListener("visibilitychange", keep); void lock?.release().catch(() => undefined); };
+  }, [call.status]);
 
   useEffect(() => {
     if (remoteAudio.current && remoteStream) {
@@ -119,7 +157,7 @@ export function CallOverlay({
     if (!localVideo.current || !localStream) return;
     localVideo.current.srcObject = localStream;
     void localVideo.current.play().then(() => setLocalPreviewBlocked(false)).catch(() => setLocalPreviewBlocked(true));
-  }, [localStream, minimized]);
+  }, [localStream, small, remoteStream]);
 
   const enablePlayback = () => {
     if (remoteAudio.current) void remoteAudio.current.play().then(() => setPlaybackBlocked(false)).catch(() => onError("The browser could not play the remote call audio."));
@@ -139,63 +177,56 @@ export function CallOverlay({
         ? formatDuration(call.elapsedSeconds)
         : "Contacting…";
 
-  if (minimized) {
-    return <aside className="call-mini-bar" aria-label={`${call.kind} call with ${call.peerName}`}>
-      <span className="call-mini-media" aria-hidden="true">
-        <audio ref={remoteAudio} autoPlay />
-        {call.kind === "video" && remoteStream && <video ref={remoteVideo} autoPlay playsInline />}
-        {call.kind === "video" && localStream && <video ref={localVideo} autoPlay muted playsInline />}
-      </span>
-      <Avatar initials={initials(call.peerName)} bg="#214334" fg="#a7e9c2" />
-      <span className="call-mini-copy"><strong>{call.peerName}</strong><small>{status}</small></span>
-      <button className="call-mini-return" type="button" onClick={() => setMinimized(false)}><Icon name="call" size={18} /> Return to call</button>
-      <button className="call-mini-end" type="button" aria-label="End call" onClick={onFinish}><Icon name="callEnd" size={20} /></button>
-    </aside>;
-  }
-
-  return <div className={`call-overlay${call.kind === "video" ? " video-call-overlay" : ""}`}>
-    <section className={`call-window${call.kind === "video" ? " immersive-video-call" : " immersive-audio-call"}`} role="dialog" aria-modal="true" aria-label={`${call.kind} call with ${call.peerName}`}>
-      <header className="call-topbar">
-        <button className="call-top-icon" type="button" aria-label="Minimize call" onClick={() => setMinimized(true)}><Icon name="minimize" size={24} /></button>
+  return <div ref={floating.box} className={`call-overlay${call.kind === "video" ? " video-call-overlay" : ""}${small ? ` is-small call-mini-bar${withPicture ? " has-picture" : ""}${floating.moving ? " is-moving" : ""}` : ""}${ringing ? " is-ringing" : ""}`} style={floating.style} {...floating.drag} onDoubleClick={small ? () => setMinimized(false) : undefined}>
+    <section className={`call-window${call.kind === "video" ? " immersive-video-call" : " immersive-audio-call"}`} role={full ? "dialog" : "group"} aria-modal={full ? true : undefined} aria-label={`${call.kind} call with ${call.peerName}`}>
+      {full && <header className="call-topbar">
+        <button className="call-top-icon" type="button" aria-label="Minimize call" onClick={() => { if (call.status === "incoming") setOpened(false); else setMinimized(true); }}><Icon name="minimize" size={24} /></button>
         <span className="call-kind-label">{call.kind === "video" ? "Video call" : "Audio call"}</span>
-        <button className="call-top-icon" type="button" aria-label="Call settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)}><Icon name="moreVertical" size={23} /></button>
-      </header>
-      {!presenceHidden && <div className={`call-presence${peerOnline ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
+        <span className="call-top-end">
+          {withPicture && document.pictureInPictureEnabled && <button className="call-top-icon" type="button" aria-label="Show over other apps" title="Show over other apps" onClick={popOut}><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><rect x="12" y="11.5" width="6.5" height="5.5" rx="1" fill="currentColor" stroke="none" /></svg></button>}
+          <button className="call-top-icon" type="button" aria-label="Call settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)}><Icon name="moreVertical" size={23} /></button>
+        </span>
+      </header>}
+      {full && !presenceHidden && <div className={`call-presence${peerOnline ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
         <span className="presence-indicator" aria-hidden="true" />
         <span>This person is {peerOnline ? "online" : "offline"}</span>
       </div>}
 
-      <div className={`call-stage${call.kind === "video" ? " video-stage" : " audio-stage"}${remoteStream ? " has-remote-media" : ""}`}>
+      <div onClick={ringing ? () => setOpened(true) : undefined} className={`call-stage${call.kind === "video" ? " video-stage" : " audio-stage"}${remoteStream ? " has-remote-media" : ""}`}>
         {call.kind === "video" && remoteStream
           ? <video ref={remoteVideo} className="remote-video" autoPlay playsInline aria-label={`${call.peerName} video`} />
           : <div className="call-backdrop" aria-hidden="true" />}
         {!(call.kind === "video" && remoteStream) && <div className="call-peer-placeholder">
-          <Avatar initials={initials(call.peerName)} bg="#244534" fg="#b7f1cf" className="call-peer-avatar" />
+          <Avatar initials={initials(call.peerName)} imageUrl={peerPhoto} bg="#244534" fg="#b7f1cf" className="call-peer-avatar" />
           <strong>{call.peerName}</strong>
           <small>{status}</small>
         </div>}
         {call.kind === "video" && localStream && <video ref={localVideo} className={`local-video${cameraFacing === "user" ? " is-mirrored" : ""}`} autoPlay muted playsInline aria-label="Your camera preview" />}
-        {call.status === "connected" && <div className="call-duration-pill">{formatDuration(call.elapsedSeconds)}</div>}
+        {full && call.status === "connected" && <div className="call-duration-pill">{formatDuration(call.elapsedSeconds)}</div>}
       </div>
       <audio ref={remoteAudio} className="call-audio-sink" autoPlay />
 
       {playbackBlocked && <button className="enable-call-audio" onClick={enablePlayback}>Enable call audio</button>}
       {localPreviewBlocked && localStream && <button className="enable-call-audio" onClick={enableLocalPreview}>Enable local camera preview</button>}
-      {error && <div className="call-error" role="alert">{error}</div>}
+      {full && error && <div className="call-error" role="alert">{error}</div>}
 
+      {small && <>
+        <button className="float-open call-mini-return" type="button" aria-label="Return to call" onClick={() => setMinimized(false)}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></svg></button>
+        {withPicture && <span className="float-time">{status}</span>}
+        <span className="float-corner" aria-hidden="true" {...floating.corner} />
+      </>}
       <div className="call-controls">
         {call.status === "incoming" ? <>
           <ControlButton icon="callEnd" label="Decline call" danger onClick={onFinish} />
           <ControlButton icon="call" label={`Accept ${call.kind} call`} onClick={accept} />
         </> : <>
           {localStream && <ControlButton icon={muted ? "micOff" : "mic"} label={muted ? "Unmute microphone" : "Mute microphone"} active={muted} onClick={onToggleMicrophone} />}
-          {call.kind === "video" && localStream && <ControlButton icon={cameraEnabled ? "video" : "videoOff"} label={cameraEnabled ? "Turn camera off" : "Turn camera on"} active={!cameraEnabled} onClick={onToggleCamera} />}
-          {call.kind === "video" && localStream && cameraSwitchSupported && <ControlButton icon="flipCamera" label="Switch camera" onClick={() => runSetting(onToggleCameraFacing)} />}
-          <ControlButton icon={speakerMuted ? "volumeOff" : "volumeUp"} label={speakerMuted ? "Unmute call audio" : "Mute call audio"} active={speakerMuted} onClick={() => setSpeakerMuted((value) => !value)} />
+          {full && call.kind === "video" && localStream && <ControlButton icon={cameraEnabled ? "video" : "videoOff"} label={cameraEnabled ? "Turn camera off" : "Turn camera on"} active={!cameraEnabled} onClick={onToggleCamera} />}
+          {full && call.kind === "video" && localStream && cameraSwitchSupported && <ControlButton icon="flipCamera" label="Switch camera" onClick={() => runSetting(onToggleCameraFacing)} />}
+          {full && <ControlButton icon={speakerMuted ? "volumeOff" : "volumeUp"} label={speakerMuted ? "Unmute call audio" : "Mute call audio"} active={speakerMuted} onClick={() => setSpeakerMuted((value) => !value)} />}
           <ControlButton icon="callEnd" label={call.status === "outgoing" ? "Cancel call" : "End call"} danger onClick={onFinish} />
         </>}
       </div>
-      <p className="call-local-note">Direct peer-to-peer call · allow microphone{call.kind === "video" ? " and camera" : ""} access</p>
 
       {settingsOpen && <div className="call-settings-backdrop" onClick={() => setSettingsOpen(false)}>
         <section className="call-settings-sheet" role="dialog" aria-modal="true" aria-labelledby="call-settings-title" onClick={(event) => event.stopPropagation()}>

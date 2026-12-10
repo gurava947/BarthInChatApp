@@ -1,4 +1,5 @@
 import { Avatar } from "./Avatar";
+import { useFace } from "../../utils/faces";
 
 type ProfileAvatarButtonProps = {
   userId: string;
@@ -14,6 +15,7 @@ type ProfileAvatarButtonProps = {
 };
 
 export function ProfileAvatarButton({ userId, name, initials, bg, fg, online, className = "", avatarClassName = "", imageUrl, onOpenProfile }: ProfileAvatarButtonProps) {
+  const photo = useFace(userId);
   return <button
     type="button"
     className={`profile-avatar-link ${className}`.trim()}
@@ -21,6 +23,6 @@ export function ProfileAvatarButton({ userId, name, initials, bg, fg, online, cl
     title={`Open ${name}'s profile`}
     onClick={() => onOpenProfile(userId)}
   >
-    <Avatar initials={initials} bg={bg} fg={fg} online={online} imageUrl={imageUrl} className={avatarClassName} />
+    <Avatar initials={initials} bg={bg} fg={fg} online={online} imageUrl={imageUrl || photo} className={avatarClassName} />
   </button>;
 }

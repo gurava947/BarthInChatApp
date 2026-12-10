@@ -1,6 +1,7 @@
 // Settings screens for deleting messages, people lists, hidden words, the story archive and saved collections.
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import type { AccountExtras, ArchivedStory, Chat, IconName } from "../../types";
 import { dissolve } from "../../utils/dust";
@@ -54,6 +55,9 @@ export function DeleteSettings() {
     ]} />
     <OptionCards label="Delete animation" value={prefs.deleteAnimation} onChange={(deleteAnimation) => setPrefs({ deleteAnimation })} options={[
       { value: "dust", title: "Dust", hint: "Breaks into particles", icon: "ai" },
+      { value: "shatter", title: "Glass", hint: "Breaks like glass and falls", icon: "image" },
+      { value: "crumple", title: "Paper", hint: "Crumples and is thrown away", icon: "document" },
+      { value: "pop", title: "Bubble", hint: "Swells and pops", icon: "chat" },
       { value: "slide", title: "Slide", hint: "Slides away to the side", icon: "send" },
       { value: "none", title: "None", hint: "Disappears instantly", icon: "eye" },
     ]} />
@@ -84,7 +88,7 @@ function PeopleList({ userId, listKey, chats }: { userId: string; listKey: ListK
     <p className="settings-hint">{listInfo[listKey].hint}</p>
     {chats.length > 6 && <label className="search-box"><Icon name="search" size={18} /><input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search people" aria-label="Search people" /></label>}
     {people.map((chat) => <label className="people-pick-row" key={chat.id}>
-      <span className="people-pick-avatar" style={{ background: chat.bg, color: chat.fg }}>{chat.initials}</span>
+      <MiniFace id={chat.id} initials={chat.initials} bg={chat.bg} fg={chat.fg} className="people-pick-avatar" />
       <span className="people-pick-name">{chat.name}</span>
       <input type="checkbox" checked={chosen.includes(chat.id)} onChange={(event) => { setError(""); toggleInList(userId, listKey, chat.id, event.target.checked).catch((cause) => setError(errorText(cause))); }} aria-label={`${listInfo[listKey].title}: ${chat.name}`} />
     </label>)}

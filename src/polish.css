@@ -79,7 +79,7 @@ button:not(:disabled) { -webkit-tap-highlight-color: transparent; }
 .profile-page .profile-tabs button.active { border-bottom-color: var(--ink); background: transparent; color: var(--ink); filter: none; }
 .profile-page .profile-tabs button.active > span { color: var(--ink); }
 @media (max-width: 480px) {
-  .profile-page .profile-tabs button { padding: 0 2px; gap: 4px; font-size: 10px; }
+  .profile-page .profile-tabs button { padding: 0 2px; gap: 4px; font-size: 11.5px; }
   .profile-page .profile-tabs button svg { display: none; }
 }
 

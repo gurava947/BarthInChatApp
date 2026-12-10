@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ShareIcon } from "./share/ShareIcons";
 import { Icon } from "../Icon";
 import { getPrefs, setPrefs, usePrefs } from "../../utils/prefs";
 
@@ -13,20 +14,55 @@ const categories: { id: string; icon: string; emojis: [string, string][] }[] = [
   { id: "Symbols", icon: "❤️", emojis: [["❤️", "red heart love"], ["🧡", "orange heart"], ["💛", "yellow heart"], ["💚", "green heart"], ["💙", "blue heart"], ["💜", "purple heart"], ["🖤", "black heart"], ["💔", "broken heart"], ["💖", "sparkle heart"], ["💯", "hundred"], ["✅", "check done yes"], ["❌", "cross no"], ["❓", "question"], ["❗", "exclamation"], ["⚠️", "warning"], ["✨", "sparkles"], ["💡", "idea"], ["📌", "pin"], ["🔔", "bell"], ["🔒", "lock"], ["💰", "money"], ["📚", "books study"], ["✏️", "pencil write"], ["📞", "phone call"]] },
 ];
 
-const stickers: [string, string, string, string][] = [
-  ["👋", "HELLO!", "#ffb347", "#ff6f91"],
-  ["👍", "NICE", "#43cea2", "#185a9d"],
-  ["😂", "HAHA", "#f7971e", "#ffd200"],
-  ["❤️", "LOVE", "#ff758c", "#ff7eb3"],
-  ["🎉", "YAY!", "#8e54e9", "#4776e6"],
-  ["🙏", "THANKS", "#11998e", "#38ef7d"],
-  ["😢", "SORRY", "#4b6cb7", "#182848"],
-  ["🌙", "GOOD NIGHT", "#232526", "#414345"],
-  ["☀️", "GOOD MORNING", "#f2994a", "#f2c94c"],
-];
+// Emoji, word, two colours, search words, and how it moves in the chat.
+const stickers = [
+  ["👋", "HELLO!", "#ffb347", "#ff6f91", "hi wave bye", "wave"],
+  ["👍", "NICE", "#43cea2", "#185a9d", "good like ok", "bounce"],
+  ["😂", "HAHA", "#f7971e", "#ffd200", "laugh funny", "shake"],
+  ["❤️", "LOVE", "#ff758c", "#ff7eb3", "heart", "beat"],
+  ["🎉", "YAY!", "#8e54e9", "#4776e6", "party congratulations", "party"],
+  ["🙏", "THANKS", "#11998e", "#38ef7d", "please namaste", "bounce"],
+  ["😢", "SORRY", "#4b6cb7", "#182848", "sad cry", "float"],
+  ["🌙", "GOOD NIGHT", "#232526", "#4b5563", "sleep", "float"],
+  ["☀️", "GOOD MORNING", "#f2994a", "#f2c94c", "sun day", "spin"],
+  ["🎂", "HAPPY BIRTHDAY", "#ff5f6d", "#ffc371", "cake", "party"],
+  ["🔥", "SUPER", "#f12711", "#f5af19", "fire wow", "beat"],
+  ["😮", "WOW", "#36d1dc", "#5b86e5", "surprise", "bounce"],
+  ["☕", "TEA TIME", "#8d6e63", "#d7a86e", "coffee chai break", "float"],
+  ["🚗", "ON MY WAY", "#00b09b", "#96c93d", "coming travel", "shake"],
+  ["👌", "OK", "#2193b0", "#6dd5ed", "fine yes", "bounce"],
+  ["🤔", "HMM…", "#757f9a", "#b5bccf", "think", "wave"],
+] as const;
+type Sticker = (typeof stickers)[number];
+const mineKey = "inchat-my-stickers";
+const readMine = (): string[] => { try { return JSON.parse(localStorage.getItem(mineKey) ?? "[]") as string[]; } catch { return []; } };
+
+/** Cuts a photo into a sticker with a white edge. */
+async function makeSticker(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const size = 300;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ink = canvas.getContext("2d")!;
+  const side = Math.min(bitmap.width, bitmap.height);
+  ink.fillStyle = "#fff";
+  ink.beginPath();
+  ink.roundRect(2, 2, size - 4, size - 4, 74);
+  ink.fill();
+  ink.beginPath();
+  ink.roundRect(13, 13, size - 26, size - 26, 64);
+  ink.clip();
+  ink.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 13, 13, size - 26, size - 26);
+  bitmap.close();
+  return canvas.toDataURL("image/webp", 0.85);
+}
+const fileFrom = async (url: string, name: string) => {
+  const blob = await (await fetch(url)).blob();
+  return new File([blob], name, { type: blob.type });
+};
 
 /** Draws one of INChat's own stickers on the device and returns it as an image file. */
-function stickerFile([emoji, word, from, to]: [string, string, string, string]) {
+function stickerFile([emoji, word, from, to, , move]: Sticker) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 320;
   const context = canvas.getContext("2d")!;
@@ -42,51 +78,75 @@ function stickerFile([emoji, word, from, to]: [string, string, string, string]) 
   context.font = "150px sans-serif";
   context.fillText(emoji, 160, 135);
   context.fillStyle = "#fff";
-  context.font = "800 34px sans-serif";
-  context.fillText(word, 160, 252, 260);
+  const lines = word.length > 9 && word.includes(" ") ? [word.slice(0, word.lastIndexOf(" ")), word.slice(word.lastIndexOf(" ") + 1)] : [word];
+  context.font = `800 ${lines.length > 1 ? 27 : 34}px sans-serif`;
+  lines.forEach((line, index) => context.fillText(line, 160, (lines.length > 1 ? 237 : 252) + index * 30, 220));
   return new Promise<File>((resolve, reject) => canvas.toBlob((blob) => {
-    if (blob) resolve(new File([blob], `sticker-${Date.now()}.png`, { type: "image/png" }));
+    if (blob) resolve(new File([blob], `sticker-${move}-${Date.now()}.png`, { type: "image/png" }));
     else reject(new Error("Could not create the sticker."));
   }, "image/png"));
 }
 
-export function EmojiPanel({ onPick, onBackspace, onSticker }: {
+export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
   onPick: (emoji: string) => void;
   onBackspace: () => void;
+  /** Sends a sticker or a GIF. */
   onSticker?: (file: File) => void;
+  /** GIFs already seen in chats, ready to send again. */
+  gifs?: { url: string; name: string }[];
 }) {
   const { recentEmojis } = usePrefs();
-  const [tab, setTab] = useState<"Emoji" | "Stickers">("Emoji");
+  const [tab, setTab] = useState<"Emoji" | "GIF" | "Stickers">("Emoji");
   const [category, setCategory] = useState("Smileys");
   const [query, setQuery] = useState("");
+  const [mine, setMine] = useState(readMine);
+  const [removing, setRemoving] = useState(false);
+  const [problem, setProblem] = useState("");
+  const gifInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
   const needle = query.trim().toLowerCase();
   const pick = (emoji: string) => {
     setPrefs({ recentEmojis: [emoji, ...getPrefs().recentEmojis.filter((item) => item !== emoji)].slice(0, 24) });
     onPick(emoji);
   };
+  const saveMine = (next: string[]) => {
+    try { localStorage.setItem(mineKey, JSON.stringify(next)); setMine(next); setProblem(""); }
+    catch { setProblem("There is no room for more stickers. Remove one first."); }
+  };
   const shown = needle
     ? categories.flatMap((item) => item.emojis).filter(([, words]) => words.includes(needle)).map(([emoji]) => emoji)
     : category === "Recent" ? recentEmojis : (categories.find((item) => item.id === category) ?? categories[0]).emojis.map(([emoji]) => emoji);
+  const found = stickers.filter(([, word, , , words]) => !needle || `${word.toLowerCase()} ${words}`.includes(needle));
+  const foundGifs = gifs.filter((gif) => !needle || gif.name.toLowerCase().includes(needle));
 
-  return <div className="emoji-panel" role="group" aria-label="Choose an emoji">
+  return <div className="chat-tray emoji-panel" role="group" aria-label="Emoji, GIFs and stickers">
+    <input className="emoji-search" type="search" value={query} placeholder={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? "Search your GIFs" : "Search stickers"} aria-label={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? "Search GIFs" : "Search stickers"} onChange={(event) => setQuery(event.target.value)} />
     {tab === "Emoji" && <>
-      <div className="emoji-categories" role="tablist" aria-label="Emoji categories">
-        {recentEmojis.length > 0 && <button type="button" role="tab" aria-label="Recent" aria-selected={category === "Recent"} onClick={() => { setCategory("Recent"); setQuery(""); }}>🕘</button>}
-        {categories.map((item) => <button type="button" role="tab" key={item.id} aria-label={item.id} aria-selected={category === item.id} onClick={() => { setCategory(item.id); setQuery(""); }}>{item.icon}</button>)}
-      </div>
-      <input className="emoji-search" type="search" value={query} placeholder="Search emoji" aria-label="Search emoji" onChange={(event) => setQuery(event.target.value)} />
+      {!needle && <div className="emoji-categories" role="tablist" aria-label="Emoji categories">
+        {recentEmojis.length > 0 && <button type="button" role="tab" aria-label="Recent" aria-selected={category === "Recent"} onClick={() => setCategory("Recent")}>🕘</button>}
+        {categories.map((item) => <button type="button" role="tab" key={item.id} aria-label={item.id} aria-selected={category === item.id} onClick={() => setCategory(item.id)}>{item.icon}</button>)}
+      </div>}
       <div className="emoji-grid">
         {shown.map((emoji) => <button type="button" key={emoji} aria-label={`Insert ${emoji}`} onClick={() => pick(emoji)}>{emoji}</button>)}
         {!shown.length && <p className="tg-empty">No emoji found.</p>}
       </div>
     </>}
-    {tab === "Stickers" && onSticker && <div className="sticker-grid">
-      {stickers.map((sticker) => <button type="button" key={sticker[1]} aria-label={`Send ${sticker[1]} sticker`} style={{ background: `linear-gradient(135deg, ${sticker[2]}, ${sticker[3]})` }} onClick={() => void stickerFile(sticker).then(onSticker)}><span>{sticker[0]}</span><small>{sticker[1]}</small></button>)}
+    {tab === "GIF" && onSticker && <div className="gif-grid">
+      <button type="button" className="gif-add" onClick={() => gifInput.current?.click()}><Icon name="plus" size={26} />From this device</button>
+      {foundGifs.map((gif) => <button type="button" key={gif.url} aria-label={`Send ${gif.name}`} onClick={() => void fileFrom(gif.url, gif.name).then(onSticker).catch(() => setProblem("That GIF could not be opened."))}><img src={gif.url} alt="" loading="lazy" /></button>)}
     </div>}
+    {tab === "Stickers" && onSticker && <div className="sticker-grid">
+      {!needle && <button type="button" className="sticker-add" aria-label="Make a sticker from a photo" onClick={() => photoInput.current?.click()}><ShareIcon name="sticker" size={26} /><small>Make one</small></button>}
+      {!needle && mine.map((image, place) => <button type="button" key={place} className="sticker-mine" aria-label={removing ? "Remove this sticker" : "Send your sticker"} onClick={() => removing ? saveMine(mine.filter((_, index) => index !== place)) : void fileFrom(image, `sticker-bounce-${Date.now()}.webp`).then(onSticker)}><img src={image} alt="" />{removing && <i><Icon name="close" size={14} /></i>}</button>)}
+      {found.map((sticker) => <button type="button" key={sticker[1]} aria-label={`Send ${sticker[1]} sticker`} style={{ background: `linear-gradient(135deg, ${sticker[2]}, ${sticker[3]})` }} onClick={() => void stickerFile(sticker).then(onSticker)}><span>{sticker[0]}</span><small>{sticker[1]}</small></button>)}
+    </div>}
+    {problem && <p className="share-error" role="alert">{problem}</p>}
+    <input ref={gifInput} type="file" accept="image/gif" hidden aria-label="Choose a GIF" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) onSticker?.(file); }} />
+    <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="Choose a photo for a sticker" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void makeSticker(file).then((image) => saveMine([image, ...mine].slice(0, 30))).catch(() => setProblem("That photo could not be used.")); }} />
     <div className="emoji-footer">
-      <span />
-      <div className="emoji-switch" role="tablist" aria-label="Emoji or stickers">
-        {(["Emoji", "Stickers"] as const).filter((item) => item === "Emoji" || onSticker).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}
+      {tab === "Stickers" && mine.length > 0 ? <button type="button" className="icon-button" aria-label={removing ? "Finish removing stickers" : "Remove your stickers"} aria-pressed={removing} onClick={() => setRemoving(!removing)}><Icon name={removing ? "check" : "edit"} size={18} /></button> : <span />}
+      <div className="emoji-switch" role="tablist" aria-label="Emoji, GIFs or stickers">
+        {(["Emoji", "GIF", "Stickers"] as const).filter((item) => item === "Emoji" || onSticker).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => { setTab(item); setQuery(""); }}>{item}</button>)}
       </div>
       <button type="button" className="icon-button" aria-label="Backspace" onClick={onBackspace}><Icon name="backspace" size={19} /></button>
     </div>

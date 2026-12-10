@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
+import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import type { Chat } from "../../types";
 
@@ -98,7 +99,7 @@ export function ReportSheet({ name, onReport, onClose }: { name: string; onRepor
           <button type="button" onClick={() => setReason("")}>Back</button>
           <button type="button" className="is-danger" onClick={() => { onClose(); onReport(reason, details); }}>Send report</button>
         </div>
-        <p className="tg-hint">Reports are saved on this INChat server for its administrator.</p>
+        <p className="tg-hint">Only the people who run INChat see your report.</p>
       </>}
   </Sheet>;
 }
@@ -109,7 +110,7 @@ export function NewGroupSheet({ contacts, onCreate, onClose }: { contacts: Chat[
   return <Sheet title="New group" onClose={onClose}>
     <input className="tg-field" autoFocus value={name} maxLength={60} placeholder="Group name" aria-label="Group name" onChange={(event) => setName(event.target.value)} />
     {contacts.map((contact) => <label className="tg-row" key={contact.id}>
-      <span className="tg-mini-avatar" style={{ background: contact.bg, color: contact.fg }}>{contact.initials}</span>
+      <MiniFace id={contact.id} initials={contact.initials} bg={contact.bg} fg={contact.fg} className="tg-mini-avatar" />
       <span>{contact.name}</span>
       <input type="checkbox" checked={members.includes(contact.id)} onChange={() => setMembers((current) => current.includes(contact.id) ? current.filter((id) => id !== contact.id) : [...current, contact.id])} />
     </label>)}

@@ -1,5 +1,6 @@
 // Everything the feed-style pages share: who is signed in, the people they can see, and what they can do.
 import { createContext, useContext } from "react";
+import { useFace } from "../../utils/faces";
 import type { Chat, ConnectionRequest, DirectoryUser, FeedComment, FeedPost, Page, StoryUpdate, User, UserNote } from "../../types";
 
 export type FollowState = "self" | "following" | "requested" | "incoming" | "none";
@@ -85,8 +86,7 @@ const tones = [["#fde2ec", "#b4246b"], ["#e6e3ff", "#4d43c4"], ["#ffe8d6", "#b45
 
 /** The round profile picture of anyone, at any size. */
 export function Face({ id, name, size = 40 }: { id: string; name: string; size?: number }) {
-  const { user, avatarUrl } = useSocial();
-  const image = id === user.id ? avatarUrl : "";
+  const image = useFace(id);
   const [bg, fg] = tones[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % tones.length];
   return <span className="so-face" style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
     {image ? <img src={image} alt="" /> : initialsOf(name)}

@@ -57,9 +57,39 @@ export function createFeatures({ database, mediaStore }) {
   }
   const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ? AND peer_id = ?");
   const extrasRow = database.prepare("SELECT extras_json AS json FROM user_settings WHERE user_id = ?");
+
+  // A page full of chats needs the details of hundreds of messages. They are read together in a few
+  // queries here, and the functions below look in this box first.
+  let box = null;
+  const collect = (sql, ids) => {
+    const rows = [];
+    for (let at = 0; at < ids.length; at += 400) {
+      const part = ids.slice(at, at + 400);
+      rows.push(...database.prepare(sql.replace("(?)", `(${part.map(() => "?").join(", ")})`)).all(...part));
+    }
+    return rows;
+  };
+  const openBox = (viewerId, messageIds) => {
+    const meta = collect("SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id IN (?)", messageIds);
+    const reactions = new Map();
+    for (const row of collect("SELECT message_id AS messageId, user_id AS userId, emoji FROM message_reactions WHERE message_id IN (?)", messageIds)) {
+      reactions.set(row.messageId, [...(reactions.get(row.messageId) ?? []), row]);
+    }
+    const keyed = (rows, key) => new Map(rows.map((row) => [row[key], row]));
+    box = {
+      meta: keyed(meta, "messageId"),
+      reactions,
+      replies: keyed(collect("SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)", [...new Set(meta.map((row) => row.replyToId).filter(Boolean))]), "id"),
+      senders: keyed(collect("SELECT messages.id AS messageId, messages.sender_id AS id, users.name FROM messages JOIN chat_groups ON chat_groups.id = messages.recipient_id JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)", messageIds), "messageId"),
+      settings: keyed(database.prepare("SELECT user_id AS userId, privacy_json AS privacy, extras_json AS extras FROM user_settings").all(), "userId"),
+      flags: keyed(database.prepare("SELECT peer_id AS peerId, muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ?").all(viewerId), "peerId"),
+    };
+  };
+  const closeBox = () => { box = null; };
+
   const extrasOf = (userId) => {
     let stored = {};
-    try { stored = JSON.parse(extrasRow.get(userId)?.json ?? "{}") ?? {}; } catch { /* keep the defaults */ }
+    try { stored = JSON.parse((box ? box.settings.get(userId)?.extras : extrasRow.get(userId)?.json) ?? "{}") ?? {}; } catch { /* keep the defaults */ }
     const extras = Object.fromEntries(extraLists.map((key) => [key, Array.isArray(stored[key]) ? stored[key].filter((value) => typeof value === "string") : []]));
     extras.collections = Array.isArray(stored.collections) ? stored.collections.filter((item) => typeof item?.id === "string" && typeof item?.name === "string" && Array.isArray(item?.postIds)) : [];
     return extras;
@@ -85,7 +115,7 @@ export function createFeatures({ database, mediaStore }) {
 
   const privacyOf = (userId) => {
     try {
-      return { ...defaultPrivacy, ...JSON.parse(privacyRow.get(userId)?.json ?? "{}") };
+      return { ...defaultPrivacy, ...JSON.parse((box ? box.settings.get(userId)?.privacy : privacyRow.get(userId)?.json) ?? "{}") };
     } catch {
       return { ...defaultPrivacy };
     }
@@ -99,18 +129,20 @@ export function createFeatures({ database, mediaStore }) {
   const bothAllow = (firstId, secondId, key) => privacyOf(firstId)[key] && privacyOf(secondId)[key];
 
   const decorate = (message, viewerId) => {
-    const meta = metaRow.get(message.id);
+    const meta = box ? box.meta.get(message.id) : metaRow.get(message.id);
     const reactions = new Map();
-    for (const row of reactionRows.all(message.id)) {
+    for (const row of box ? box.reactions.get(message.id) ?? [] : reactionRows.all(message.id)) {
       const entry = reactions.get(row.emoji) ?? { emoji: row.emoji, count: 0, mine: false };
       entry.count += 1;
       entry.mine ||= row.userId === viewerId;
       reactions.set(row.emoji, entry);
     }
-    const reply = meta?.replyToId ? replyRow.get(meta.replyToId) : null;
+    const reply = meta?.replyToId ? box ? box.replies.get(meta.replyToId) : replyRow.get(meta.replyToId) : null;
+    const sender = box ? box.senders.get(message.id) : groupSenderRow.get(message.id);
     return {
       ...message,
-      senderName: groupSenderRow.get(message.id)?.name ?? null,
+      senderName: sender?.name ?? null,
+      senderId: sender?.id ?? null,
       reactions: [...reactions.values()],
       editedAt: meta?.editedAt ?? null,
       pinned: Boolean(meta?.pinnedAt),
@@ -122,7 +154,7 @@ export function createFeatures({ database, mediaStore }) {
   };
 
   const decorateChat = (chat, viewerId) => {
-    const flags = flagsRow.get(viewerId, chat.id);
+    const flags = box ? box.flags.get(chat.id) : flagsRow.get(viewerId, chat.id);
     const showSeen = bothAllow(viewerId, chat.id, "lastSeen");
     const showReads = bothAllow(viewerId, chat.id, "readReceipts");
     return {
@@ -221,7 +253,7 @@ export function createFeatures({ database, mediaStore }) {
       }
       let payload = {};
       try { payload = JSON.parse(message.payloadJson ?? "{}") ?? {}; } catch { /* keep the empty payload */ }
-      const forwardable = ["text", "media", "feed"].includes(message.kind) || (message.kind === "location" && !payload.shareId);
+      const forwardable = ["text", "media", "feed", "contact"].includes(message.kind) || (message.kind === "location" && !payload.shareId);
       if (!forwardable) return response.status(400).json({ error: "This kind of message cannot be forwarded." });
       const createdAt = new Date().toISOString();
       if (message.kind === "media") {
@@ -248,7 +280,8 @@ export function createFeatures({ database, mediaStore }) {
         .run(message.userId, recipientId, message.body, createdAt, message.kind, Object.keys(payload).length ? JSON.stringify(payload) : null).lastInsertRowid);
       const author = database.prepare("SELECT name FROM users WHERE id = ?").get(message.senderId)?.name ?? "";
       setMeta(id, "forwarded_from", metaRow.get(message.id)?.forwardedFrom ?? author);
-      emitUserChange([message.userId, recipientId], "message", { messageId: id, senderId: message.userId, recipientId, body: message.body, kind: message.kind });
+      emitUserChange([message.userId, recipientId], "message", { messageId: id, senderId: message.userId, recipientId, body: message.body, kind: message.kind, createdAt });
+      request.app.locals.pushMessage?.({ id, senderId: message.userId, recipientId, kind: message.kind, body: message.body, payload });
       response.status(201).json({ id });
     });
 
@@ -331,5 +364,10 @@ export function createFeatures({ database, mediaStore }) {
     });
   };
 
-  return { register, decorate, decorateChat, decoratePerson, privacyOf, privateAccounts, setReply, extrasOf, canSeeStory, expireDisappearing };
+  const isMuted = (userId, chatId) => {
+    const flags = flagsRow.get(userId, chatId);
+    return Boolean(flags?.muted) && (!flags.mutedUntil || flags.mutedUntil > new Date().toISOString());
+  };
+
+  return { register, openBox, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, privateAccounts, setReply, extrasOf, canSeeStory, expireDisappearing };
 }

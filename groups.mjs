@@ -48,9 +48,23 @@ export function createGroups({ database }) {
   const blockRow = database.prepare("SELECT 1 FROM blocks WHERE user_id = ? AND blocked_id = ?");
   const connectionRow = database.prepare("SELECT 1 FROM connections WHERE user_a_id = ? AND user_b_id = ?");
 
-  const groupOf = (id) => groupRow.get(id) ?? null;
+  // While one page of chats is put together, its groups and blocks are read once (see features.mjs).
+  let box = null;
+  const openBox = (userId) => {
+    const members = new Map();
+    for (const row of database.prepare("SELECT group_members.group_id AS groupId, users.id, users.name FROM group_members JOIN users ON users.id = group_members.user_id WHERE group_members.group_id IN (SELECT group_id FROM group_members WHERE user_id = ?) ORDER BY users.name COLLATE NOCASE").all(userId)) {
+      members.set(row.groupId, [...(members.get(row.groupId) ?? []), { id: row.id, name: row.name }]);
+    }
+    box = {
+      members,
+      groups: new Map(database.prepare("SELECT chat_groups.id, chat_groups.owner_id AS ownerId, chat_groups.kind FROM chat_groups JOIN group_members ON group_members.group_id = chat_groups.id WHERE group_members.user_id = ?").all(userId).map((row) => [row.id, row])),
+      blocks: new Set(database.prepare("SELECT user_id AS userId, blocked_id AS blockedId FROM blocks WHERE user_id = ? OR blocked_id = ?").all(userId, userId).map((row) => `${row.userId} ${row.blockedId}`)),
+    };
+  };
+  const closeBox = () => { box = null; };
+  const groupOf = (id) => (box ? box.groups.get(id) : groupRow.get(id)) ?? null;
   const isMember = (groupId, userId) => Boolean(memberRow.get(groupId, userId));
-  const hasBlocked = (userId, otherId) => Boolean(blockRow.get(userId, otherId));
+  const hasBlocked = (userId, otherId) => box ? box.blocks.has(`${userId} ${otherId}`) : Boolean(blockRow.get(userId, otherId));
   // A conversation that exists, whether or not either side has since blocked the other.
   const isLinked = (first, second) => {
     if (groupOf(second)) return isMember(second, first);
@@ -75,7 +89,7 @@ export function createGroups({ database }) {
       online: false,
       presenceHidden: true,
       peerLastReadMessageId: 0,
-      group: { kind: group.kind, ownerId: group.ownerId, members: memberRows.all(chat.id) },
+      group: { kind: group.kind, ownerId: group.ownerId, members: box ? box.members.get(chat.id) ?? [] : memberRows.all(chat.id) },
     };
   };
 
@@ -202,5 +216,5 @@ export function createGroups({ database }) {
     });
   };
 
-  return { register, groupOf, isMember, isLinked, canTalk, hasBlocked, audience, chatsOf, decorateChat, leave, removeOrphans };
+  return { register, openBox, closeBox, groupOf, isMember, isLinked, canTalk, hasBlocked, audience, chatsOf, decorateChat, leave, removeOrphans };
 }

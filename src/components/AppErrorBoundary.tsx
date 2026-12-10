@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Logo } from "./Brand/Logo";
 
 type Props = { children: ReactNode };
 type State = { hasError: boolean };
@@ -18,7 +19,7 @@ export class AppErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return <main className="render-error-screen" role="alert">
         <section className="render-error-card">
-          <div className="brand-mark">IN</div>
+          <Logo height={132} full />
           <h1>This screen could not be displayed</h1>
           <p>Your saved account and messages are unchanged. Reload INChat to try again.</p>
           <button type="button" className="primary-button" onClick={() => window.location.reload()}>Reload INChat</button>

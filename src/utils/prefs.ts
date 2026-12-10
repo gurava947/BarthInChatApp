@@ -1,26 +1,17 @@
-// Device-level appearance, chat, notification and media preferences.
+// Appearance, chat, notification and media preferences. Kept on the device for an instant start, and
+// saved to the account so every device of one person behaves the same.
 import { useSyncExternalStore } from "react";
-
-/** Colour themes: accent plus the gradient used for your own bubbles. "classic" keeps the original look. */
-export const colorThemes = [
-  { id: "classic", label: "Classic", emoji: "🏠", color: "", gradient: "" },
-  { id: "leaf", label: "Leaf", emoji: "🐥", color: "#4c9a52", gradient: "linear-gradient(135deg, #5aa457, #4c8f4a)" },
-  { id: "frost", label: "Frost", emoji: "⛄", color: "#3a86c8", gradient: "linear-gradient(135deg, #4a7fc0, #4aa0b5)" },
-  { id: "violet", label: "Diamond", emoji: "💎", color: "#7c6ae6", gradient: "linear-gradient(135deg, #6d78d8, #8a62c9)" },
-  { id: "teal", label: "Wizard", emoji: "🧙", color: "#2f9c86", gradient: "linear-gradient(135deg, #2f9c86, #5a9470)" },
-  { id: "rose", label: "Tulip", emoji: "🌷", color: "#d4588a", gradient: "linear-gradient(135deg, #c0538f, #d37a55)" },
-  { id: "plum", label: "Heart", emoji: "💜", color: "#9b59d0", gradient: "linear-gradient(135deg, #8a4fc4, #c2569b)" },
-  { id: "amber", label: "Holiday", emoji: "🎄", color: "#c67a22", gradient: "linear-gradient(135deg, #c8642f, #b98a2a)" },
-  { id: "neon", label: "Arcade", emoji: "🎮", color: "#6b78e8", gradient: "linear-gradient(135deg, #d65a8c, #5aa8c4)" },
-  { id: "sky", label: "Palette", emoji: "🎨", color: "#2f8fe0", gradient: "linear-gradient(135deg, #2f8fe0, #3f74d6)" },
-] as const;
+import { api, isSupabaseChatMode } from "../services/api";
+import { currentThemeId, dressApp, type ThemeId } from "../theme/themes";
+import { paintIcons } from "../theme/icons";
 
 export const nameColors = ["#e0793c", "#d4588a", "#8b6ce0", "#3a86c8", "#2f9c86", "#4c9a52"];
+/** Tile colours behind the logo on the browser tab. */
 export const appIcons = [
-  { id: "default", label: "Default", from: "#f9a03f", to: "#7b3fe4" },
-  { id: "vintage", label: "Vintage", from: "#3b9ddd", to: "#2a6fb0" },
-  { id: "aqua", label: "Aqua", from: "#2ec4b6", to: "#1789a8" },
-  { id: "night", label: "Night", from: "#39394a", to: "#0f0f17" },
+  { id: "default", label: "White", tile: "#ffffff" },
+  { id: "vintage", label: "Saffron", tile: "#ffe3bf" },
+  { id: "aqua", label: "Sky", tile: "#d6e9ff" },
+  { id: "night", label: "Night", tile: "#0f1b33" },
 ] as const;
 export const swipeActions = ["archive", "pin", "mute", "delete", "read", "folder", "off"] as const;
 export type SwipeAction = typeof swipeActions[number];
@@ -39,7 +30,7 @@ export type NotificationPrefs = {
 export type Prefs = {
   notifications: NotificationPrefs;
   themeMode: "light" | "dark" | "system" | "schedule" | "";
-  colorTheme: typeof colorThemes[number]["id"];
+  colorTheme: ThemeId;
   textSize: number;
   bubbleRadius: number;
   wallpaper: "doodle" | "dots" | "waves" | "plain";
@@ -49,6 +40,9 @@ export type Prefs = {
   swipeAction: SwipeAction;
   animations: boolean;
   powerSaving: boolean;
+  /** Little sounds for sending and deleting, and short buzzes on phones. */
+  appSounds: boolean;
+  vibration: boolean;
   sendWithEnter: boolean;
   tapNextMedia: boolean;
   pauseWhileRecording: boolean;
@@ -67,16 +61,22 @@ export type Prefs = {
   deleteConfirm: boolean;
   deleteDefault: "ask" | "me" | "everyone";
   deleteUndoSeconds: 0 | 5 | 10;
-  deleteAnimation: "dust" | "slide" | "none";
+  deleteAnimation: DeleteAnimation;
   reelsAutoScroll: boolean;
-  reduceMotion: boolean;
+  reelsAutoplay: boolean;
+  loopReels: boolean;
+  /** Online dots and "last seen" in the chats. */
+  showPresence: boolean;
+  /** Photos go out in full quality. */
+  hdPhotos: boolean;
   wallpaperDim: number;
 };
+export type DeleteAnimation = "dust" | "slide" | "shatter" | "crumple" | "pop" | "none";
 
 const defaults: Prefs = {
   notifications: { paused: false, messagesOnly: false, followedOnly: false, off: [], sleep: { on: false, start: "22:00", end: "07:00", days: [0, 1, 2, 3, 4, 5, 6] } },
   themeMode: "",
-  colorTheme: "classic",
+  colorTheme: "normal",
   textSize: 14,
   bubbleRadius: 17,
   wallpaper: "doodle",
@@ -86,6 +86,8 @@ const defaults: Prefs = {
   swipeAction: "archive",
   animations: true,
   powerSaving: false,
+  appSounds: true,
+  vibration: true,
   sendWithEnter: true,
   tapNextMedia: true,
   pauseWhileRecording: true,
@@ -105,15 +107,29 @@ const defaults: Prefs = {
   deleteUndoSeconds: 5,
   deleteAnimation: "dust",
   reelsAutoScroll: false,
-  reduceMotion: false,
+  reelsAutoplay: true,
+  loopReels: true,
+  showPresence: true,
+  hdPhotos: false,
   wallpaperDim: 0,
 };
 const storageKey = "inchat-prefs";
+const ownerKey = "inchat-prefs-owner";
 const listeners = new Set<() => void>();
+
+/** Anything saved by an earlier version, or by another device, in today's shape. */
+function tidy(saved: Record<string, unknown>): Partial<Prefs> {
+  const next = { ...saved } as Partial<Prefs> & { reduceMotion?: boolean };
+  if (typeof next.colorTheme === "string") next.colorTheme = currentThemeId(next.colorTheme);
+  if (next.reduceMotion) next.animations = false;
+  delete next.reduceMotion;
+  return next;
+}
 
 function load(): Prefs {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(storageKey) ?? "{}") as Partial<Prefs> };
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}") as Record<string, unknown>;
+    return { ...defaults, ...tidy(saved) };
   } catch {
     return defaults;
   }
@@ -121,33 +137,31 @@ function load(): Prefs {
 
 let current = load();
 
-export const animationsEnabled = () => current.animations && !current.powerSaving && !current.reduceMotion
+export const animationsEnabled = () => current.animations && !current.powerSaving
   && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** A theme being tried on in Settings; nothing is saved until Apply. */
+let tryingOn: ThemeId | null = null;
+export const themeOnTrial = () => tryingOn;
+export function tryTheme(id: ThemeId | null) {
+  if (tryingOn === id) return;
+  tryingOn = id;
+  root.classList.add("is-changing-theme");
+  window.setTimeout(() => root.classList.remove("is-changing-theme"), 450);
+  applyPrefs();
+  listeners.forEach((listener) => listener());
+}
+
+const root = document.documentElement;
 export function applyPrefs() {
-  const root = document.documentElement;
-  const theme = colorThemes.find((option) => option.id === current.colorTheme) ?? colorThemes[0];
-  root.classList.toggle("has-accent", Boolean(theme.color));
-  root.classList.toggle("no-animations", !current.animations || current.powerSaving || current.reduceMotion);
-  root.style.setProperty("--wallpaper-dim", String(Math.min(0.8, Math.max(0, current.wallpaperDim)) ));
-  for (const [name, value] of [["--accent", theme.color], ["--accent-gradient", theme.gradient]]) {
-    if (value) root.style.setProperty(name, value);
-    else root.style.removeProperty(name);
-  }
+  dressApp(tryingOn ?? current.colorTheme);
+  root.classList.toggle("no-animations", !current.animations || current.powerSaving);
+  root.style.setProperty("--wallpaper-dim", String(Math.min(0.8, Math.max(0, current.wallpaperDim))));
   root.dataset.wallpaper = current.wallpaper;
   root.style.setProperty("--message-size", `${current.textSize}px`);
   root.style.setProperty("--bubble-radius", `${current.bubbleRadius}px`);
   root.style.setProperty("--name-color", current.nameColor);
-  const icon = appIcons.find((option) => option.id === current.appIcon) ?? appIcons[0];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop stop-color="${icon.from}"/><stop offset="1" stop-color="${icon.to}"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#g)"/><text x="32" y="42" font-family="Arial" font-size="28" font-weight="700" fill="#fff" text-anchor="middle">IN</text></svg>`;
-  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (!link) {
-    link = document.createElement("link");
-    link.rel = "icon";
-    document.head.append(link);
-  }
-  link.type = "image/svg+xml";
-  link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  paintIcons((appIcons.find((option) => option.id === current.appIcon) ?? appIcons[0]).tile);
 }
 
 export const getPrefs = () => current;
@@ -173,12 +187,79 @@ export function alertAllowed(kind: NotificationKind, fromFollowed: boolean) {
   return !followedOnly || fromFollowed;
 }
 
-export function setPrefs(update: Partial<Prefs>) {
-  current = { ...current, ...update };
+function show(next: Prefs) {
+  const theme = next.colorTheme !== current.colorTheme;
+  current = next;
   localStorage.setItem(storageKey, JSON.stringify(current));
+  if (theme) {
+    tryingOn = null;
+    root.classList.add("is-changing-theme");
+    window.setTimeout(() => root.classList.remove("is-changing-theme"), 450);
+  }
   applyPrefs();
   listeners.forEach((listener) => listener());
 }
+
+export function setPrefs(update: Partial<Prefs>) {
+  show({ ...current, ...update });
+  if (!account) return;
+  for (const key of Object.keys(update) as (keyof Prefs)[]) if (!deviceOnly.has(key)) unsaved.add(key);
+  if (!unsaved.size) return;
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => void savePrefs(), 500);
+}
+
+// ---------- The same settings on every device ----------
+const deviceOnly = new Set<keyof Prefs>(["microphoneId"]);
+const unsaved = new Set<keyof Prefs>();
+/** Tells this page's own saves apart from another device's. */
+export const prefsSource = Math.random().toString(36).slice(2, 12);
+let account = "";
+let saveTimer = 0;
+
+async function savePrefs() {
+  window.clearTimeout(saveTimer);
+  if (!account || !unsaved.size) return;
+  const keys = [...unsaved];
+  unsaved.clear();
+  try {
+    await api.savePrefs(account, Object.fromEntries(keys.map((key) => [key, current[key]])), prefsSource);
+  } catch {
+    // Kept on this device for now; tried again with the next change or when the connection is back.
+    for (const key of keys) unsaved.add(key);
+  }
+}
+
+/** Reads the account's settings, for example after another device changed one. */
+export async function pullPrefs() {
+  if (!account) return;
+  const owner = account;
+  const { prefs } = await api.getPrefs(owner);
+  if (account !== owner) return;
+  const incoming = Object.fromEntries(Object.entries(tidy(prefs)).filter(([key]) => key in defaults && !deviceOnly.has(key as keyof Prefs) && !unsaved.has(key as keyof Prefs)));
+  if (Object.keys(incoming).length) show({ ...current, ...incoming });
+  // The first device to sign in brings the settings it already has.
+  else if (!Object.keys(prefs).length) {
+    for (const key of Object.keys(current) as (keyof Prefs)[]) if (!deviceOnly.has(key) && current[key] !== defaults[key]) unsaved.add(key);
+    void savePrefs();
+  }
+}
+
+/** Call when someone signs in (their id) or out (""). */
+export function setPrefsAccount(userId: string) {
+  if (userId === account) return;
+  account = userId;
+  unsaved.clear();
+  window.clearTimeout(saveTimer);
+  if (!userId || isSupabaseChatMode) { account = ""; return; }
+  // Settings left behind by someone else who used this device are not this person's.
+  const owner = localStorage.getItem(ownerKey);
+  if (owner && owner !== userId) show({ ...defaults, microphoneId: current.microphoneId });
+  localStorage.setItem(ownerKey, userId);
+  void pullPrefs().catch(() => undefined);
+}
+window.addEventListener("online", () => void savePrefs());
+window.addEventListener("pagehide", () => void savePrefs());
 
 export function usePrefs() {
   return useSyncExternalStore((listener) => {
@@ -198,20 +279,73 @@ export function revealThemeChange(change: () => void, x = window.innerWidth, y =
 
 let audioContext: AudioContext | null = null;
 
-export function playMessageSound() {
+/** Plays one short tone; sound is optional, and browsers may block it before the first tap. */
+function tone(from: number, to: number, seconds: number, volume: number, type: OscillatorType = "sine") {
   try {
     audioContext ??= new AudioContext();
     const context = audioContext;
+    if (context.state === "suspended") void context.resume();
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    oscillator.frequency.setValueAtTime(880, context.currentTime);
-    oscillator.frequency.exponentialRampToValueAtTime(1320, context.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.08, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.2);
+    const start = context.currentTime;
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(from, start);
+    oscillator.frequency.exponentialRampToValueAtTime(to, start + seconds * 0.6);
+    gain.gain.setValueAtTime(volume, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + seconds);
     oscillator.connect(gain).connect(context.destination);
-    oscillator.start();
-    oscillator.stop(context.currentTime + 0.2);
+    oscillator.start(start);
+    oscillator.stop(start + seconds);
   } catch {
-    // Sound is optional; browsers may block it before the first interaction.
+    // No sound then.
   }
+}
+
+/** A soft rush of air, for things that fly away or crumble. */
+function hush(seconds: number, volume: number, pitch: number) {
+  try {
+    audioContext ??= new AudioContext();
+    const context = audioContext;
+    if (context.state === "suspended") void context.resume();
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * seconds), context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let index = 0; index < data.length; index += 1) data[index] = (Math.random() * 2 - 1) * (1 - index / data.length) ** 2;
+    const source = context.createBufferSource();
+    const filter = context.createBiquadFilter();
+    const gain = context.createGain();
+    filter.type = "bandpass";
+    filter.frequency.value = pitch;
+    gain.gain.value = volume;
+    source.buffer = buffer;
+    source.connect(filter).connect(gain).connect(context.destination);
+    source.start();
+  } catch {
+    // No sound then.
+  }
+}
+
+export const playMessageSound = () => tone(880, 1320, 0.2, 0.08);
+
+/** The app's own little sounds. Off in Settings › Look and feel › Sounds. */
+export function playSound(kind: "send" | "dust" | "glass" | "paper" | "pop" | "lock") {
+  if (!current.appSounds) return;
+  if (kind === "send") tone(420, 860, 0.13, 0.05);
+  else if (kind === "lock") tone(660, 990, 0.08, 0.04);
+  else if (kind === "pop") tone(300, 90, 0.12, 0.12);
+  else if (kind === "glass") { hush(0.25, 0.22, 5200); tone(2600, 3400, 0.18, 0.03, "triangle"); }
+  else if (kind === "paper") hush(0.32, 0.2, 1900);
+  else hush(0.45, 0.12, 900);
+}
+
+/** A short buzz on phones. Off in Settings › Look and feel › Vibration. */
+export function buzz(milliseconds = 12) {
+  if (current.vibration) navigator.vibrate?.(milliseconds);
+}
+
+/** The theme being tried on in Settings, if any. */
+export function useThemeOnTrial() {
+  return useSyncExternalStore((listener) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }, themeOnTrial);
 }

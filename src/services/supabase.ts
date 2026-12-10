@@ -15,3 +15,11 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
     persistSession: true,
   },
 });
+
+/** Checks a password without touching the session this page is signed in with. */
+export async function checkPassword(email: string, password: string) {
+  const check = createClient(supabaseUrl!, supabasePublishableKey!, { auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false, storageKey: "inchat-password-check" } });
+  const { error } = await check.auth.signInWithPassword({ email, password });
+  if (error) throw new Error("That password is not right.");
+  await check.auth.signOut({ scope: "local" }).catch(() => undefined);
+}

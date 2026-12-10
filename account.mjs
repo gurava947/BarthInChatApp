@@ -1,0 +1,465 @@
+// Account things that follow a person to every device: the public profile, preferences, notifications
+// to closed apps, and two-factor sign-in.
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createPush } from "./server/push.mjs";
+
+const day = 86_400_000;
+const trustDays = 30;
+const recoveryWaitMs = 3 * day;
+const maximumFailures = 5;
+const lockMs = 15 * 60_000;
+const trustCookie = "inchat_trust";
+const base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const codeLetters = "abcdefghjkmnpqrstuvwxyz23456789";
+
+const now = () => new Date().toISOString();
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+
+function toBase32(bytes) {
+  let bits = "";
+  for (const byte of bytes) bits += byte.toString(2).padStart(8, "0");
+  return (bits.match(/.{1,5}/g) ?? []).map((chunk) => base32[parseInt(chunk.padEnd(5, "0"), 2)]).join("");
+}
+
+function fromBase32(text) {
+  let bits = "";
+  for (const letter of text) bits += base32.indexOf(letter).toString(2).padStart(5, "0");
+  return Buffer.from((bits.match(/.{8}/g) ?? []).map((chunk) => parseInt(chunk, 2)));
+}
+
+/** The six digits an authenticator app shows during one 30-second step (RFC 6238). */
+export function totpCode(secret, step) {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const digest = createHmac("sha1", fromBase32(secret)).update(counter).digest();
+  const offset = digest[19] & 15;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+const sameText = (first, second) => first.length === second.length && timingSafeEqual(Buffer.from(first), Buffer.from(second));
+
+export function createAccount({ database, keepAlive }) {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS profiles (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      username TEXT UNIQUE,
+      bio TEXT NOT NULL DEFAULT '',
+      pronouns TEXT NOT NULL DEFAULT '',
+      avatar_media_id TEXT,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS user_prefs (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      prefs_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS two_factor (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      secret TEXT,
+      pending_secret TEXT,
+      enabled_at TEXT,
+      last_step INTEGER NOT NULL DEFAULT 0,
+      failures INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT,
+      code_salt TEXT,
+      skipped_factors TEXT,
+      recovery_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS two_factor_codes (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code_hash TEXT NOT NULL,
+      PRIMARY KEY (user_id, code_hash)
+    );
+    CREATE TABLE IF NOT EXISTS two_factor_sessions (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session_id TEXT NOT NULL,
+      verified_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, session_id)
+    );
+    CREATE TABLE IF NOT EXISTS trusted_devices (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL,
+      agent TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS event_reminders (
+      message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      remind_at TEXT NOT NULL,
+      PRIMARY KEY (message_id, user_id)
+    );
+  `);
+  const push = createPush({ database, keepAlive });
+
+  // ---------- Profiles ----------
+  const profileRows = database.prepare("SELECT user_id AS userId, username, bio, pronouns, avatar_media_id AS avatarMediaId FROM profiles");
+  const avatarUrl = (mediaId, viewerId) => mediaId ? `/api/media/${encodeURIComponent(mediaId)}?userId=${encodeURIComponent(viewerId)}` : "";
+  /** Everyone's username, bio and photo, by account. */
+  const profiles = (viewerId) => new Map(profileRows.all().map((row) => [row.userId, {
+    username: row.username ?? "", bio: row.bio, pronouns: row.pronouns, avatarUrl: avatarUrl(row.avatarMediaId, viewerId),
+  }]));
+  const isAvatar = (mediaId) => Boolean(database.prepare("SELECT 1 FROM profiles WHERE avatar_media_id = ?").get(mediaId));
+
+  // ---------- Preferences ----------
+  const prefsRow = database.prepare("SELECT prefs_json AS json, updated_at AS updatedAt FROM user_prefs WHERE user_id = ?");
+  const prefsOf = (userId) => {
+    try { return JSON.parse(prefsRow.get(userId)?.json ?? "{}") ?? {}; } catch { return {}; }
+  };
+
+  // ---------- Notifications ----------
+  /** True during the quiet hours a person set, in the time zone of the device being notified. */
+  function quietNow(sleep, timeZone) {
+    if (!sleep?.on || sleep.start === sleep.end) return false;
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", weekday: "short" })
+      .formatToParts(new Date()).map((part) => [part.type, part.value]));
+    const time = `${parts.hour}:${parts.minute}`;
+    const today = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday);
+    const days = Array.isArray(sleep.days) ? sleep.days : [];
+    if (sleep.start < sleep.end) return time >= sleep.start && time < sleep.end && days.includes(today);
+    return (time >= sleep.start && days.includes(today)) || (time < sleep.end && days.includes((today + 6) % 7));
+  }
+
+  /** Sends a notification to every device of an account, unless that person switched this kind off. */
+  function notify(userId, kind, payload, options = {}) {
+    const { notifications = {}, messagePreview } = prefsOf(userId);
+    const important = kind === "call" || kind === "security";
+    if (notifications.paused && !important) return;
+    if (Array.isArray(notifications.off) && notifications.off.includes(kind)) return;
+    if (notifications.messagesOnly && !["messages", "requests", "call", "security", "events"].includes(kind)) return;
+    const body = kind === "messages" && messagePreview === false ? "New message" : payload.body;
+    push.send(userId, { ...payload, kind, body: String(body ?? "").slice(0, 180) }, {
+      ...options,
+      allow: (target) => {
+        try { return important || !quietNow(notifications.sleep, target.timeZone); } catch { return true; }
+      },
+    });
+  }
+
+  const declineToken = (callId, userId) => createHmac("sha256", push.signingKey().export({ type: "pkcs8", format: "der" })).update(`${callId}:${userId}`).digest("base64url");
+  const validDecline = (callId, userId, token) => typeof token === "string" && sameText(token, declineToken(callId, userId));
+
+  // ---------- Two-factor sign-in ----------
+  const factorRow = database.prepare(`
+    SELECT secret, pending_secret AS pendingSecret, enabled_at AS enabledAt, last_step AS lastStep, failures,
+      locked_until AS lockedUntil, code_salt AS codeSalt, skipped_factors AS skippedFactors, recovery_at AS recoveryAt
+    FROM two_factor WHERE user_id = ?
+  `);
+  const setFactor = (userId, values) => {
+    database.prepare("INSERT OR IGNORE INTO two_factor (user_id) VALUES (?)").run(userId);
+    for (const [column, value] of Object.entries(values)) database.prepare(`UPDATE two_factor SET ${column} = ? WHERE user_id = ?`).run(value, userId);
+  };
+  const sessionKey = (claims, token) => typeof claims?.session_id === "string" && claims.session_id ? claims.session_id : sha256(token ?? "").slice(0, 32);
+  const skippedOf = (row) => { try { return JSON.parse(row?.skippedFactors ?? "[]"); } catch { return []; } };
+  const supabaseFactors = (authUser) => (authUser?.factors ?? []).filter((factor) => factor.factor_type === "totp" && factor.status === "verified").map((factor) => factor.id);
+
+  /** Which second step an account needs: none, an authenticator set up in INChat, or an older one kept by Supabase. */
+  function secondStep(userId, authUser) {
+    const row = userId ? factorRow.get(userId) : null;
+    if (row?.enabledAt) return "app";
+    const skipped = skippedOf(row);
+    return supabaseFactors(authUser).some((id) => !skipped.includes(id)) ? "supabase" : "";
+  }
+
+  const cookieOf = (header, name) => (header ?? "").split(";").map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? "";
+  function trustedDevice(userId, cookieHeader) {
+    const [id, secret] = cookieOf(cookieHeader, trustCookie).split(".");
+    if (!id || !secret) return null;
+    const row = database.prepare("SELECT id, token_hash AS tokenHash, expires_at AS expiresAt FROM trusted_devices WHERE id = ? AND user_id = ?").get(id, userId);
+    return row && row.expiresAt > now() && sameText(row.tokenHash, sha256(secret)) ? row : null;
+  }
+
+  /** True when this sign-in has passed the second step, or the account has none. */
+  function assured({ userId, authUser, claims, token, cookieHeader }) {
+    if (!secondStep(userId, authUser) || claims?.aal === "aal2") return true;
+    if (!userId) return false;
+    const session = sessionKey(claims, token);
+    if (database.prepare("SELECT 1 FROM two_factor_sessions WHERE user_id = ? AND session_id = ?").get(userId, session)) return true;
+    if (!trustedDevice(userId, cookieHeader)) return false;
+    markVerified(userId, session);
+    return true;
+  }
+
+  const markVerified = (userId, session) => database.prepare("INSERT OR IGNORE INTO two_factor_sessions (user_id, session_id, verified_at) VALUES (?, ?, ?)").run(userId, session, now());
+
+  function trustDevice(userId, agent, response) {
+    const id = randomBytes(9).toString("base64url");
+    const secret = randomBytes(24).toString("base64url");
+    database.prepare("DELETE FROM trusted_devices WHERE expires_at <= ?").run(now());
+    database.prepare("INSERT INTO trusted_devices (id, user_id, token_hash, agent, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, userId, sha256(secret), agent.slice(0, 300), now(), new Date(Date.now() + trustDays * day).toISOString());
+    response.append("Set-Cookie", `${trustCookie}=${id}.${secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${trustDays * 86_400}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`);
+  }
+
+  const codeHash = (code, salt) => scryptSync(code, salt, 24).toString("base64url");
+  function newBackupCodes(userId) {
+    const salt = randomBytes(16).toString("base64url");
+    const codes = Array.from({ length: 10 }, () => {
+      const text = Array.from(randomBytes(8), (byte) => codeLetters[byte % codeLetters.length]).join("");
+      return `${text.slice(0, 4)}-${text.slice(4)}`;
+    });
+    setFactor(userId, { code_salt: salt });
+    database.prepare("DELETE FROM two_factor_codes WHERE user_id = ?").run(userId);
+    for (const code of codes) database.prepare("INSERT INTO two_factor_codes (user_id, code_hash) VALUES (?, ?)").run(userId, codeHash(code, salt));
+    return codes;
+  }
+
+  const tooMany = (row) => row?.lockedUntil && row.lockedUntil > now();
+  function failed(userId, row) {
+    const failures = (row?.failures ?? 0) + 1;
+    const locked = failures >= maximumFailures;
+    setFactor(userId, { failures: locked ? 0 : failures, locked_until: locked ? new Date(Date.now() + lockMs).toISOString() : null });
+  }
+
+  /** Checks a six-digit app code (each works once) or a backup code (each works once). */
+  function checkCode(userId, input, { secret, backup = true } = {}) {
+    const row = factorRow.get(userId);
+    const code = String(input ?? "").trim().toLowerCase().replace(/[\s-]/g, "");
+    if (tooMany(row)) return { ok: false, error: "Too many wrong codes. Wait 15 minutes and try again.", status: 429 };
+    const key = secret ?? row?.secret;
+    if (/^\d{6}$/.test(code) && key) {
+      const current = Math.floor(Date.now() / 30_000);
+      for (const step of [current, current - 1, current + 1]) {
+        if (step > (row?.lastStep ?? 0) && sameText(totpCode(key, step), code)) {
+          setFactor(userId, { last_step: step, failures: 0, locked_until: null });
+          return { ok: true };
+        }
+      }
+    } else if (backup && /^[a-z0-9]{8}$/.test(code) && row?.codeSalt) {
+      const hash = codeHash(`${code.slice(0, 4)}-${code.slice(4)}`, row.codeSalt);
+      if (database.prepare("DELETE FROM two_factor_codes WHERE user_id = ? AND code_hash = ?").run(userId, hash).changes) {
+        setFactor(userId, { failures: 0, locked_until: null });
+        return { ok: true, backup: true };
+      }
+    }
+    failed(userId, row);
+    return { ok: false, error: "That code is not right. Check it and try again.", status: 400 };
+  }
+
+  function turnOff(userId, authUser) {
+    setFactor(userId, { secret: null, pending_secret: null, enabled_at: null, last_step: 0, recovery_at: null, skipped_factors: JSON.stringify(supabaseFactors(authUser)) });
+    for (const table of ["two_factor_codes", "two_factor_sessions", "trusted_devices"]) database.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
+  }
+
+  // ---------- Reminders ----------
+  function setReminder(messageId, userId, at) {
+    if (!at) database.prepare("DELETE FROM event_reminders WHERE message_id = ? AND user_id = ?").run(messageId, userId);
+    else database.prepare(`
+      INSERT INTO event_reminders (message_id, user_id, remind_at) VALUES (?, ?, ?)
+      ON CONFLICT(message_id, user_id) DO UPDATE SET remind_at = excluded.remind_at
+    `).run(messageId, userId, at);
+  }
+  function dueReminders() {
+    const due = database.prepare(`
+      SELECT event_reminders.message_id AS messageId, event_reminders.user_id AS userId, messages.metadata_json AS json
+      FROM event_reminders JOIN messages ON messages.id = event_reminders.message_id
+      WHERE event_reminders.remind_at <= ?
+    `).all(now());
+    for (const row of due) {
+      database.prepare("DELETE FROM event_reminders WHERE message_id = ? AND user_id = ?").run(row.messageId, row.userId);
+    }
+    return due.flatMap((row) => {
+      try {
+        const event = JSON.parse(row.json);
+        // An event that already began an hour ago needs no reminder.
+        return Date.parse(event.startsAt) < Date.now() - 3_600_000 ? [] : [{ messageId: row.messageId, userId: row.userId, title: String(event.title), startsAt: event.startsAt }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  // ---------- Routes ----------
+  function register({ app, authEnabled, emitUserChange, claimsOf, audienceOf, declineCall }) {
+    const actor = (request) => request.authenticatedLocalUserId ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
+    const known = (request, response) => {
+      const userId = actor(request);
+      if (userId && database.prepare("SELECT 1 FROM users WHERE id = ?").get(userId)) return userId;
+      response.status(400).json({ error: "A valid account is required." });
+      return "";
+    };
+
+    app.put("/api/profile", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      const text = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
+      const { avatarMediaId } = request.body;
+      const username = text(request.body.username, 30).toLowerCase();
+      if (username && !/^[\p{L}\p{N}._]{1,30}$/u.test(username)) return response.status(400).json({ error: "Usernames can use letters, numbers, dots and underscores.", field: "username" });
+      if (username && database.prepare("SELECT 1 FROM profiles WHERE username = ? AND user_id != ?").get(username, userId)) {
+        return response.status(409).json({ error: "That username is taken. Try another one.", field: "username" });
+      }
+      // People who have not chosen a username yet are known by the start of their email.
+      if (username && database.prepare("SELECT id, email FROM users WHERE id != ? AND email LIKE ?").all(userId, `${username}@%`)
+        .some((other) => other.email.split("@")[0].toLowerCase() === username && !database.prepare("SELECT username FROM profiles WHERE user_id = ?").get(other.id)?.username)) {
+        return response.status(409).json({ error: "That username is taken. Try another one.", field: "username" });
+      }
+      const previous = database.prepare("SELECT avatar_media_id AS mediaId FROM profiles WHERE user_id = ?").get(userId)?.mediaId ?? null;
+      let mediaId = previous;
+      if (avatarMediaId === null) mediaId = null;
+      else if (typeof avatarMediaId === "string") {
+        const file = database.prepare("SELECT id FROM media_files WHERE id = ? AND owner_id = ? AND mime_type LIKE 'image/%'").get(avatarMediaId, userId);
+        if (!file) return response.status(404).json({ error: "Upload the photo again." });
+        mediaId = file.id;
+      }
+      database.prepare(`
+        INSERT INTO profiles (user_id, username, bio, pronouns, avatar_media_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, bio = excluded.bio, pronouns = excluded.pronouns,
+          avatar_media_id = excluded.avatar_media_id, updated_at = excluded.updated_at
+      `).run(userId, username || null, text(request.body.bio, 300), text(request.body.pronouns, 30), mediaId, now());
+      if (previous && previous !== mediaId) request.app.locals.dropMedia?.(previous, userId);
+      emitUserChange(audienceOf(userId), "profile", { profileId: userId });
+      response.json({ profile: profiles(userId).get(userId) });
+    });
+
+    app.get("/api/prefs", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      response.json({ prefs: prefsOf(userId), updatedAt: prefsRow.get(userId)?.updatedAt ?? null });
+    });
+    app.put("/api/prefs", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      const { prefs } = request.body;
+      if (!prefs || typeof prefs !== "object" || Array.isArray(prefs) || JSON.stringify(prefs).length > 100_000) return response.status(400).json({ error: "These settings could not be saved." });
+      const updatedAt = now();
+      database.prepare(`
+        INSERT INTO user_prefs (user_id, prefs_json, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at
+      `).run(userId, JSON.stringify({ ...prefsOf(userId), ...prefs }), updatedAt);
+      emitUserChange([userId], "prefs", { source: String(request.body.source ?? "").slice(0, 60) });
+      response.json({ updatedAt });
+    });
+
+    app.get("/api/push/key", (_request, response) => response.json({ key: push.publicKey() }));
+    app.post("/api/push/subscribe", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      let timeZone = "UTC";
+      try { timeZone = new Intl.DateTimeFormat("en", { timeZone: String(request.body.timeZone) }).resolvedOptions().timeZone; } catch { /* keep UTC */ }
+      if (!push.subscribe(userId, request.body.subscription, timeZone)) return response.status(400).json({ error: "This browser's notification service is not supported." });
+      response.status(201).json({ subscribed: true });
+    });
+    app.post("/api/push/unsubscribe", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      push.unsubscribe(userId, request.body.endpoint);
+      response.json({ subscribed: false });
+    });
+    app.post("/api/push/test", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      push.send(userId, { kind: "test", title: "INChat", body: "Notifications are working on this device.", tag: "test", url: "/" }, { ttl: 60, urgent: true });
+      response.json({ sent: true });
+    });
+    // "Decline" on a call notification works without opening INChat; the token came inside that notification.
+    app.post("/api/push/decline", (request, response) => {
+      const { callId, userId, token } = request.body ?? {};
+      if (typeof callId !== "string" || typeof userId !== "string" || !validDecline(callId, userId, token)) return response.status(403).json({ error: "This call cannot be declined." });
+      declineCall(callId, userId);
+      response.json({ declined: true });
+    });
+
+    // --- Two-factor ---
+    const status = (request, userId) => {
+      const row = factorRow.get(userId);
+      const trusted = trustedDevice(userId, request.get("cookie"));
+      return {
+        method: secondStep(userId, request.authenticatedSupabaseUser) || null,
+        codesLeft: Number(database.prepare("SELECT COUNT(*) AS count FROM two_factor_codes WHERE user_id = ?").get(userId).count),
+        recoveryAt: row?.recoveryAt ?? null,
+        trusted: database.prepare("SELECT id, agent, created_at AS createdAt, expires_at AS expiresAt FROM trusted_devices WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC").all(userId, now())
+          .map((device) => ({ ...device, current: device.id === trusted?.id })),
+      };
+    };
+    const session = (request) => sessionKey(claimsOf(request.authenticatedAccessToken ?? ""), request.authenticatedAccessToken);
+
+    app.get("/api/two-factor", (request, response) => {
+      const userId = known(request, response);
+      if (userId) response.json(status(request, userId));
+    });
+    app.post("/api/two-factor/setup", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      if (secondStep(userId, request.authenticatedSupabaseUser)) return response.status(409).json({ error: "Two-factor sign-in is already on." });
+      const secret = toBase32(randomBytes(20));
+      setFactor(userId, { pending_secret: secret });
+      const email = database.prepare("SELECT email FROM users WHERE id = ?").get(userId).email;
+      response.json({ secret, uri: `otpauth://totp/${encodeURIComponent(`INChat:${email}`)}?secret=${secret}&issuer=INChat&algorithm=SHA1&digits=6&period=30` });
+    });
+    app.post("/api/two-factor/enable", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      const secret = factorRow.get(userId)?.pendingSecret;
+      if (!secret) return response.status(409).json({ error: "Start again and scan the new code." });
+      const result = checkCode(userId, request.body.code, { secret, backup: false });
+      if (!result.ok) return response.status(result.status).json({ error: result.error });
+      setFactor(userId, { secret, pending_secret: null, enabled_at: now(), recovery_at: null });
+      markVerified(userId, session(request));
+      notify(userId, "security", { title: "Two-factor sign-in is on", body: "INChat now asks for a code when you sign in.", tag: "security", url: "/?open=settings" });
+      response.json({ codes: newBackupCodes(userId) });
+    });
+    app.post("/api/two-factor/codes", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      const step = secondStep(userId, request.authenticatedSupabaseUser);
+      if (!step) return response.status(409).json({ error: "Turn on two-factor sign-in first." });
+      // An older Supabase authenticator was already checked when this session signed in.
+      const result = step === "supabase" ? { ok: claimsOf(request.authenticatedAccessToken ?? "")?.aal === "aal2", status: 403, error: "Sign in with your authenticator code first." } : checkCode(userId, request.body.code);
+      if (!result.ok) return response.status(result.status).json({ error: result.error });
+      response.json({ codes: newBackupCodes(userId) });
+    });
+    app.post("/api/two-factor/disable", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      const result = checkCode(userId, request.body.code);
+      if (!result.ok) return response.status(result.status).json({ error: result.error });
+      turnOff(userId, request.authenticatedSupabaseUser);
+      notify(userId, "security", { title: "Two-factor sign-in is off", body: "INChat no longer asks for a code when you sign in.", tag: "security", url: "/?open=settings" });
+      response.json({ disabled: true });
+    });
+    app.delete("/api/two-factor/trusted/:id", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      if (request.params.id === "all") database.prepare("DELETE FROM trusted_devices WHERE user_id = ?").run(userId);
+      else database.prepare("DELETE FROM trusted_devices WHERE id = ? AND user_id = ?").run(request.params.id, userId);
+      response.json(status(request, userId));
+    });
+    app.delete("/api/two-factor/recovery", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      setFactor(userId, { recovery_at: null });
+      response.json(status(request, userId));
+    });
+
+    // These two run before the second step is done; the first step (the password) already is.
+    app.post("/api/two-factor/verify", (request, response) => {
+      const userId = request.unverifiedUserId ?? actor(request);
+      if (!userId) return response.status(401).json({ error: "Sign in to continue." });
+      const result = checkCode(userId, request.body.code);
+      if (!result.ok) return response.status(result.status).json({ error: result.error });
+      markVerified(userId, session(request));
+      if (request.body.trust === true) trustDevice(userId, request.get("user-agent") ?? "Unknown device", response);
+      const left = Number(database.prepare("SELECT COUNT(*) AS count FROM two_factor_codes WHERE user_id = ?").get(userId).count);
+      response.json({ verified: true, usedBackupCode: Boolean(result.backup), codesLeft: left });
+    });
+    app.post("/api/two-factor/recovery", (request, response) => {
+      const userId = request.unverifiedUserId ?? actor(request);
+      if (!userId) return response.status(401).json({ error: "Sign in to continue." });
+      const row = factorRow.get(userId);
+      if (row?.recoveryAt && row.recoveryAt <= now()) {
+        turnOff(userId, request.authenticatedSupabaseUser);
+        return response.json({ done: true });
+      }
+      if (!row?.recoveryAt) {
+        setFactor(userId, { recovery_at: new Date(Date.now() + recoveryWaitMs).toISOString() });
+        notify(userId, "security", { title: "Someone asked to turn off two-factor sign-in", body: "If this was not you, open INChat › Settings and cancel it, then change your password.", tag: "security", url: "/?open=settings" }, { urgent: true });
+        emitUserChange([userId], "security");
+      }
+      response.json({ done: false, readyAt: factorRow.get(userId).recoveryAt });
+    });
+  }
+
+  return { register, profiles, isAvatar, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, setReminder, dueReminders };
+}

@@ -70,21 +70,10 @@ export function PostCard({ post, askInterest = false, onAnswered }: { post: Feed
   const sheets = usePostSheets();
   const [heart, setHeart] = useState(0);
   const [expanded, setExpanded] = useState(false);
-  const busy = useRef(false);
-  const toggle = async (action: "like" | "repost" | "save", active: boolean) => {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      await react(post.id, action, active);
-    } catch (cause) {
-      notify(errorText(cause));
-    } finally {
-      busy.current = false;
-    }
-  };
+  const toggle = (action: "like" | "repost" | "save", active: boolean) => void react(post.id, action, active).catch((cause: unknown) => notify(errorText(cause)));
   const doubleTap = () => {
     setHeart(Date.now());
-    if (!post.liked) void toggle("like", true);
+    if (!post.liked) toggle("like", true);
   };
   const isVideo = post.media?.mimeType.startsWith("video/");
   const taps = useTaps(isVideo && post.kind === "reel" ? () => openReel(post.id) : undefined, doubleTap);
@@ -104,11 +93,11 @@ export function PostCard({ post, askInterest = false, onAnswered }: { post: Feed
       {heart > 0 && <span className="so-heart" key={heart} aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}
     </div>
     <div className="so-actions">
-      <button type="button" className={post.liked ? "is-liked" : ""} aria-label={post.liked ? "Unlike post" : "Like post"} aria-pressed={post.liked} onClick={() => void toggle("like", !post.liked)}><Glyph name="heart" filled={post.liked} />{post.likeCount > 0 && <span>{compact(post.likeCount)}</span>}</button>
+      <button type="button" className={post.liked ? "is-liked" : ""} aria-label={post.liked ? "Unlike post" : "Like post"} aria-pressed={post.liked} onClick={() => toggle("like", !post.liked)}><Glyph name="heart" filled={post.liked} />{post.likeCount > 0 && <span>{compact(post.likeCount)}</span>}</button>
       <button type="button" aria-label={`View ${post.commentCount} comments`} onClick={() => sheets.comments(post)}><Glyph name="comment" />{post.commentCount > 0 && <span>{compact(post.commentCount)}</span>}</button>
-      <button type="button" className={post.reposted ? "is-on" : ""} aria-label={post.reposted ? "Undo repost" : "Repost"} aria-pressed={post.reposted} onClick={() => void toggle("repost", !post.reposted)}><Glyph name="repost" />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
+      <button type="button" className={post.reposted ? "is-on" : ""} aria-label={post.reposted ? "Undo repost" : "Repost"} aria-pressed={post.reposted} onClick={() => toggle("repost", !post.reposted)}><Glyph name="repost" />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
       <button type="button" aria-label={`Share ${post.kind} by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="send" /></button>
-      <button type="button" className="so-action-save" aria-label={post.saved ? "Unsave post" : "Save post"} aria-pressed={post.saved} onClick={() => { void toggle("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" filled={post.saved} /></button>
+      <button type="button" className="so-action-save" aria-label={post.saved ? "Unsave post" : "Save post"} aria-pressed={post.saved} onClick={() => { toggle("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" filled={post.saved} /></button>
     </div>
     {post.media && post.caption && <p className={`so-caption${expanded ? " is-open" : ""}`}><span><button type="button" onClick={() => openProfile(post.authorId)}>{post.authorName}</button> {post.caption}</span>{long && !expanded && <button type="button" className="so-caption-more" onClick={() => setExpanded(true)}>more</button>}</p>}
     {post.commentCount > 0 && <button type="button" className="so-view-comments" onClick={() => sheets.comments(post)}>{post.commentCount === 1 ? "View 1 comment" : `View all ${post.commentCount} comments`}</button>}

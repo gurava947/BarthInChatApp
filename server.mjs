@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, extname, resolve } from "node:path";
@@ -6,6 +6,7 @@ import { pipeline } from "node:stream/promises";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import { Server } from "socket.io";
+import { createAccount } from "./account.mjs";
 import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
@@ -40,7 +41,10 @@ if (process.env.VERCEL) ({ waitUntil: keepAlive } = await import("@vercel/functi
 const port = Number(process.env.PORT ?? process.env.INCHAT_PORT ?? 3005);
 const databasePath = resolve(process.env.INCHAT_DB_PATH ?? "data/inchat.sqlite");
 const uploadsDirectory = resolve(process.env.INCHAT_UPLOAD_DIR ?? "data/uploads");
+// The same themes the whole app can wear (src/theme/themes.ts).
+const appThemes = ["normal", "inchat", "ocean", "forest", "sunset", "rose", "lavender", "coffee", "midnight", "aurora", "waves", "stars", "petals"].map((id) => `app-${id}`);
 const validBubbleThemes = new Set([
+  ...appThemes,
   "featured-1", "featured-2", "featured-3", "featured-4",
   "nature-1", "nature-2", "nature-3", "nature-4",
   "live-1", "live-2", "live-3", "live-4",
@@ -48,6 +52,7 @@ const validBubbleThemes = new Set([
   "doodle-1", "doodle-2", "doodle-3", "doodle-4",
 ]);
 const validWallpaperThemes = new Set([
+  ...appThemes,
   "none",
   "featured-1", "featured-2", "featured-3", "featured-4",
   "nature-1", "nature-2", "nature-3", "nature-4",
@@ -158,6 +163,9 @@ if (!hosted) {
 const messageColumns = new Set(database.prepare("PRAGMA table_info(messages)").all().map((column) => column.name));
 if (!messageColumns.has("content_type")) database.exec("ALTER TABLE messages ADD COLUMN content_type TEXT NOT NULL DEFAULT 'text'");
 if (!messageColumns.has("metadata_json")) database.exec("ALTER TABLE messages ADD COLUMN metadata_json TEXT");
+// The browser's own id for a message it sends, so that sending it again never makes a second copy.
+if (!messageColumns.has("client_id")) database.exec("ALTER TABLE messages ADD COLUMN client_id TEXT");
+database.exec("CREATE UNIQUE INDEX IF NOT EXISTS messages_client_id_idx ON messages(sender_id, client_id) WHERE client_id IS NOT NULL");
 database.exec(`
   CREATE TABLE IF NOT EXISTS posts (
     id TEXT PRIMARY KEY,
@@ -284,6 +292,12 @@ database.exec(`
     created_at TEXT NOT NULL,
     PRIMARY KEY (message_id, user_id)
   );
+  CREATE TABLE IF NOT EXISTS poll_choices (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option_index INTEGER NOT NULL,
+    PRIMARY KEY (message_id, user_id, option_index)
+  );
   CREATE TABLE IF NOT EXISTS event_rsvps (
     message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -300,8 +314,11 @@ if (!database.prepare("PRAGMA table_info(stories)").all().some((column) => colum
 const mediaStore = hosted && process.env.INCHAT_MEDIA !== "disk"
   ? await createBlobStore({ keepAlive })
   : createDiskStore(uploadsDirectory);
+// Polls answered before several answers were possible.
+database.exec("INSERT OR IGNORE INTO poll_choices (message_id, user_id, option_index) SELECT message_id, user_id, option_index FROM poll_votes");
 const groups = createGroups({ database });
 const features = createFeatures({ database, mediaStore });
+const account = createAccount({ database, keepAlive });
 const app = express();
 const httpServer = createServer(app);
 const lanHost = process.env.INCHAT_LAN_HOST?.trim();
@@ -358,6 +375,7 @@ const userById = database.prepare("SELECT id, email, name, created_at AS created
 const sessionCookieName = "inchat_session";
 const sessionCookieMaxAgeSeconds = 3300;
 const sessionCookieOptions = `Path=/; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
+const apiErrors = { signIn: "Sign in to continue." };
 function getSessionCookie(request) {
   const cookies = request.get("cookie") ?? "";
   const prefix = `${sessionCookieName}=`;
@@ -379,43 +397,56 @@ function tokenClaims(token) {
     return null;
   }
 }
-function hasMfaAssurance(token, authUser) {
-  const hasVerifiedTotp = authUser.factors?.some((factor) => factor.factor_type === "totp" && factor.status === "verified") ?? false;
-  return !hasVerifiedTotp || tokenClaims(token)?.aal === "aal2";
+
+// Asking Supabase about the same sign-in again for every request is slow, so an answer is kept for a moment.
+const checkedTokens = new Map();
+const tokenCacheMs = 20_000;
+async function supabaseUser(token) {
+  const key = createHash("sha256").update(token).digest("base64url");
+  const known = checkedTokens.get(key);
+  if (known && known.until > Date.now()) return known.user;
+  const { data, error } = await supabaseAuth.auth.getUser(token);
+  const user = error || !data.user?.email || !data.user.email_confirmed_at ? null : data.user;
+  if (checkedTokens.size > 500) checkedTokens.clear();
+  if (user) checkedTokens.set(key, { user, until: Date.now() + tokenCacheMs });
+  else checkedTokens.delete(key);
+  return user;
 }
+const accountByEmail = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE");
+const openPaths = new Set(["/health", "/push/decline"]);
 
 app.use("/api", async (request, response, next) => {
-  if (request.path === "/health" || !supabaseAuth) return next();
+  if (openPaths.has(request.path) || !supabaseAuth) return next();
 
   const authorization = request.get("authorization") ?? "";
   const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   const isMediaRead = ["GET", "HEAD"].includes(request.method) && request.path.startsWith("/media/");
   const token = bearerToken || (isMediaRead ? getSessionCookie(request) : "");
-  if (!token) return response.status(401).json({ error: "Sign in to continue." });
+  if (!token) return response.status(401).json({ error: apiErrors.signIn });
 
   let authUser;
   try {
-    const { data, error } = await supabaseAuth.auth.getUser(token);
-    if (error || !data.user?.email || !data.user.email_confirmed_at) {
-      return response.status(401).json({ error: "Your session is invalid or your email is not verified. Sign in again." });
-    }
-    authUser = data.user;
+    authUser = await supabaseUser(token);
+    if (!authUser) return response.status(401).json({ error: "Your session is invalid or your email is not verified. Sign in again." });
   } catch (error) {
     console.error("Supabase access-token verification failed.", error);
     return response.status(503).json({ error: "Authentication is temporarily unavailable. Try again shortly." });
   }
 
-  if (!hasMfaAssurance(token, authUser)) {
-    return response.status(403).json({ error: "Complete the authenticator verification to continue.", code: "mfa_required" });
-  }
   request.authenticatedSupabaseUser = authUser;
   request.authenticatedAccessToken = token;
+  const localUser = accountByEmail.get(authUser.email);
+  if (!account.assured({ userId: localUser?.id, authUser, claims: tokenClaims(token), token, cookieHeader: request.get("cookie") })) {
+    if (localUser && request.method === "POST" && ["/two-factor/verify", "/two-factor/recovery"].includes(request.path)) {
+      request.unverifiedUserId = localUser.id;
+      return next();
+    }
+    return response.status(403).json({ error: "Enter your two-factor code to continue.", code: "mfa_required", method: account.secondStep(localUser?.id, authUser) });
+  }
   setSessionCookie(response, token);
   if (request.path === "/login") return next();
-
-  const account = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").get(authUser.email);
-  if (!account) return response.status(401).json({ error: "Account is not initialized. Sign in again." });
-  request.authenticatedLocalUserId = account.id;
+  if (!localUser) return response.status(401).json({ error: "Sign in again to finish setting up your account." });
+  request.authenticatedLocalUserId = localUser.id;
 
   const actorIds = [
     request.body?.userId,
@@ -427,7 +458,7 @@ app.use("/api", async (request, response, next) => {
     request.query.userId,
     request.get("X-User-Id"),
   ].filter((value) => typeof value === "string" && value.length > 0);
-  if (actorIds.some((actorId) => actorId !== account.id)) {
+  if (actorIds.some((actorId) => actorId !== localUser.id)) {
     return response.status(403).json({ error: "You cannot act on another account." });
   }
   next();
@@ -439,6 +470,20 @@ function hideConversation(userId, peerId, isGroup) {
   return Number(database.prepare(`INSERT OR IGNORE INTO hidden_messages (user_id, message_id, hidden_at) SELECT ?, id, ? FROM messages WHERE ${filter}`)
     .run(userId, new Date().toISOString(), ...values).changes);
 }
+account.register({
+  app,
+  authEnabled: Boolean(supabaseAuth),
+  emitUserChange: (...args) => emitUserChange(...args),
+  claimsOf: (token) => tokenClaims(token),
+  // Everyone who can see this person somewhere: they all get the new photo or name at once.
+  audienceOf: (userId) => [userId, ...database.prepare("SELECT id FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId).map((row) => row.id)],
+  declineCall: (callId, userId) => {
+    const call = activeCalls.get(callId);
+    if (call?.recipientId === userId && call.status === "ringing") finishCall(callId, "missed");
+  },
+});
+app.locals.dropMedia = (mediaId, ownerId) => cleanupMediaIfUnreferenced(mediaId, ownerId);
+app.locals.pushMessage = (message) => pushMessage(message);
 groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args), claims: (token) => tokenClaims(token), hideConversation });
 function isConnected(firstId, secondId) {
   return groups.canTalk(firstId, secondId);
@@ -484,29 +529,20 @@ function displayTime(isoDate) {
 }
 
 function getStorageInfo() {
-  const mediaCount = database.prepare("SELECT COUNT(*) AS count FROM media_files").get().count;
-  const mediaBytes = database.prepare("SELECT COALESCE(SUM(byte_size), 0) AS bytes FROM media_files").get().bytes;
-  return {
-    databaseBytes: hosted ? database.prepare("SELECT pg_database_size(current_database()) AS bytes").get().bytes : statSync(databasePath).size,
-    mediaBytes,
-    mediaFiles: mediaCount,
-    users: database.prepare("SELECT COUNT(*) AS count FROM users").get().count,
-    messages: database.prepare("SELECT COUNT(*) AS count FROM messages").get().count,
-    calls: database.prepare("SELECT COUNT(*) AS count FROM calls").get().count,
-    connections: database.prepare("SELECT COUNT(*) AS count FROM connections").get().count,
-    pendingRequests: database.prepare("SELECT COUNT(*) AS count FROM connection_requests WHERE status = 'pending'").get().count,
-    posts: database.prepare("SELECT COUNT(*) AS count FROM posts WHERE kind = 'post'").get().count,
-    reels: database.prepare("SELECT COUNT(*) AS count FROM posts WHERE kind = 'reel'").get().count,
-    postLikes: database.prepare("SELECT COUNT(*) AS count FROM post_likes").get().count,
-    postComments: database.prepare("SELECT COUNT(*) AS count FROM post_comments").get().count,
-    postReposts: database.prepare("SELECT COUNT(*) AS count FROM post_reposts").get().count,
-    savedPosts: database.prepare("SELECT COUNT(*) AS count FROM saved_posts").get().count,
-    stories: database.prepare("SELECT COUNT(*) AS count FROM stories").get().count,
-    activeStories: database.prepare("SELECT COUNT(*) AS count FROM stories WHERE expires_at > ?").get(new Date().toISOString()).count,
-    notes: database.prepare("SELECT COUNT(*) AS count FROM notes").get().count,
-    activeNotes: database.prepare("SELECT COUNT(*) AS count FROM notes WHERE expires_at > ?").get(new Date().toISOString()).count,
-    activeLocationShares: database.prepare("SELECT COUNT(*) AS count FROM live_location_shares WHERE revoked_at IS NULL AND expires_at > ?").get(new Date().toISOString()).count,
-  };
+  return database.prepare(`
+    SELECT ${hosted ? "pg_database_size(current_database())" : statSync(databasePath).size} AS databaseBytes,
+      (SELECT COALESCE(SUM(byte_size), 0) FROM media_files) AS mediaBytes,
+      (SELECT COUNT(*) FROM media_files) AS mediaFiles,
+      (SELECT COUNT(*) FROM users) AS users,
+      (SELECT COUNT(*) FROM messages) AS messages,
+      (SELECT COUNT(*) FROM calls) AS calls,
+      (SELECT COUNT(*) FROM connections) AS connections,
+      (SELECT COUNT(*) FROM connection_requests WHERE status = 'pending') AS pendingRequests,
+      (SELECT COUNT(*) FROM posts WHERE kind = 'post') AS posts,
+      (SELECT COUNT(*) FROM posts WHERE kind = 'reel') AS reels,
+      (SELECT COUNT(*) FROM stories) AS stories,
+      (SELECT COUNT(*) FROM notes) AS notes
+  `).get();
 }
 
 function emitUserChange(userIds, type, extra = {}) {
@@ -550,6 +586,18 @@ function cleanExpiredEphemeral() {
   database.prepare("UPDATE live_location_shares SET latitude = NULL, longitude = NULL, accuracy = NULL WHERE expires_at <= ? AND revoked_at IS NULL").run(now);
 }
 
+function remindPeople() {
+  for (const reminder of account.dueReminders()) {
+    const minutes = Math.round((Date.parse(reminder.startsAt) - Date.now()) / 60_000);
+    const when = minutes >= 1440 ? "tomorrow" : minutes >= 60 ? `in ${Math.round(minutes / 60)} h` : minutes > 0 ? `in ${minutes} min` : "now";
+    const row = database.prepare("SELECT sender_id AS senderId, recipient_id AS recipientId FROM messages WHERE id = ?").get(reminder.messageId);
+    if (!row) continue;
+    const chatId = groups.groupOf(row.recipientId) ? row.recipientId : row.senderId === reminder.userId ? row.recipientId : row.senderId;
+    io.to(`user:${reminder.userId}`).emit("event:reminder", { title: reminder.title, when, chatId });
+    account.notify(reminder.userId, "events", { title: reminder.title, body: `Starts ${when}`, tag: `event-${reminder.messageId}`, url: `/?chat=${encodeURIComponent(chatId)}` }, { ttl: 3600, urgent: true });
+  }
+}
+
 function expireEphemeral() {
   const now = new Date().toISOString();
   const expiredShares = database.prepare(`
@@ -557,6 +605,7 @@ function expireEphemeral() {
     FROM live_location_shares WHERE expires_at <= ? AND revoked_at IS NULL
   `).all(now);
   try {
+    remindPeople();
     cleanExpiredEphemeral();
     for (const share of expiredShares) {
       io.to(`user:${share.recipientId}`).emit("location:expired", { id: share.id, senderId: share.senderId });
@@ -580,8 +629,20 @@ const allowedMediaTypes = new Map([
   ["audio/ogg", ".ogg"],
   ["audio/mp4", ".m4a"],
   ["audio/wav", ".wav"],
+  ["video/quicktime", ".mov"],
   ["application/pdf", ".pdf"],
+  ["application/zip", ".zip"],
+  ["application/msword", ".doc"],
+  ["application/vnd.ms-excel", ".xls"],
+  ["application/vnd.ms-powerpoint", ".ppt"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx"],
+  ["text/plain", ".txt"],
+  ["text/csv", ".csv"],
 ]);
+// Shown inside INChat; every other kind of file is only ever downloaded.
+const inlineMedia = /^(image|video|audio)\/|^application\/pdf$/;
 const maximumUploadBytes = 25 * 1024 * 1024;
 // Direct browser-to-storage uploads skip the server body limit, so they can be bigger.
 const maximumDirectUploadBytes = 100 * 1024 * 1024;
@@ -600,6 +661,10 @@ function mediaSignatureMatches(mimeType, bytes) {
   if (mimeType === "audio/ogg") return bytes.toString("ascii", 0, 4) === "OggS";
   if (mimeType === "audio/wav") return bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WAVE";
   if (mimeType === "application/pdf") return bytes.toString("ascii", 0, 5) === "%PDF-";
+  if (mimeType === "video/quicktime") return ["ftyp", "moov", "mdat", "wide", "free"].includes(bytes.toString("ascii", 4, 8));
+  if (mimeType === "application/zip" || mimeType.includes("openxmlformats")) return startsWith(0x50, 0x4b);
+  if (mimeType === "application/msword" || mimeType.startsWith("application/vnd.ms-")) return startsWith(0xd0, 0xcf, 0x11, 0xe0);
+  if (mimeType.startsWith("text/")) return !bytes.subarray(0, 4096).includes(0);
   return false;
 }
 
@@ -612,7 +677,7 @@ function removeMedia(mediaId, ownerId) {
 }
 
 function mediaIsReferenced(mediaId) {
-  if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId)) return true;
+  if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId) || account.isAvatar(mediaId)) return true;
   return database.prepare("SELECT metadata_json FROM messages WHERE metadata_json IS NOT NULL")
     .all().some((row) => (parseJson(row.metadata_json, {}).mediaIds ?? []).includes(mediaId));
 }
@@ -641,9 +706,32 @@ function canSeePost(postId, viewerId) {
   return Boolean(post) && canSeePosts(post.authorId, viewerId);
 }
 
+// While one answer full of chats and posts is put together, the rows it needs are read once, up front.
+let prepared = null;
+function rowsFor(sql, ids) {
+  const rows = [];
+  for (let at = 0; at < ids.length; at += 400) {
+    const part = ids.slice(at, at + 400);
+    rows.push(...database.prepare(sql.replace("(?)", `(${part.map(() => "?").join(", ")})`)).all(...part));
+  }
+  return rows;
+}
 function mediaById(mediaId, viewerId) {
-  const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(mediaId);
+  const media = prepared?.media.get(mediaId) ?? database.prepare("SELECT * FROM media_files WHERE id = ?").get(mediaId);
   return media ? publicMedia(media, viewerId) : null;
+}
+const choiceQuery = "SELECT message_id AS messageId, option_index AS optionIndex, user_id AS userId, users.name FROM poll_choices JOIN users ON users.id = poll_choices.user_id WHERE message_id IN (?)";
+const rsvpQuery = "SELECT message_id AS messageId, status, user_id AS userId, users.name FROM event_rsvps JOIN users ON users.id = event_rsvps.user_id WHERE message_id IN (?)";
+/** Reads the files, votes and replies of many messages (and the files of posts) in a few queries. */
+function prepareRows(messages, mediaIds = []) {
+  const payloads = messages.map((message) => ({ message, payload: parseJson(message.payloadJson, {}) ?? {} }));
+  const files = new Set([...mediaIds.filter(Boolean), ...payloads.flatMap(({ payload }) => Array.isArray(payload.mediaIds) ? payload.mediaIds : [])]);
+  const ofKind = (kind) => messages.filter((message) => message.kind === kind).map((message) => message.id);
+  prepared = {
+    media: new Map(rowsFor("SELECT * FROM media_files WHERE id IN (?)", [...files]).map((row) => [row.id, row])),
+    choices: rowsFor(choiceQuery, ofKind("poll")),
+    rsvps: rowsFor(rsvpQuery, ofKind("event")),
+  };
 }
 
 function messagePayload(message, userId) {
@@ -673,7 +761,11 @@ function messagePayload(message, userId) {
       } : null,
     };
   }
-  if (message.kind === "contact") return { kind: "contact", contact: payload.contact ?? null };
+  if (message.kind === "contact") {
+    const contacts = payload.contacts ?? (payload.contact ? [payload.contact] : []);
+    return { kind: "contact", contact: contacts[0] ?? null, contacts };
+  }
+  if (message.kind === "notice") return { kind: "notice", notice: payload.notice ?? "" };
   if (message.kind === "location" && payload.shareId) {
     const share = database.prepare(`
       SELECT id, sender_id AS senderId, recipient_id AS recipientId, latitude, longitude, accuracy,
@@ -695,22 +787,19 @@ function messagePayload(message, userId) {
       latitude: payload.latitude,
       longitude: payload.longitude,
       accuracy: payload.accuracy ?? null,
+      label: payload.label ?? "",
     };
   }
   if (message.kind === "poll") {
-    const voteCounts = database.prepare(`
-      SELECT option_index AS optionIndex, COUNT(*) AS count
-      FROM poll_votes WHERE message_id = ? GROUP BY option_index
-    `).all(message.id);
-    const selectedOption = database.prepare("SELECT option_index AS optionIndex FROM poll_votes WHERE message_id = ? AND user_id = ?")
-      .get(message.id, userId)?.optionIndex ?? null;
+    const choices = (prepared?.choices ?? rowsFor(choiceQuery, [message.id])).filter((choice) => choice.messageId === message.id);
     const options = (payload.options ?? []).map((option, index) => {
-      const optionId = payload.optionIds?.[index] ?? String(index);
+      const voters = choices.filter((choice) => choice.optionIndex === index);
       return {
-        id: optionId,
+        id: payload.optionIds?.[index] ?? String(index),
         text: typeof option === "string" ? option : option.text,
-        votes: voteCounts.find((vote) => vote.optionIndex === index)?.count ?? 0,
-        selected: selectedOption === index,
+        votes: voters.length,
+        selected: voters.some((voter) => voter.userId === userId),
+        voters: voters.slice(0, 50).map((voter) => ({ id: voter.userId, name: voter.name })),
       };
     });
     return {
@@ -719,15 +808,17 @@ function messagePayload(message, userId) {
         id: String(message.id),
         question: payload.question,
         options,
-        totalVotes: voteCounts.reduce((total, vote) => total + vote.count, 0),
+        multiple: payload.multiple === true,
+        totalVotes: new Set(choices.map((choice) => choice.userId)).size,
         expiresAt: null,
       },
     };
   }
   if (message.kind === "event") {
-    const rsvpCount = database.prepare("SELECT COUNT(*) AS count FROM event_rsvps WHERE message_id = ?").get(message.id).count;
-    const rawRsvp = database.prepare("SELECT status FROM event_rsvps WHERE message_id = ? AND user_id = ?")
-      .get(message.id, userId)?.status;
+    const rsvps = (prepared?.rsvps ?? rowsFor(rsvpQuery, [message.id])).filter((rsvp) => rsvp.messageId === message.id);
+    const rsvpCount = rsvps.length;
+    const rawRsvp = rsvps.find((rsvp) => rsvp.userId === userId)?.status;
+    const peopleWho = (status) => rsvps.filter((rsvp) => rsvp.status === status).map((rsvp) => ({ id: rsvp.userId, name: rsvp.name }));
     return {
       kind: "event",
       event: {
@@ -736,6 +827,14 @@ function messagePayload(message, userId) {
         startsAt: payload.startsAt,
         place: payload.place ?? payload.location ?? "",
         description: payload.description ?? "",
+        endsAt: payload.endsAt ?? null,
+        cover: payload.cover ?? "",
+        coverMedia: payload.mediaIds?.[0] ? mediaById(payload.mediaIds[0], userId) : null,
+        call: payload.call ?? "",
+        guests: payload.guests === true,
+        remindMinutes: payload.remindMinutes ?? 0,
+        going: peopleWho("going"),
+        maybe: peopleWho("maybe"),
         rsvpCount,
         myRsvp: rawRsvp === "going" ? "going" : rawRsvp === "maybe" ? "interested" : rawRsvp === "declined" ? "not_going" : null,
       },
@@ -763,6 +862,9 @@ function finishCall(callId, status) {
     call.databaseId,
   );
   activeCalls.delete(callId);
+  if (status === "missed" && call.pushed) {
+    account.notify(call.recipientId, "call", { title: "Missed call", body: userById.get(call.callerId)?.name ?? "INChat", tag: `call-${call.id}`, url: "/?open=calls", ended: true }, { ttl: 3600, urgent: true });
+  }
   const event = { callId, status, durationSeconds };
   for (const userId of [call.callerId, call.recipientId]) {
     io.to(`user:${userId}`).emit("call:ended", event);
@@ -776,10 +878,22 @@ function deliverIncomingCall(call) {
     finishCall(call.id, "missed");
     return;
   }
-  // Hosted: publish anyway; the account gets it if its page is connected, and again when it checks in.
-  if (!realtime && !(activeSockets.get(call.recipientId)?.size ?? 0)) return;
   const caller = userById.get(call.callerId);
   if (!caller) return;
+  if (!call.pushed) {
+    call.pushed = true;
+    account.notify(call.recipientId, "call", {
+      title: caller.name,
+      body: call.kind === "video" ? "Incoming video call" : "Incoming voice call",
+      tag: `call-${call.id}`,
+      url: `/?call=${call.id}`,
+      callId: call.id,
+      userId: call.recipientId,
+      token: account.declineToken(call.id, call.recipientId),
+    }, { ttl: 60, urgent: true });
+  }
+  // Hosted: publish anyway; the account gets it if its page is connected, and again when it checks in.
+  if (!realtime && !(activeSockets.get(call.recipientId)?.size ?? 0)) return;
   call.incomingNotified = true;
   io.to(`user:${call.recipientId}`).emit("call:incoming", {
     callId: call.id,
@@ -870,14 +984,14 @@ app.post("/api/login", (request, response) => {
   const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
   const email = typeof request.body.email === "string" ? request.body.email.trim().toLowerCase() : "";
   if (name.length < 1 || name.length > 60 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return response.status(400).json({ error: "Enter a display name and valid email for this local demo account." });
+    return response.status(400).json({ error: "Enter your name and a valid email address." });
   }
 
   if (email.endsWith(groupEmailDomain)) return response.status(400).json({ error: "This email address is reserved." });
 
   const authUser = request.authenticatedSupabaseUser;
   if (supabaseAuth && (!authUser || authUser.email?.toLowerCase() !== email)) {
-    return response.status(401).json({ error: "The signed-in Supabase account does not match this email." });
+    return response.status(401).json({ error: "This email does not match the account you signed in with." });
   }
 
   const existingUser = database.prepare("SELECT id FROM users WHERE email = ?").get(email);
@@ -893,12 +1007,35 @@ app.post("/api/login", (request, response) => {
   io.emit("data:changed", { type: "user", userId: id });
 });
 
+/** The line under a name in the chat list. */
+function chatPreview(message) {
+  if (message.kind === "notice") return message.author === "me" ? `You ${message.text}` : message.text;
+  const { files, poll, event, contacts } = message.payload ?? {};
+  if (message.kind === "media" && files?.length) {
+    const [first] = files;
+    const label = first.name.startsWith("sticker-") ? "Sticker" : first.name.startsWith("videonote-") ? "📹 Video message"
+      : first.mimeType.startsWith("image/") ? "📷 Photo" : first.mimeType.startsWith("video/") ? "🎥 Video"
+      : first.mimeType.startsWith("audio/") ? "🎤 Voice message" : `📄 ${first.name}`;
+    return message.text ? `${label.split(" ")[0]} ${message.text}` : label;
+  }
+  if (message.kind === "poll") return `📊 ${poll?.question ?? "Poll"}`;
+  if (message.kind === "event") return `📅 ${event?.title ?? "Event"}`;
+  if (message.kind === "contact") return `👤 ${contacts?.[0]?.name ?? "Contact"}`;
+  if (message.kind === "location") return message.payload.liveShareId ? "📍 Live location" : "📍 Location";
+  if (message.kind === "feed") return "Shared a post or reel";
+  return message.text || "Message";
+}
+
 app.get("/api/bootstrap", (request, response) => {
+  // Everything below runs in one go, without a pause, so the prepared rows can never mix with another request.
+  try {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const user = userById.get(userId);
-  if (!user) return response.status(404).json({ error: "Local account not found. Please sign in again." });
+  if (!user) return response.status(404).json({ error: "This account was not found. Please sign in again." });
   cleanExpiredEphemeral();
   const isOnline = onlineChecker();
+  const profiles = account.profiles(userId);
+  const photoOf = (id) => profiles.get(id)?.avatarUrl ?? "";
 
   const contacts = database.prepare(`
     SELECT users.id, users.email, users.name, users.created_at AS createdAt, users.last_seen_at AS lastSeenAt
@@ -914,7 +1051,7 @@ app.get("/api/bootstrap", (request, response) => {
   const allMessages = database.prepare(`
     WITH visible_messages AS (
       SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind,
-        metadata_json AS payloadJson, created_at AS createdAt,
+        metadata_json AS payloadJson, created_at AS createdAt, client_id AS clientId,
         CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END AS peerId,
         ROW_NUMBER() OVER (
           PARTITION BY CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END
@@ -934,9 +1071,55 @@ app.get("/api/bootstrap", (request, response) => {
     WHERE conversationRank <= 100
     ORDER BY createdAt, id
   `).all(userId, userId, userId, userId, userId, userId, userId);
+  const feedRows = database.prepare(`
+    SELECT posts.id, posts.author_id AS authorId, users.name AS authorName, posts.kind, posts.body,
+      posts.media_id AS mediaId, posts.created_at AS createdAt,
+      (SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id) AS likeCount,
+      (SELECT COUNT(*) FROM post_comments WHERE post_id = posts.id) AS commentCount,
+      (SELECT COUNT(*) FROM post_reposts WHERE post_id = posts.id) AS repostCount,
+      EXISTS(SELECT 1 FROM post_likes WHERE post_id = posts.id AND user_id = ?) AS liked,
+      EXISTS(SELECT 1 FROM saved_posts WHERE post_id = posts.id AND user_id = ?) AS saved,
+      EXISTS(SELECT 1 FROM post_reposts WHERE post_id = posts.id AND user_id = ?) AS reposted
+    FROM posts JOIN users ON users.id = posts.author_id
+    ORDER BY posts.created_at DESC LIMIT 100
+  `).all(userId, userId, userId);
+  const storyRows = database.prepare(`
+    SELECT stories.id, stories.author_id AS authorId, users.name AS authorName, stories.body, stories.audience,
+      stories.media_id AS mediaId, stories.created_at AS createdAt, stories.expires_at AS expiresAt,
+      EXISTS (SELECT 1 FROM story_views WHERE story_views.story_id = stories.id AND story_views.viewer_id = ?) AS viewed
+    FROM stories JOIN users ON users.id = stories.author_id
+    WHERE stories.expires_at > ?
+    ORDER BY stories.created_at DESC LIMIT 200
+  `).all(userId, new Date().toISOString());
+  // One trip for everything the messages, posts and stories below need.
+  prepareRows(allMessages, [...feedRows, ...storyRows].map((row) => row.mediaId));
+  features.openBox(userId, allMessages.map((message) => message.id));
+  groups.openBox(userId);
+  const byChat = new Map();
+  for (const message of allMessages) byChat.set(message.peerId, [...(byChat.get(message.peerId) ?? []), message]);
+  const themes = new Map(database.prepare("SELECT peer_id AS peerId, theme_json AS themeJson FROM chat_preferences WHERE user_id = ?").all(userId).map((row) => [row.peerId, row.themeJson]));
+  const reads = database.prepare("SELECT user_id AS userId, peer_id AS peerId, last_read_message_id AS lastReadMessageId, updated_at AS updatedAt FROM chat_reads WHERE user_id = ? OR peer_id = ?").all(userId, userId);
+  const myReads = new Map(reads.filter((row) => row.userId === userId).map((row) => [row.peerId, row]));
+  const theirReads = new Map(reads.filter((row) => row.peerId === userId).map((row) => [row.userId, row]));
+  const notHidden = "NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)";
+  const unreadCounts = new Map([
+    ...database.prepare(`
+      SELECT messages.sender_id AS peerId, COUNT(*) AS count FROM messages
+      JOIN chat_reads ON chat_reads.user_id = messages.recipient_id AND chat_reads.peer_id = messages.sender_id
+      WHERE messages.recipient_id = ? AND messages.id > chat_reads.last_read_message_id AND messages.content_type != 'notice' AND ${notHidden}
+      GROUP BY messages.sender_id
+    `).all(userId, userId),
+    ...database.prepare(`
+      SELECT messages.recipient_id AS peerId, COUNT(*) AS count FROM messages
+      LEFT JOIN chat_reads ON chat_reads.user_id = ? AND chat_reads.peer_id = messages.recipient_id
+      WHERE messages.recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?) AND messages.sender_id != ?
+        AND messages.id > COALESCE(chat_reads.last_read_message_id, 0) AND messages.content_type != 'notice' AND ${notHidden}
+      GROUP BY messages.recipient_id
+    `).all(userId, userId, userId, userId),
+  ].map((row) => [row.peerId, Number(row.count)]));
   const chats = contacts.map((contact) => {
     const [bg, fg] = avatarColors(contact.name);
-    const contactMessages = allMessages.filter((message) => message.peerId === contact.id);
+    const contactMessages = byChat.get(contact.id) ?? [];
     const messages = contactMessages
       .map((message) => ({
         id: message.id,
@@ -946,44 +1129,29 @@ app.get("/api/bootstrap", (request, response) => {
         payload: messagePayload(message, userId),
         time: displayTime(message.createdAt),
         createdAt: message.createdAt,
+        ...(message.clientId && message.senderId === userId ? { clientId: message.clientId } : {}),
       }));
     const lastMessage = messages[messages.length - 1];
-    const preference = database.prepare("SELECT theme_json AS themeJson, updated_at AS updatedAt FROM chat_preferences WHERE user_id = ? AND peer_id = ?").get(userId, contact.id);
-    const readMarker = database.prepare(`
-      SELECT last_read_message_id AS lastReadMessageId, updated_at AS updatedAt
-      FROM chat_reads WHERE user_id = ? AND peer_id = ?
-    `).get(userId, contact.id);
-    const peerReadMarker = database.prepare(`
-      SELECT last_read_message_id AS lastReadMessageId, updated_at AS updatedAt
-      FROM chat_reads WHERE user_id = ? AND peer_id = ?
-    `).get(contact.id, userId);
-    const unread = groups.groupOf(contact.id)
-      ? database.prepare(`SELECT COUNT(*) AS count FROM messages
-          WHERE recipient_id = ? AND sender_id != ? AND id > ?
-            AND NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)`)
-        .get(contact.id, userId, readMarker?.lastReadMessageId ?? 0, userId).count
-      : readMarker
-      ? database.prepare(`SELECT COUNT(*) AS count FROM messages
-          WHERE sender_id = ? AND recipient_id = ? AND id > ?
-            AND NOT EXISTS (
-              SELECT 1 FROM hidden_messages
-              WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id
-            )`)
-        .get(contact.id, userId, readMarker.lastReadMessageId, userId).count
-      : 0;
+    const readMarker = myReads.get(contact.id);
+    const peerReadMarker = theirReads.get(contact.id);
+    const unread = unreadCounts.get(contact.id) ?? 0;
     return {
       id: contact.id,
       name: contact.name,
+      avatarUrl: photoOf(contact.id),
+      username: profiles.get(contact.id)?.username ?? "",
+      bio: profiles.get(contact.id)?.bio ?? "",
       email: contact.email,
       initials: initials(contact.name),
-      preview: lastMessage?.text || (lastMessage?.kind === "feed" ? "Shared a post or reel" : lastMessage?.payload?.files?.[0]?.mimeType.startsWith("audio/") ? "🎤 Voice message" : lastMessage ? "Shared media" : "Start a conversation"),
+      preview: lastMessage ? chatPreview(lastMessage) : "Start a conversation",
       time: lastMessage ? lastMessage.time : "",
+      lastMessageAt: lastMessage?.createdAt ?? null,
       unread,
       lastReadMessageId: readMarker?.lastReadMessageId ?? 0,
       lastReadAt: readMarker?.updatedAt ?? null,
       peerLastReadMessageId: peerReadMarker?.lastReadMessageId ?? 0,
       peerLastReadAt: peerReadMarker?.updatedAt ?? null,
-      theme: storedChatTheme(parseJson(preference?.themeJson)),
+      theme: storedChatTheme(parseJson(themes.get(contact.id))),
       bg,
       fg,
       online: isOnline(contact.id),
@@ -1065,6 +1233,7 @@ app.get("/api/bootstrap", (request, response) => {
       online: isOnline(contact.id),
       lastSeenAt: contact.lastSeenAt,
       status,
+      ...(profiles.get(contact.id) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }),
     };
   });
   const privateIds = features.privateAccounts();
@@ -1073,17 +1242,7 @@ app.get("/api/bootstrap", (request, response) => {
   for (const person of directory) person.private = !canSeePostsOf(person.id);
   const directoryById = new Map(directory.map((contact) => [contact.id, contact]));
   const connectionStatusFor = (authorId) => authorId === userId ? "self" : directoryById.get(authorId)?.status ?? "available";
-  const feed = database.prepare(`
-    SELECT posts.id, posts.author_id AS authorId, users.name AS authorName, posts.kind, posts.body,
-      posts.media_id AS mediaId, posts.created_at AS createdAt,
-      (SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id) AS likeCount,
-      (SELECT COUNT(*) FROM post_comments WHERE post_id = posts.id) AS commentCount,
-      (SELECT COUNT(*) FROM post_reposts WHERE post_id = posts.id) AS repostCount,
-      EXISTS(SELECT 1 FROM post_likes WHERE post_id = posts.id AND user_id = ?) AS liked,
-      EXISTS(SELECT 1 FROM saved_posts WHERE post_id = posts.id AND user_id = ?) AS saved
-    FROM posts JOIN users ON users.id = posts.author_id
-    ORDER BY posts.created_at DESC LIMIT 100
-  `).all(userId, userId).filter((post) => canSeePostsOf(post.authorId)).map((post) => ({
+  const feed = feedRows.filter((post) => canSeePostsOf(post.authorId)).map((post) => ({
     id: post.id,
     authorId: post.authorId,
     authorName: post.authorName,
@@ -1098,17 +1257,10 @@ app.get("/api/bootstrap", (request, response) => {
     repostCount: post.repostCount,
     liked: Boolean(post.liked),
     saved: Boolean(post.saved),
-    reposted: Boolean(database.prepare("SELECT 1 FROM post_reposts WHERE post_id = ? AND user_id = ?").get(post.id, userId)),
+    reposted: Boolean(post.reposted),
   }));
   const visibleIds = new Set([userId, ...contacts.map((contact) => contact.id)]);
-  const updates = database.prepare(`
-    SELECT stories.id, stories.author_id AS authorId, users.name AS authorName, stories.body, stories.audience,
-      stories.media_id AS mediaId, stories.created_at AS createdAt, stories.expires_at AS expiresAt,
-      EXISTS (SELECT 1 FROM story_views WHERE story_views.story_id = stories.id AND story_views.viewer_id = ?) AS viewed
-    FROM stories JOIN users ON users.id = stories.author_id
-    WHERE stories.expires_at > ?
-    ORDER BY stories.created_at DESC LIMIT 200
-  `).all(userId, new Date().toISOString()).filter((story) => visibleIds.has(story.authorId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
+  const updates = storyRows.filter((story) => visibleIds.has(story.authorId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
     audience: story.audience === "close" ? "close" : "all",
     id: story.id,
     authorId: story.authorId,
@@ -1159,9 +1311,15 @@ app.get("/api/bootstrap", (request, response) => {
     updatedAt: preference.updatedAt,
   }));
   response.json({
-    user, chats: chats.map((chat) => groups.decorateChat(features.decorateChat(chat, userId), userId)), calls, directory: directory.map((person) => features.decoratePerson(person, userId)), incomingRequests, storage: getStorageInfo(),
+    user: { ...user, ...(profiles.get(userId) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }) },
+    chats: chats.map((chat) => groups.decorateChat(features.decorateChat(chat, userId), userId)), calls, directory: directory.map((person) => features.decoratePerson(person, userId)), incomingRequests, storage: getStorageInfo(),
     feed, updates, notes, followRequests, following, locationShares, chatPreferences,
   });
+  } finally {
+    prepared = null;
+    features.closeBox();
+    groups.closeBox();
+  }
 });
 
 app.get("/api/chats/:contactId/messages", (request, response) => {
@@ -1205,10 +1363,10 @@ app.get("/api/chats/:contactId/messages", (request, response) => {
 app.post("/api/connection-requests", (request, response) => {
   const { senderId, recipientId } = request.body;
   if (typeof senderId !== "string" || typeof recipientId !== "string" || senderId === recipientId) {
-    return response.status(400).json({ error: "Choose another local account to connect with." });
+    return response.status(400).json({ error: "Choose another account to connect with." });
   }
   if (!userById.get(senderId) || !userById.get(recipientId)) {
-    return response.status(404).json({ error: "One of these local accounts no longer exists." });
+    return response.status(404).json({ error: "One of these accounts no longer exists." });
   }
   if (groups.groupOf(recipientId) || groups.hasBlocked(senderId, recipientId) || groups.hasBlocked(recipientId, senderId)) {
     return response.status(403).json({ error: "This account is not available for connection." });
@@ -1448,8 +1606,8 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const mayRead = media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
-    isPublicPostMedia || isConnectedStoryMedia;
-  if (!mayRead) return response.status(403).json({ error: "This media file is not shared with this account." });
+    isPublicPostMedia || isConnectedStoryMedia || (isValidUser(userId) && account.isAvatar(media.id));
+  if (!mayRead) return response.status(403).json({ error: "This file is not shared with this account." });
   // A function response is limited to about 4.5 MB, so big files are fetched by the browser from
   // the store itself, through a link that is signed for this file and expires within the hour.
   if (mediaStore.kind === "blob" && media.byte_size > largeFileBytes) {
@@ -1457,14 +1615,16 @@ app.get("/api/media/:mediaId", async (request, response) => {
     return response.redirect(302, await mediaStore.urlFor(media.storage_name));
   }
   const file = await mediaStore.open(media.storage_name, request.headers.range);
-  if (!file) return response.status(404).json({ error: "Media file is unavailable on disk." });
+  if (!file) return response.status(404).json({ error: "This file is no longer available." });
   response.status(file.status);
   response.setHeader("Content-Type", media.mime_type);
   response.setHeader("X-Content-Type-Options", "nosniff");
+  // A file never changes once it is uploaded, so the browser may keep its own copy.
+  response.setHeader("Cache-Control", "private, max-age=604800, immutable");
   for (const [name, value] of Object.entries(file.headers)) response.setHeader(name, value);
   const asciiName = media.original_name.replace(/[^ -~]/g, "_").replace(/["\\]/g, "_");
   const encodedName = encodeURIComponent(media.original_name).replace(/'/g, "%27");
-  response.setHeader("Content-Disposition", `inline; filename="${asciiName}"; filename*=UTF-8''${encodedName}`);
+  response.setHeader("Content-Disposition", `${inlineMedia.test(media.mime_type) && request.query.download !== "1" ? "inline" : "attachment"}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`);
   if (Buffer.isBuffer(file.body)) return response.send(file.body);
   await pipeline(file.body, response).catch((error) => {
     // The browser stopped reading, e.g. while seeking or when the player was closed.
@@ -1870,6 +2030,46 @@ app.delete("/api/location-shares", (request, response) => {
   return revokeLocationShare(request, response);
 });
 
+function reminderTime(event) {
+  const at = Date.parse(event.startsAt) - event.remindMinutes * 60_000;
+  return at > Date.now() ? new Date(at).toISOString() : null;
+}
+
+/** One line that says what a message is, for a notification. */
+function messageSummary(kind, body, payload) {
+  if (kind === "text") return body;
+  if (kind === "media") {
+    const files = rowsFor("SELECT original_name AS name, mime_type AS type FROM media_files WHERE id IN (?)", payload.mediaIds ?? []);
+    const first = files[0];
+    if (!first) return "Sent a file";
+    const many = files.length > 1 ? `${files.length} ` : "";
+    if (first.name.startsWith("sticker-")) return "Sticker";
+    if (first.name.startsWith("videonote-")) return "📹 Video message";
+    if (first.type.startsWith("image/")) return `📷 ${many ? `${many}photos` : "Photo"}${body ? ` · ${body}` : ""}`;
+    if (first.type.startsWith("video/")) return `🎥 ${many ? `${many}videos` : "Video"}${body ? ` · ${body}` : ""}`;
+    if (first.type.startsWith("audio/")) return "🎤 Voice message";
+    return `📄 ${first.name}`;
+  }
+  if (kind === "poll") return `📊 ${payload.question}`;
+  if (kind === "event") return `📅 ${payload.title}`;
+  if (kind === "location") return payload.shareId ? "📍 Live location" : "📍 Location";
+  if (kind === "contact") return `👤 ${payload.contacts?.[0]?.name ?? "Contact"}`;
+  return "Shared a post";
+}
+
+/** Tells the other side's closed or hidden INChat about a new message. */
+function pushMessage({ id, senderId, recipientId, kind, body, payload }) {
+  const group = groups.groupOf(recipientId);
+  if (group?.kind === "saved") return;
+  const sender = userById.get(senderId)?.name ?? "INChat";
+  const chatId = group ? recipientId : senderId;
+  const title = group ? `${sender} · ${userById.get(recipientId)?.name ?? "Group"}` : sender;
+  for (const userId of groups.audience(recipientId)) {
+    if (userId === senderId || features.isMuted(userId, chatId)) continue;
+    account.notify(userId, "messages", { title, body: messageSummary(kind, body, payload), tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id }, { urgent: true });
+  }
+}
+
 app.post("/api/messages", (request, response) => {
   const { senderId, recipientId } = request.body;
   const kind = request.body.kind ?? "text";
@@ -1885,8 +2085,11 @@ app.post("/api/messages", (request, response) => {
     return response.status(403).json({ error: "Accept this account's connection request before messaging." });
   }
   if (!["text", "media", "contact", "poll", "event", "location", "feed"].includes(kind)) {
-    return response.status(400).json({ error: "kind must be text, media, contact, poll, event, location, or feed." });
+    return response.status(400).json({ error: "This kind of message cannot be sent." });
   }
+  const clientId = typeof request.body.clientId === "string" && /^[\w-]{8,60}$/.test(request.body.clientId) ? request.body.clientId : null;
+  const already = clientId && database.prepare("SELECT id, created_at AS createdAt, content_type AS kind, metadata_json AS payloadJson FROM messages WHERE sender_id = ? AND client_id = ?").get(senderId, clientId);
+  if (already) return response.json({ id: already.id, createdAt: already.createdAt, kind: already.kind, payload: messagePayload(already, senderId) });
   if (kind === "text" && (!body || body.length > 2000)) return response.status(400).json({ error: "Text messages must contain 1–2,000 characters." });
   if (kind !== "text" && body.length > 2000) return response.status(400).json({ error: "Message text must be at most 2,000 characters." });
 
@@ -1906,21 +2109,18 @@ app.post("/api/messages", (request, response) => {
     }
     payload = { postId };
   } else if (kind === "contact") {
-    const contactId = payload.contactId;
-    const contact = isValidUser(contactId) && !groups.groupOf(contactId) && (contactId === senderId
-      || (isConnected(senderId, contactId) && (Boolean(groups.groupOf(recipientId)) || isConnected(recipientId, contactId))))
-      ? userById.get(contactId)
-      : null;
-    if (!contact) return response.status(403).json({ error: "Contact cards can only share a contact already connected to both chat participants." });
-    payload = { contact: { id: contact.id, name: contact.name, email: contact.email } };
+    const ids = [...new Set(Array.isArray(payload.contactIds) ? payload.contactIds : [payload.contactId])];
+    const allowed = ids.length >= 1 && ids.length <= 10 && ids.every((id) => isValidUser(id) && !groups.groupOf(id) && (id === senderId || isConnected(senderId, id)));
+    if (!allowed) return response.status(403).json({ error: "Share up to 10 of your own contacts." });
+    payload = { contacts: ids.map((id) => ({ id, name: userById.get(id).name })) };
   } else if (kind === "poll") {
     const question = typeof payload.question === "string" ? payload.question.trim() : body;
     const options = payload.options;
     if (!question || question.length > 300 || !Array.isArray(options) || options.length < 2 || options.length > 8 ||
       options.some((option) => typeof option !== "string" || !option.trim() || option.trim().length > 100)) {
-      return response.status(400).json({ error: "Polls require a question (max 300 characters) and 2–8 options (max 100 characters each)." });
+      return response.status(400).json({ error: "A poll needs a question and 2 to 8 answers." });
     }
-    payload = { question, options: options.map((option) => option.trim()) };
+    payload = { question, options: options.map((option) => option.trim()), ...(payload.multiple === true ? { multiple: true } : {}) };
     payload.optionIds = options.map((_option, index) => String(index));
   } else if (kind === "event") {
     const title = typeof payload.title === "string" ? payload.title.trim() : body;
@@ -1928,22 +2128,38 @@ app.post("/api/messages", (request, response) => {
     const place = typeof payload.place === "string" ? payload.place.trim() : typeof payload.location === "string" ? payload.location.trim() : "";
     const description = typeof payload.description === "string" ? payload.description.trim() : "";
     if (!title || title.length > 200 || !startsAt || place.length > 200 || description.length > 1000) {
-      return response.status(400).json({ error: "Events require a title (max 200 characters), valid startsAt, place (max 200), and description (max 1,000); no map provider is used." });
+      return response.status(400).json({ error: "An event needs a name and a start time." });
     }
-    payload = { title, startsAt, place, description };
+    const ends = typeof payload.endsAt === "string" ? Date.parse(payload.endsAt) : NaN;
+    if (ends <= Date.parse(startsAt)) return response.status(400).json({ error: "The event must end after it starts.", field: "endsAt" });
+    const coverId = typeof payload.coverMediaId === "string" ? payload.coverMediaId : "";
+    if (coverId && !database.prepare("SELECT 1 FROM media_files WHERE id = ? AND owner_id = ? AND recipient_id IS NULL AND mime_type LIKE 'image/%'").get(coverId, senderId)) {
+      return response.status(404).json({ error: "Choose the cover picture again." });
+    }
+    payload = {
+      title, startsAt, place, description,
+      ...(ends > Date.parse(startsAt) ? { endsAt: new Date(ends).toISOString() } : {}),
+      ...(typeof payload.cover === "string" && /^[a-z]{3,12}$/.test(payload.cover) ? { cover: payload.cover } : {}),
+      ...(["voice", "video"].includes(payload.call) ? { call: payload.call } : {}),
+      ...([15, 30, 60, 1440].includes(payload.remindMinutes) ? { remindMinutes: payload.remindMinutes } : {}),
+      ...(payload.guests === true ? { guests: true } : {}),
+      ...(coverId ? { mediaIds: [coverId] } : {}),
+    };
   } else if (kind === "location") {
     if (payload.shareId !== undefined || payload.liveShareId !== undefined) {
-      return response.status(400).json({ error: "Use /api/location-shares for live location; message location payloads are one-time only." });
+      return response.status(400).json({ error: "Share a live location from the location screen." });
     }
     if (!Number.isFinite(payload.latitude) || payload.latitude < -90 || payload.latitude > 90 ||
       !Number.isFinite(payload.longitude) || payload.longitude < -180 || payload.longitude > 180 ||
       (payload.accuracy !== undefined && (!Number.isFinite(payload.accuracy) || payload.accuracy < 0 || payload.accuracy > 10000))) {
-      return response.status(400).json({ error: "One-time location messages require valid latitude/longitude and optional accuracy from 0 to 10,000m." });
+      return response.status(400).json({ error: "This location could not be sent." });
     }
+    const label = typeof payload.label === "string" ? payload.label.trim().slice(0, 120) : "";
     payload = {
       latitude: payload.latitude,
       longitude: payload.longitude,
       ...(payload.accuracy === undefined ? {} : { accuracy: payload.accuracy }),
+      ...(label ? { label } : {}),
     };
   }
 
@@ -1956,21 +2172,22 @@ app.post("/api/messages", (request, response) => {
     INSERT OR IGNORE INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
   `).run(recipientId, senderId, previousMessage, createdAt);
   const result = database.prepare(`
-    INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(senderId, recipientId, body || "", createdAt, kind, Object.keys(payload).length ? JSON.stringify(payload) : null);
+    INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json, client_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(senderId, recipientId, body || "", createdAt, kind, Object.keys(payload).length ? JSON.stringify(payload) : null, clientId);
   const id = Number(result.lastInsertRowid);
   features.setReply(id, request.body.replyToId, senderId, recipientId);
   database.prepare(`
     INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
   `).run(senderId, recipientId, id, createdAt);
-  if (kind === "media") {
-    for (const mediaId of payload.mediaIds) database.prepare("UPDATE media_files SET recipient_id = ? WHERE id = ? AND owner_id = ?")
-      .run(recipientId, mediaId, senderId);
+  for (const mediaId of payload.mediaIds ?? []) {
+    database.prepare("UPDATE media_files SET recipient_id = ? WHERE id = ? AND owner_id = ?").run(recipientId, mediaId, senderId);
   }
+  if (kind === "event" && payload.remindMinutes) account.setReminder(id, senderId, reminderTime(payload));
   const message = { id, kind, payloadJson: JSON.stringify(payload) };
-  emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, recipientId, body, kind });
+  emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, recipientId, body, kind, createdAt, clientId });
+  pushMessage({ id, senderId, recipientId, kind, body, payload });
   response.status(201).json({ id, createdAt, kind, payload: messagePayload(message, senderId) });
 });
 
@@ -2016,10 +2233,13 @@ app.post("/api/polls/:id/votes", (request, response) => {
   if (!message || !([message.senderId, message.recipientId].includes(userId) || groups.isMember(message.recipientId, userId))) return response.status(404).json({ error: "Poll not found in this account's chats." });
   const poll = parseJson(message.payloadJson, {});
   if (optionIndex < 0 || optionIndex >= poll.options.length) return response.status(400).json({ error: "optionIndex is outside the poll options." });
-  database.prepare(`
-    INSERT INTO poll_votes (message_id, user_id, option_index, created_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(message_id, user_id) DO UPDATE SET option_index = excluded.option_index, created_at = excluded.created_at
-  `).run(message.id, userId, optionIndex, new Date().toISOString());
+  const chosen = request.body.selected !== false;
+  // Kept from before several answers were possible. Once someone votes again it must not be copied back at the next start.
+  database.prepare("DELETE FROM poll_votes WHERE message_id = ? AND user_id = ?").run(message.id, userId);
+  if (!poll.multiple || !chosen) {
+    database.prepare(`DELETE FROM poll_choices WHERE message_id = ? AND user_id = ?${chosen ? "" : " AND option_index = ?"}`).run(message.id, userId, ...(chosen ? [] : [optionIndex]));
+  }
+  if (chosen) database.prepare("INSERT OR IGNORE INTO poll_choices (message_id, user_id, option_index) VALUES (?, ?, ?)").run(message.id, userId, optionIndex);
   emitUserChange([message.senderId, message.recipientId], "poll", { messageId: message.id });
   response.json({ messageId: message.id, optionIndex, optionId: String(optionIndex) });
 });
@@ -2037,7 +2257,7 @@ app.post("/api/events/:id/rsvp", (request, response) => {
     declined: "declined",
   })[responseChoice];
   const message = database.prepare(`
-    SELECT id, sender_id AS senderId, recipient_id AS recipientId
+    SELECT id, sender_id AS senderId, recipient_id AS recipientId, metadata_json AS payloadJson
     FROM messages WHERE id = ? AND content_type = 'event'
   `).get(Number(request.params.id));
   if (!isValidUser(userId) || !["going", "maybe", "declined"].includes(status)) return response.status(400).json({ error: "A valid userId and status (going, maybe, declined) are required." });
@@ -2046,6 +2266,8 @@ app.post("/api/events/:id/rsvp", (request, response) => {
     INSERT INTO event_rsvps (message_id, user_id, status, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(message_id, user_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
   `).run(message.id, userId, status, new Date().toISOString());
+  const details = parseJson(message.payloadJson, {});
+  account.setReminder(message.id, userId, status !== "declined" && details.remindMinutes ? reminderTime(details) : null);
   emitUserChange([message.senderId, message.recipientId], "event", { messageId: message.id });
   const normalizedResponse = status === "going" ? "going" : status === "maybe" ? "interested" : "not_going";
   response.json({ messageId: message.id, status, response: normalizedResponse });
@@ -2096,13 +2318,24 @@ app.put("/api/chats/:contactId/preferences", (request, response) => {
     return response.status(403).json({ error: "Chat preferences require a valid accepted connection." });
   }
   const normalizedTheme = normalizeChatTheme(theme);
-  if (!normalizedTheme) return response.status(400).json({ error: "theme must contain a supported bubble and wallpaper selection." });
+  if (!normalizedTheme) return response.status(400).json({ error: "Choose one of the chat themes." });
   const updatedAt = new Date().toISOString();
-  database.prepare(`
+  const save = (owner, peer) => database.prepare(`
     INSERT INTO chat_preferences (user_id, peer_id, theme_json, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(user_id, peer_id) DO UPDATE SET theme_json = excluded.theme_json, updated_at = excluded.updated_at
-  `).run(userId, peerId, JSON.stringify(normalizedTheme), updatedAt);
-  emitUserChange([userId], "chat-preferences", { contactId: peerId });
+  `).run(owner, peer, JSON.stringify(normalizedTheme), updatedAt);
+  save(userId, peerId);
+  if (request.body.scope === "everyone") {
+    const group = groups.groupOf(peerId);
+    if (group) groups.audience(peerId).filter((id) => id !== userId).forEach((id) => save(id, peerId));
+    else save(peerId, userId);
+    if (group?.kind !== "saved") {
+      const id = Number(database.prepare("INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json) VALUES (?, ?, ?, ?, 'notice', ?)")
+        .run(userId, peerId, "changed the chat theme", updatedAt, JSON.stringify({ notice: "theme" })).lastInsertRowid);
+      emitUserChange([userId, peerId], "message", { messageId: id, senderId: userId, recipientId: peerId, kind: "notice" });
+    }
+    emitUserChange([userId, peerId], "chat-preferences", { contactId: peerId });
+  } else emitUserChange([userId], "chat-preferences", { contactId: peerId });
   response.json({ contactId: peerId, theme: normalizedTheme, updatedAt });
 });
 
@@ -2259,17 +2492,16 @@ io.use(async (socket, next) => {
   if (!token) return next(new Error("Authentication required."));
 
   try {
-    const { data, error } = await supabaseAuth.auth.getUser(token);
-    if (error || !data.user?.email || !data.user.email_confirmed_at) {
-      return next(new Error("Your session is invalid or your email is not verified."));
+    const authUser = await supabaseUser(token);
+    if (!authUser) return next(new Error("Your session is invalid or your email is not verified."));
+    const localUser = accountByEmail.get(authUser.email);
+    if (!account.assured({ userId: localUser?.id, authUser, claims: tokenClaims(token), token, cookieHeader: socket.handshake.headers.cookie })) {
+      return next(new Error("Enter your two-factor code to continue."));
     }
-    if (!hasMfaAssurance(token, data.user)) return next(new Error("Complete the authenticator verification to continue."));
-
-    const account = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").get(data.user.email);
-    if (!account || socket.handshake.query.userId !== account.id) {
-      return next(new Error("This socket session does not match the signed-in account."));
+    if (!localUser || socket.handshake.query.userId !== localUser.id) {
+      return next(new Error("This connection does not match the signed-in account."));
     }
-    socket.data.userId = account.id;
+    socket.data.userId = localUser.id;
     next();
   } catch (error) {
     console.error("Supabase socket-token verification failed.", error);
@@ -2291,7 +2523,7 @@ io.on("connection", (socket) => {
   socket.data.userId = userId;
   socket.join(`user:${userId}`);
   io.emit("presence:changed");
-  deliverCallsTo(userId);
+  deliverCallsTo(userId, true);
   registerSocketHandlers(socket, userId);
 
   socket.on("disconnect", () => {
@@ -2409,6 +2641,8 @@ function registerSocketHandlers(socket, userId) {
       call.databaseId,
     );
     io.to(`user:${call.callerId}`).emit("call:accepted", { callId: call.id });
+    // This account's other devices stop ringing.
+    io.to(`user:${userId}`).emit("call:answered", { callId: call.id, device: String(payload?.device ?? "") });
     acknowledge?.({ accepted: true });
     emitCallDataChanged(call);
   });
@@ -2481,14 +2715,14 @@ if (!process.env.VERCEL) {
 }
 
 app.use((error, request, response, _next) => {
-  console.error("Local API error:", error);
+  console.error("Request failed:", error);
   if (!response.headersSent) {
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
     const message = status === 413
-      ? request.path === "/api/media" ? "Media uploads are limited to 25 MB." : "The request exceeds the server body limit."
+      ? request.path === "/api/media" ? "Files can be up to 25 MB here." : "That is too big to send."
       : status === 400
-        ? "The request body is invalid."
-        : "The local API could not complete the request.";
+        ? "INChat could not read that request."
+        : "INChat could not do that right now. Try again.";
     response.status(status).json({ error: message });
   }
 });
@@ -2496,7 +2730,7 @@ app.use((error, request, response, _next) => {
 if (!process.env.VERCEL) {
   const listenHost = process.env.HOST ?? (process.env.NODE_ENV === "production" ? "0.0.0.0" : lanHost || "127.0.0.1");
   httpServer.listen(port, listenHost, () => {
-    console.log(`INChat local API listening at http://${listenHost}:${port}`);
+    console.log(`INChat listening at http://${listenHost}:${port}`);
     console.log(hosted ? `Postgres database, ${mediaStore.kind} media, broadcast live updates` : `SQLite database: ${databasePath}`);
   });
 }

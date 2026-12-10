@@ -3,8 +3,9 @@ export type Page = "Home" | "Posts" | "Notifications" | "Chats" | "Contacts" | "
 type ChatThemeTile = 1 | 2 | 3 | 4;
 type BubbleThemeCategory = "featured" | "nature" | "live" | "minimal" | "doodle";
 type WallpaperThemeCategory = "featured" | "nature" | "live" | "vibrant" | "gradient" | "colour";
-export type ChatBubbleTheme = `${BubbleThemeCategory}-${ChatThemeTile}`;
-export type ChatWallpaperTheme = "none" | `${WallpaperThemeCategory}-${ChatThemeTile}`;
+/** One of the app's themes, or a bubble style of its own. */
+export type ChatBubbleTheme = `app-${string}` | `${BubbleThemeCategory}-${ChatThemeTile}`;
+export type ChatWallpaperTheme = "none" | `app-${string}` | `${WallpaperThemeCategory}-${ChatThemeTile}`;
 export type ChatTheme = { bubble: ChatBubbleTheme; wallpaper: ChatWallpaperTheme };
 
 export type IconName =
@@ -19,39 +20,58 @@ export type IconName =
   | "sun" | "moon" | "group" | "folder" | "devices" | "power" | "report" | "block" | "calendar" | "clear" | "keyboard" | "backspace" | "qr" | "checkAll" | "invite" | "sort" | "contacts" | "down";
 
 export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string };
-export type MessageKind = "text" | "media" | "contact" | "poll" | "event" | "location" | "feed";
-export type PollOption = { id: number; text: string; votes: number; selected: boolean };
+export type MessageKind = "text" | "media" | "contact" | "poll" | "event" | "location" | "feed" | "notice";
+export type Person = { id: string; name: string };
+export type PollOption = { id: number; text: string; votes: number; selected: boolean; voters?: Person[] };
 export type PollPayload = {
   id: number;
   question: string;
   options: PollOption[];
   totalVotes: number;
   expiresAt: string | null;
+  multiple?: boolean;
 };
 export type EventPayload = {
   id: number;
   title: string;
   startsAt: string;
+  endsAt?: string | null;
   place: string;
   description: string;
   rsvpCount: number;
-  myRsvp: "going" | "interested" | "not_going" | null;
+  myRsvp: EventReply | null;
+  /** A drawn cover, or a photo from the person's device. */
+  cover?: string | null;
+  coverMedia?: MediaFile | null;
+  call?: "voice" | "video" | null;
+  remindMinutes?: number | null;
+  guests?: boolean;
+  going?: Person[];
+  maybe?: Person[];
+};
+export type EventReply = "going" | "interested" | "not_going";
+export type SharedContact = { id: string; name: string; email: string };
+export type EventDraft = {
+  title: string; startsAt: string; endsAt?: string; place: string; description: string;
+  cover?: string; coverMediaId?: string; call?: "voice" | "video"; remindMinutes?: number; guests?: boolean;
 };
 export type MessagePayload =
   | { kind: "text" }
   | { kind: "media"; files: MediaFile[] }
-  | { kind: "contact"; contact: { id: string; name: string; email: string } | null }
+  | { kind: "contact"; contact: SharedContact | null; contacts?: SharedContact[] }
   | { kind: "feed"; post: { id: string; kind: "post" | "reel"; authorName: string; caption: string; media: MediaFile | null } | null }
   | { kind: "poll"; poll: PollPayload }
   | { kind: "event"; event: EventPayload }
-  | { kind: "location"; latitude: number | null; longitude: number | null; accuracy: number | null; liveShareId?: string; expiresAt?: string | null };
+  | { kind: "location"; latitude: number | null; longitude: number | null; accuracy: number | null; liveShareId?: string; expiresAt?: string | null; label?: string }
+  | { kind: "notice"; notice: string };
 export type MessagePayloadInput =
   | { mediaIds: string[] }
   | { contactId: string }
+  | { contactIds: string[] }
   | { postId: string }
-  | { question: string; options: string[] }
-  | { title: string; startsAt: string; place: string; description: string }
-  | { latitude: number; longitude: number; accuracy: number | null; consent?: true; liveShareId?: string; expiresAt?: string };
+  | { question: string; options: string[]; multiple?: boolean }
+  | EventDraft
+  | { latitude: number; longitude: number; accuracy: number | null; consent?: true; liveShareId?: string; expiresAt?: string; label?: string };
 export type Message = {
   id: number;
   author: "me" | "them";
@@ -65,6 +85,15 @@ export type Message = {
   pinned?: boolean;
   forwardedFrom?: string | null;
   senderName?: string | null;
+  senderId?: string | null;
+  /** The id this device gave the message before the server saved it. */
+  clientId?: string | null;
+  /** Still on its way from this device, or waiting because it could not be sent. */
+  sending?: "queued" | "failed";
+  /** Upload progress of a file being sent, from 0 to 1. */
+  progress?: number;
+  /** Why it could not be sent. */
+  error?: string;
   replyTo?: { id: number; authorName: string; text: string } | null;
 };
 export type PrivacySettings = { lastSeen: boolean; readReceipts: boolean; typing: boolean; privateAccount: boolean };
@@ -105,6 +134,10 @@ export type Chat = {
   archived?: boolean;
   disappearSeconds?: number;
   presenceHidden?: boolean;
+  lastMessageAt?: string | null;
+  avatarUrl?: string;
+  username?: string;
+  bio?: string;
   blocked?: boolean;
   unavailable?: boolean;
   group?: { kind: "group" | "saved"; ownerId: string; members: { id: string; name: string }[] };
@@ -123,6 +156,10 @@ export type DirectoryUser = {
   status: "available" | "outgoing" | "incoming" | "connected";
   /** A private account this person cannot see posts of yet. */
   private?: boolean;
+  avatarUrl?: string;
+  username?: string;
+  bio?: string;
+  pronouns?: string;
 };
 export type NotificationItem = {
   id: string;
@@ -158,7 +195,14 @@ export type FollowRelation = {
   status: "pending" | "accepted" | "declined";
   createdAt: string;
 };
-export type User = { id: string; email: string; name: string; createdAt: string };
+export type User = { id: string; email: string; name: string; createdAt: string; username?: string; bio?: string; pronouns?: string; avatarUrl?: string };
+export type ProfileFields = { username: string; bio: string; pronouns: string; avatarUrl: string };
+export type TwoFactorStatus = {
+  method: "app" | "supabase" | null;
+  codesLeft: number;
+  recoveryAt: string | null;
+  trusted: { id: string; agent: string; createdAt: string; expiresAt: string; current: boolean }[];
+};
 export type FeedPost = {
   id: string;
   authorId: string;

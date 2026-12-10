@@ -15,7 +15,7 @@ import { groupStories } from "../Social/Stories";
 import { PullToRefresh } from "../Social/usePull";
 import { Sheet } from "../Chats/Dialogs";
 import { PostTile } from "./ExplorePage";
-import { api } from "../../services/api";
+import { api, ApiError } from "../../services/api";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -26,6 +26,8 @@ type ProfileModal = "edit" | "share" | "discover" | "followers" | "following" | 
 type ProfileTab = "posts" | "reels" | "reposts" | "people";
 
 function readProfile(user: User): ProfileFields {
+  // The server's copy is the one everybody sees.
+  if (user.username !== undefined) return { name: user.name, username: user.username || user.email.split("@")[0], pronouns: user.pronouns ?? "", bio: user.bio ?? "", avatarUrl: user.avatarUrl ?? "" };
   try {
     const stored = JSON.parse(localStorage.getItem(`inchat-profile-${user.id}`) ?? "null") as Partial<ProfileFields> | null;
     return { name: stored?.name || user.name, username: cleanUsername(stored?.username ?? "") || user.email.split("@")[0], pronouns: stored?.pronouns || "", bio: stored?.bio || "", avatarUrl: stored?.avatarUrl || "" };
@@ -55,7 +57,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   onOpenSettings: () => void;
   onOpenArchive: () => void;
   onMessage: () => void;
-  onSaveProfile: (fields: ProfileFields) => void;
+  onSaveProfile: (fields: ProfileFields) => Promise<void>;
 }) {
   const { user: viewer, feed, updates, notes, people, followState, openPosts, openReel, openCreate, openStory, refresh, notify } = useSocial();
   const [modal, setModal] = useState<ProfileModal>(null);
@@ -75,6 +77,8 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
   const cropDrag = useRef<{ startX: number; startY: number; cropX: number; cropY: number; panX: number; panY: number } | null>(null);
   const [profileSaveError, setProfileSaveError] = useState("");
+  const [usernameError, setUsernameError] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
   const myPosts = feed.filter((post) => post.authorId === user.id);
   const posts = myPosts.filter((post) => post.kind === "post");
   const reels = myPosts.filter((post) => post.kind === "reel");
@@ -108,8 +112,8 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
     : { display: "none" };
 
   useEffect(() => {
-    setFields(readProfile(user));
-  }, [user.id]);
+    if (modal !== "edit") setFields(readProfile(user));
+  }, [user.id, user.name, user.username, user.bio, user.pronouns, user.avatarUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   const cropPhoto = (source: string, zoom: number, x: number, y: number) => new Promise<string>((resolve, reject) => {
@@ -131,15 +135,21 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   });
   const saveProfile = async () => {
     setProfileSaveError("");
+    setUsernameError("");
     try {
       const avatarUrl = photoDraft ? await cropPhoto(photoDraft, cropZoom, cropOffset.x, cropOffset.y) : fields.avatarUrl;
       const next = { ...fields, name: fields.name.trim() || user.name, username: cleanUsername(fields.username) || user.email.split("@")[0], avatarUrl };
-      localStorage.setItem(`inchat-profile-${user.id}`, JSON.stringify(next));
+      setSavingProfile(true);
+      await onSaveProfile(next);
       setFields(next);
-      onSaveProfile(next);
+      setPhotoDraft("");
       setModal(null);
     } catch (cause) {
-      setProfileSaveError(cause instanceof Error ? cause.message : "Could not save your profile.");
+      const message = cause instanceof Error ? cause.message : "Could not save your profile.";
+      if (cause instanceof ApiError && cause.field === "username") setUsernameError(message);
+      else setProfileSaveError(message);
+    } finally {
+      setSavingProfile(false);
     }
   };
   const beginCropDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -238,7 +248,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       <FaceButton id={person.id} name={person.name} size={78} /><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small><FollowButton id={person.id} name={person.name} />
     </article>)}</div>
   </section>;
-  const photo = (size: number) => fields.avatarUrl && isOwnProfile ? <span className="so-face" style={{ width: size, height: size }}><img src={fields.avatarUrl} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
+  const photo = (size: number) => fields.avatarUrl ? <span className="so-face" style={{ width: size, height: size }}><img src={fields.avatarUrl} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
 
   return <section className={`so-page so-profile profile-page${isOwnProfile ? "" : " profile-readonly"}`} ref={root} aria-label={isOwnProfile ? "Your profile" : `${fields.name}'s profile`}>
     <header className={`so-bar so-profile-bar${isOwnProfile ? "" : " is-left"}`}>
@@ -328,10 +338,10 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
         </div>}
         {profileSaveError && <p className="profile-form-error" role="alert">{profileSaveError}</p>}
         <label>Name<input value={fields.name} onChange={(event) => setFields({ ...fields, name: event.target.value })} maxLength={60} required /></label>
-        <label>Username<input value={fields.username} onChange={(event) => setFields({ ...fields, username: event.target.value })} maxLength={30} /></label>
+        <label>Username<input value={fields.username} aria-invalid={Boolean(usernameError)} onChange={(event) => { setUsernameError(""); setFields({ ...fields, username: event.target.value }); }} maxLength={30} />{usernameError && <small className="field-error" role="alert">{usernameError}</small>}</label>
         <label>Pronouns<input value={fields.pronouns} onChange={(event) => setFields({ ...fields, pronouns: event.target.value })} maxLength={30} placeholder="Add your pronouns" /></label>
         <label>Bio<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} maxLength={150} rows={4} placeholder="Tell people a little about you" /></label>
-        <div className="profile-modal-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="primary-button" type="submit"><Icon name="check" size={15} />Save</button></div>
+        <div className="profile-modal-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="primary-button" type="submit" aria-busy={savingProfile} disabled={savingProfile}><Icon name="check" size={15} />Save</button></div>
       </form>
     </div>}
     {modal === "share" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-profile-title" onClick={() => setModal(null)}><div className="profile-modal share-profile-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">SHARE YOUR PROFILE</p><h2 id="share-profile-title">{fields.name}</h2><small>@{fields.username}</small></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="share-qr-wrap"><GradientQr value={profileUrl} label={`Scannable QR code for ${fields.name}'s profile`} name={fields.name} /><span className="qr-caption-line">Scan to view <b>@{fields.username}</b></span></div><div className="share-social-grid" aria-label="Share profile on social media">{shareTargets.map((target) => <a className={`share-social-button share-social-${target.id}`} href={target.buildUrl(profileUrl, `View ${fields.name}'s INChat profile`)} target="_blank" rel="noreferrer" key={target.id}><Icon name={target.icon} size={16} /><span>{target.label}</span></a>)}</div><div className="share-profile-actions"><button type="button" className="primary-button" onClick={() => void shareProfile()}><Icon name="share" size={15} />Share profile</button><button type="button" onClick={() => setModal("discover")}><Icon name="search" size={15} />Find people</button></div></div></div>}

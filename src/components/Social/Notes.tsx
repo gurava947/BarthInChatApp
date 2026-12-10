@@ -70,9 +70,9 @@ function OtherNote({ note, onClose }: { note: UserNote; onClose: () => void }) {
 
 /** People to follow, under the last chat. */
 export function AccountsToFollow() {
-  const { people, followState, openPage, openProfile, toggleFollow } = useSocial();
+  const { people, chats, followState, openPage, openProfile, toggleFollow } = useSocial();
   const [hidden, setHidden] = useState<string[]>([]);
-  const list = [...people.values()].filter((person) => followState(person.id) === "none" && !hidden.includes(person.id)).slice(0, 5);
+  const list = [...people.values()].filter((person) => followState(person.id) === "none" && !hidden.includes(person.id) && !chats.some((chat) => chat.id === person.id)).slice(0, 5);
   if (!list.length) return null;
   return <section className="so-accounts" aria-label="Accounts to follow">
     <div className="so-section-head"><strong>Accounts to follow</strong><button type="button" onClick={() => openPage("Explore")}>See all</button></div>

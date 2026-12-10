@@ -132,7 +132,7 @@ function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) 
       {!people.length && <p className="so-hint">{chats.length ? "No chat matches this search." : "Follow people and accept requests to share posts in a chat."}</p>}
     </div>
     {picked.length > 0
-      ? <button type="button" className="so-primary so-share-send" disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : picked.length > 1 ? "Send separately" : "Send"}</button>
+      ? <button type="button" className="so-primary so-share-send" aria-busy={busy} disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : picked.length > 1 ? "Send separately" : "Send"}</button>
       : <div className="so-share-targets">
         <button type="button" onClick={copy}><span><Glyph name="link" /></span>Copy link</button>
         <button type="button" onClick={native}><span><Glyph name="share" /></span>Share to…</button>
@@ -261,7 +261,7 @@ function EditSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
     <form onSubmit={(event) => void submit(event)}>
       <textarea className="tg-field" autoFocus rows={5} maxLength={2000} value={caption} aria-label="Caption" placeholder="Write a caption…" onChange={(event) => setCaption(event.target.value)} />
       <small className="so-hint">{caption.length}/2000</small>
-      <button type="submit" className="so-primary" disabled={busy || (!post.media && !caption.trim())}>{busy ? "Saving…" : "Save changes"}</button>
+      <button type="submit" className="so-primary" aria-busy={busy} disabled={busy || (!post.media && !caption.trim())}>{busy ? "Saving…" : "Save changes"}</button>
     </form>
   </Sheet>;
 }

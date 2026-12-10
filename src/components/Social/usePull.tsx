@@ -10,7 +10,7 @@ export function PullToRefresh({ onRefresh }: { onRefresh: () => Promise<void> })
   refresh.current = onRefresh;
   useEffect(() => {
     const bar = ref.current;
-    const page = bar?.closest<HTMLElement>(".main-content");
+    const page = bar?.closest<HTMLElement>(".chat-list, .main-content");
     if (!bar || !page) return;
     let start: { x: number; y: number } | null = null;
     let pulling = false;

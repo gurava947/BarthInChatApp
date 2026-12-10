@@ -1,0 +1,178 @@
+// Messages on their way. They show in the chat at once, go out in order, and wait here while there is no internet.
+import { useSyncExternalStore } from "react";
+import { api, OfflineError } from "../services/api";
+import { playSound } from "./prefs";
+import type { Chat, MediaFile, Message } from "../types";
+
+type Quote = NonNullable<Message["replyTo"]>;
+type Waiting = { id: number; clientId: string; chatId: string; text: string; createdAt: string; replyTo?: Quote; state: "sending" | "queued" | "failed" | "sent"; error?: string; files?: MediaFile[]; progress?: number };
+/** The files themselves stay in memory: they cannot be kept after the app is closed. */
+const loads = new Map<string, { files: File[]; uploaded: string[]; stop: AbortController; running: boolean }>();
+
+let account = "";
+let items: Waiting[] = [];
+let lastId = 0;
+let running = false;
+let retry = 0;
+let afterSend: () => Promise<unknown> = async () => undefined;
+const listeners = new Set<() => void>();
+const storageKey = () => `inchat-outbox-${account}`;
+
+function change(next: Waiting[]) {
+  items = next;
+  if (account) {
+    const unsent = items.filter((item) => item.state !== "sent" && !item.files);
+    if (unsent.length) localStorage.setItem(storageKey(), JSON.stringify(unsent));
+    else localStorage.removeItem(storageKey());
+  }
+  listeners.forEach((listener) => listener());
+}
+const patch = (clientId: string, update: Partial<Waiting>) => change(items.map((item) => item.clientId === clientId ? { ...item, ...update } : item));
+
+async function run() {
+  if (running || !account) return;
+  running = true;
+  window.clearTimeout(retry);
+  try {
+    for (let next = waitingItem(); next; next = waitingItem()) {
+      const { clientId, chatId, text, replyTo } = next;
+      const owner = account;
+      patch(clientId, { state: "sending" });
+      try {
+        await api.sendMessage(owner, chatId, text, "text", undefined, { clientId, ...(replyTo ? { replyToId: replyTo.id } : {}) });
+        if (owner !== account) return;
+        patch(clientId, { state: "sent" });
+        // The saved message takes this one's place as soon as the chat is loaded again.
+        void afterSend().catch(() => undefined).then(() => change(items.filter((item) => item.clientId !== clientId)));
+      } catch (error) {
+        if (owner !== account) return;
+        if (error instanceof OfflineError) {
+          patch(clientId, { state: "queued" });
+          retry = window.setTimeout(() => void run(), 5000);
+          return;
+        }
+        patch(clientId, { state: "failed", error: error instanceof Error ? error.message : "Could not send this message." });
+      }
+    }
+  } finally {
+    running = false;
+  }
+}
+const waitingItem = () => items.find((item) => !item.files && (item.state === "queued" || item.state === "sending"));
+const forget = (clientId: string) => {
+  const files = items.find((item) => item.clientId === clientId)?.files ?? [];
+  loads.delete(clientId);
+  change(items.filter((item) => item.clientId !== clientId));
+  window.setTimeout(() => files.forEach((file) => URL.revokeObjectURL(file.url)), 8000);
+};
+
+async function runFiles(clientId: string) {
+  const load = loads.get(clientId);
+  const item = items.find((entry) => entry.clientId === clientId);
+  if (!load || !item || load.running) return;
+  const owner = account;
+  load.running = true;
+  let shown = item.progress ?? 0;
+  patch(clientId, { state: "sending" });
+  try {
+    for (let place = load.uploaded.length; place < load.files.length; place += 1) {
+      const saved = await api.uploadMedia(owner, load.files[place], (fraction) => {
+        const progress = (place + fraction) / load.files.length;
+        if (progress - shown < 0.03) return;
+        shown = progress;
+        patch(clientId, { progress });
+      }, load.stop.signal);
+      load.uploaded.push(saved.id);
+    }
+    if (load.stop.signal.aborted) throw new Error("Cancelled");
+    patch(clientId, { progress: 0.99 });
+    await api.sendMessage(owner, item.chatId, item.text, "media", { mediaIds: load.uploaded }, { clientId, ...(item.replyTo ? { replyToId: item.replyTo.id } : {}) });
+    if (owner !== account) return;
+    patch(clientId, { state: "sent" });
+    void afterSend().catch(() => undefined).then(() => forget(clientId));
+  } catch (error) {
+    if (load.stop.signal.aborted) {
+      for (const id of load.uploaded) void api.deleteMedia(id, owner).catch(() => undefined);
+      return;
+    }
+    if (owner !== account) return;
+    if (error instanceof OfflineError) {
+      patch(clientId, { state: "queued" });
+      window.setTimeout(() => void runFiles(clientId), 5000);
+    } else patch(clientId, { state: "failed", error: error instanceof Error ? error.message : "Could not send this." });
+  } finally {
+    load.running = false;
+  }
+}
+
+/** Opens the outbox of the signed-in account, or closes it with "". */
+export function openOutbox(userId: string, onSent: () => Promise<unknown>) {
+  afterSend = onSent;
+  if (account === userId) return;
+  account = userId;
+  let saved: Waiting[] = [];
+  try { saved = userId ? JSON.parse(localStorage.getItem(storageKey()) ?? "[]") as Waiting[] : []; } catch { /* unreadable: start empty */ }
+  lastId = Math.max(lastId, Date.now());
+  items = saved.map((item) => ({ ...item, id: -(lastId += 1), state: item.state === "failed" ? "failed" : "queued" }));
+  listeners.forEach((listener) => listener());
+  void run();
+}
+
+/** When each message left this device, for the little flight into the chat. */
+const leftAt = new Map<string, number>();
+export const justSent = (clientId?: string | null) => Boolean(clientId) && Date.now() - (leftAt.get(clientId!) ?? 0) < 700;
+
+export function sendText(chatId: string, text: string, replyTo?: Quote) {
+  lastId = Math.max(lastId + 1, Date.now());
+  playSound("send");
+  const clientId = crypto.randomUUID?.() ?? `m-${lastId}-${Math.random().toString(36).slice(2)}`;
+  leftAt.set(clientId, Date.now());
+  change([...items, { id: -lastId, clientId, chatId, text, createdAt: new Date().toISOString(), replyTo, state: "queued" }]);
+  void run();
+}
+/** Photos, videos, sounds and documents: they show at once and upload behind the scenes. */
+export function sendFiles(chatId: string, files: File[], caption = "", replyTo?: Quote) {
+  lastId = Math.max(lastId + 1, Date.now());
+  playSound("send");
+  const clientId = crypto.randomUUID?.() ?? `f-${lastId}-${Math.random().toString(36).slice(2)}`;
+  leftAt.set(clientId, Date.now());
+  loads.set(clientId, { files, uploaded: [], stop: new AbortController(), running: false });
+  change([...items, {
+    id: -lastId, clientId, chatId, text: caption, createdAt: new Date().toISOString(), replyTo, state: "queued", progress: 0,
+    files: files.map((file, place) => ({ id: `${clientId}-${place}`, name: file.name, mimeType: file.type.split(";")[0] || "application/octet-stream", sizeBytes: file.size, url: URL.createObjectURL(file) })),
+  }]);
+  void runFiles(clientId);
+}
+export const retryMessage = (clientId: string) => { patch(clientId, { state: "queued", error: undefined }); if (loads.has(clientId)) void runFiles(clientId); else void run(); };
+export const discardMessage = (clientId: string) => {
+  const load = loads.get(clientId);
+  load?.stop.abort();
+  // A failed upload is over already, so its files are cleared here.
+  if (load && !load.running) for (const id of load.uploaded) void api.deleteMedia(id, account).catch(() => undefined);
+  forget(clientId);
+};
+
+const goOn = () => {
+  void run();
+  for (const item of items) if (item.files && item.state === "queued") void runFiles(item.clientId);
+};
+window.addEventListener("online", goOn);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) goOn(); });
+
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const useOutbox = () => useSyncExternalStore(subscribe, () => items);
+
+/** The chats with the messages still on their way added at the end. */
+export function withOutbox(chats: Chat[], waiting: Waiting[]): Chat[] {
+  if (!waiting.length) return chats;
+  return chats.map((chat) => {
+    const saved = new Set(chat.messages.map((message) => message.clientId).filter(Boolean));
+    const extra = waiting.filter((item) => item.chatId === chat.id && !saved.has(item.clientId)).map((item): Message => ({
+      id: item.id, author: "me", text: item.text, kind: item.files ? "media" : "text", ...(item.files ? { payload: { kind: "media" as const, files: item.files }, progress: item.progress } : {}), clientId: item.clientId, createdAt: item.createdAt,
+      time: new Date(item.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+      replyTo: item.replyTo ?? null, error: item.error,
+      sending: item.state === "failed" ? "failed" : item.state === "sent" ? undefined : "queued",
+    }));
+    return extra.length ? { ...chat, messages: [...chat.messages, ...extra] } : chat;
+  });
+}

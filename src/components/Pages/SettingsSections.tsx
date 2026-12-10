@@ -3,7 +3,8 @@ import QRCode from "qrcode";
 import { Icon } from "../Icon";
 import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { api } from "../../services/api";
-import { appIcons, colorThemes, nameColors, setPrefs, swipeActions, usePrefs, type ChatFolder, type Prefs } from "../../utils/prefs";
+import { appIcons, nameColors, setPrefs, swipeActions, usePrefs, type ChatFolder, type Prefs } from "../../utils/prefs";
+import { ThemeSettings } from "./ThemePanel";
 import type { Chat, IconName, User } from "../../types";
 
 const loadSupabase = async () => (await import("../../services/supabase")).supabase;
@@ -75,6 +76,8 @@ export function ChatSettings({ darkMode, onThemeMode, onToggleTheme }: {
   const themeMode = prefs.themeMode || (darkMode ? "dark" : "light");
 
   return <div className="appearance-block">
+    <span className="settings-label">Theme</span>
+    <ThemeSettings darkMode={darkMode} />
     <label className="settings-label">Message text size · {prefs.textSize}<input type="range" min={12} max={22} value={prefs.textSize} onChange={(event) => setPrefs({ textSize: Number(event.target.value) })} /></label>
     <div className="chat-preview-sample" aria-hidden="true">
       <p className="sample-theirs"><span className="sample-quote"><b>You</b>What time is it?</span>It’s morning here ☀️</p>
@@ -83,15 +86,12 @@ export function ChatSettings({ darkMode, onThemeMode, onToggleTheme }: {
 
     <span className="settings-label">Chat wallpaper</span>
     <div className="wallpaper-row" role="group" aria-label="Chat wallpaper">{wallpapers.map(([id, label]) => <button type="button" key={id} className={`wallpaper-swatch is-${id}`} aria-pressed={prefs.wallpaper === id} onClick={() => setPrefs({ wallpaper: id })}><span>{label}</span></button>)}</div>
+    <label className="settings-label">Darken wallpaper · {Math.round(prefs.wallpaperDim * 100)}%<input type="range" min={0} max={0.7} step={0.05} value={prefs.wallpaperDim} onChange={(event) => setPrefs({ wallpaperDim: Number(event.target.value) })} /></label>
     <p className="settings-hint">A single chat can use its own wallpaper from its ⋮ menu → Chat theme.</p>
 
     <span className="settings-label">Name colour</span>
     <div className="accent-row" role="group" aria-label="Name colour">{nameColors.map((color, index) => <button type="button" key={color} aria-label={`Name colour ${index + 1}`} aria-pressed={prefs.nameColor === color} style={{ background: color }} onClick={() => setPrefs({ nameColor: color })} />)}</div>
 
-    <span className="settings-label">Colour theme</span>
-    <div className="theme-carousel" role="group" aria-label="Colour theme">{colorThemes.map((theme) => <button type="button" key={theme.id} aria-pressed={prefs.colorTheme === theme.id} onClick={() => setPrefs({ colorTheme: theme.id })}>
-      <i style={{ background: theme.gradient || "linear-gradient(135deg, #3a3a3c 50%, #d1d1d6 50%)" }} /><span>{theme.emoji}</span><small>{theme.label}</small>
-    </button>)}</div>
     <button type="button" className="tg-row" onClick={(event) => onToggleTheme(event.clientX, event.clientY)}><Icon name={darkMode ? "sun" : "moon"} size={19} /><span>Switch to {darkMode ? "day" : "night"} mode</span></button>
 
     <Choices label="Auto-night mode" value={themeMode} options={[["light", "Light"], ["dark", "Dark"], ["system", "System"], ["schedule", "7pm–7am"]]} onChange={onThemeMode} />
@@ -99,11 +99,15 @@ export function ChatSettings({ darkMode, onThemeMode, onToggleTheme }: {
     <Choices label="Chat list view" value={prefs.chatListLines} options={[[2, "Two lines"], [3, "Three lines"]]} onChange={(chatListLines) => setPrefs({ chatListLines })} />
 
     <span className="settings-label">App icon</span>
-    <div className="app-icon-row" role="group" aria-label="App icon">{appIcons.map((icon) => <button type="button" key={icon.id} aria-pressed={prefs.appIcon === icon.id} onClick={() => setPrefs({ appIcon: icon.id })}><i style={{ background: `linear-gradient(45deg, ${icon.from}, ${icon.to})` }}>IN</i><small>{icon.label}</small></button>)}</div>
+    <div className="app-icon-row" role="group" aria-label="App icon">{appIcons.map((icon) => <button type="button" key={icon.id} aria-pressed={prefs.appIcon === icon.id} onClick={() => setPrefs({ appIcon: icon.id })}><i style={{ background: icon.tile }}><img src="/brand/symbol.webp" alt="" /></i><small>{icon.label}</small></button>)}</div>
     <p className="settings-hint">Changes the browser tab icon.</p>
 
     <Choices label="Chat list swipe gesture (swipe left on touch screens)" value={prefs.swipeAction} options={swipeActions.map((action) => [action, swipeNames[action]] as const)} onChange={(swipeAction) => setPrefs({ swipeAction })} />
-    <ToggleRow icon="ai" title="Animations" description="Transitions, delete effect and motion" checked={prefs.animations} onClick={() => setPrefs({ animations: !prefs.animations })} />
+
+    <Heading>Motion and touch</Heading>
+    <ToggleRow icon="ai" title="Animations" description="Sending, deleting, dialogs and moving themes" checked={prefs.animations} onClick={() => setPrefs({ animations: !prefs.animations })} />
+    <ToggleRow icon="volumeUp" title="App sounds" description="Small sounds for sending and deleting" checked={prefs.appSounds} onClick={() => setPrefs({ appSounds: !prefs.appSounds })} />
+    <ToggleRow icon="touchUp" title="Vibration" description="A short buzz on phones" checked={prefs.vibration} onClick={() => setPrefs({ vibration: !prefs.vibration })} />
 
     <Heading>Media and sound</Heading>
     <ToggleRow icon="image" title="Tap to show next media" description="Tap the sides of an open photo" checked={prefs.tapNextMedia} onClick={() => setPrefs({ tapNextMedia: !prefs.tapNextMedia })} />
