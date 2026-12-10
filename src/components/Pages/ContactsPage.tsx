@@ -4,7 +4,7 @@ import { Icon } from "../Icon";
 import { formatLastActive } from "../../utils/presence";
 import type { Chat } from "../../types";
 
-export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenCalls, onAdd, notify, onOpenProfile }: {
+export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenCalls, onAdd, notify, onOpenProfile, onBack }: {
   contacts: Chat[];
   showPresenceStatus: boolean;
   onOpenChat: (chat: Chat) => void;
@@ -12,6 +12,7 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
   onAdd: () => void;
   notify: (message: string) => void;
   onOpenProfile: (userId: string) => void;
+  onBack: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [byName, setByName] = useState(false);
@@ -34,6 +35,7 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
 
   return <section className="page-section contacts-page">
     <div className="tg-head">
+      <button type="button" className="icon-button" aria-label="Back" onClick={onBack}><Icon name="back" /></button>
       <h1>Contacts</h1>
       <button type="button" className="icon-button" aria-pressed={byName} aria-label={byName ? "Sort by last seen" : "Sort by name"} title={byName ? "Sorted by name" : "Sorted by last seen"} onClick={() => setByName((value) => !value)}><Icon name="sort" /></button>
     </div>

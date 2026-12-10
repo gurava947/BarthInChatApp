@@ -1,29 +1,40 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, TouchEvent } from "react";
 import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { BottomNav, Topbar } from "./components/Layout";
+import { BottomNav } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
 import { CallOverlay } from "./components/Pages/CallOverlay";
 import { LoginPage } from "./components/Pages/LoginPage";
-// Pages other than Chats load on first visit, so the app opens faster.
+import { HomePage } from "./components/Pages/HomePage";
+import { SocialProvider, type CreateMode, type FollowState, type Social } from "./components/Social/context";
+import { PostSheets } from "./components/Social/PostSheets";
+import { StoryViewer } from "./components/Social/Stories";
+import type { CreateOptions } from "./components/Pages/CreatePage";
+import type { PostsView } from "./components/Pages/PostsPage";
+import type { Section as SettingsSection } from "./components/Pages/SettingsPage";
+import { cleanUsername } from "./utils/username";
+// Pages other than Home and Chats load on first visit, so the app opens faster.
 const CallsPage = lazy(() => import("./components/Pages/CallsPage").then((module) => ({ default: module.CallsPage })));
 const ContactsPage = lazy(() => import("./components/Pages/ContactsPage").then((module) => ({ default: module.ContactsPage })));
 const ExplorePage = lazy(() => import("./components/Pages/ExplorePage").then((module) => ({ default: module.ExplorePage })));
 const ProfilePage = lazy(() => import("./components/Pages/ProfilePage").then((module) => ({ default: module.ProfilePage })));
 const ReelsPage = lazy(() => import("./components/Pages/ReelsPage").then((module) => ({ default: module.ReelsPage })));
 const SettingsPage = lazy(() => import("./components/Pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
-const UpdatesPage = lazy(() => import("./components/Pages/UpdatesPage").then((module) => ({ default: module.UpdatesPage })));
+const NotificationsPage = lazy(() => import("./components/Pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })));
+const PostsPage = lazy(() => import("./components/Pages/PostsPage").then((module) => ({ default: module.PostsPage })));
+const CreatePage = lazy(() => import("./components/Pages/CreatePage").then((module) => ({ default: module.CreatePage })));
 // Warm the other pages in the background once the app is idle, so switching tabs stays instant.
 const preloadPages = () => {
-  void import("./components/Pages/ContactsPage"); void import("./components/Pages/UpdatesPage");
+  void import("./components/Pages/ContactsPage"); void import("./components/Pages/ExplorePage");
+  void import("./components/Pages/NotificationsPage"); void import("./components/Pages/PostsPage"); void import("./components/Pages/CreatePage");
   void import("./components/Pages/ReelsPage"); void import("./components/Pages/CallsPage");
   void import("./components/Pages/SettingsPage"); void import("./components/Pages/ProfilePage");
 };
 import { Icon } from "./components/Icon";
 import { api, isSupabaseChatMode } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
-import { getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs } from "./utils/prefs";
+import { alertAllowed, getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
@@ -35,7 +46,13 @@ const userStorageKey = "inchat-local-user";
 const presenceStatusStorageKey = (userId: string) => `inchat-show-presence-${userId}`;
 const loadSupabase = async () => (await import("./services/supabase")).supabase;
 type ActiveLocationShare = { id: string; contactId: string; contactName: string; senderId: string; expiresAt: string; watchId: number | null };
-type ReelsEntry = { mode: "reels" | "posts"; postId: string | null };
+/** Somewhere the person was, so Back can return there. */
+type Place = { page: Page; profileId: string; selectedId: string; reelId: string | null; posts: PostsView | null; section: SettingsSection | null };
+const startPage: Page = isSupabaseChatMode ? "Chats" : "Home";
+/** Pages in the bottom bar; every other page opens on top of one of these. */
+const rootPages: Page[] = isSupabaseChatMode ? ["Chats", "Settings"] : ["Home", "Reels", "Chats", "Explore", "Profile"];
+const alertText: Record<string, [NotificationKind, string]> = { "feed:like": ["likes", "liked your post."], "feed:comment": ["comments", "commented on your post."], "feed:repost": ["reposts", "reposted your post."] };
+const seenKey = (userId: string) => `inchat-notif-seen-${userId}`;
 
 function currentPosition(): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
@@ -50,6 +67,16 @@ function locationError(error: unknown) {
     if (error.code === 3) return new Error("The browser timed out while finding your location.");
   }
   return error instanceof Error ? error : new Error("Could not read your location.");
+}
+
+function storedUsername(user: User) {
+  const fallback = user.email.split("@")[0];
+  try {
+    const profile = JSON.parse(localStorage.getItem(`inchat-profile-${user.id}`) ?? "null") as { username?: string } | null;
+    return cleanUsername(profile?.username ?? "") || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function storedProfileAvatar(userId: string) {
@@ -67,13 +94,21 @@ function App() {
   const [authReady, setAuthReady] = useState(false);
   const [mfaChallenge, setMfaChallenge] = useState<{ factorId: string; challengeId: string } | null>(null);
   const [passwordRecovery, setPasswordRecovery] = useState(() => window.location.hash.includes("type=recovery"));
-  const [page, setPage] = useState<Page>("Chats");
+  const [page, setPage] = useState<Page>(startPage);
   const [profileTargetId, setProfileTargetId] = useState("");
-  const [profileReturnLocation, setProfileReturnLocation] = useState<{ page: Page; selectedId: string; mobileChatOpen: boolean }>({
-    page: "Chats",
-    selectedId: "",
-    mobileChatOpen: false,
-  });
+  const [trail, setTrail] = useState<Place[]>([]);
+  const [reelId, setReelId] = useState<string | null>(null);
+  const [postsView, setPostsView] = useState<PostsView | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [storyAuthor, setStoryAuthor] = useState<string | null>(null);
+  const [creating, setCreating] = useState<{ mode: CreateMode; options?: CreateOptions } | null>(null);
+  const [hasNews, setHasNews] = useState(false);
+  const scrollMemory = useRef(new Map<string, number>());
+  const acceptedFollows = useRef<Set<string>>(new Set());
+  const checkNewsRef = useRef<() => void>(() => undefined);
+  const goBackRef = useRef<() => boolean>(() => false);
+  const swipedBackAt = useRef(0);
+  const linkOpened = useRef(false);
   const [exploreQuery, setExploreQuery] = useState("");
   const [showNewMessage, setShowNewMessage] = useState(false);
   const [newMessageSearch, setNewMessageSearch] = useState("");
@@ -90,7 +125,6 @@ function App() {
   const [showPresenceStatus, setShowPresenceStatus] = useState(true);
   const [reelsAutoplay, setReelsAutoplay] = useState(true);
   const [loopReels, setLoopReels] = useState(true);
-  const [reelsEntry, setReelsEntry] = useState<ReelsEntry>({ mode: "reels", postId: null });
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [typingUserIds, setTypingUserIds] = useState<Set<string>>(() => new Set());
   const liveRef = useRef<LiveConnection | null>(null);
@@ -98,7 +132,7 @@ function App() {
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const toastTimerRef = useRef<number | null>(null);
   const deleteConfirmationResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
-  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y" } | null>(null);
+  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [slideFrom, setSlideFrom] = useState<"" | "left" | "right">("");
   const activeModalRef = useRef<HTMLElement | null>(null);
@@ -142,7 +176,7 @@ function App() {
     const isDark = Boolean(user && (darkMode || page === "Reels"));
     document.documentElement.classList.toggle("theme-dark", isDark);
     document.body.classList.toggle("theme-dark", isDark);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", page === "Reels" && user ? "#000000" : isDark ? "#121212" : "#fafafa");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", page === "Reels" && user ? "#000000" : isDark ? "#0c1014" : "#ffffff");
   }, [darkMode, page, user]);
 
   useEffect(() => {
@@ -503,12 +537,19 @@ function App() {
         typingExpiryTimersRef.current.set(senderId, timer);
       }
     });
-    socket.on("data:changed", (event: { type?: string; senderId?: string; recipientId?: string; body?: string }) => {
+    socket.on("data:changed", (event: { type?: string; senderId?: string; recipientId?: string; body?: string; actorId?: string; actorName?: string; authorId?: string }) => {
       reload();
+      if (event.type !== "message") checkNewsRef.current();
+      const alert = alertText[event.type ?? ""];
+      if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsOn
+        && "Notification" in window && Notification.permission === "granted" && alertAllowed(alert[0], acceptedFollows.current.has(event.actorId))) {
+        new Notification(`${event.actorName ?? "Someone"} ${alert[1]}`);
+      }
       if (event.type !== "message" || !event.senderId || event.senderId === user.id) return;
       const chatId = event.recipientId === user.id ? event.senderId : event.recipientId ?? "";
       if ((event.recipientId !== user.id && !groupChatIds.current.has(chatId)) || mutedChatIds.current.has(chatId)) return;
       const prefs = getPrefs();
+      if (!alertAllowed("messages", acceptedFollows.current.has(event.senderId))) return;
       if (prefs.messageSound) playMessageSound();
       if (document.hidden && notificationsOn && "Notification" in window && Notification.permission === "granted") {
         new Notification("New INChat message", { body: prefs.messagePreview ? event.body ?? "" : "" });
@@ -594,57 +635,137 @@ function App() {
     };
   }, [refresh, selectedId, user]);
 
+  const screenKey = page === "Profile" ? `Profile:${profileTargetId}` : page === "Reels" ? `Reels:${reelId ?? ""}`
+    : page === "Posts" ? `Posts:${trail.length}:${postsView?.title ?? ""}:${postsView?.startId ?? ""}` : page;
+  const scroller = () => mainRef.current?.querySelector<HTMLElement>(".chat-list") ?? mainRef.current;
+  // Coming back to a page continues where it was left.
+  useLayoutEffect(() => {
+    const top = scrollMemory.current.get(screenKey) ?? 0;
+    if (!top) return;
+    let tries = 0;
+    const restore = () => {
+      const element = scroller();
+      if (!element) return;
+      // Photos may still be loading: hold the place until their heights are known.
+      element.style.overflowAnchor = "none";
+      element.scrollTop = top;
+      if (++tries > 12) stop();
+    };
+    const timer = window.setInterval(restore, 60);
+    const stop = () => {
+      window.clearInterval(timer);
+      const element = scroller();
+      if (element) element.style.overflowAnchor = "";
+    };
+    restore();
+    window.addEventListener("pointerdown", stop, { once: true, passive: true });
+    window.addEventListener("wheel", stop, { once: true, passive: true });
+    return () => {
+      stop();
+      window.removeEventListener("pointerdown", stop);
+      window.removeEventListener("wheel", stop);
+    };
+  }, [screenKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const here: Place = { page, profileId: profileTargetId, selectedId, reelId, posts: postsView, section: settingsSection };
+  const moveTo = (place: Partial<Place> & { page: Page }, nextTrail: Place[]) => {
+    scrollMemory.current.set(screenKey, scroller()?.scrollTop ?? 0);
+    setTrail(nextTrail);
+    setPage(place.page);
+    setProfileTargetId(place.profileId ?? user?.id ?? "");
+    setReelId(place.reelId ?? null);
+    setPostsView(place.posts ?? null);
+    setSettingsSection(place.section ?? null);
+    if (place.selectedId) setSelectedId(place.selectedId);
+    setSearch("");
+    setMobileChatOpen(false);
+    setShowNewMessage(false);
+  };
+  /** Opens a page on top of the current one. */
+  const pushPage = (place: Partial<Place> & { page: Page }) => {
+    const key = place.page === "Profile" ? `Profile:${place.profileId}` : place.page;
+    for (const saved of [...scrollMemory.current.keys()]) if (saved === key || (place.page === "Posts" && saved.startsWith(`Posts:${trail.length + 1}:`))) scrollMemory.current.delete(saved);
+    moveTo(place, [...trail, here]);
+  };
+  const isOpen = (next: Page) => next === page && (next !== "Profile" || profileTargetId === user?.id) && (next !== "Reels" || !reelId);
   const openPage = (next: Page) => {
     if (isSupabaseChatMode && next !== "Chats" && next !== "Settings") {
       notify("Hosted Supabase mode currently supports chat and account settings; other sections still use the local API.");
       return;
     }
-    if (next === page) {
+    if (!rootPages.includes(next)) {
+      if (next !== page) pushPage({ page: next });
+      return;
+    }
+    setExploreQuery("");
+    if (isOpen(next) && !trail.length) {
       // Tapping the current tab again goes back to its start, like native apps.
       setTabResetKey((key) => key + 1);
-      document.querySelector(".main-content")?.scrollTo({ top: 0, behavior: "smooth" });
+      setMobileChatOpen(false);
+      setShowNewMessage(false);
+      scroller()?.scrollTo({ top: 0, behavior: "smooth" });
+      mainRef.current?.querySelector(".reel-viewer-feed")?.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
-    if (next !== "Reels" && next !== "Profile") setReelsEntry({ mode: "reels", postId: null });
-    if (next !== "Profile") setProfileTargetId(user?.id ?? "");
-    setPage(next);
-    setSearch("");
-    setMobileChatOpen(false);
-    setShowNewMessage(false);
+    if (next === "Reels" || next === "Profile" || next === "Chats") scrollMemory.current.delete(next === "Profile" ? `Profile:${user?.id ?? ""}` : next);
+    moveTo({ page: next }, []);
   };
   const openProfile = (profileId: string) => {
     if (isSupabaseChatMode) {
       notify("Profiles are not yet available in hosted Supabase chat.");
       return;
     }
-    if (page !== "Profile") setProfileReturnLocation({ page, selectedId, mobileChatOpen });
-    setProfileTargetId(profileId);
-    openPage("Profile");
+    if (profileId === user?.id) openPage("Profile");
+    else if (page !== "Profile" || profileTargetId !== profileId) pushPage({ page: "Profile", profileId });
   };
-  const returnFromProfile = () => {
-    const destination = profileReturnLocation.page === "Profile"
-      ? { ...profileReturnLocation, page: "Chats" as Page, mobileChatOpen: false }
-      : profileReturnLocation;
-    openPage(destination.page);
-    setSelectedId(destination.selectedId);
-    setMobileChatOpen(destination.page === "Chats" && destination.mobileChatOpen);
+  /** Closes what is on top: an open chat on a phone, or the last opened page. */
+  const goBack = () => {
+    if (page === "Chats" && (mobileChatOpen || showNewMessage)) {
+      setMobileChatOpen(false);
+      setShowNewMessage(false);
+      return true;
+    }
+    const last = trail[trail.length - 1];
+    if (!last) return false;
+    moveTo(last, trail.slice(0, -1));
+    return true;
   };
-  const openSearchResults = (query: string) => { setExploreQuery(query); openPage("Explore"); };
-  const openProfilePost = (postId: string, kind: "post" | "reel") => {
-    setReelsEntry({ mode: kind === "reel" ? "reels" : "posts", postId: kind === "reel" ? postId : null });
-    openPage("Reels");
+  goBackRef.current = () => goBack() || (page !== startPage && (openPage(startPage), true));
+  // The phone's back button closes sheets and pages before it leaves the app.
+  useEffect(() => {
+    if (!user) return;
+    if (window.history.state?.inchat !== true) window.history.pushState({ inchat: true }, "");
+    const onBack = () => {
+      // Some browsers also go back on the same edge swipe the app has just handled.
+      if (Date.now() - swipedBackAt.current < 700) { window.history.pushState({ inchat: true }, ""); return; }
+      const sheet = document.querySelector('[role="dialog"][aria-modal="true"]');
+      if (sheet) (sheet.contains(document.activeElement) ? document.activeElement ?? sheet : sheet).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      else if (!goBackRef.current()) { window.history.back(); return; }
+      window.history.pushState({ inchat: true }, "");
+    };
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openSearchResults = (query: string) => { openPage("Explore"); setExploreQuery(query); };
+  const openPosts = (title: string, ids: string[], startId?: string, saved?: boolean) => pushPage({ page: "Posts", posts: { title, ids, startId, saved } });
+  const openReel = (id: string) => pushPage({ page: "Reels", reelId: id });
+  const openChat = (id: string) => {
+    if (!data?.chats.some((chat) => chat.id === id)) { notify("Follow each other to start a chat."); return; }
+    moveTo({ page: "Chats", selectedId: id }, []);
+    setMobileChatOpen(true);
   };
   const [tabResetKey, setTabResetKey] = useState(0);
   const startPageSwipe = (event: TouchEvent<HTMLElement>) => {
+    pageSwipeStart.current = null;
     const target = event.target;
-    if (page === "Profile" || showNewMessage || (page === "Chats" && mobileChatOpen)
-      || (target instanceof Element && target.closest("button, input, textarea, select, a, video, [role='dialog'], .status-list, .chat-list, .message-area, .reels-feed"))) {
-      pageSwipeStart.current = null;
-      return;
-    }
     const touch = event.changedTouches[0];
-    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "" };
+    if (event.touches.length !== 1 || !(target instanceof Element) || target.closest("input, textarea, select, [role='dialog']")) return;
+    // From the left edge a swipe goes back; elsewhere it changes the tab.
+    const back = touch.clientX < 28 && (trail.length > 0 || (page === "Chats" && (mobileChatOpen || showNewMessage)));
+    if (!back && (trail.length > 0 || page === "Profile" || !swipePages.includes(page) || showNewMessage || (page === "Chats" && mobileChatOpen)
+      || target.closest(".so-stories, .so-notes, .so-chips, .so-highlights, .so-suggestions, .chat-list, .message-area, .tg-tabs, .reel-viewer-feed"))) return;
+    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back };
   };
-  const swipePages: Page[] = ["Chats", "Updates", "Reels", "Calls", "Settings"];
+  const swipePages: Page[] = ["Home", "Reels", "Chats", "Explore", "Profile"];
   const resetSwipe = (animate: boolean) => {
     const main = mainRef.current;
     if (!main) return;
@@ -666,8 +787,9 @@ function App() {
     }
     if (start.axis !== "x") return;
     const index = swipePages.indexOf(page);
-    const atEdge = (dx > 0 && index <= 0) || (dx < 0 && index >= swipePages.length - 1);
-    const shift = atEdge ? dx * 0.15 : dx * 0.6;
+    // Right from Home opens the camera.
+    const atEdge = start.back ? dx < 0 : dx > 0 ? index < 0 : index >= swipePages.length - 1;
+    const shift = atEdge ? Math.max(0, dx) * 0.15 : start.back ? dx : dx * 0.6;
     main.style.transition = "none";
     main.style.transform = `translate3d(${shift}px, 0, 0)`;
     main.style.opacity = String(1 - Math.min(0.35, Math.abs(shift) / 900));
@@ -683,7 +805,17 @@ function App() {
       resetSwipe(true);
       return;
     }
+    if (start.back) {
+      resetSwipe(deltaX < 0);
+      if (deltaX > 0) { swipedBackAt.current = Date.now(); setSlideFrom("left"); goBack(); }
+      return;
+    }
     const currentIndex = swipePages.indexOf(page);
+    if (currentIndex === 0 && deltaX > 0) {
+      resetSwipe(true);
+      setCreating({ mode: "story" });
+      return;
+    }
     const nextIndex = Math.max(0, Math.min(swipePages.length - 1, currentIndex + (deltaX < 0 ? 1 : -1)));
     if (nextIndex === currentIndex) {
       resetSwipe(true);
@@ -749,7 +881,8 @@ function App() {
     setIsInitialLoading(true);
     setUser(authenticatedUser);
     setProfileAvatarUrl(storedProfileAvatar(authenticatedUser.id));
-    setPage("Chats");
+    setPage(startPage);
+    setTrail([]);
     setServerError("");
   };
 
@@ -1078,18 +1211,18 @@ function App() {
     }
   };
 
-  const acceptConnectionRequest = async (requestId: number) => {
+  const acceptConnectionRequest = async (requestId: number, openChatAfter = true) => {
     if (!user) return;
     const request = data?.incomingRequests.find((item) => item.id === requestId);
     try {
       await api.acceptConnectionRequest(requestId, user.id);
       await refresh(user.id);
-      setShowNewMessage(false);
-      if (request) {
+      if (openChatAfter) setShowNewMessage(false);
+      if (request && openChatAfter) {
         setSelectedId(request.senderId);
         setMobileChatOpen(true);
       }
-      notify("Connection accepted. Chat is now open.");
+      notify(openChatAfter ? "Connection accepted. Chat is now open." : "Connection accepted. You can chat now.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not accept this connection request.");
     }
@@ -1238,10 +1371,23 @@ function App() {
     await refresh(user.id);
   };
 
+  /** Shows the like, save or repost at once, and takes it back when the server refuses. */
   const feedAction = async (postId: string, action: "like" | "repost" | "save", active: boolean) => {
     if (!user) return;
-    await api.feedAction(postId, user.id, action, active);
-    await refresh(user.id);
+    const show = (on: boolean) => setData((current) => current ? { ...current, feed: current.feed.map((post) => {
+      if (post.id !== postId) return post;
+      if (action === "save") return { ...post, saved: on };
+      const step = on ? 1 : -1;
+      if (action === "like") return post.liked === on ? post : { ...post, liked: on, likeCount: Math.max(0, post.likeCount + step) };
+      return post.reposted === on ? post : { ...post, reposted: on, repostCount: Math.max(0, post.repostCount + step) };
+    }) } : current);
+    show(active);
+    try {
+      await api.feedAction(postId, user.id, action, active);
+    } catch (error) {
+      show(!active);
+      throw error;
+    }
   };
 
   const loadFeedComments = async (postId: string) => {
@@ -1249,9 +1395,9 @@ function App() {
     return (await api.getFeedComments(postId, user.id)).comments;
   };
 
-  const addFeedComment = async (postId: string, text: string) => {
+  const addFeedComment = async (postId: string, text: string, parentId: string | null = null) => {
     if (!user) throw new Error("Sign in before commenting.");
-    const comment = await api.addFeedComment(postId, user.id, text);
+    const comment = await api.addFeedComment(postId, user.id, text, parentId);
     await refresh(user.id);
     return comment;
   };
@@ -1343,6 +1489,15 @@ function App() {
     }
   };
 
+  const leaveAccount = () => {
+    setPage(startPage);
+    setTrail([]);
+    setCreating(null);
+    setStoryAuthor(null);
+    setHasNews(false);
+    scrollMemory.current.clear();
+  };
+
   const signOut = async () => {
     try {
       await stopLiveLocationShare();
@@ -1369,7 +1524,7 @@ function App() {
     setProfileAvatarUrl("");
     setData(null);
     setSelectedId("");
-    setPage("Chats");
+    leaveAccount();
   };
 
   const deleteAccount = async (confirmationEmail: string) => {
@@ -1398,8 +1553,41 @@ function App() {
     setProfileAvatarUrl("");
     setData(null);
     setSelectedId("");
-    setPage("Chats");
+    leaveAccount();
   };
+
+  /** Lights the dot on the heart when something happened since the notifications were last opened. */
+  const loadNotifications = async () => {
+    if (!user) return [];
+    const { items } = await api.notifications(user.id);
+    const seen = localStorage.getItem(seenKey(user.id)) ?? "";
+    setHasNews(page !== "Notifications" && items.some((item) => item.createdAt > seen && !getPrefs().notifications.off.includes(item.type === "like" ? "likes" : item.type === "repost" ? "reposts" : item.type === "follow" ? "follows" : item.type === "accepted" ? "requests" : "comments")));
+    return items;
+  };
+  checkNewsRef.current = () => { if (!isSupabaseChatMode) void loadNotifications().catch(() => undefined); };
+  const openNotifications = async () => {
+    const items = await loadNotifications();
+    if (user) localStorage.setItem(seenKey(user.id), [...items.map((item) => item.createdAt), ...(data?.incomingRequests ?? []).map((request) => request.createdAt)].sort().pop() ?? new Date().toISOString());
+    setHasNews(false);
+    return items;
+  };
+  useEffect(() => { if (data) checkNewsRef.current(); }, [Boolean(data), user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A shared link such as /?post=… opens that post once the account is loaded.
+  useEffect(() => {
+    if (!data || linkOpened.current || isSupabaseChatMode) return;
+    linkOpened.current = true;
+    const id = new URLSearchParams(window.location.search).get("post");
+    const name = /^\/profile\/([^/]+)\/?$/.exec(window.location.pathname)?.[1];
+    if (!id && !name) return;
+    window.history.replaceState(window.history.state, "", "/");
+    if (id) {
+      if (data.feed.find((post) => post.id === id)?.kind === "reel") openReel(id);
+      else openPosts("Post", [id], id);
+    } else if (name) {
+      const person = data.directory.find((item) => item.email.split("@")[0].toLowerCase() === decodeURIComponent(name).toLowerCase());
+      if (person) openProfile(person.id);
+    }
+  }, [Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveProfile = (fields: { name: string; username: string; pronouns: string; bio: string; avatarUrl: string }) => {
     setUser((current) => current ? { ...current, name: fields.name } : current);
@@ -1421,32 +1609,34 @@ function App() {
       </section>
     </main>
   </div>;
-  if (!data) return <div className="app-shell loading-shell">
-    <div className="app-shell is-authenticated is-chats-page loading-app-shell" aria-busy="true" aria-label="Loading INChat" role="status">
-      <header className="topbar loading-topbar">
-        <div className="topbar-inner"><div className="loading-brand"><span className="skeleton-block loading-brand-mark" /><span className="skeleton-block loading-brand-name" /></div><div className="loading-topbar-actions"><span className="skeleton-block loading-status" /><span className="skeleton-block loading-avatar" /></div></div>
-      </header>
-      <main className="main-content loading-main-content">
-        <div className="loading-workspace">
-          <aside className="loading-sidebar">
-            <div className="loading-sidebar-heading"><span className="skeleton-block loading-heading" /><span className="skeleton-block loading-add-button" /></div>
-            <span className="skeleton-block loading-search" />
-            <span className="skeleton-block loading-section-label" />
-            <div className="loading-chat-list">
-              {Array.from({ length: 5 }, (_, index) => <div className="loading-chat-row" key={index}><span className="skeleton-block loading-chat-avatar" /><span className="loading-chat-copy"><span className="skeleton-block loading-chat-name" /><span className="skeleton-block loading-chat-preview" /></span></div>)}
-            </div>
-          </aside>
-          <section className="loading-conversation">
-            <div className="loading-conversation-header"><span className="skeleton-block loading-chat-avatar" /><span className="loading-chat-copy"><span className="skeleton-block loading-chat-name" /><span className="skeleton-block loading-chat-preview" /></span><span className="loading-header-actions"><span className="skeleton-block loading-icon-button" /><span className="skeleton-block loading-icon-button" /></span></div>
-            <div className="loading-message-area"><span className="skeleton-block loading-message loading-message-left" /><span className="skeleton-block loading-message loading-message-left loading-message-short" /><span className="skeleton-block loading-message loading-message-right" /><span className="skeleton-block loading-message loading-message-right loading-message-medium" /><span className="skeleton-block loading-message loading-message-left loading-message-last" /></div>
-            <div className="loading-composer"><span className="skeleton-block loading-composer-input" /><span className="skeleton-block loading-send-button" /></div>
-          </section>
-        </div>
-      </main>
-      <nav className="bottom-nav loading-bottom-nav" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <span className="loading-nav-item" key={index}><span className="skeleton-block loading-nav-icon" /><span className="skeleton-block loading-nav-label" /></span>)}</nav>
-    </div>
+  if (!data) return <div className={`app-shell is-authenticated so-loading${darkMode ? " theme-dark" : ""}`} aria-busy="true" aria-label="Loading INChat" role="status">
+    <main className="main-content"><section className="so-page so-home">
+      <header className="so-bar so-home-bar"><span className="so-icon" /><h1 className="so-wordmark">INChat</h1><span className="so-icon" /></header>
+      <div className="so-stories">{Array.from({ length: 6 }, (_, index) => <div className="so-story" key={index}><span className="skeleton-block" /></div>)}</div>
+      {Array.from({ length: 2 }, (_, index) => <div className="so-post" key={index}><div className="so-row is-loading"><span className="skeleton-block" /><span className="skeleton-block" /></div><span className="skeleton-block so-media" /></div>)}
+    </section></main>
+    <nav className="bottom-nav so-nav" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <span className="nav-item" key={index}><span className="skeleton-block" /></span>)}</nav>
   </div>;
 
+  const people = new Map(data.directory.map((person) => [person.id, person]));
+  acceptedFollows.current = new Set(data.following.filter((relation) => relation.status === "accepted").map((relation) => relation.followeeId));
+  const followState = (id: string): FollowState => id === user.id ? "self"
+    : acceptedFollows.current.has(id) ? "following"
+      : data.incomingRequests.some((request) => request.senderId === id) ? "incoming"
+        : people.get(id)?.status === "outgoing" ? "requested" : "none";
+  const social: Social = {
+    user, username: storedUsername(user), avatarUrl: profileAvatarUrl, people, chats: data.chats, feed: data.feed, updates: data.updates, notes: data.notes, requests: data.incomingRequests,
+    autoplay: reelsAutoplay, loopReels, followState,
+    toggleFollow: (id) => toggleProfileFollow(id, acceptedFollows.current.has(id)),
+    answerRequest: (id, accept) => accept ? acceptConnectionRequest(id, false) : declineConnectionRequest(id),
+    openPage, openProfile, openPosts, openReel, openChat,
+    openCreate: (mode, options) => { if (isSupabaseChatMode) notify("Sharing posts is not available in hosted Supabase chat."); else setCreating({ mode, options }); },
+    openStory: setStoryAuthor,
+    react: feedAction, comment: addFeedComment, loadComments: loadFeedComments, sharePost: shareFeedPost, updatePost: updateFeedPost, deletePost: deleteFeedPost,
+    sendText: async (chatId, text) => { await api.sendMessage(user.id, chatId, text); await refresh(user.id); },
+    publishStory: publishUpdate, viewStory: viewUpdate, deleteStory: deleteUpdate, createPost: createFeedPost, createNote, deleteNote,
+    refresh: () => refresh(user.id), notify,
+  };
   const profileDirectoryUser = data.directory.find((person) => person.id === profileTargetId);
   const profileChat = data.chats.find((chat) => chat.id === profileTargetId);
   const profilePost = data.feed.find((post) => post.authorId === profileTargetId);
@@ -1458,10 +1648,10 @@ function App() {
     createdAt: "",
   };
   const isOwnProfile = profileOwner.id === user.id;
-  const profileUpdates = data.updates.filter((update) => update.authorId === profileOwner.id);
+  const navPage = trail[0]?.page ?? page;
+  const isMobileChat = page === "Chats" && mobileChatOpen;
 
-  return <div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${page === "Chats" && mobileChatOpen ? " is-mobile-chat" : ""}`}>
-    {page === "Chats" && <Topbar onHome={() => openPage("Chats")} onProfile={() => openProfile(user.id)} userName={user.name} avatarUrl={profileAvatarUrl} unreadCount={unreadMessageCount} darkMode={darkMode} onToggleTheme={revealTheme} />}
+  return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
     {serverError && <div className="connection-banner" role="alert">{serverError}</div>}
     {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
     {upload && <div className="upload-progress-pill" role="status" aria-live="polite">
@@ -1470,18 +1660,24 @@ function App() {
       <b>{Math.round(upload.fraction * 100)}%</b>
     </div>}
     {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>} until {new Date(liveLocation.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}
-    <main ref={mainRef} key={page} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>
+    <main ref={mainRef} key={screenKey} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>
       <Suspense fallback={<div className="page-skeleton" aria-busy="true" aria-label="Loading"><span /><span /><span /><span /></div>}>
+      {page === "Home" && <HomePage hasNews={hasNews || data.incomingRequests.some((request) => request.createdAt > (localStorage.getItem(seenKey(user.id)) ?? ""))} />}
+      {page === "Notifications" && <NotificationsPage load={openNotifications} onBack={goBack} deviceAlerts={notificationsOn} onToggleDeviceAlerts={() => void toggleNotifications()} />}
+      {page === "Posts" && postsView && <PostsPage view={postsView} onBack={goBack} />}
       {page === "Chats" && (showNewMessage
-        ? <NewMessageModal directory={data.directory} incomingRequests={data.incomingRequests} search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onChoose={openConnection} onRequest={sendConnectionRequest} onAccept={acceptConnectionRequest} onDecline={declineConnectionRequest} onOpenProfile={openProfile} />
-        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={data.chats} listActions={{ darkMode, stories: data.updates, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls"), onOpenUpdates: () => openPage("Updates") }} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId) => void votePoll(pollId, optionId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareFiles={sendFiles} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={(theme) => changeChatTheme(theme)} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
-      {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} />}
-      {page === "Updates" && <UpdatesPage user={user} updates={data.updates} notes={data.notes} onAddUpdate={publishUpdate} onViewUpdate={viewUpdate} onCreateNote={createNote} onDeleteUpdate={deleteUpdate} onDeleteNote={deleteNote} notify={notify} onOpenProfile={openProfile} />}
-      {page === "Explore" && <ExplorePage userId={user.id} people={data.directory} feed={data.feed} initialQuery={exploreQuery} onConnect={sendConnectionRequest} onOpenPost={openProfilePost} onOpenProfile={openProfile} />}
-      {page === "Reels" && <ReelsPage feed={data.feed} chats={data.chats} userId={user.id} autoplayReels={reelsAutoplay} loopReels={loopReels} initialMode={reelsEntry.mode} initialPostId={reelsEntry.postId} onCreatePost={createFeedPost} onUpdatePost={updateFeedPost} onShare={shareFeedPost} onLike={(postId, active) => feedAction(postId, "like", active)} onSave={(postId, active) => feedAction(postId, "save", active)} onRepost={(postId, active) => feedAction(postId, "repost", active)} onComment={addFeedComment} onLoadComments={loadFeedComments} onConnect={sendConnectionRequest} onDeletePost={deleteFeedPost} onOpenProfile={openProfile} notify={notify} />}
-      {page === "Calls" && <CallsPage calls={data.calls} onCall={(contactId, kind) => void startCall(contactId, kind)} onDeleteCall={(callId) => void deleteCallHistoryEntry(callId)} onClearCallHistory={() => void clearCallHistory()} onOpenProfile={openProfile} />}
-      {page === "Profile" && <ProfilePage key={profileOwner.id} viewerId={user.id} user={profileOwner} isOwnProfile={isOwnProfile} connectionStatus={isOwnProfile ? "self" : profileDirectoryUser?.status ?? "available"} connections={isOwnProfile ? data.chats.length : 0} connectionsList={isOwnProfile ? data.directory.filter((person) => person.status === "connected") : []} followingIds={data.following.filter((relation) => relation.status === "accepted").map((relation) => relation.followeeId)} feed={data.feed} updates={profileUpdates} updateCount={profileUpdates.length} directory={data.directory} onOpenProfile={openProfile} onGoBack={returnFromProfile} onOpenPost={(post) => openProfilePost(post.id, post.kind)} onOpenSettings={() => openPage("Settings")} onConnect={(personId) => void sendConnectionRequest(personId)} onToggleFollow={toggleProfileFollow} onCreatePost={() => openPage("Reels")} onDeletePost={(postId) => void deleteFeedPost(postId)} onDeleteUpdate={(updateId) => void deleteUpdate(updateId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not delete this update."))} onSaveProfile={saveProfile} />}
-      {page === "Settings" && <SettingsPage key={tabResetKey} user={user} avatarUrl={profileAvatarUrl} storage={data.storage} notificationsOn={notificationsOn} darkMode={darkMode} showPresenceStatus={showPresenceStatus} reelsAutoplay={reelsAutoplay} loopReels={loopReels} onToggleNotifications={() => void toggleNotifications()} onThemeMode={(mode) => {
+        ? <NewMessageModal directory={data.directory} incomingRequests={data.incomingRequests} search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onChoose={openConnection} onRequest={sendConnectionRequest} onAccept={(requestId) => acceptConnectionRequest(requestId)} onDecline={declineConnectionRequest} onOpenProfile={openProfile} />
+        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={data.chats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId) => void votePoll(pollId, optionId).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareFiles={sendFiles} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={(theme) => changeChatTheme(theme)} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
+      {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} onBack={goBack} />}
+      {page === "Explore" && <ExplorePage initialQuery={exploreQuery} />}
+      {page === "Reels" && <ReelsPage initialPostId={reelId} onBack={trail.length ? goBack : undefined} />}
+      {page === "Calls" && <CallsPage calls={data.calls} onCall={(contactId, kind) => void startCall(contactId, kind)} onDeleteCall={(callId) => void deleteCallHistoryEntry(callId)} onClearCallHistory={() => void clearCallHistory()} onOpenProfile={openProfile} onBack={goBack} />}
+      {page === "Profile" && <ProfilePage key={profileOwner.id} user={profileOwner} isOwnProfile={isOwnProfile} connectionStatus={isOwnProfile ? "self" : profileDirectoryUser?.status ?? "available"} connectionsList={isOwnProfile ? data.directory.filter((person) => person.status === "connected") : []} directory={data.directory} darkMode={darkMode} onToggleTheme={revealTheme} onOpenProfile={openProfile} onGoBack={goBack} onOpenSettings={() => openPage("Settings")} onOpenArchive={() => pushPage({ page: "Settings", section: "archive" })} onMessage={() => {
+        if (data.chats.some((chat) => chat.id === profileOwner.id)) openChat(profileOwner.id);
+        else if (followState(profileOwner.id) === "requested") notify("Your request is waiting. You can chat once it is accepted.");
+        else void sendConnectionRequest(profileOwner.id);
+      }} onSaveProfile={saveProfile} />}
+      {page === "Settings" && <SettingsPage key={tabResetKey} startSection={settingsSection} onBack={trail.length ? goBack : undefined} user={user} avatarUrl={profileAvatarUrl} storage={data.storage} notificationsOn={notificationsOn} darkMode={darkMode} showPresenceStatus={showPresenceStatus} reelsAutoplay={reelsAutoplay} loopReels={loopReels} onToggleNotifications={() => void toggleNotifications()} onThemeMode={(mode) => {
         setPrefs({ themeMode: mode });
         if (mode === "system" || mode === "schedule") return;
         setDarkMode(mode === "dark");
@@ -1512,7 +1708,13 @@ function App() {
       onToggleAudioTouchUp={callSession.toggleAudioTouchUp}
       onError={notify}
     />}
-    <BottomNav page={page} onNavigate={(nextPage) => nextPage === "Profile" ? openProfile(user.id) : openPage(nextPage)} supabaseChatMode={isSupabaseChatMode} unreadCount={badgeCount ? unreadMessageCount : 0} />
+    <BottomNav page={navPage} onNavigate={openPage} supabaseChatMode={isSupabaseChatMode} unreadCount={badgeCount ? unreadMessageCount : 0} />
+    {storyAuthor && <StoryViewer key={storyAuthor} authorId={storyAuthor} onClose={() => setStoryAuthor(null)} />}
+    {creating && <Suspense fallback={<div className="so-create" aria-busy="true" />}><CreatePage mode={creating.mode} options={creating.options} onClose={(shared) => {
+      setCreating(null);
+      if (shared === "reel") openPage("Reels");
+      else if (shared) openPage("Home");
+    }} /></Suspense>}
     {deleteConfirmation && <div className="delete-confirm-backdrop" onClick={() => resolveDeleteConfirmation(false)} onKeyDown={(event) => {
       if (event.key === "Escape") resolveDeleteConfirmation(false);
     }}>
@@ -1527,7 +1729,7 @@ function App() {
       </section>
     </div>}
     {toast && <div className="toast" role="status"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}
-  </div>;
+  </div></PostSheets></SocialProvider>;
 }
 
 export default App;

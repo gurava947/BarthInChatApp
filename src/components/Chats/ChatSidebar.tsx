@@ -6,15 +6,16 @@ import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
 import { animateRemoval } from "../../utils/animateRemoval";
+import { Glyph } from "../Social/Glyph";
+import { AccountsToFollow, NotesRow } from "../Social/Notes";
+import { useSocial } from "../Social/context";
 import type { Chat, IconName, Message } from "../../types";
 
 export type ChatListActions = {
   darkMode: boolean;
-  stories: { authorId: string; authorName: string; viewed?: boolean }[];
   onToggleTheme: (x: number, y: number) => void;
   onOpenContacts: () => void;
   onOpenCalls: () => void;
-  onOpenUpdates: () => void;
 };
 
 type Flags = { muted?: boolean; muteSeconds?: number; pinned?: boolean; archived?: boolean };
@@ -28,7 +29,6 @@ const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: Ic
   read: { label: "Read", icon: "checkAll" },
   folder: { label: "Folder", icon: "folder" },
 };
-const initialsOf = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 
 function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, swipeAction, onOpen, onToggle, onSwipe, onOpenProfile }: {
   chat: Chat;
@@ -163,6 +163,7 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
   onOpenProfile: (userId: string) => void;
 }) {
   const prefs = usePrefs();
+  const { username } = useSocial();
   const [checked, setChecked] = useState<string[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [folderId, setFolderId] = useState("");
@@ -297,7 +298,6 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
   const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={open} onToggle={(id) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); }} onSwipe={swipe} onOpenProfile={onOpenProfile} />;
   const recent = prefs.recentChats.flatMap((id) => everyChat.filter((chat) => chat.id === id));
   const results = searching ? searchMessages(everyChat, tab, needle) : [];
-  const stories = [...new Map(actions.stories.map((story) => [story.authorId, story])).values()];
 
   return <aside className="chat-sidebar tg-sidebar">
     {checked.length > 0
@@ -310,8 +310,10 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
         <button type="button" className="icon-button" aria-label="More actions" onClick={() => setMenuOpen(menuOpen ? "" : "selection")}><Icon name="moreVertical" /></button>
       </div>
       : <div className="tg-head">
-        <h1>{viewingArchive ? "Archived" : "Messages"}</h1>
         {viewingArchive && <button type="button" className="icon-button" aria-label="Back to chats" onClick={() => setShowArchived(false)}><Icon name="back" /></button>}
+        <h1>{viewingArchive ? "Archived" : username}</h1>
+        {!isSupabaseChatMode && !viewingArchive && <button type="button" className="icon-button" aria-label="Calls" title="Calls" onClick={actions.onOpenCalls}><Glyph name="call" /></button>}
+        {!viewingArchive && <button type="button" className="icon-button" aria-label="New message" title="New message" onClick={onNewMessage}><Glyph name="compose" /></button>}
         {!isSupabaseChatMode && <button type="button" className="icon-button" aria-label="Chat list menu" aria-expanded={menuOpen === "main"} onClick={() => setMenuOpen(menuOpen ? "" : "main")}><Icon name="moreVertical" /></button>}
       </div>}
     {menuOpen && <>
@@ -333,10 +335,6 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
 
     <label className="search-box"><Icon name="search" size={19} /><input type="search" value={search} onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setSearch(event.target.value); }} onKeyDown={(event) => { if (event.key === "Escape") { closeSearch(); event.currentTarget.blur(); } }} placeholder="Search chats" aria-label="Search chats by person or message" />{searching && <button className="clear-search" type="button" aria-label="Close search" onClick={closeSearch}><Icon name="close" size={16} /></button>}</label>
 
-    {!isSupabaseChatMode && !searching && !viewingArchive && <div className="tg-stories" aria-label="Stories">
-      <button type="button" onClick={actions.onOpenUpdates}><span className="tg-story-ring is-mine">+</span><small>My story</small></button>
-      {stories.filter((story) => story.authorId !== userId).map((story) => <button type="button" key={story.authorId} onClick={actions.onOpenUpdates}><span className={`tg-story-ring${story.viewed ? " is-viewed" : ""}`}>{initialsOf(story.authorName)}</span><small>{story.authorName.split(" ")[0]}</small></button>)}
-    </div>}
     {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label="Chat folders">
       <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>All</button>
       {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} onClick={() => setFolderId(item.id)}>{item.name}</button>)}
@@ -345,6 +343,10 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
     {error && <p className="feed-error" role="alert">{error}</p>}
 
     <div className="chat-list">
+      {!isSupabaseChatMode && !searching && !viewingArchive && <>
+        <NotesRow />
+        <div className="so-section-head so-chat-head"><strong>Messages</strong><button type="button" onClick={onNewMessage}>{pendingRequestCount > 0 ? `Requests (${pendingRequestCount})` : "Requests"}</button></div>
+      </>}
       {!searching && !viewingArchive && archived.length > 0 && <button className="tg-archived" type="button" onClick={() => setShowArchived(true)}>
         <span className="tg-archived-icon"><Icon name="archive" size={22} /></span>
         <span><strong>Archived chats</strong><small>{archived.map((chat) => chat.name).join(", ")}</small></span>
@@ -362,6 +364,7 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
       {searching && tab !== "Chats" && !results.length && <p className="tg-empty">Nothing here yet.</p>}
       {!isSupabaseChatMode && searching && needle && <button className="search-everywhere" type="button" onClick={() => onSearchExplore(search.trim())}><Icon name="search" size={16} /><span>Search people and posts for <strong>“{search.trim()}”</strong></span></button>}
       {!searching && !visible.length && <p className="tg-empty">{folder ? "No chats in this folder yet. Long-press a chat to add it." : "No chats yet. Use + to find people."}</p>}
+      {!isSupabaseChatMode && !searching && !viewingArchive && !folder && <AccountsToFollow />}
     </div>
 
     {fabOpen && <button type="button" className="fab-scrim" aria-label="Close menu" onClick={() => setFabOpen(false)} />}

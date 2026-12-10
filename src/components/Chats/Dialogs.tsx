@@ -1,9 +1,46 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
 import type { Chat } from "../../types";
 
-/** Bottom sheet on phones, centred card on larger screens. Closes on Escape or backdrop press. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** Bottom sheet on phones, centred card on larger screens. Closes on Escape, backdrop press or a drag down. */
+export function Sheet({ title, onClose, children, className = "" }: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; x: number; at: number; shift: number; on: boolean } | null>(null);
+  const startDrag = (event: TouchEvent) => {
+    drag.current = null;
+    const target = event.target;
+    if (event.touches.length !== 1 || !(target instanceof Element) || target.closest("input, textarea, select, canvas")) return;
+    // Inside a scrolled list the finger scrolls the list, not the sheet.
+    for (let node: Element | null = target; node && sheetRef.current?.contains(node); node = node.parentElement) if (node.scrollTop > 0) return;
+    drag.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, at: Date.now(), shift: 0, on: false };
+  };
+  const moveDrag = (event: TouchEvent) => {
+    const state = drag.current;
+    const sheet = sheetRef.current;
+    if (!state || !sheet) return;
+    const dx = event.touches[0].clientX - state.x;
+    const dy = event.touches[0].clientY - state.y;
+    if (!state.on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dy <= 0 || Math.abs(dx) > dy) { drag.current = null; return; }
+      state.on = true;
+    }
+    state.shift = Math.max(0, dy);
+    sheet.style.transition = "none";
+    sheet.style.transform = `translateY(${state.shift}px)`;
+  };
+  const endDrag = () => {
+    const state = drag.current;
+    const sheet = sheetRef.current;
+    drag.current = null;
+    if (!state?.on || !sheet) return;
+    sheet.style.transition = "transform .2s cubic-bezier(.2, .8, .2, 1)";
+    const fast = state.shift > 40 && state.shift / Math.max(1, Date.now() - state.at) > 0.5;
+    if (state.shift < 110 && !fast) { sheet.style.transform = ""; return; }
+    sheet.style.transform = "translateY(100%)";
+    window.setTimeout(() => closeRef.current(), 170);
+  };
   // Subscribe once: re-subscribing while a key event is being dispatched (a parent re-rendering
   // because of the same Escape press) would make the browser skip this listener.
   const closeRef = useRef(onClose);
@@ -13,12 +50,14 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  return <div className="tg-backdrop" onClick={onClose}>
-    <div className="tg-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}>
+  // Always on top of the whole app, whichever sticky bar or scrolled list it was opened from.
+  return createPortal(<div className="tg-backdrop" onClick={(event) => { event.stopPropagation(); onClose(); }} onTouchStart={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+    <div ref={sheetRef} className={`tg-sheet ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()} onTouchStart={startDrag} onTouchMove={moveDrag} onTouchEnd={endDrag} onTouchCancel={endDrag}>
+      <span className="tg-sheet-grip" aria-hidden="true" />
       <div className="tg-sheet-head"><strong>{title}</strong><button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button></div>
       {children}
     </div>
-  </div>;
+  </div>, document.querySelector(".app-shell.is-authenticated") ?? document.querySelector(".app-shell") ?? document.body);
 }
 
 export function ConfirmSheet({ title, message, action, option, optionDefault = false, onConfirm, onClose }: {

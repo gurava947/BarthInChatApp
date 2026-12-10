@@ -1,22 +1,29 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from "react";
 import { Avatar } from "../Avatar";
-import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
-import type { DirectoryUser, FeedPost, StoryUpdate, User } from "../../types";
+import type { DirectoryUser, FeedPost, ProfileInfo, User } from "../../types";
 import { getImageCropGeometry } from "../../utils/cropImage";
 import type { ImageCropSettings } from "../../utils/cropImage";
-import { formatLastActive } from "../../utils/presence";
 import { cleanUsername } from "../../utils/username";
 import "./Features.css";
 import { ProfileOptions } from "./ProfileOptions";
 import { GradientQr } from "./SettingsSections";
+import { ThemeToggle } from "../Layout/ThemeToggle";
+import { Glyph, type GlyphName } from "../Social/Glyph";
+import { Face, FaceButton, FollowButton, useSocial } from "../Social/context";
+import { groupStories } from "../Social/Stories";
+import { PullToRefresh } from "../Social/usePull";
+import { Sheet } from "../Chats/Dialogs";
+import { PostTile } from "./ExplorePage";
+import { api } from "../../services/api";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
 type ProfileFields = { name: string; username: string; pronouns: string; bio: string; avatarUrl: string };
-type ProfileModal = "edit" | "share" | "discover" | null;
+type ProfileModal = "edit" | "share" | "discover" | "followers" | "following" | null;
+type ProfileTab = "posts" | "reels" | "reposts" | "people";
 
 function readProfile(user: User): ProfileFields {
   try {
@@ -35,34 +42,32 @@ const shareTargets = [
   { id: "x", label: "X", icon: "share", buildUrl: (url: string, text: string) => `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}` },
 ] as const;
 
-export function ProfilePage({ viewerId = "", user, isOwnProfile, connectionStatus, connections, connectionsList, followingIds, feed, updates, updateCount, directory, onOpenProfile, onGoBack, onOpenPost, onOpenSettings, onConnect, onToggleFollow, onCreatePost, onDeletePost, onDeleteUpdate, onSaveProfile }: {
+export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsList, directory, darkMode, onToggleTheme, onOpenProfile, onGoBack, onOpenSettings, onOpenArchive, onMessage, onSaveProfile }: {
   user: User;
-  viewerId?: string;
   isOwnProfile: boolean;
   connectionStatus: DirectoryUser["status"] | "self";
-  connections: number;
   connectionsList: DirectoryUser[];
-  followingIds: string[];
-  feed: FeedPost[];
-  updates: StoryUpdate[];
-  updateCount: number;
   directory: DirectoryUser[];
+  darkMode: boolean;
+  onToggleTheme: (x: number, y: number) => void;
   onOpenProfile: (userId: string) => void;
   onGoBack: () => void;
-  onOpenPost: (post: FeedPost) => void;
   onOpenSettings: () => void;
-  onConnect: (personId: string) => void;
-  onToggleFollow: (personId: string, isFollowing: boolean) => Promise<void>;
-  onCreatePost: () => void;
-  onDeletePost: (postId: string) => void;
-  onDeleteUpdate: (updateId: string) => void;
+  onOpenArchive: () => void;
+  onMessage: () => void;
   onSaveProfile: (fields: ProfileFields) => void;
 }) {
+  const { user: viewer, feed, updates, notes, people, followState, openPosts, openReel, openCreate, openStory, refresh, notify } = useSocial();
   const [modal, setModal] = useState<ProfileModal>(null);
-  const [tab, setTab] = useState<"posts" | "reels" | "updates" | "connections">("posts");
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
-  const [pendingFollowIds, setPendingFollowIds] = useState<Set<string>>(() => new Set());
-  const [openPostMenuId, setOpenPostMenuId] = useState<string | null>(null);
+  const [tab, setTab] = useState<ProfileTab>("posts");
+  const [info, setInfo] = useState<ProfileInfo | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const [hiddenSuggestions, setHiddenSuggestions] = useState<string[]>([]);
+  const [noteShown, setNoteShown] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const panels = useRef<(HTMLDivElement | null)[]>([]);
+  const swipe = useRef<{ x: number; y: number; axis: "" | "x" | "y"; dx: number } | null>(null);
   const [fields, setFields] = useState<ProfileFields>(() => readProfile(user));
   const [photoDraft, setPhotoDraft] = useState("");
   const [photoDimensions, setPhotoDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -70,13 +75,33 @@ export function ProfilePage({ viewerId = "", user, isOwnProfile, connectionStatu
   const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
   const cropDrag = useRef<{ startX: number; startY: number; cropX: number; cropY: number; panX: number; panY: number } | null>(null);
   const [profileSaveError, setProfileSaveError] = useState("");
-  const [shareMessage, setShareMessage] = useState("");
   const myPosts = feed.filter((post) => post.authorId === user.id);
   const posts = myPosts.filter((post) => post.kind === "post");
   const reels = myPosts.filter((post) => post.kind === "reel");
-  const visiblePosts = tab === "posts" ? posts : reels;
-  const joined = new Date(user.createdAt);
-  const joinedText = Number.isNaN(joined.getTime()) ? "Member" : `Joined ${joined.toLocaleDateString([], { month: "long", year: "numeric" })}`;
+  const state = followState(user.id);
+  const locked = !isOwnProfile && (people.get(user.id)?.private ?? false);
+  const reposts = (info?.repostedIds ?? feed.filter((post) => isOwnProfile && post.reposted).map((post) => post.id)).flatMap((id) => feed.filter((post) => post.id === id));
+  const stories = groupStories(updates, viewer.id).find((group) => group.authorId === user.id);
+  const note = notes.find((item) => item.authorId === user.id);
+  const loadInfo = () => api.profileInfo(user.id, viewer.id).then(setInfo).catch(() => undefined);
+  const statsKey = `${user.id}:${state}:${myPosts.length}`;
+  // Escape, and so the phone's back button, closes the edit and share windows.
+  const windowOpen = modal === "edit" || modal === "share";
+  useEffect(() => {
+    if (!windowOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setModal(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [windowOpen]);
+  useEffect(() => { void loadInfo(); }, [statsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once the big button has scrolled away, a small one shows in the top bar.
+  useEffect(() => {
+    const page = root.current?.closest<HTMLElement>(".main-content");
+    if (!page) return;
+    const onScroll = () => setScrolled(page.scrollTop > 220);
+    page.addEventListener("scroll", onScroll, { passive: true });
+    return () => page.removeEventListener("scroll", onScroll);
+  }, []);
   const profileUrl = `${window.location.origin}/profile/${encodeURIComponent(fields.username)}`;
   const photoCropPreviewStyle = photoDimensions
     ? getImageCropGeometry(photoDimensions.width, photoDimensions.height, { aspect: "square", zoom: cropZoom, ...cropOffset }).previewStyle
@@ -146,66 +171,147 @@ export function ProfilePage({ viewerId = "", user, isOwnProfile, connectionStatu
     reader.readAsDataURL(file);
   };
   const copyProfile = async () => {
-    try { await navigator.clipboard.writeText(profileUrl); setShareMessage("Profile link copied"); }
-    catch { setShareMessage(profileUrl); }
+    try { await navigator.clipboard.writeText(profileUrl); notify("Profile link copied."); }
+    catch { notify(profileUrl); }
   };
   const shareProfile = async () => {
     if (!navigator.share) { await copyProfile(); return; }
     try { await navigator.share({ title: `${fields.name} on INChat`, text: `View ${fields.name}'s INChat profile`, url: profileUrl }); }
     catch { /* User cancelled the native share sheet. */ }
   };
-  const profileTabOrder = ["posts", "reels", "updates", "connections"] as const;
-  const onProfileTouchStart = (event: ReactTouchEvent<HTMLElement>) => {
-    if (event.touches.length !== 1) { swipeStart.current = null; return; }
+  const tabs: { id: ProfileTab; label: string; glyph: GlyphName }[] = [
+    { id: "posts", label: "Posts", glyph: "grid" }, { id: "reels", label: "Reels", glyph: "reels" }, { id: "reposts", label: "Reposts", glyph: "repost" },
+    ...(isOwnProfile ? [{ id: "people" as const, label: "Connections", glyph: "person" as const }] : []),
+  ];
+  const place = Math.max(0, tabs.findIndex((item) => item.id === tab));
+  const shift = (dx: number, animate: boolean) => {
+    if (!track.current) return;
+    track.current.style.transition = animate ? "transform .26s cubic-bezier(.2, .8, .2, 1)" : "none";
+    track.current.style.transform = `translate3d(calc(${-place * 100}% + ${dx}px), 0, 0)`;
+    track.current.classList.toggle("is-dragging", !animate);
+  };
+  useEffect(() => { shift(0, true); }, [place]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onTouchStart = (event: ReactTouchEvent) => {
     const target = event.target;
-    if (target instanceof Element && target.closest("input, textarea, select, video, audio, [contenteditable='true'], [role='dialog']")) {
-      swipeStart.current = null;
-      return;
+    swipe.current = event.touches.length === 1 && event.touches[0].clientX > 28 && !(target instanceof Element && target.closest("input, textarea")) ? { x: event.touches[0].clientX, y: event.touches[0].clientY, axis: "", dx: 0 } : null;
+  };
+  const onTouchMove = (event: ReactTouchEvent) => {
+    const from = swipe.current;
+    if (!from) return;
+    const dx = event.touches[0].clientX - from.x;
+    const dy = event.touches[0].clientY - from.y;
+    if (!from.axis) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      from.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
     }
-    swipeStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    if (from.axis !== "x") return;
+    const atEdge = (dx > 0 && place === 0) || (dx < 0 && place === tabs.length - 1);
+    from.dx = dx;
+    shift(atEdge ? dx * 0.2 : dx, false);
   };
-  const onProfileTouchEnd = (event: ReactTouchEvent<HTMLElement>) => {
-    const start = swipeStart.current;
-    swipeStart.current = null;
-    const touch = event.changedTouches[0];
-    if (!start || !touch) return;
-    const deltaX = touch.clientX - start.x;
-    const deltaY = touch.clientY - start.y;
-    if (Math.abs(deltaX) < 56 || Math.abs(deltaX) < Math.abs(deltaY) * 1.3) return;
-    setTab((current) => {
-      const currentIndex = profileTabOrder.indexOf(current);
-      const nextIndex = Math.max(0, Math.min(profileTabOrder.length - 1, currentIndex + (deltaX < 0 ? 1 : -1)));
-      return profileTabOrder[nextIndex];
-    });
+  const onTouchEnd = () => {
+    const from = swipe.current;
+    swipe.current = null;
+    if (!from || from.axis !== "x") return;
+    const to = Math.abs(from.dx) > 60 ? Math.max(0, Math.min(tabs.length - 1, place + (from.dx < 0 ? 1 : -1))) : place;
+    if (to === place) shift(0, true);
+    else setTab(tabs[to].id);
   };
-  const toggleFollow = async (personId: string, isFollowing: boolean) => {
-    if (pendingFollowIds.has(personId)) return;
-    setPendingFollowIds((current) => new Set(current).add(personId));
-    try { await onToggleFollow(personId, isFollowing); }
-    finally {
-      setPendingFollowIds((current) => {
-        const next = new Set(current);
-        next.delete(personId);
-        return next;
-      });
-    }
+  const open = (post: FeedPost, list: FeedPost[]) => {
+    if (post.kind === "reel") openReel(post.id);
+    else openPosts(tab === "reposts" ? "Reposts" : "Posts", list.filter((item) => item.kind === "post").map((item) => item.id), post.id);
   };
+  const grid = (list: FeedPost[]) => <div className="so-grid" aria-label={`${fields.name}'s ${tab}`}>{list.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, list)} />)}</div>;
+  const empty = (glyph: GlyphName, title: string, text: string, action?: ReactNode) => <div className="so-empty"><span><Glyph name={glyph} size={34} /></span><strong>{title}</strong>{text && <p>{text}</p>}{action}</div>;
+  const suggestions = directory.filter((person) => person.id !== user.id && followState(person.id) === "none" && !hiddenSuggestions.includes(person.id)).slice(0, 12);
+  const cards: { id: string; glyph: GlyphName; title: string; text: string; action: string; done: boolean; run: () => void }[] = [
+    { id: "bio", glyph: "comment", title: "Add bio", text: "Tell your followers a little bit about yourself.", action: "Add bio", done: Boolean(fields.bio), run: () => setModal("edit") },
+    { id: "find", glyph: "users", title: "Find people to follow", text: "Follow people and interests you care about.", action: "Find people", done: (info?.followingCount ?? 0) > 0, run: () => setModal("discover") },
+    { id: "photo", glyph: "person", title: "Add profile photo", text: "Choose a photo that looks like you.", action: "Add photo", done: Boolean(fields.avatarUrl), run: () => setModal("edit") },
+    { id: "post", glyph: "gallery", title: "Share your first post", text: "Add a photo or a thought.", action: "Create", done: myPosts.length > 0, run: () => openCreate("post") },
+  ];
+  const doneCount = cards.filter((card) => card.done).length;
+  const suggestionRow = suggestions.length > 0 && <section className="so-suggestions" aria-label="Suggested for you">
+    <div className="so-section-head"><strong>Suggested for you</strong><button type="button" onClick={() => setModal("discover")}>See all</button></div>
+    <div>{suggestions.map((person) => <article key={person.id}>
+      <button type="button" className="so-icon" aria-label={`Hide ${person.name}`} onClick={() => setHiddenSuggestions((current) => [...current, person.id])}><Glyph name="close" size={14} /></button>
+      <FaceButton id={person.id} name={person.name} size={78} /><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small><FollowButton id={person.id} name={person.name} />
+    </article>)}</div>
+  </section>;
+  const photo = (size: number) => fields.avatarUrl && isOwnProfile ? <span className="so-face" style={{ width: size, height: size }}><img src={fields.avatarUrl} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
 
-  return <section className={`page-section profile-page${isOwnProfile ? "" : " profile-readonly"}`} onTouchStart={onProfileTouchStart} onTouchEnd={onProfileTouchEnd} onTouchCancel={() => { swipeStart.current = null; }}>
-    <div className="profile-page-heading"><div><h1>{isOwnProfile ? "Profile" : `${fields.name}'s profile`}</h1></div><div className="profile-heading-actions"><button className="profile-back-button" type="button" onClick={onGoBack}><Icon name="back" size={17} />Back</button><button className="profile-share-button" type="button" aria-label={`Share ${isOwnProfile ? "your" : `${fields.name}'s`} profile`} title="Share profile" onClick={() => setModal("share")}><Icon name="share" size={18} /></button>{!isOwnProfile && viewerId && <ProfileOptions viewerId={viewerId} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} onShowQr={() => setModal("share")} />}<button className="profile-settings-button" type="button" aria-label="Settings" title="Settings" onClick={onOpenSettings}><Icon name="settings" size={19} /></button></div></div>
-    <section className="profile-hero surface-card" aria-label="Your account details">
-      {isOwnProfile ? <button className="profile-page-avatar-button" type="button" onClick={() => setModal("edit")} aria-label="Edit profile photo"><Avatar initials={initials(fields.name)} imageUrl={fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar" /><span className="profile-photo-plus"><Icon name="plus" size={13} /></span></button> : <Avatar initials={initials(fields.name)} imageUrl={fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar profile-readonly-avatar" />}
-      <div className="profile-identity"><h2>{fields.name}</h2><p>@{fields.username} · {user.email}</p>{fields.pronouns && <small>{fields.pronouns}</small>}{fields.bio && <p className="profile-bio">{fields.bio}</p>}{isOwnProfile && <small>{joinedText}</small>}</div>
-      <div className="profile-stats" aria-label="Your activity totals"><button type="button" className={tab === "posts" ? "active" : ""} onClick={() => setTab("posts")}><strong>{posts.length}</strong><span>Posts</span></button><button type="button" className={tab === "reels" ? "active" : ""} onClick={() => setTab("reels")}><strong>{reels.length}</strong><span>Reels</span></button><button type="button" className={tab === "updates" ? "active" : ""} onClick={() => setTab("updates")}><strong>{updateCount}</strong><span>Updates</span></button><button type="button" className={tab === "connections" ? "active" : ""} onClick={() => setTab("connections")}><strong>{connections}</strong><span>Connections</span></button></div>
-      <div className="profile-hero-actions">{isOwnProfile ? <><button className="primary-button" type="button" onClick={() => setModal("edit")}><Icon name="edit" size={15} />Edit profile</button><section className="profile-complete-card surface-card"><div><strong>Complete your profile</strong><p>Add a bio and discover people to make your profile feel like yours.</p></div><div className="profile-complete-actions"><button className="profile-add-bio" type="button" onClick={() => setModal("edit")}><Icon name="edit" size={14} />Add bio</button></div></section></> : <button className="primary-button profile-connect-button" type="button" disabled={connectionStatus !== "available"} onClick={() => onConnect(user.id)}>{connectionStatus === "connected" ? "Connected" : connectionStatus === "outgoing" ? "Requested" : connectionStatus === "incoming" ? "Request received" : "Connect"}</button>}</div>
-    </section>
-    {isOwnProfile && <div className="profile-bottom-actions" aria-label="Profile actions"><button className="profile-bottom-share" type="button" onClick={() => setModal("share")}><Icon name="share" size={15} />Share Profile</button><button className="profile-bottom-find" type="button" style={{ background: "var(--social-gradient)" }} onClick={() => setModal("discover")}><Icon name="search" size={15} />Find people</button></div>}
-    <div className="profile-tabs" role="tablist" aria-label="Profile content"><button type="button" role="tab" aria-selected={tab === "posts"} className={tab === "posts" ? "active" : ""} onClick={() => setTab("posts")}><Icon name="image" size={16} />Posts <span>{posts.length}</span></button><button type="button" role="tab" aria-selected={tab === "reels"} className={tab === "reels" ? "active" : ""} onClick={() => setTab("reels")}><Icon name="movie" size={16} />Reels <span>{reels.length}</span></button><button type="button" role="tab" aria-selected={tab === "updates"} className={tab === "updates" ? "active" : ""} onClick={() => setTab("updates")}><Icon name="updates" size={16} />Updates <span>{updates.length}</span></button><button type="button" role="tab" aria-selected={tab === "connections"} className={tab === "connections" ? "active" : ""} onClick={() => setTab("connections")}><Icon name="user" size={16} />Connections <span>{connections}</span></button></div>
-    {(tab === "posts" || tab === "reels") && (visiblePosts.length ? <div className="profile-post-grid" aria-label={`Your ${tab}`}>
-      {visiblePosts.map((post) => <article className="profile-post-item" key={post.id} data-post-id={post.id}><button className="profile-post-tile" type="button" onClick={() => onOpenPost(post)} aria-label={`Open your ${post.kind}: ${post.caption || "untitled"}`}>{post.media?.mimeType.startsWith("image/") && <img src={post.media.url} alt={post.caption || "Your post"} loading="lazy" />}{post.media?.mimeType.startsWith("video/") && <video src={post.media.url} muted playsInline preload="metadata" aria-hidden="true" />}{!post.media && <span className="profile-text-tile">{post.caption}</span>}{post.media && <span className="profile-tile-kind"><Icon name={post.kind === "reel" ? "movie" : "image"} size={16} /></span>}</button>{isOwnProfile && <><button className="profile-post-menu-trigger" type="button" aria-label={`More options for your ${post.kind}`} aria-expanded={openPostMenuId === post.id} onClick={() => setOpenPostMenuId((current) => current === post.id ? null : post.id)}><Icon name="moreVertical" size={18} /></button>{openPostMenuId === post.id && <div className="profile-post-menu"><button type="button" onClick={() => { setOpenPostMenuId(null); onDeletePost(post.id); }}><Icon name="delete" size={15} />Delete {post.kind}</button></div>}</>}</article>)}
-    </div> : <div className="profile-empty-state"><span className="empty-search-icon"><Icon name={tab === "reels" ? "movie" : "plus"} size={21} /></span><strong>Create your first {tab === "reels" ? "reel" : "post"}</strong><p>Share a moment with your connections.</p>{isOwnProfile && <button className="primary-button" type="button" onClick={onCreatePost}>Create</button>}</div>)}
-    {tab === "updates" && (updates.length ? <div className="profile-updates-grid">{updates.map((update) => <article className="profile-update-card" key={update.id} data-update-id={update.id}>{update.media?.mimeType.startsWith("image/") && <img src={update.media.url} alt={update.caption || "Your update"} loading="lazy" />}{update.media?.mimeType.startsWith("video/") && <video src={update.media.url} muted playsInline preload="metadata" />}{update.caption && <p>{update.caption}</p>}<small>Expires {new Date(update.expiresAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</small>{isOwnProfile && <button type="button" aria-label="Delete this update" onClick={() => onDeleteUpdate(update.id)}><Icon name="delete" size={16} />Delete</button>}</article>)}</div> : <div className="profile-empty-state"><span className="empty-search-icon"><Icon name="updates" size={21} /></span><strong>No updates yet</strong><p>Your shared updates will appear here.</p></div>)}
-    {tab === "connections" && (connectionsList.length ? <div className="profile-connection-row" aria-label="Your connections">{connectionsList.map((person) => { const isFollowing = followingIds.includes(person.id); const pending = pendingFollowIds.has(person.id); return <article className="profile-connection-card" key={person.id}><ProfileAvatarButton className="profile-connection-avatar-link" userId={person.id} name={person.name} initials={person.initials} bg={person.bg} fg={person.fg} online={person.online} onOpenProfile={onOpenProfile} /><span className="profile-connection-copy"><strong>{person.name}</strong><small>{person.online ? "Online" : formatLastActive(person.lastSeenAt)}</small></span><button className={`profile-follow-toggle${isFollowing ? " is-following" : ""}`} type="button" aria-pressed={isFollowing} aria-label={isFollowing ? `Unfollow ${person.name}` : `Follow ${person.name}`} title={isFollowing ? `Unfollow ${person.name}` : `Follow ${person.name}`} disabled={pending} onClick={() => void toggleFollow(person.id, isFollowing)}>{pending ? "Updating…" : isFollowing ? "Following" : "Follow"}</button></article>; })}</div> : <div className="profile-empty-state"><span className="empty-search-icon"><Icon name="user" size={21} /></span><strong>No connections yet</strong><p>Find people and connect to see them here.</p>{isOwnProfile && <button className="primary-button" type="button" onClick={() => setModal("discover")}>Find people</button>}</div>)}
+  return <section className={`so-page so-profile profile-page${isOwnProfile ? "" : " profile-readonly"}`} ref={root} aria-label={isOwnProfile ? "Your profile" : `${fields.name}'s profile`}>
+    <header className={`so-bar so-profile-bar${isOwnProfile ? "" : " is-left"}`}>
+      {isOwnProfile
+        ? <button type="button" className="so-icon" aria-label="Create" onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
+        : <button type="button" className="so-icon" aria-label="Back" onClick={onGoBack}><Glyph name="back" /></button>}
+      <h1>{(info?.private ?? false) && <Glyph name="lock" size={15} />}<span>{fields.username}</span></h1>
+      {isOwnProfile
+        ? <><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button type="button" className="so-icon" aria-label="Settings" onClick={onOpenSettings}><Glyph name="bars" size={26} /></button></>
+        : <>{scrolled && state !== "following" && <FollowButton id={user.id} name={fields.name} className="is-small" />}<ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} joined={directory.find((person) => person.id === user.id)?.email.split("@")[0] ?? ""} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} /></>}
+    </header>
+    <PullToRefresh onRefresh={async () => { await Promise.all([refresh(), loadInfo()]); }} />
+    <div className="so-profile-top">
+      <div className="so-profile-photo">
+        {note && <button type="button" className="so-note-bubble" aria-label="Read the note" onClick={() => setNoteShown(true)}>{note.text}</button>}
+        <button type="button" className={`so-ring${stories ? stories.items.every((item) => item.viewed) && !isOwnProfile ? " is-seen" : "" : " is-empty"}`} aria-label={stories ? "View story" : isOwnProfile ? "Edit profile photo" : `${fields.name}'s photo`} onClick={() => { if (stories) openStory(user.id); else if (isOwnProfile) setModal("edit"); }}>{photo(80)}</button>
+        {isOwnProfile && <button type="button" className="so-story-add" aria-label="Create a story" onClick={() => openCreate("story")}><Glyph name="plus" size={14} /></button>}
+      </div>
+      <div className="so-profile-numbers">
+        <strong>{fields.name}{fields.pronouns && <small>{fields.pronouns}</small>}</strong>
+        <div aria-label="Activity totals">
+          <button type="button" onClick={() => root.current?.querySelector(".so-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })}><b>{info?.posts ?? myPosts.length}</b>posts</button>
+          <button type="button" disabled={!info?.visible} onClick={() => setModal("followers")}><b>{info?.followerCount ?? 0}</b>followers</button>
+          <button type="button" disabled={!info?.visible} onClick={() => setModal("following")}><b>{info?.followingCount ?? 0}</b>following</button>
+        </div>
+      </div>
+    </div>
+    {fields.bio && <p className="so-bio">{fields.bio}</p>}
+    <div className="so-profile-actions">
+      {isOwnProfile
+        ? <><button type="button" onClick={() => setModal("edit")}>Edit profile</button><button type="button" onClick={() => setModal("share")}>Share profile</button></>
+        : <><FollowButton id={user.id} name={fields.name} /><button type="button" onClick={onMessage}>Message</button></>}
+      <button type="button" className="is-square" aria-label="Find people" onClick={() => setModal("discover")}><Glyph name="addUser" size={18} /></button>
+    </div>
+    {locked ? <>
+      <div className="so-private"><span><Glyph name="lock" size={22} /></span><div><strong>This account is private</strong><p>Follow this profile to see their photos and videos.</p></div></div>
+      {suggestionRow}
+    </> : <>
+      {(isOwnProfile || stories) && <div className="so-highlights" aria-label="Highlights">
+        {stories && <div className="so-story"><button type="button" className="so-ring" aria-label="Open story highlights" onClick={() => openStory(user.id)}><Face id={user.id} name={fields.name} size={58} /></button><small>Stories</small></div>}
+        {isOwnProfile && <div className="so-story"><button type="button" className="so-ring is-empty is-outline" aria-label="Stories archive" onClick={onOpenArchive}><span><Glyph name="archive" size={24} /></span></button><small>Archive</small></div>}
+        {isOwnProfile && <div className="so-story"><button type="button" className="so-ring is-empty is-outline" aria-label="New highlight" onClick={() => openCreate("story")}><span><Glyph name="plus" size={26} /></span></button><small>New</small></div>}
+      </div>}
+      <div className="so-tabs" role="tablist" aria-label="Profile content" style={{ ["--place" as string]: place, ["--tabs" as string]: tabs.length }}>{tabs.map((item) => <button type="button" role="tab" key={item.id} aria-label={item.label} aria-selected={tab === item.id} onClick={() => setTab(item.id)}><Glyph name={item.glyph} filled={tab === item.id && (item.id === "reels" || item.id === "people")} /></button>)}</div>
+      <div className="so-pager" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+        <div className="so-track" ref={track}>
+          {tabs.map((item, index) => <div className={`so-panel${item.id === tab ? " is-active" : ""}`} role="tabpanel" aria-label={item.label} aria-hidden={item.id !== tab} key={item.id} ref={(element) => { panels.current[index] = element; }}>
+            {item.id === "posts" && (myPosts.length ? grid(myPosts) : isOwnProfile
+              ? empty("gallery", "Create your first post", "Share your point of view.", <button type="button" className="so-primary" onClick={() => openCreate("post")}>Create</button>)
+              : empty("gallery", "No posts yet", ""))}
+            {item.id === "reels" && (reels.length ? grid(reels) : empty("reels", isOwnProfile ? "Create your first reel" : "No reels yet", isOwnProfile ? "Share a short video." : "", isOwnProfile ? <button type="button" className="so-primary" onClick={() => openCreate("reel")}>Create</button> : undefined))}
+            {item.id === "reposts" && (reposts.length ? grid(reposts) : empty("repost", "No reposts yet", isOwnProfile ? "Posts and reels you repost show here." : ""))}
+            {item.id === "people" && (connectionsList.length ? connectionsList.map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={46} /><button type="button" className="so-row-main" onClick={() => onOpenProfile(person.id)}><span><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small></span></button><FollowButton id={person.id} name={person.name} /></div>)
+              : empty("users", "No connections yet", "Find people and connect to see them here.", <button type="button" className="so-primary" onClick={() => setModal("discover")}>Find people</button>))}
+          </div>)}
+        </div>
+      </div>
+      {isOwnProfile && doneCount < cards.length && <section className="so-complete" aria-label="Complete your profile">
+        <strong>Complete your profile</strong><small><b>{doneCount} of {cards.length}</b> complete</small>
+        <div>{[...cards].sort((first, second) => Number(first.done) - Number(second.done)).map((card) => <article key={card.id}><span><Glyph name={card.done ? "check" : card.glyph} size={28} /></span><strong>{card.title}</strong><p>{card.text}</p><button type="button" className={card.done ? "is-done" : ""} onClick={card.run}>{card.done ? "Done" : card.action}</button></article>)}</div>
+      </section>}
+      {!isOwnProfile && state === "none" && suggestionRow}
+    </>}
+
+    {noteShown && note && <Sheet title={isOwnProfile ? "Your note" : `${fields.name}'s note`} onClose={() => setNoteShown(false)} className="so-sheet"><p className="so-note-full">{note.text}</p></Sheet>}
+    {(modal === "followers" || modal === "following") && <Sheet title={modal === "followers" ? "Followers" : "Following"} onClose={() => setModal(null)} className="so-sheet so-people-sheet">
+      {(info?.[modal] ?? []).map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={44} onClick={() => { setModal(null); onOpenProfile(person.id); }} /><button type="button" className="so-row-main" onClick={() => { setModal(null); onOpenProfile(person.id); }}><span><strong>{person.name}</strong></span></button><FollowButton id={person.id} name={person.name} /></div>)}
+      {!(info?.[modal] ?? []).length && <p className="so-hint">{modal === "followers" ? "No followers yet." : "Not following anyone yet."}</p>}
+    </Sheet>}
+    {modal === "discover" && <Sheet title="Discover people" onClose={() => setModal(null)} className="so-sheet so-people-sheet">
+      {directory.filter((person) => person.id !== user.id).map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={44} onClick={() => { setModal(null); onOpenProfile(person.id); }} /><button type="button" className="so-row-main" onClick={() => { setModal(null); onOpenProfile(person.id); }}><span><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small></span></button><FollowButton id={person.id} name={person.name} /></div>)}
+      {!directory.length && <p className="so-hint">More people will appear here when they join INChat.</p>}
+    </Sheet>}
 
     {modal === "edit" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" onClick={() => setModal(null)}>
       <form className="profile-modal" onSubmit={(event) => { event.preventDefault(); void saveProfile(); }} onClick={(event) => event.stopPropagation()}>
@@ -229,6 +335,5 @@ export function ProfilePage({ viewerId = "", user, isOwnProfile, connectionStatu
       </form>
     </div>}
     {modal === "share" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-profile-title" onClick={() => setModal(null)}><div className="profile-modal share-profile-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">SHARE YOUR PROFILE</p><h2 id="share-profile-title">{fields.name}</h2><small>@{fields.username}</small></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="share-qr-wrap"><GradientQr value={profileUrl} label={`Scannable QR code for ${fields.name}'s profile`} name={fields.name} /><span className="qr-caption-line">Scan to view <b>@{fields.username}</b></span></div><div className="share-social-grid" aria-label="Share profile on social media">{shareTargets.map((target) => <a className={`share-social-button share-social-${target.id}`} href={target.buildUrl(profileUrl, `View ${fields.name}'s INChat profile`)} target="_blank" rel="noreferrer" key={target.id}><Icon name={target.icon} size={16} /><span>{target.label}</span></a>)}</div><div className="share-profile-actions"><button type="button" className="primary-button" onClick={() => void shareProfile()}><Icon name="share" size={15} />Share profile</button><button type="button" onClick={() => setModal("discover")}><Icon name="search" size={15} />Find people</button></div></div></div>}
-    {modal === "discover" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="discover-title" onClick={() => setModal(null)}><div className="profile-modal discover-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">DISCOVER PEOPLE</p><h2 id="discover-title">People you may know</h2></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="discover-list">{directory.filter((person) => person.id !== user.id).map((person) => <div className="discover-row" key={person.id}><ProfileAvatarButton userId={person.id} name={person.name} initials={person.initials} bg={person.bg} fg={person.fg} online={person.online} onOpenProfile={onOpenProfile} /><span><strong>{person.name}</strong><small>{person.email}</small></span><button type="button" disabled={person.status !== "available"} onClick={() => onConnect(person.id)}>{person.status === "connected" ? "Following" : person.status === "outgoing" ? "Requested" : "Follow"}</button></div>)}{directory.length <= 1 && <p className="profile-modal-empty">More people will appear here when another local account signs in.</p>}</div></div></div>}
   </section>;
 }

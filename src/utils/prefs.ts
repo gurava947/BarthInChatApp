@@ -26,7 +26,18 @@ export const swipeActions = ["archive", "pin", "mute", "delete", "read", "folder
 export type SwipeAction = typeof swipeActions[number];
 export type ChatFolder = { id: string; name: string; chatIds: string[] };
 
+export type NotificationKind = "likes" | "comments" | "reposts" | "follows" | "requests" | "messages";
+export type NotificationPrefs = {
+  paused: boolean;
+  messagesOnly: boolean;
+  followedOnly: boolean;
+  off: NotificationKind[];
+  /** Quiet hours: local times "HH:MM" and the weekdays (0 = Sunday) they start on. */
+  sleep: { on: boolean; start: string; end: string; days: number[] };
+};
+
 export type Prefs = {
+  notifications: NotificationPrefs;
   themeMode: "light" | "dark" | "system" | "schedule" | "";
   colorTheme: typeof colorThemes[number]["id"];
   textSize: number;
@@ -63,6 +74,7 @@ export type Prefs = {
 };
 
 const defaults: Prefs = {
+  notifications: { paused: false, messagesOnly: false, followedOnly: false, off: [], sleep: { on: false, start: "22:00", end: "07:00", days: [0, 1, 2, 3, 4, 5, 6] } },
   themeMode: "",
   colorTheme: "classic",
   textSize: 14,
@@ -139,6 +151,27 @@ export function applyPrefs() {
 }
 
 export const getPrefs = () => current;
+
+/** True while the quiet hours from Notifications › Sleep mode are running. */
+export function isSleeping(now = new Date(), sleep = current.notifications.sleep) {
+  if (!sleep.on || sleep.start === sleep.end) return false;
+  const minutes = (time: string) => { const [hours, mins] = time.split(":").map(Number); return hours * 60 + mins; };
+  const time = now.getHours() * 60 + now.getMinutes();
+  const start = minutes(sleep.start);
+  const end = minutes(sleep.end);
+  const today = now.getDay();
+  if (start < end) return time >= start && time < end && sleep.days.includes(today);
+  // The quiet hours pass midnight: the early part belongs to the day before.
+  return (time >= start && sleep.days.includes(today)) || (time < end && sleep.days.includes((today + 6) % 7));
+}
+
+/** Whether an alert of this kind may be shown right now. */
+export function alertAllowed(kind: NotificationKind, fromFollowed: boolean) {
+  const { paused, messagesOnly, followedOnly, off } = current.notifications;
+  if (paused || isSleeping() || off.includes(kind)) return false;
+  if (messagesOnly && kind !== "messages" && kind !== "requests") return false;
+  return !followedOnly || fromFollowed;
+}
 
 export function setPrefs(update: Partial<Prefs>) {
   current = { ...current, ...update };

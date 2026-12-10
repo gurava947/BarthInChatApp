@@ -1,4 +1,4 @@
-export type Page = "Chats" | "Contacts" | "Updates" | "Reels" | "Calls" | "Settings" | "Profile" | "Explore";
+export type Page = "Home" | "Posts" | "Notifications" | "Chats" | "Contacts" | "Reels" | "Calls" | "Settings" | "Profile" | "Explore";
 
 type ChatThemeTile = 1 | 2 | 3 | 4;
 type BubbleThemeCategory = "featured" | "nature" | "live" | "minimal" | "doodle";
@@ -67,7 +67,7 @@ export type Message = {
   senderName?: string | null;
   replyTo?: { id: number; authorName: string; text: string } | null;
 };
-export type PrivacySettings = { lastSeen: boolean; readReceipts: boolean; typing: boolean };
+export type PrivacySettings = { lastSeen: boolean; readReceipts: boolean; typing: boolean; privateAccount: boolean };
 export type SavedCollection = { id: string; name: string; postIds: string[] };
 /** Account-level lists, kept on the server so they follow the account to every device. */
 export type AccountExtras = {
@@ -121,6 +121,30 @@ export type DirectoryUser = {
   online: boolean;
   lastSeenAt?: string | null;
   status: "available" | "outgoing" | "incoming" | "connected";
+  /** A private account this person cannot see posts of yet. */
+  private?: boolean;
+};
+export type NotificationItem = {
+  id: string;
+  type: "like" | "repost" | "comment" | "reply" | "follow" | "accepted";
+  actorId: string;
+  actorName: string;
+  postId?: string;
+  postKind?: "post" | "reel";
+  caption?: string;
+  text?: string;
+  media: MediaFile | null;
+  createdAt: string;
+};
+export type ProfileInfo = {
+  posts: number;
+  followerCount: number;
+  followingCount: number;
+  followers: { id: string; name: string }[];
+  following: { id: string; name: string }[];
+  repostedIds: string[];
+  private: boolean;
+  visible: boolean;
 };
 export type ConnectionRequest = {
   id: number;
@@ -229,4 +253,3 @@ export type BootstrapData = {
   chatPreferences: ChatPreference[];
   locationShares: LiveLocationShare[];
 };
-export type Reel = { name: string; initials: string; title: string; views: string; duration: string; style: string; bg: string };

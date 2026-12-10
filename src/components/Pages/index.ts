@@ -6,4 +6,3 @@ export { LoginPage } from "./LoginPage";
 export { ProfilePage } from "./ProfilePage";
 export { ReelsPage } from "./ReelsPage";
 export { SettingsPage } from "./SettingsPage";
-export { UpdatesPage } from "./UpdatesPage";

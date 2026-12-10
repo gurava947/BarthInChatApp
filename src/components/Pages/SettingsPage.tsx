@@ -173,7 +173,7 @@ function SettingRow({ icon, title, description, trailing, onClick }: { icon: Ico
     : <div className="setting-row">{contents}</div>;
 }
 
-type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "power";
+export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "power";
 const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
@@ -309,7 +309,7 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
   </div>;
 }
 
-export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged }: {
+export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged, startSection = null, onBack }: {
   user: User;
   avatarUrl?: string;
   storage: StorageInfo;
@@ -331,9 +331,11 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   chats: Chat[];
   onToggleTheme: (x: number, y: number) => void;
   onChanged: () => void;
+  startSection?: Section | null;
+  onBack?: () => void;
 }) {
   const prefs = usePrefs();
-  const [section, setSection] = useState<Section | null>(null);
+  const [section, setSection] = useState<Section | null>(startSection);
   const [query, setQuery] = useState("");
   const [showQr, setShowQr] = useState(false);
   const [privacy, setPrivacy] = useState<PrivacySettings | null>(null);
@@ -400,6 +402,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   return <section className="page-section settings-page tg-settings">
     {!current && <div className="settings-screen is-root">
       <div className="tg-head">
+        {onBack && <button type="button" className="icon-button" aria-label="Back" onClick={onBack}><Icon name="back" /></button>}
         <h1>Settings</h1>
         <button type="button" className="icon-button" aria-label="My QR code" onClick={() => setShowQr(true)}><Icon name="qr" /></button>
       </div>
@@ -422,12 +425,12 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       </div>
       <div className="settings-group surface-card">
         <SettingRow icon="user" title="Sign out" description="Keep your account and history on this computer" onClick={onSignOut} />
-        <div className="settings-build"><span className="brand-mark small-mark">IN</span><span><strong>INChat</strong><small>Local two-app demo</small></span><small className="build-version">VERSION 1.1</small></div>
+        <div className="settings-build"><span className="brand-mark small-mark">IN</span><span><strong>INChat</strong><small>Messages, stories and reels</small></span><small className="build-version">VERSION 1.1</small></div>
       </div>
     </div>}
     {current && <div className="settings-screen" key={current.id}>
       <div className="settings-screen-head">
-        <button type="button" className="icon-button" aria-label="Back to settings" onClick={() => setSection(null)}><Icon name="back" /></button>
+        <button type="button" className="icon-button" aria-label="Back to settings" onClick={() => startSection && section === startSection && onBack ? onBack() : setSection(null)}><Icon name="back" /></button>
         <h1>{current.title}</h1>
       </div>
       <div className="settings-group surface-card">
@@ -445,6 +448,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         </>}
         {section === "privacy" && <>
           {privacy && <>
+            {!isSupabaseChatMode && toggleRow("lock", "Private account", "Only people you are connected with see your posts", privacy.privateAccount, () => togglePrivacy("privateAccount"))}
             {toggleRow("eye", "Last seen and online", "If off, you also cannot see other people's", privacy.lastSeen, () => togglePrivacy("lastSeen"))}
             {toggleRow("check", "Read receipts", "If off, you also cannot see other people's", privacy.readReceipts, () => togglePrivacy("readReceipts"))}
             {toggleRow("edit", "Typing indicator", "Let others see when you are typing", privacy.typing, () => togglePrivacy("typing"))}

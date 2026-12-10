@@ -1,4 +1,4 @@
-import type { AccountExtras, ArchivedStory, BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, BootstrapData, ChatTheme, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 
 const apiBase = "/api";
@@ -246,15 +246,17 @@ export const api = {
     `/feed/${encodeURIComponent(postId)}/${action}${active ? "" : `?userId=${encodeURIComponent(userId)}`}`,
     active ? { method: "POST", body: JSON.stringify({ userId }) } : { method: "DELETE" },
   ),
-  addFeedComment: async (postId: string, userId: string, text: string) => {
+  addFeedComment: async (postId: string, userId: string, text: string, parentId: string | null = null) => {
     const result = await request<{ comment: FeedComment }>(`/feed/${postId}/comments`, {
       method: "POST",
-      body: JSON.stringify({ userId, text }),
+      body: JSON.stringify({ userId, text, parentId }),
     });
     if (!result.comment) throw new Error("The server did not return the saved comment.");
     return result.comment;
   },
   getFeedComments: (postId: string, userId: string) => request<{ comments: FeedComment[] }>(`/feed/${encodeURIComponent(postId)}/comments?userId=${encodeURIComponent(userId)}`),
+  notifications: (userId: string) => request<{ items: NotificationItem[] }>(`/notifications?userId=${encodeURIComponent(userId)}`),
+  profileInfo: (profileId: string, userId: string) => request<ProfileInfo>(`/profiles/${encodeURIComponent(profileId)}?userId=${encodeURIComponent(userId)}`),
   deleteMedia: (mediaId: string, userId: string) => request<{ deleted: boolean }>(`/media/${encodeURIComponent(mediaId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   deleteFeedPost: (postId: string, userId: string) => request<{ deleted: boolean }>(`/feed/${encodeURIComponent(postId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   createUpdate: (userId: string, mediaId: string | null, caption: string, audience: "all" | "close" = "all") => request<{ update: StoryUpdate }>("/updates", {

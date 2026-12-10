@@ -7,6 +7,8 @@ import "./polish.css";
 import "./features.css";
 // Shared page styles (live location bar, cards) are used outside the lazy pages too.
 import "./components/Pages/Features.css";
+// The feed-style pages, last so they win over the earlier styles.
+import "./social.css";
 import { applyPrefs } from "./utils/prefs";
 
 applyPrefs();

@@ -1,0 +1,267 @@
+// The sheets that open from a post or reel: comments, share, save to collection, options and caption editing.
+import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Sheet } from "../Chats/Dialogs";
+import { Glyph, type GlyphName } from "./Glyph";
+import { Face, FaceButton, ago, errorText, useSocial } from "./context";
+import { api } from "../../services/api";
+import { hasHiddenWord, saveExtras, toggleInList, useExtras } from "../../services/extras";
+import { setPrefs, usePrefs } from "../../utils/prefs";
+import type { FeedComment, FeedPost } from "../../types";
+
+type Kind = "comments" | "share" | "save" | "more" | "edit";
+type Open = (post: FeedPost) => void;
+const SheetContext = createContext<Record<Kind, Open> | null>(null);
+export function usePostSheets() {
+  const sheets = useContext(SheetContext);
+  if (!sheets) throw new Error("Post sheets are not available here.");
+  return sheets;
+}
+
+const emojis = ["❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂"];
+const reportReasons = ["Spam", "Violence", "Scam or fraud", "Illegal adult content", "Copyright", "I don't like it", "Other"];
+export const postLink = (id: string) => `${window.location.origin}/?post=${encodeURIComponent(id)}`;
+
+export function copyText(text: string, notify: (message: string) => void, done = "Link copied.") {
+  void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("Copy is not available."))).then(() => notify(done), () => notify(text));
+}
+
+export function PostSheets({ children }: { children: ReactNode }) {
+  const { feed, openProfile } = useSocial();
+  const [sheet, setSheet] = useState<{ kind: Kind; post: FeedPost } | null>(null);
+  const opener = useMemo(() => Object.fromEntries((["comments", "share", "save", "more", "edit"] as Kind[])
+    .map((kind) => [kind, (post: FeedPost) => setSheet({ kind, post })])) as Record<Kind, Open>, []);
+  const close = () => setSheet(null);
+  const post = sheet && (feed.find((item) => item.id === sheet.post.id) ?? sheet.post);
+  const visit = (id: string) => { close(); openProfile(id); };
+  return <SheetContext.Provider value={opener}>
+    {children}
+    {sheet && post && sheet.kind === "comments" && <CommentsSheet key={post.id} post={post} onClose={close} onVisit={visit} />}
+    {sheet && post && sheet.kind === "share" && <ShareSheet key={post.id} post={post} onClose={close} />}
+    {sheet && post && sheet.kind === "save" && <SaveSheet key={post.id} post={post} onClose={close} />}
+    {sheet && post && sheet.kind === "more" && <MoreSheet key={post.id} post={post} onClose={close} onVisit={visit} onEdit={() => setSheet({ kind: "edit", post })} />}
+    {sheet && post && sheet.kind === "edit" && <EditSheet key={post.id} post={post} onClose={close} />}
+  </SheetContext.Provider>;
+}
+
+function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: () => void; onVisit: (id: string) => void }) {
+  const { user, loadComments, comment, notify } = useSocial();
+  const extras = useExtras();
+  const [comments, setComments] = useState<FeedComment[] | null>(null);
+  const [text, setText] = useState("");
+  const [replyTo, setReplyTo] = useState<FeedComment | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    loadComments(post.id).then((items) => { if (active) setComments(items); })
+      .catch((cause: unknown) => { if (active) { setComments([]); notify(errorText(cause, "Could not load comments.")); } });
+    return () => { active = false; };
+  }, [post.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const added = await comment(post.id, text.trim(), replyTo?.parentId ?? replyTo?.id ?? null);
+      setComments((current) => [...(current ?? []), added]);
+      setText("");
+      setReplyTo(null);
+    } catch (cause) {
+      notify(errorText(cause, "Could not add your comment."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const shown = (comments ?? []).filter((item) => item.authorId === user.id || !extras.restricted.includes(item.authorId));
+  const ids = new Set(shown.map((item) => item.id));
+  const row = (item: FeedComment, reply = false) => <div className={`so-comment${reply ? " is-reply" : ""}`} key={item.id}>
+    <FaceButton id={item.authorId} name={item.authorName} size={reply ? 26 : 34} onClick={() => onVisit(item.authorId)} />
+    <div>
+      <p><strong>{item.authorName}</strong> <time>{ago(item.createdAt)}{item.authorId === post.authorId ? " · Author" : ""}</time></p>
+      {item.authorId !== user.id && hasHiddenWord(item.text, extras.hiddenWords)
+        ? <p className="hidden-word-comment">Hidden by your hidden words</p>
+        : <p>{item.text}</p>}
+      <button type="button" onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>Reply</button>
+    </div>
+  </div>;
+  return <Sheet title="Comments" onClose={onClose} className="so-sheet so-comments">
+    <div className="so-comment-list">
+      {comments === null && Array.from({ length: 5 }, (_, index) => <div className="so-comment is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
+      {comments !== null && !shown.length && <div className="so-empty is-small"><strong>No comments yet</strong><p>Start the conversation.</p></div>}
+      {shown.filter((item) => !item.parentId || !ids.has(item.parentId)).map((item) => <div key={item.id}>
+        {row(item)}
+        {shown.filter((reply) => reply.parentId === item.id).map((reply) => row(reply, true))}
+      </div>)}
+    </div>
+    <div className="so-emoji-row" aria-label="Quick emojis">{emojis.map((emoji) => <button type="button" key={emoji} aria-label={`Add ${emoji}`} onClick={() => setText((value) => (value + emoji).slice(0, 500))}>{emoji}</button>)}</div>
+    {replyTo && <p className="so-reply-to">Replying to {replyTo.authorName}<button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><Glyph name="close" size={14} /></button></p>}
+    <form className="so-comment-form" onSubmit={(event) => void submit(event)}>
+      <Face id={user.id} name={user.name} size={34} />
+      <label><input value={text} maxLength={500} placeholder={comments?.length ? "Join the conversation…" : "What do you think of this?"} aria-label="Write a comment" onChange={(event) => setText(event.target.value)} />
+        {text.trim() && <button type="submit" disabled={busy} aria-label="Send comment"><Glyph name="send" size={18} filled /></button>}</label>
+    </form>
+  </Sheet>;
+}
+
+function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
+  const { chats, sharePost, notify } = useSocial();
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const needle = query.trim().toLowerCase();
+  const people = chats.filter((chat) => !needle || chat.name.toLowerCase().includes(needle));
+  const send = async () => {
+    setBusy(true);
+    try {
+      for (const id of picked) await sharePost(post.id, id);
+      notify(picked.length === 1 ? `Shared with ${chats.find((chat) => chat.id === picked[0])?.name ?? "chat"}.` : `Shared with ${picked.length} chats.`);
+      onClose();
+    } catch (cause) {
+      notify(errorText(cause, "Could not share this post."));
+      setBusy(false);
+    }
+  };
+  const link = postLink(post.id);
+  const copy = () => copyText(link, notify);
+  const native = () => { if (navigator.share) void navigator.share({ title: "INChat", text: post.caption || `${post.authorName} on INChat`, url: link }).catch(() => undefined); else copy(); };
+  return <Sheet title="Share" onClose={onClose} className="so-sheet so-share">
+    <label className="so-field"><Glyph name="search" size={18} /><input value={query} placeholder="Search" aria-label="Search chats to share with" onChange={(event) => setQuery(event.target.value)} /></label>
+    <div className="so-share-grid">
+      {people.map((chat) => <button type="button" key={chat.id} aria-label={`Share with ${chat.name}`} aria-pressed={picked.includes(chat.id)} onClick={() => setPicked((current) => current.includes(chat.id) ? current.filter((id) => id !== chat.id) : [...current, chat.id])}>
+        <span><Face id={chat.id} name={chat.name} size={64} />{picked.includes(chat.id) && <i><Glyph name="check" size={14} /></i>}</span><small>{chat.name}</small>
+      </button>)}
+      {!people.length && <p className="so-hint">{chats.length ? "No chat matches this search." : "Follow people and accept requests to share posts in a chat."}</p>}
+    </div>
+    {picked.length > 0
+      ? <button type="button" className="so-primary so-share-send" disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : picked.length > 1 ? "Send separately" : "Send"}</button>
+      : <div className="so-share-targets">
+        <button type="button" onClick={copy}><span><Glyph name="link" /></span>Copy link</button>
+        <button type="button" onClick={native}><span><Glyph name="share" /></span>Share to…</button>
+        <a href={`https://wa.me/?text=${encodeURIComponent(link)}`} target="_blank" rel="noreferrer"><span><Glyph name="comment" /></span>WhatsApp</a>
+        <a href={`mailto:?subject=INChat&body=${encodeURIComponent(link)}`}><span><Glyph name="send" /></span>Email</a>
+        <a href={`sms:?&body=${encodeURIComponent(link)}`}><span><Glyph name="text" /></span>SMS</a>
+      </div>}
+  </Sheet>;
+}
+
+export function Thumb({ post, size = 48 }: { post?: Pick<FeedPost, "media" | "caption">; size?: number }) {
+  const type = post?.media?.mimeType ?? "";
+  return <span className="so-thumb" style={{ width: size, height: size }} aria-hidden="true">
+    {type.startsWith("image/") ? <img src={post?.media?.url} alt="" loading="lazy" /> : type.startsWith("video/") ? <video src={post?.media?.url} muted playsInline preload="metadata" /> : <small>{post?.caption ?? ""}</small>}
+  </span>;
+}
+
+function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
+  const { user, feed, react, notify } = useSocial();
+  const extras = useExtras();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fail = (cause: unknown) => notify(errorText(cause, "Could not update the collection."));
+  const toggle = (id: string) => {
+    const target = extras.collections.find((item) => item.id === id);
+    if (!target) return;
+    const added = !target.postIds.includes(post.id);
+    saveExtras(user.id, { collections: extras.collections.map((item) => item.id !== id ? item : { ...item, postIds: added ? [post.id, ...item.postIds] : item.postIds.filter((other) => other !== post.id) }) })
+      .then(() => notify(added ? `Saved to ${target.name}` : `Removed from ${target.name}`)).catch(fail);
+  };
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try {
+      const id = `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      await saveExtras(user.id, { collections: [...extras.collections, { id, name: name.trim(), postIds: [post.id] }] });
+      notify(`Saved to ${name.trim()}`);
+      onClose();
+    } catch (cause) {
+      fail(cause);
+      setBusy(false);
+    }
+  };
+  if (creating) return <Sheet key="new" title="New collection" onClose={onClose} className="so-sheet so-new-collection">
+    <form onSubmit={(event) => void create(event)}>
+      <header><button type="button" onClick={() => setCreating(false)}>Cancel</button><strong>New collection</strong><button type="submit" disabled={busy || !name.trim()}>Save</button></header>
+      <Thumb post={post} size={118} />
+      <label>Collection name<input autoFocus value={name} maxLength={40} aria-label="Collection name" onChange={(event) => setName(event.target.value)} /></label>
+    </form>
+  </Sheet>;
+  return <Sheet key="list" title="Save to" onClose={onClose} className="so-sheet so-save">
+    <div className="so-save-row"><Thumb post={post} /><span><strong>Saved</strong><small>Private</small></span>
+      <button type="button" className="so-icon" aria-label={post.saved ? "Remove from saved" : "Save"} onClick={() => { void react(post.id, "save", !post.saved).catch(fail); if (post.saved) onClose(); }}><Glyph name="save" filled={post.saved} /></button></div>
+    <div className="so-section-head"><strong>Collections</strong><button type="button" onClick={() => setCreating(true)}>New collection</button></div>
+    {extras.collections.map((item) => {
+      const on = item.postIds.includes(post.id);
+      return <button type="button" className="so-save-row" key={item.id} role="switch" aria-checked={on} onClick={() => toggle(item.id)}>
+        <Thumb post={feed.find((other) => other.id === item.postIds[0])} /><span><strong>{item.name}</strong><small>Private</small></span><i className={on ? "is-on" : ""}><Glyph name={on ? "check" : "plus"} size={15} /></i>
+      </button>;
+    })}
+    {!extras.collections.length && <p className="so-hint">Group the posts you save. Tap New collection to start.</p>}
+  </Sheet>;
+}
+
+function MoreSheet({ post, onClose, onVisit, onEdit }: { post: FeedPost; onClose: () => void; onVisit: (id: string) => void; onEdit: () => void }) {
+  const { user, react, notify, deletePost } = useSocial();
+  const extras = useExtras();
+  const prefs = usePrefs();
+  const [reporting, setReporting] = useState(false);
+  const mine = post.authorId === user.id;
+  const what = post.kind === "reel" ? "reel" : "post";
+  const row = (glyph: GlyphName, label: string, onClick: () => void, extra: { danger?: boolean; on?: boolean; note?: string } = {}) =>
+    <button type="button" className={`tg-row${extra.danger ? " is-danger" : ""}`} role={extra.on === undefined ? undefined : "switch"} aria-checked={extra.on} onClick={onClick}>
+      <Glyph name={glyph} size={21} /><span>{label}</span>{extra.note && <small>{extra.note}</small>}
+    </button>;
+  const report = (reason: string) => {
+    onClose();
+    void api.report(user.id, `post:${post.id}`, reason, "").then(() => notify(`Thanks for reporting. We'll review this ${what}.`)).catch((cause: unknown) => notify(errorText(cause, "Could not send the report.")));
+  };
+  const run = (action: "save" | "repost", active: boolean) => { onClose(); void react(post.id, action, active).catch((cause: unknown) => notify(errorText(cause))); };
+  return <Sheet title={reporting ? `Why are you reporting this ${what}?` : post.kind === "reel" ? "Reel options" : "Post options"} onClose={onClose} className="so-sheet so-more">
+    {reporting ? reportReasons.map((reason) => <button type="button" className="tg-row" key={reason} onClick={() => report(reason)}><span>{reason}</span></button>) : <>
+      <div className="so-more-top">
+        <button type="button" onClick={() => run("save", !post.saved)}><span><Glyph name="save" filled={post.saved} /></span>{post.saved ? "Unsave" : "Save"}</button>
+        <button type="button" onClick={() => run("repost", !post.reposted)}><span><Glyph name="repost" /></span>{post.reposted ? "Undo repost" : "Repost"}</button>
+        <button type="button" onClick={() => { copyText(postLink(post.id), notify); onClose(); }}><span><Glyph name="link" /></span>Copy link</button>
+      </div>
+      {mine && row("edit", "Edit caption", onEdit)}
+      {!mine && row("heart", "Interested", () => { onClose(); void markInterest(user.id, post.id, true, notify); }, extras.interested.includes(post.id) ? { note: "✓" } : {})}
+      {!mine && row("eyeOff", "Not interested", () => { onClose(); void markInterest(user.id, post.id, false, notify); })}
+      {post.kind === "reel" && row("down", "Auto scroll", () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }), { on: prefs.reelsAutoScroll, note: prefs.reelsAutoScroll ? "On" : "Off" })}
+      {row("person", mine ? "Your profile" : "About this account", () => onVisit(post.authorId))}
+      {!mine && row("report", "Report", () => setReporting(true), { danger: true })}
+      {mine && row("trash", "Delete", () => { onClose(); void deletePost(post.id); }, { danger: true })}
+    </>}
+  </Sheet>;
+}
+
+export function markInterest(userId: string, postId: string, interested: boolean, notify: (message: string) => void) {
+  return toggleInList(userId, interested ? "notInterested" : "interested", postId, false)
+    .then(() => toggleInList(userId, interested ? "interested" : "notInterested", postId, true))
+    .then(() => notify(interested ? "We'll show more like this." : "Got it. This is hidden now."))
+    .catch((cause: unknown) => notify(errorText(cause, "Could not save that.")));
+}
+
+function EditSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
+  const { updatePost, notify } = useSocial();
+  const [caption, setCaption] = useState(post.caption);
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || (!post.media && !caption.trim())) return;
+    setBusy(true);
+    try {
+      await updatePost(post.id, caption.trim());
+      notify("Caption updated.");
+      onClose();
+    } catch (cause) {
+      notify(errorText(cause, "Could not update this caption."));
+      setBusy(false);
+    }
+  };
+  return <Sheet title="Edit caption" onClose={onClose} className="so-sheet so-edit">
+    <form onSubmit={(event) => void submit(event)}>
+      <textarea className="tg-field" autoFocus rows={5} maxLength={2000} value={caption} aria-label="Caption" placeholder="Write a caption…" onChange={(event) => setCaption(event.target.value)} />
+      <small className="so-hint">{caption.length}/2000</small>
+      <button type="submit" className="so-primary" disabled={busy || (!post.media && !caption.trim())}>{busy ? "Saving…" : "Save changes"}</button>
+    </form>
+  </Sheet>;
+}

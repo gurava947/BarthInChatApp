@@ -1,0 +1,123 @@
+// One post in a feed: header, media that likes on a double tap, actions, caption.
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Glyph } from "./Glyph";
+import { FaceButton, FollowButton, compact, errorText, postDate, useSocial } from "./context";
+import { markInterest, usePostSheets } from "./PostSheets";
+import type { FeedPost } from "../../types";
+
+/** Tells a single tap from a double tap. `onSingle` waits until a second tap is no longer possible. */
+export function useTaps(onSingle: (() => void) | undefined, onDouble: () => void) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const last = useRef(0);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return {
+    onPointerDown: (event: PointerEvent) => { start.current = { x: event.clientX, y: event.clientY }; },
+    onPointerCancel: () => { start.current = null; },
+    onPointerUp: (event: PointerEvent) => {
+      const from = start.current;
+      start.current = null;
+      if (!from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > 14) return;
+      if (event.target instanceof Element && event.target.closest("button, a, input")) return;
+      const now = Date.now();
+      if (now - last.current < 320) {
+        last.current = 0;
+        window.clearTimeout(timer.current);
+        onDouble();
+        return;
+      }
+      last.current = now;
+      if (onSingle) timer.current = window.setTimeout(onSingle, 330);
+    },
+  };
+}
+
+/** Feed videos share one sound switch, like a single player. */
+let feedMuted = true;
+const muteListeners = new Set<(muted: boolean) => void>();
+export function useFeedMuted(): [boolean, (muted: boolean) => void] {
+  const [muted, setMuted] = useState(feedMuted);
+  useEffect(() => {
+    muteListeners.add(setMuted);
+    return () => { muteListeners.delete(setMuted); };
+  }, []);
+  return [muted, (next) => { feedMuted = next; muteListeners.forEach((listener) => listener(next)); }];
+}
+
+function FeedVideo({ url, label }: { url: string; label: string }) {
+  const { autoplay } = useSocial();
+  const ref = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useFeedMuted();
+  useEffect(() => { if (ref.current) ref.current.muted = muted; }, [muted]);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !autoplay) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.intersectionRatio >= 0.55) void video.play().catch(() => undefined);
+      else video.pause();
+    }, { threshold: [0, 0.55] });
+    observer.observe(video);
+    return () => { observer.disconnect(); video.pause(); };
+  }, [autoplay, url]);
+  return <>
+    <video ref={ref} src={url} muted={muted} loop playsInline preload="metadata" aria-label={label} />
+    <button type="button" className="so-sound" aria-label={muted ? "Turn sound on" : "Turn sound off"} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={14} /></button>
+  </>;
+}
+
+export function PostCard({ post, askInterest = false, onAnswered }: { post: FeedPost; askInterest?: boolean; onAnswered?: () => void }) {
+  const { user, react, openReel, openProfile, followState, notify } = useSocial();
+  const sheets = usePostSheets();
+  const [heart, setHeart] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const busy = useRef(false);
+  const toggle = async (action: "like" | "repost" | "save", active: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      await react(post.id, action, active);
+    } catch (cause) {
+      notify(errorText(cause));
+    } finally {
+      busy.current = false;
+    }
+  };
+  const doubleTap = () => {
+    setHeart(Date.now());
+    if (!post.liked) void toggle("like", true);
+  };
+  const isVideo = post.media?.mimeType.startsWith("video/");
+  const taps = useTaps(isVideo && post.kind === "reel" ? () => openReel(post.id) : undefined, doubleTap);
+  const state = followState(post.authorId);
+  const long = post.caption.length > 90 || post.caption.includes("\n");
+  return <article className="so-post" data-post-id={post.id}>
+    <header>
+      <FaceButton id={post.authorId} name={post.authorName} size={34} />
+      <button type="button" className="so-post-author" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small>{state === "none" ? "Suggested for you" : post.kind === "reel" ? "Reel" : postDate(post.createdAt)}</small></button>
+      {state !== "following" && state !== "self" && <FollowButton id={post.authorId} name={post.authorName} className="is-outline" />}
+      <button type="button" className="so-icon" aria-label={`More options for this ${post.kind}`} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
+    </header>
+    <div className={`so-media${post.media ? "" : " is-text"}`} {...taps}>
+      {post.media?.mimeType.startsWith("image/") && <img src={post.media.url} alt={post.caption || `${post.authorName}'s post`} loading="lazy" draggable={false} />}
+      {post.media && isVideo && <FeedVideo url={post.media.url} label={`${post.authorName}'s ${post.kind}`} />}
+      {!post.media && <p>{post.caption}</p>}
+      {heart > 0 && <span className="so-heart" key={heart} aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}
+    </div>
+    <div className="so-actions">
+      <button type="button" className={post.liked ? "is-liked" : ""} aria-label={post.liked ? "Unlike post" : "Like post"} aria-pressed={post.liked} onClick={() => void toggle("like", !post.liked)}><Glyph name="heart" filled={post.liked} />{post.likeCount > 0 && <span>{compact(post.likeCount)}</span>}</button>
+      <button type="button" aria-label={`View ${post.commentCount} comments`} onClick={() => sheets.comments(post)}><Glyph name="comment" />{post.commentCount > 0 && <span>{compact(post.commentCount)}</span>}</button>
+      <button type="button" className={post.reposted ? "is-on" : ""} aria-label={post.reposted ? "Undo repost" : "Repost"} aria-pressed={post.reposted} onClick={() => void toggle("repost", !post.reposted)}><Glyph name="repost" />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
+      <button type="button" aria-label={`Share ${post.kind} by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="send" /></button>
+      <button type="button" className="so-action-save" aria-label={post.saved ? "Unsave post" : "Save post"} aria-pressed={post.saved} onClick={() => { void toggle("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" filled={post.saved} /></button>
+    </div>
+    {post.media && post.caption && <p className={`so-caption${expanded ? " is-open" : ""}`}><span><button type="button" onClick={() => openProfile(post.authorId)}>{post.authorName}</button> {post.caption}</span>{long && !expanded && <button type="button" className="so-caption-more" onClick={() => setExpanded(true)}>more</button>}</p>}
+    {post.commentCount > 0 && <button type="button" className="so-view-comments" onClick={() => sheets.comments(post)}>{post.commentCount === 1 ? "View 1 comment" : `View all ${post.commentCount} comments`}</button>}
+    <small className="so-date">{postDate(post.createdAt)}</small>
+    {askInterest && <div className="so-interest" role="group" aria-label="Are you interested in this post?">
+      <strong>Are you interested in this post?</strong>
+      <button type="button" className="so-interest-close" aria-label="Dismiss" onClick={onAnswered}><Glyph name="close" size={14} /></button>
+      <button type="button" onClick={() => { onAnswered?.(); void markInterest(user.id, post.id, false, notify); }}><Glyph name="close" size={15} />Not interested</button>
+      <button type="button" onClick={() => { onAnswered?.(); void markInterest(user.id, post.id, true, notify); }}><Glyph name="check" size={15} />Interested</button>
+    </div>}
+  </article>;
+}

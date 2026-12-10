@@ -443,6 +443,13 @@ groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...a
 function isConnected(firstId, secondId) {
   return groups.canTalk(firstId, secondId);
 }
+/** Everyone this person is connected with, so their new stories and notes show up at once. */
+function connectionsOf(userId) {
+  return database.prepare(`
+    SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id
+    FROM connections WHERE user_a_id = ? OR user_b_id = ?
+  `).all(userId, userId, userId).map((row) => row.id);
+}
 function emitConnectionChanged(userIds) {
   for (const userId of userIds) io.to(`user:${userId}`).emit("data:changed", { type: "connection" });
 }
@@ -622,6 +629,16 @@ function publicMedia(media, viewerId = media.owner_id) {
     mimeType: media.mime_type,
     sizeBytes: media.byte_size,
   };
+}
+
+/** A private account's posts are only for its connections and accepted followers. */
+function canSeePosts(authorId, viewerId) {
+  return authorId === viewerId || !features.privacyOf(authorId).privateAccount || isConnected(authorId, viewerId)
+    || Boolean(database.prepare("SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ? AND status = 'accepted'").get(viewerId, authorId));
+}
+function canSeePost(postId, viewerId) {
+  const post = database.prepare("SELECT author_id AS authorId FROM posts WHERE id = ?").get(postId);
+  return Boolean(post) && canSeePosts(post.authorId, viewerId);
 }
 
 function mediaById(mediaId, viewerId) {
@@ -1050,6 +1067,10 @@ app.get("/api/bootstrap", (request, response) => {
       status,
     };
   });
+  const privateIds = features.privateAccounts();
+  const followedIds = new Set(database.prepare("SELECT followee_id AS id FROM follows WHERE follower_id = ? AND status = 'accepted'").all(userId).map((row) => row.id));
+  const canSeePostsOf = (authorId) => authorId === userId || !privateIds.has(authorId) || connectedIds.has(authorId) || followedIds.has(authorId);
+  for (const person of directory) person.private = !canSeePostsOf(person.id);
   const directoryById = new Map(directory.map((contact) => [contact.id, contact]));
   const connectionStatusFor = (authorId) => authorId === userId ? "self" : directoryById.get(authorId)?.status ?? "available";
   const feed = database.prepare(`
@@ -1061,8 +1082,8 @@ app.get("/api/bootstrap", (request, response) => {
       EXISTS(SELECT 1 FROM post_likes WHERE post_id = posts.id AND user_id = ?) AS liked,
       EXISTS(SELECT 1 FROM saved_posts WHERE post_id = posts.id AND user_id = ?) AS saved
     FROM posts JOIN users ON users.id = posts.author_id
-    ORDER BY posts.created_at DESC LIMIT 50
-  `).all(userId, userId).map((post) => ({
+    ORDER BY posts.created_at DESC LIMIT 100
+  `).all(userId, userId).filter((post) => canSeePostsOf(post.authorId)).map((post) => ({
     id: post.id,
     authorId: post.authorId,
     authorName: post.authorName,
@@ -1420,7 +1441,7 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(request.params.mediaId);
   if (!media) return response.status(404).json({ error: "Media file not found." });
-  const isPublicPostMedia = isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ?").get(media.id));
+  const isPublicPostMedia = isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ?").get(media.id)) && canSeePosts(media.owner_id, userId);
   const isConnectedStoryMedia = userId && isConnected(media.owner_id, userId) &&
     database.prepare("SELECT author_id AS authorId, audience FROM stories WHERE media_id = ? AND expires_at > ?").all(media.id, new Date().toISOString())
       .some((story) => features.canSeeStory(story.authorId, userId, story.audience));
@@ -1464,7 +1485,7 @@ function notifyPost(postId, actorId, type) {
   const post = database.prepare("SELECT author_id AS authorId FROM posts WHERE id = ?").get(postId);
   if (!post) return;
   const followers = database.prepare("SELECT follower_id AS id FROM follows WHERE followee_id = ? AND status = 'accepted'").all(post.authorId);
-  emitUserChange([post.authorId, actorId, ...followers.map((row) => row.id)], type, { postId });
+  emitUserChange([post.authorId, actorId, ...followers.map((row) => row.id)], type, { postId, actorId, actorName: userById.get(actorId)?.name ?? "", authorId: post.authorId });
 }
 
 app.post("/api/feed", (request, response) => {
@@ -1504,7 +1525,7 @@ app.post("/api/feed/:postId/like", (request, response) => {
   const { userId } = request.body;
   const post = database.prepare("SELECT id FROM posts WHERE id = ?").get(request.params.postId);
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required." });
-  if (!post) return response.status(404).json({ error: "Post not found." });
+  if (!post || !canSeePost(post.id, userId)) return response.status(404).json({ error: "Post not found." });
   database.prepare("INSERT OR IGNORE INTO post_likes (post_id, user_id, created_at) VALUES (?, ?, ?)")
     .run(post.id, userId, new Date().toISOString());
   notifyPost(post.id, userId, "feed:like");
@@ -1526,7 +1547,7 @@ app.post("/api/feed/:postId/comments", (request, response) => {
     ? request.body.body.trim()
     : typeof request.body.text === "string" ? request.body.text.trim() : "";
   if (!isValidUser(userId) || !body || body.length > 1000) return response.status(400).json({ error: "A valid account and comment text (maximum 1,000 characters) are required." });
-  if (!database.prepare("SELECT 1 FROM posts WHERE id = ?").get(request.params.postId)) return response.status(404).json({ error: "Post not found." });
+  if (!canSeePost(request.params.postId, userId)) return response.status(404).json({ error: "Post not found." });
   if (parentId && !database.prepare("SELECT 1 FROM post_comments WHERE id = ? AND post_id = ?").get(parentId, request.params.postId)) {
     return response.status(404).json({ error: "Reply target not found on this post." });
   }
@@ -1541,7 +1562,7 @@ app.post("/api/feed/:postId/comments", (request, response) => {
 app.get("/api/feed/:postId/comments", (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required." });
-  if (!database.prepare("SELECT 1 FROM posts WHERE id = ?").get(request.params.postId)) return response.status(404).json({ error: "Post not found." });
+  if (!canSeePost(request.params.postId, userId)) return response.status(404).json({ error: "Post not found." });
   const comments = database.prepare(`
     SELECT comments.id, comments.author_id AS authorId, users.name AS authorName,
       comments.parent_id AS parentId, comments.body, comments.created_at AS createdAt
@@ -1559,7 +1580,7 @@ for (const [action, table] of [["repost", "post_reposts"], ["save", "saved_posts
   app.post(`/api/feed/:postId/${action}`, (request, response) => {
     const { userId } = request.body;
     if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required." });
-    if (!database.prepare("SELECT 1 FROM posts WHERE id = ?").get(request.params.postId)) return response.status(404).json({ error: "Post not found." });
+    if (!canSeePost(request.params.postId, userId)) return response.status(404).json({ error: "Post not found." });
     database.prepare(`INSERT OR IGNORE INTO ${table} (post_id, user_id, created_at) VALUES (?, ?, ?)`)
       .run(request.params.postId, userId, new Date().toISOString());
     notifyPost(request.params.postId, userId, `feed:${action}`);
@@ -1573,6 +1594,72 @@ for (const [action, table] of [["repost", "post_reposts"], ["save", "saved_posts
     response.json({ [action === "save" ? "saved" : "reposted"]: false });
   });
 }
+
+// Likes, comments, replies, reposts and follows that other people did on this account's content.
+app.get("/api/notifications", (request, response) => {
+  const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
+  if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
+  const reactionsOf = (type, table) => database.prepare(`
+    SELECT ${table}.user_id AS actorId, users.name AS actorName, posts.id AS postId, posts.kind AS postKind,
+      posts.media_id AS mediaId, posts.body AS caption, ${table}.created_at AS createdAt
+    FROM ${table} JOIN posts ON posts.id = ${table}.post_id JOIN users ON users.id = ${table}.user_id
+    WHERE posts.author_id = ? AND ${table}.user_id != ?
+    ORDER BY ${table}.created_at DESC LIMIT 100
+  `).all(userId, userId).map((row) => ({ ...row, type }));
+  const comments = database.prepare(`
+    SELECT notes.id AS commentId, notes.author_id AS actorId, users.name AS actorName, posts.id AS postId, posts.kind AS postKind,
+      posts.media_id AS mediaId, posts.body AS caption, notes.body AS text, notes.created_at AS createdAt,
+      parents.author_id AS parentAuthorId
+    FROM post_comments AS notes JOIN posts ON posts.id = notes.post_id JOIN users ON users.id = notes.author_id
+      LEFT JOIN post_comments AS parents ON parents.id = notes.parent_id
+    WHERE (posts.author_id = ? OR parents.author_id = ?) AND notes.author_id != ?
+    ORDER BY notes.created_at DESC LIMIT 100
+  `).all(userId, userId, userId).map(({ parentAuthorId, ...row }) => ({ ...row, type: parentAuthorId === userId ? "reply" : "comment" }));
+  const follows = database.prepare(`
+    SELECT follows.follower_id AS actorId, users.name AS actorName, COALESCE(follows.handled_at, follows.created_at) AS createdAt
+    FROM follows JOIN users ON users.id = follows.follower_id
+    WHERE follows.followee_id = ? AND follows.status = 'accepted'
+    ORDER BY createdAt DESC LIMIT 100
+  `).all(userId).map((row) => ({ ...row, type: "follow" }));
+  const accepted = database.prepare(`
+    SELECT requests.recipient_id AS actorId, users.name AS actorName, requests.handled_at AS createdAt
+    FROM connection_requests AS requests JOIN users ON users.id = requests.recipient_id
+    WHERE requests.sender_id = ? AND requests.status = 'accepted' AND requests.handled_at IS NOT NULL
+    ORDER BY requests.handled_at DESC LIMIT 50
+  `).all(userId).map((row) => ({ ...row, type: "accepted" }));
+  const items = [...reactionsOf("like", "post_likes"), ...reactionsOf("repost", "post_reposts"), ...comments, ...follows, ...accepted]
+    .sort((first, second) => second.createdAt.localeCompare(first.createdAt)).slice(0, 150)
+    .map(({ mediaId, ...item }) => ({
+      id: `${item.type}:${item.commentId ?? item.postId ?? ""}:${item.actorId}`,
+      ...item,
+      media: mediaId ? mediaById(mediaId, userId) : null,
+    }));
+  response.json({ items });
+});
+
+// Counts and lists for a profile header. Lists stay hidden while a private account is not followed.
+app.get("/api/profiles/:profileId", (request, response) => {
+  const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
+  const profileId = request.params.profileId;
+  if (!isValidUser(userId) || !isValidUser(profileId)) return response.status(404).json({ error: "This profile is not available." });
+  const people = (select, where) => database.prepare(`
+    SELECT users.id, users.name FROM follows JOIN users ON users.id = follows.${select}
+    WHERE follows.${where} = ? AND follows.status = 'accepted' ORDER BY users.name COLLATE NOCASE LIMIT 500
+  `).all(profileId);
+  const visible = canSeePosts(profileId, userId);
+  const followers = people("follower_id", "followee_id");
+  const following = people("followee_id", "follower_id");
+  response.json({
+    posts: Number(database.prepare("SELECT COUNT(*) AS count FROM posts WHERE author_id = ?").get(profileId).count),
+    followerCount: followers.length,
+    followingCount: following.length,
+    followers: visible ? followers : [],
+    following: visible ? following : [],
+    repostedIds: visible ? database.prepare("SELECT post_id AS id FROM post_reposts WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").all(profileId).map((row) => row.id) : [],
+    private: features.privacyOf(profileId).privateAccount === true,
+    visible,
+  });
+});
 
 app.delete("/api/feed/:postId", (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
@@ -1601,7 +1688,7 @@ app.post("/api/updates", (request, response) => {
   // Only the author sees the archive; media is not kept after the story ends.
   database.prepare("INSERT INTO story_archive (id, author_id, body, had_media, audience, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run(id, userId, body, mediaId ? 1 : 0, audience, createdAt.toISOString());
-  emitUserChange([userId], "updates", { updateId: id });
+  emitUserChange([userId, ...connectionsOf(userId).filter((viewerId) => features.canSeeStory(userId, viewerId, audience))], "updates", { updateId: id });
   response.status(201).json({ update: { id, authorId: userId, authorName: userById.get(userId).name, initials: initials(userById.get(userId).name), connectionStatus: "self", body, caption: body, media: mediaId ? mediaById(mediaId) : null, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() } });
 });
 
@@ -1642,7 +1729,7 @@ app.delete("/api/updates/:id", (request, response) => {
   if (!story) return response.status(404).json({ error: "Story not found for this account." });
   database.prepare("DELETE FROM stories WHERE id = ?").run(request.params.id);
   if (story.mediaId) cleanupMediaIfUnreferenced(story.mediaId, userId);
-  emitUserChange([userId], "updates", { updateId: request.params.id });
+  emitUserChange([userId, ...connectionsOf(userId)], "updates", { updateId: request.params.id });
   response.json({ deleted: true });
 });
 
@@ -1657,7 +1744,7 @@ app.post("/api/notes", (request, response) => {
   const expiresAt = new Date(createdAt.getTime() + 24 * 60 * 60 * 1000);
   database.prepare("INSERT INTO notes (id, author_id, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
     .run(id, userId, body, createdAt.toISOString(), expiresAt.toISOString());
-  emitUserChange([userId], "notes", { noteId: id });
+  emitUserChange([userId, ...connectionsOf(userId)], "notes", { noteId: id });
   response.status(201).json({ note: { id, authorId: userId, authorName: userById.get(userId).name, initials: initials(userById.get(userId).name), connectionStatus: "self", body, text: body, createdAt: createdAt.toISOString(), expiresAt: expiresAt.toISOString() } });
 });
 
@@ -1665,7 +1752,7 @@ app.delete("/api/notes/:id", (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const result = database.prepare("DELETE FROM notes WHERE id = ? AND author_id = ?").run(request.params.id, userId);
   if (!Number(result.changes)) return response.status(404).json({ error: "Note not found for this account." });
-  emitUserChange([userId], "notes", { noteId: request.params.id });
+  emitUserChange([userId, ...connectionsOf(userId)], "notes", { noteId: request.params.id });
   response.json({ deleted: true });
 });
 

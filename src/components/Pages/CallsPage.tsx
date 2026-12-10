@@ -25,16 +25,18 @@ function CallRow({ entry, onCall, onDeleteCall, onOpenProfile }: {
   </article>;
 }
 
-export function CallsPage({ calls, onCall, onDeleteCall, onClearCallHistory, onOpenProfile }: {
+export function CallsPage({ calls, onCall, onDeleteCall, onClearCallHistory, onOpenProfile, onBack }: {
   calls: CallEntry[];
   onCall: (contactId: string, kind: "voice" | "video") => void;
   onDeleteCall: (callId: number) => void;
   onClearCallHistory: () => void;
   onOpenProfile: (userId: string) => void;
+  onBack: () => void;
 }) {
   const canDeleteHistory = calls.some((entry) => entry.status !== "ringing" && entry.status !== "active");
   return <section className="page-section calls-page">
     <div className="calls-toolbar">
+      <button className="icon-button" type="button" aria-label="Back" onClick={onBack}><Icon name="back" /></button>
       <h1>Recent calls</h1>
       {canDeleteHistory && <button className="call-history-clear" type="button" onClick={onClearCallHistory}><Icon name="delete" size={16} />Clear all</button>}
     </div>

@@ -1,101 +1,103 @@
-import { useMemo, useState } from "react";
-import { Avatar } from "../Avatar";
-import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
-import { Icon } from "../Icon";
-import type { DirectoryUser, FeedPost } from "../../types";
-import "./Features.css";
-
-type ExploreFilter = "all" | "people" | "posts" | "shop";
-
-const shopProducts = [
-  { id: "linen-tote", name: "Everyday linen tote", category: "Lifestyle", price: "$24", tone: "shop-sand", badge: "Bestseller" },
-  { id: "desk-lamp", name: "Soft glow desk lamp", category: "Home", price: "$48", tone: "shop-sky", badge: "New" },
-  { id: "travel-mug", name: "Ceramic travel mug", category: "Daily", price: "$19", tone: "shop-mint", badge: "Popular" },
-  { id: "studio-notebook", name: "Studio notes set", category: "Stationery", price: "$16", tone: "shop-lilac", badge: "Limited" },
-];
-
-function personInitials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
-}
+// Search: a photo and video grid, and people or posts once something is typed.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Glyph } from "../Social/Glyph";
+import { FaceButton, FollowButton, compact, useSocial } from "../Social/context";
+import { PullToRefresh } from "../Social/usePull";
+import { useExtras } from "../../services/extras";
+import type { FeedPost } from "../../types";
 
 function readRecent(userId: string): string[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(`inchat-explore-searches-${userId}`) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string").slice(0, 8) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string").slice(0, 12) : [];
   } catch {
     return [];
   }
 }
 
-export function ExplorePage({ userId, people, feed, initialQuery = "", onConnect, onOpenPost, onOpenProfile }: {
-  userId: string;
-  people: DirectoryUser[];
-  feed: FeedPost[];
-  initialQuery?: string;
-  onConnect: (authorId: string) => void;
-  onOpenPost: (postId: string, kind: "post" | "reel") => void;
-  onOpenProfile: (userId: string) => void;
-}) {
-  const [query, setQuery] = useState(initialQuery);
-  const [filter, setFilter] = useState<ExploreFilter>("all");
-  const [cart, setCart] = useState<string[]>([]);
-  const [savedProducts, setSavedProducts] = useState<string[]>([]);
-  const [recent, setRecent] = useState(() => readRecent(userId));
+export function PostTile({ post, onOpen }: { post: FeedPost; onOpen: () => void }) {
+  const type = post.media?.mimeType ?? "";
+  return <button type="button" className="so-tile" data-post-id={post.id} aria-label={`Open ${post.kind} by ${post.authorName}: ${post.caption || "No caption"}`} onClick={onOpen}>
+    {type.startsWith("image/") ? <img src={post.media?.url} alt="" loading="lazy" /> : type.startsWith("video/") ? <video src={`${post.media?.url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} /> : <span className="so-tile-text">{post.caption}</span>}
+    {post.kind === "reel" && <i className="so-tile-kind"><Glyph name="reels" size={17} filled /></i>}
+    {post.likeCount > 0 && <small><Glyph name="heart" size={12} filled />{compact(post.likeCount)}</small>}
+  </button>;
+}
+
+/** What was typed when a result was opened, so going back shows the results again. */
+let resumeQuery = "";
+
+export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
+  const { user, people, feed, openPosts, openProfile, openReel, refresh } = useSocial();
+  const extras = useExtras();
+  const [query, setQuery] = useState(initialQuery || resumeQuery);
+  const [searching, setSearching] = useState(Boolean(query));
+  const [recent, setRecent] = useState(() => readRecent(user.id));
+  const [allRecent, setAllRecent] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { resumeQuery = ""; }, []);
+  useEffect(() => { if (initialQuery) { setQuery(initialQuery); setSearching(true); } }, [initialQuery]);
   const needle = query.trim().toLocaleLowerCase();
-  const peopleResults = useMemo(() => people.filter((person) =>
-    !needle || `${person.name} ${person.email}`.toLocaleLowerCase().includes(needle),
-  ), [needle, people]);
-  const postResults = useMemo(() => feed.filter((post) =>
-    !needle || `${post.authorName} ${post.caption}`.toLocaleLowerCase().includes(needle),
-  ), [feed, needle]);
+  const visible = useMemo(() => feed.filter((post) => post.authorId === user.id || !extras.notInterested.includes(post.id)), [extras.notInterested, feed, user.id]);
+  const grid = visible.filter((post) => post.media || post.caption);
+  const persons = [...people.values()].filter((person) => !needle || `${person.name} ${person.email.split("@")[0]}`.toLocaleLowerCase().includes(needle)).slice(0, 30);
+  const results = needle ? grid.filter((post) => `${post.authorName} ${post.caption}`.toLocaleLowerCase().includes(needle)) : [];
   const topics = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const post of feed) {
-      for (const tag of post.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []) {
-        const normalized = tag.toLocaleLowerCase();
-        counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
-      }
-    }
+    for (const post of visible) for (const tag of post.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []) counts.set(tag.toLocaleLowerCase(), (counts.get(tag.toLocaleLowerCase()) ?? 0) + 1);
     return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8).map(([tag]) => tag);
-  }, [feed]);
-  const recordSearch = (value = query) => {
-    const term = value.trim();
-    if (!term) return;
-    const next = [term, ...recent.filter((item) => item.toLocaleLowerCase() !== term.toLocaleLowerCase())].slice(0, 8);
+  }, [visible]);
+  const keep = (next: string[]) => {
     setRecent(next);
-    localStorage.setItem(`inchat-explore-searches-${userId}`, JSON.stringify(next));
+    if (next.length) localStorage.setItem(`inchat-explore-searches-${user.id}`, JSON.stringify(next));
+    else localStorage.removeItem(`inchat-explore-searches-${user.id}`);
   };
-  const clearRecent = () => {
-    setRecent([]);
-    localStorage.removeItem(`inchat-explore-searches-${userId}`);
+  const record = (value = query) => {
+    const term = value.trim();
+    if (term) keep([term, ...recent.filter((item) => item.toLocaleLowerCase() !== term.toLocaleLowerCase())].slice(0, 12));
   };
+  const leave = () => { setSearching(false); setQuery(""); input.current?.blur(); };
+  const open = (post: FeedPost, list: FeedPost[], title: string) => {
+    record();
+    resumeQuery = query;
+    if (post.kind === "reel") openReel(post.id);
+    else openPosts(title, list.filter((item) => item.kind === "post").map((item) => item.id), post.id);
+  };
+  const visit = (id: string) => { record(); resumeQuery = query; openProfile(id); };
 
-  return <section className="page-section explore-page" aria-labelledby="explore-heading">
-    <header className="explore-heading"><div><p className="eyebrow">FIND YOUR NEXT FAVOURITE</p><h1 id="explore-heading">Explore</h1><p>Search people, posts and topics across the content currently loaded in INChat.</p></div></header>
-    <form className="explore-search" onSubmit={(event) => { event.preventDefault(); recordSearch(); }}>
-      <Icon name="search" size={19} />
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search people, captions or #topics" aria-label="Search people, posts and topics" />
-      {query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><Icon name="close" size={17} /></button>}
-      <button className="explore-search-submit" type="submit">Search</button>
-    </form>
-    <div className="explore-filters" role="group" aria-label="Search result type">
-      {(["all", "people", "posts", "shop"] as const).map((item) => <button key={item} type="button" className={filter === item ? "active" : ""} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item === "all" ? "All" : item === "people" ? "People" : item === "posts" ? "Posts" : "Shop"}</button>)}
-    </div>
-    {(filter === "shop" || filter === "all") && <section className="shop-section" aria-label="Shopping"><div className="explore-section-heading"><div><p className="eyebrow">SHOPPING</p><h2>Things worth bringing home</h2></div><span>{cart.length} in cart</span></div><div className="shop-grid">{shopProducts.filter((product) => !needle || `${product.name} ${product.category}`.toLocaleLowerCase().includes(needle)).map((product) => <article className="shop-card" key={product.id}><div className={`shop-product-art ${product.tone}`}><span>{product.badge}</span><Icon name="shopping" size={32} /></div><div className="shop-card-copy"><small>{product.category}</small><strong>{product.name}</strong><div><b>{product.price}</b><button type="button" className={savedProducts.includes(product.id) ? "saved" : ""} aria-label={`Save ${product.name}`} onClick={() => setSavedProducts((current) => current.includes(product.id) ? current.filter((id) => id !== product.id) : [...current, product.id])}><Icon name="bookmark" size={16} /></button></div><button className="shop-add-button" type="button" onClick={() => setCart((current) => current.includes(product.id) ? current : [...current, product.id])}>{cart.includes(product.id) ? "Added to cart" : "Add to cart"}</button></div></article>)}</div><p className="shop-note">Shopping is a local catalogue preview. Checkout and payments are not connected.</p></section>}
-      {!needle && recent.length > 0 && <section className="explore-recent" aria-label="Recent searches"><div className="explore-section-heading"><h2>Recent searches</h2><button type="button" onClick={clearRecent}>Clear</button></div><div className="explore-chip-list">{recent.map((term) => <button type="button" key={term} onClick={() => { setQuery(term); recordSearch(term); }}>{term}</button>)}</div></section>}
-    {!needle && topics.length > 0 && <section className="explore-topics" aria-label="Topics from available posts"><div className="explore-section-heading"><h2>Topics in posts</h2><span>From loaded captions</span></div><div className="explore-chip-list">{topics.map((tag) => <button type="button" key={tag} onClick={() => { setQuery(tag); recordSearch(tag); }}>{tag}</button>)}</div></section>}
-    {(filter === "all" || filter === "people") && <section className="explore-results-section"><div className="explore-section-heading"><h2>People</h2><span>{peopleResults.length} found</span></div>
-      {peopleResults.length ? <div className="explore-people-grid">{peopleResults.map((person) => <article className="explore-person-card" key={person.id}>
-        <ProfileAvatarButton userId={person.id} name={person.name} initials={personInitials(person.name)} bg={person.bg} fg={person.fg} online={person.online} onOpenProfile={onOpenProfile} />
-        <div className="explore-person-copy"><strong>{person.name}</strong><small>{person.status === "connected" ? "Connected" : person.status === "outgoing" ? "Request sent" : person.status === "incoming" ? "Wants to connect" : person.online ? "Online now" : "INChat member"}</small></div>
-        {person.status === "available" && <button type="button" onClick={() => onConnect(person.id)}>Connect</button>}
-      </article>)}</div> : <p className="explore-empty">No people match this search.</p>}
-    </section>}
-    {(filter === "all" || filter === "posts") && <section className="explore-results-section"><div className="explore-section-heading"><h2>Posts & Reels</h2><span>{postResults.length} found</span></div>
-      {postResults.length ? <div className="explore-post-grid">{postResults.map((post) => <button className="explore-post-tile" type="button" key={post.id} onClick={() => onOpenPost(post.id, post.kind)} aria-label={`Open ${post.kind} by ${post.authorName}: ${post.caption || "No caption"}`}>
-        {post.media?.mimeType.startsWith("image/") ? <img src={post.media.url} alt={post.caption || `Post by ${post.authorName}`} loading="lazy" /> : post.media?.mimeType.startsWith("video/") ? <video src={post.media.url} muted playsInline preload="metadata" /> : <span className="explore-text-tile">{post.caption || "Shared a thought"}</span>}
-        <span className="explore-post-overlay"><strong>{post.authorName}</strong><small>{post.kind === "reel" ? "Reel" : "Post"} · ♥ {post.likeCount} · comments {post.commentCount}</small></span>
-      </button>)}</div> : <p className="explore-empty">No posts match this search.</p>}
-    </section>}
+  return <section className="so-page so-explore" aria-label="Search">
+    <header className="so-bar so-search-bar">
+      {searching && <button type="button" className="so-icon" aria-label="Close search" onClick={leave}><Glyph name="back" /></button>}
+      <form className="so-field" role="search" onSubmit={(event) => { event.preventDefault(); record(); input.current?.blur(); }}>
+        <Glyph name="search" size={18} />
+        <input ref={input} value={query} enterKeyHint="search" placeholder="Search" aria-label="Search people, posts and topics" onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setQuery(event.target.value); }} onKeyDown={(event) => { if (event.key === "Escape") leave(); }} />
+        {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); input.current?.focus(); }}><Glyph name="close" size={15} /></button>}
+      </form>
+      {!searching && <button type="button" className="so-icon" aria-label="Saved posts" onClick={() => openPosts("Saved", [], undefined, true)}><Glyph name="save" /></button>}
+    </header>
+    {!searching && <>
+      <PullToRefresh onRefresh={refresh} />
+      {grid.length
+        ? <div className="so-grid">{grid.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, grid, "Explore")} />)}</div>
+        : <div className="so-empty"><span><Glyph name="gallery" size={34} /></span><strong>Nothing to explore yet</strong><p>Photos and reels people share will show here.</p></div>}
+    </>}
+    {searching && <div className="so-search-panel">
+      {!needle && recent.length > 0 && <>
+        <div className="so-section-head"><strong>Recent</strong><button type="button" onClick={() => allRecent || recent.length <= 5 ? keep([]) : setAllRecent(true)}>{allRecent || recent.length <= 5 ? "Clear all" : "See all"}</button></div>
+        {recent.slice(0, allRecent ? 12 : 5).map((term) => <div className="so-row" key={term}>
+          <button type="button" className="so-row-main" onClick={() => { setQuery(term); record(term); }}><span className="so-round"><Glyph name="clock" size={20} /></span><span>{term}</span></button>
+          <button type="button" className="so-icon" aria-label={`Remove ${term}`} onClick={() => keep(recent.filter((item) => item !== term))}><Glyph name="close" size={15} /></button>
+        </div>)}
+      </>}
+      {!needle && topics.length > 0 && <><div className="so-section-head"><strong>Topics</strong></div><div className="so-chips">{topics.map((tag) => <button type="button" key={tag} onClick={() => { setQuery(tag); record(tag); }}>{tag}</button>)}</div></>}
+      {persons.length > 0 && !needle.startsWith("#") && <><div className="so-section-head"><strong>{needle ? "People" : "Suggested for you"}</strong></div>
+        {persons.map((person) => <div className="so-row" key={person.id}>
+          <FaceButton id={person.id} name={person.name} size={46} onClick={() => visit(person.id)} />
+          <button type="button" className="so-row-main" onClick={() => visit(person.id)}><span><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small></span></button>
+          <FollowButton id={person.id} name={person.name} />
+        </div>)}</>}
+      {results.length > 0 && <><div className="so-section-head"><strong>Posts and reels</strong></div><div className="so-grid">{results.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, results, "Posts")} />)}</div></>}
+      {needle && !persons.length && !results.length && <div className="so-empty"><span><Glyph name="search" size={34} /></span><strong>No results</strong><p>Nothing matches “{query.trim()}”.</p></div>}
+    </div>}
   </section>;
 }

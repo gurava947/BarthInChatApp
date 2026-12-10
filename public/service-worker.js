@@ -1,4 +1,4 @@
-const CACHE_NAME = "inchat-shell-v2";
+const CACHE_NAME = "inchat-shell-v3";
 const APP_SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2"];
 
 self.addEventListener("install", (event) => {

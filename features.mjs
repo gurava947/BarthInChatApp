@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { extname } from "node:path";
 
 export const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
-const defaultPrivacy = { lastSeen: true, readReceipts: true, typing: true };
+const defaultPrivacy = { lastSeen: true, readReceipts: true, typing: true, privateAccount: false };
 // Account-level lists that follow the account to every device.
 const extraLists = ["closeFriends", "hideStoryFrom", "hiddenWords", "restricted", "favorites", "notInterested", "interested"];
 const disappearChoices = [0, 86_400, 604_800, 7_776_000];
@@ -90,6 +90,10 @@ export function createFeatures({ database, mediaStore }) {
       return { ...defaultPrivacy };
     }
   };
+
+  /** Ids of accounts whose posts are only for their connections and followers. */
+  const privateAccounts = () => new Set(database.prepare("SELECT user_id AS id, privacy_json AS json FROM user_settings WHERE privacy_json LIKE '%privateAccount%'").all()
+    .filter((row) => { try { return JSON.parse(row.json).privateAccount === true; } catch { return false; } }).map((row) => row.id));
 
   // Like Telegram, hiding your own last seen or read receipts also hides other people's from you.
   const bothAllow = (firstId, secondId, key) => privacyOf(firstId)[key] && privacyOf(secondId)[key];
@@ -327,5 +331,5 @@ export function createFeatures({ database, mediaStore }) {
     });
   };
 
-  return { register, decorate, decorateChat, decoratePerson, privacyOf, setReply, extrasOf, canSeeStory, expireDisappearing };
+  return { register, decorate, decorateChat, decoratePerson, privacyOf, privateAccounts, setReply, extrasOf, canSeeStory, expireDisappearing };
 }
