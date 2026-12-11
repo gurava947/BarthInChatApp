@@ -1,10 +1,9 @@
 .feed-page { max-width: 1180px; }
-.live-location-bar { box-sizing: border-box; width: min(1120px, calc(100% - 48px)); min-width: 0; min-height: 43px; margin: 10px auto -12px; padding: 7px 11px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 12px; background: var(--green-faint); color: var(--green); }
+.live-location-bar { box-sizing: border-box; min-width: 0; min-height: 43px; padding: 7px 11px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 12px; background: var(--green-faint); color: var(--green); }
 .live-location-bar > svg { flex: 0 0 auto; }
 .live-location-bar span { min-width: 0; flex: 1; color: var(--muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
 .live-location-bar strong { color: var(--ink); }
 .live-location-bar button { min-height: 28px; padding: 0 9px; flex: 0 0 auto; border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 8px; background: var(--card); color: var(--green); font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; }
-.feed-modal-backdrop { position: fixed; z-index: 76; inset: 0; padding: 18px; display: grid; place-items: center; background: rgba(5, 15, 9, .58); backdrop-filter: blur(9px) saturate(115%); animation: fade-in .16s ease-out; }
 .feed-image-crop-window { position: relative; width: 100%; max-height: 260px; overflow: hidden; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 13px; background: #101510; cursor: grab; touch-action: none; user-select: none; }
 .feed-image-crop-window:active { cursor: grabbing; }
 .feed-image-crop-window.aspect-square { max-width: 260px; aspect-ratio: 1; justify-self: center; }
@@ -14,12 +13,8 @@
 .feed-image-crop-window.is-static { cursor: default; }
 .feed-image-crop-window.is-static img { position: relative; width: 100%; height: 100%; object-fit: contain; }
 .feed-error { color: #b64242; font-size: 11.5px; }
-@media (max-width: 560px) {
-  .live-location-bar { width: calc(100% - 24px); margin-top: 7px; }
-  .feed-modal-backdrop { padding: 0; align-items: end; }
-}
 .reel-viewer-backdrop { position: fixed; z-index: 75; inset: 0; overflow: hidden; background: #050706; color: #fff; animation: fade-in .16s ease-out; }
-.reel-viewer-feed { width: 100%; height: 100dvh; overflow-y: auto; overscroll-behavior-y: contain; scroll-snap-type: y mandatory; scrollbar-width: none; outline: none; }
+.reel-viewer-feed { width: 100%; height: 100dvh; overflow-y: auto; overscroll-behavior-y: contain; scroll-snap-type: y mandatory; scrollbar-width: none; }
 .reel-viewer-feed::-webkit-scrollbar { display: none; }
 .reel-viewer-item { width: 100%; height: 100dvh; min-height: 100dvh; display: grid; place-items: center; scroll-snap-align: start; scroll-snap-stop: always; background: #050706; }
 .reel-viewer-frame { position: relative; width: min(100%, 560px); height: 100dvh; overflow: hidden; isolation: isolate; border-radius: 20px; background: #050706; color: white; }
@@ -29,11 +24,11 @@
 .reel-viewer-gradient { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: linear-gradient(180deg, #0008, transparent 20%, transparent 57%, #000b 100%); }
 .reel-viewer-actions { position: absolute; z-index: 2; right: 9px; bottom: calc(132px + env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 9px; }
 .reel-viewer-playback-message { color: #ffffffd6; font-size: 11.5px; }
-.reel-viewer-heart-burst { position: absolute; z-index: 3; top: 50%; left: 50%; display: grid; color: white; filter: drop-shadow(0 3px 14px #0008); pointer-events: none; transform: translate(-50%, -50%); animation: reel-heart-pop .75s ease-out both; }
+.reel-viewer-heart-burst { position: absolute; z-index: 3; top: 50%; left: 50%; display: grid; filter: drop-shadow(0 3px 14px #0008); pointer-events: none; transform: translate(-50%, -50%); animation: reel-heart-pop .75s ease-out both; }
 @keyframes reel-heart-pop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.25) rotate(-18deg); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1.18) rotate(5deg); } 55% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); } 100% { opacity: 0; transform: translate(-50%, -68%) scale(.9); } }
 @media (prefers-reduced-motion: reduce) { .reel-viewer-heart-burst { animation-duration: .01ms; } }
 @media (prefers-reduced-motion: reduce) {
-  .feed-modal-backdrop, .reel-viewer-backdrop { animation: none; }
+  .reel-viewer-backdrop { animation: none; }
 }
 
 /* Immersive short-video feed inspired by familiar social Reels patterns. */
@@ -60,22 +55,9 @@
   .reel-viewer-backdrop.reel-page-mode { --reel-nav-inset: max(66px, calc(57px + env(safe-area-inset-bottom))); }
 }
 
-/* Likes read as a heart state, not a square pressed/focus tile. */
-
 /* Profile, edit profile, sharing and discovery surfaces. */
-.profile-modal-backdrop { position: fixed; z-index: 78; inset: 0; padding: 18px; display: grid; place-items: center; background: rgba(5,15,9,.58); backdrop-filter: blur(9px) saturate(115%); }
-.profile-modal { width: min(520px, 100%); max-height: min(88dvh, 720px); overflow-y: auto; padding: 22px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); color: var(--ink); box-shadow: 0 26px 84px rgba(0,0,0,.24); }
-.profile-modal-heading { margin-bottom: 17px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.profile-modal-heading h2 { margin: 4px 0 0; color: var(--ink); font-size: 19px; }
-.profile-modal-heading small { color: var(--muted); font-size: 11px; }
-.profile-modal > label { margin-top: 12px; display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 700; }
-.profile-modal input, .profile-modal textarea { width: 100%; padding: 11px; border: 1px solid var(--line); border-radius: 10px; outline: 0; background: var(--green-faint); color: var(--ink); font: inherit; font-size: 11px; resize: vertical; }
-.profile-modal input:focus, .profile-modal textarea:focus { border-color: var(--green); }
 .edit-photo-preview { margin: 0 auto 14px; display: grid; justify-items: center; gap: 7px; border: 0; background: transparent; color: var(--green); font-size: 11px; font-weight: 700; cursor: pointer; }
-.profile-modal-actions, .share-profile-actions { margin-top: 17px; display: flex; justify-content: flex-end; gap: 8px; }
-.profile-modal-actions > button:not(.primary-button), .share-profile-actions > button:not(.primary-button) { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 11.5px; cursor: pointer; }
-.share-profile-modal { width: min(390px, 100%); }
-.share-qr-wrap { padding: 18px; display: grid; justify-items: center; gap: 11px; border-radius: 16px; background: linear-gradient(145deg, #e9f7ef, #d9f2f5); color: #176b58; }
+.share-qr-wrap { display: grid; justify-items: center; border-radius: 16px; }
 .share-qr-wrap > span { font-size: 11px; font-weight: 700; }
 .share-social-grid { margin-top: 14px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
 .share-social-button { min-height: 54px; padding: 7px 4px; display: grid; place-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 11px; background: var(--green-faint); color: var(--ink); font-size: 11px; font-weight: 700; text-decoration: none; }
@@ -85,14 +67,9 @@
 .share-social-facebook .material-icon { background: #e6edff; color: #3c63b8; }
 .share-social-linkedin .material-icon { background: #e2f0ff; color: #176ba8; }
 .share-social-x .material-icon { background: #e9e9e9; color: #111; }
-.share-profile-actions { justify-content: center; }
 @media (max-width: 560px) {
   .share-social-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .share-profile-modal { padding: 17px; }
 }
-@media (max-width: 560px) { .profile-modal-backdrop { padding: 0; align-items: end; } .profile-modal { width: 100%; max-height: 92dvh; border-radius: 20px 20px 0 0; } }
-
-/* Local Shop catalogue. */
 
 /* Scoped additions: Reel playback position and Updates section heading. */
 .reel-time-range-wrap { position: absolute; z-index: 3; right: 14px; bottom: max(8px, env(safe-area-inset-bottom)); left: 14px; height: 16px; display: flex; align-items: center; pointer-events: auto; }
@@ -100,10 +77,6 @@
 .reel-time-range::-webkit-slider-thumb { width: 9px; height: 9px; appearance: none; border: 2px solid #fff; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px #0008; }
 .reel-time-range::-moz-range-thumb { width: 7px; height: 7px; border: 2px solid #fff; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px #0008; }
 .reel-time-range:focus-visible { outline: 2px solid #ffffffbd; outline-offset: 4px; }
-
-/* Small visual corrections requested for Reels and search. */
-.reel-page-mode .reel-time-range-wrap { bottom: max(42px, calc(env(safe-area-inset-bottom) + 36px)); padding: 3px 0; }
-
 
 /* Profile interaction fixes: selectable data sections, compact owner menus, and horizontal discovery rails. */
 .profile-page-avatar { aspect-ratio: 1; border-radius: 50%; overflow: hidden; }
@@ -113,22 +86,15 @@
 .reel-viewer-media-area > .reel-viewer-unavailable { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; }
 
 /* Exact interaction polish: keep story actions separate from author-profile navigation. */
-.status-list .status-card,
-.status-list .status-card * { -webkit-tap-highlight-color: transparent !important; }
 .status-ring .status-avatar-action { position: relative; width: 100%; height: 100%; min-width: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; line-height: 0; cursor: pointer; touch-action: manipulation; }
 .status-ring .status-avatar-action > .status-avatar { width: 100%; height: 100%; overflow: hidden; border-radius: 50%; }
 .status-ring .status-avatar-action:hover,
-.status-ring .status-avatar-action:active,
-.status-ring .status-avatar-action:focus { background: transparent !important; box-shadow: none !important; }
-.status-ring .status-avatar-action:focus-visible { outline: none !important; border-radius: 50%; box-shadow: 0 0 0 2px var(--green) !important; }
+.status-ring .status-avatar-action:active { background: transparent !important; box-shadow: none !important; }
 .status-ring .status-avatar-action:disabled { opacity: .65; cursor: wait; }
-.status-story-action { padding: 0; display: flex; align-items: center; flex-direction: column; gap: 4px; border: 0; border-radius: 999px; background: transparent; color: inherit; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent !important; }
+.status-story-action { padding: 0; display: flex; align-items: center; flex-direction: column; gap: 4px; border: 0; border-radius: 999px; background: transparent; color: inherit; text-align: center; cursor: pointer; }
 .status-story-action:hover,
-.status-story-action:active,
-.status-story-action:focus { background: transparent !important; box-shadow: none !important; }
-.status-story-action:focus-visible { outline: none !important; border-radius: 999px; box-shadow: 0 0 0 2px var(--green) !important; }
+.status-story-action:active { background: transparent !important; box-shadow: none !important; }
 .status-story-action:disabled { opacity: .55; cursor: wait; }
-
 
 /* Strong, consistent INCHAT gradient for the requested active tabs and key actions. */
 .call-history-clear,
@@ -149,10 +115,6 @@
 .reel-page-mode .reel-time-range { background: var(--social-gradient); accent-color: var(--accent); }
 .reel-page-mode .reel-time-range::-webkit-slider-thumb { background: var(--accent); }
 .reel-page-mode .reel-time-range::-moz-range-thumb { background: var(--accent); }
-
-/* Apply the Edit Profile gradient only to the currently selected profile count card. */
-
-/* Profile layout: retain Edit Profile, pair the completion card with it, and keep bottom actions split. */
 /* Keep profile content readable while reserving white text for gradient actions. */
 .profile-page,
 .profile-page h1,

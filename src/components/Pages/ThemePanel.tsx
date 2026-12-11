@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
-import { themes, themeVariables, type Theme, type ThemeId } from "../../theme/themes";
-import { setPrefs, tryTheme, usePrefs, type GlassPart, type Prefs } from "../../utils/prefs";
+import { isOwnTheme, ownColour, ownThemeId, themeById, themes, themeVariables, type Theme, type ThemeId } from "../../theme/themes";
+import { Sheet } from "../Chats/Dialogs";
+import { getPrefs, setPrefs, tryTheme, usePrefs, type GlassPart, type Prefs } from "../../utils/prefs";
+import { ColorPicker } from "../Form/ColorPicker";
 import { Icon } from "../Icon";
 
 /** A theme shown as a small chat in its own colours. */
@@ -26,6 +28,55 @@ export function ThemeBar({ changed, normal, busy = false, onCancel, onNormal, on
   </div>;
 }
 
+/** A link that shows the theme to whoever opens it, with a button to wear it. */
+async function shareTheme(id: ThemeId) {
+  const url = `${window.location.origin}/?theme=${id}`;
+  try {
+    if (navigator.share) { await navigator.share({ title: "My INChat theme", url }); return ""; }
+    await navigator.clipboard.writeText(url);
+    return "Link copied.";
+  } catch (cause) {
+    return cause instanceof DOMException && cause.name === "AbortError" ? "" : `Copy this link: ${url}`;
+  }
+}
+
+/** Themes made from one's own colours. The last few stay in the list. */
+export function OwnThemes({ night, chosen, onPick }: { night: boolean; chosen: ThemeId | ""; onPick: (id: ThemeId) => void }) {
+  const { ownThemes } = usePrefs();
+  const [note, setNote] = useState("");
+  const colour = chosen ? ownColour(chosen) : "";
+  const kept = ownThemes.includes(colour);
+  const listed = colour && !kept ? [colour, ...ownThemes] : ownThemes;
+  const keep = () => { setPrefs({ ownThemes: [colour, ...ownThemes].slice(0, 8) }); setNote("Saved to your themes."); };
+  return <div className="own-themes">
+    <span className="settings-label">Your own</span>
+    <div className="theme-grid" role="group" aria-label="Your own themes">
+      <button type="button" className="theme-card own-add" aria-expanded={Boolean(chosen)} onClick={() => onPick(ownThemeId(colour || ownThemes[0] || "#e0447c"))}><span className="theme-mini" aria-hidden="true"><Icon name="dropper" size={30} /></span><small>Pick a colour</small></button>
+      {listed.map((hex) => <ThemeCard key={hex} theme={themeById(ownThemeId(hex))} night={night} selected={colour === hex} onPick={() => onPick(ownThemeId(hex))} />)}
+    </div>
+    {chosen && <>
+      <ColorPicker label="Theme colour" value={colour} onChange={(hex) => { setNote(""); onPick(ownThemeId(hex)); }} />
+      <div className="theme-actions">
+        {kept ? <button type="button" onClick={() => { setPrefs({ ownThemes: ownThemes.filter((hex) => hex !== colour) }); setNote("Removed from your themes."); }}><Icon name="delete" size={18} />Remove</button> : <button type="button" onClick={keep}><Icon name="bookmark" size={18} />Save</button>}
+        <button type="button" className="is-main" onClick={() => void shareTheme(chosen).then(setNote)}><Icon name="share" size={18} />Share</button>
+      </div>
+      {note && <p className="settings-hint" role="status">{note}</p>}
+    </>}
+  </div>;
+}
+
+/** Someone shared their theme. */
+export function ThemeOffer({ id, night, onClose }: { id: ThemeId; night: boolean; onClose: () => void }) {
+  return <Sheet title="Theme" onClose={onClose}><div className="theme-offer">
+    <ThemeCard theme={themeById(id)} night={night} selected={false} onPick={() => undefined} />
+    <button type="button" className="primary-button" onClick={() => {
+      const { ownThemes } = getPrefs();
+      setPrefs({ colorTheme: id, ...(isOwnTheme(id) && !ownThemes.includes(ownColour(id)) ? { ownThemes: [ownColour(id), ...ownThemes].slice(0, 8) } : {}) });
+      onClose();
+    }}>Use this theme</button>
+  </div></Sheet>;
+}
+
 /** The theme of the whole app. A tap shows it everywhere at once; Apply keeps it. */
 export function ThemeSettings({ darkMode }: { darkMode: boolean }) {
   const { colorTheme } = usePrefs();
@@ -38,6 +89,7 @@ export function ThemeSettings({ darkMode }: { darkMode: boolean }) {
   };
   return <div className="theme-settings">
     <div className="theme-grid" role="group" aria-label="Theme">{themes.map((theme) => <ThemeCard key={theme.id} theme={theme} night={darkMode} selected={choice === theme.id} onPick={() => pick(theme.id)} />)}</div>
+    <OwnThemes night={darkMode} chosen={isOwnTheme(choice) ? choice : ""} onPick={pick} />
     <ThemeBar changed={choice !== colorTheme} normal={colorTheme === "normal" && choice === "normal"} onCancel={() => pick(colorTheme)} onNormal={() => { tryTheme(null); setChoice("normal"); setPrefs({ colorTheme: "normal" }); }} onApply={() => setPrefs({ colorTheme: choice })} />
   </div>;
 }

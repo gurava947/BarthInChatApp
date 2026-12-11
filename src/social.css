@@ -11,7 +11,6 @@ html.theme-dark, body.theme-dark { background: #0c1014; }
 .so-page { width: 100%; max-width: 935px; min-width: 0; margin: 0 auto; color: var(--ink); font-size: 14px; }
 .so-home, .so-posts, .so-notifications { max-width: 630px; }
 :is(.so-page, .so-create, .so-sheet, .so-story-viewer, .so-notes, .so-accounts, .so-suggestions) button { font-family: inherit; }
-.so-page button:focus-visible, .so-sheet button:focus-visible, .so-create button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .so-page h1, .so-page h2 { letter-spacing: -.2px; }
 /* Side swipes belong to the app, not to the browser's own back and forward gesture. */
 html, body { overscroll-behavior-x: none; }
@@ -19,7 +18,7 @@ html, body { overscroll-behavior-x: none; }
 .so-glyph.is-filled { stroke-width: 1.4; }
 
 /* ---------- Bottom bar ---------- */
-.app-shell.app-shell .so-nav { min-height: var(--nav); height: var(--nav); box-sizing: border-box; padding: 0 6px env(safe-area-inset-bottom); gap: 0; border-top: 1px solid var(--line); background: var(--app-bg); box-shadow: none; backdrop-filter: none; }
+.app-shell.app-shell .so-nav { min-height: var(--nav); height: var(--nav); box-sizing: border-box; padding: 0 6px env(safe-area-inset-bottom); gap: 0; background: var(--app-bg); box-shadow: none; backdrop-filter: none; }
 .app-shell.app-shell .so-nav .nav-item { min-height: 48px; height: 100%; justify-content: center; color: var(--ink); }
 .app-shell.app-shell .so-nav .nav-icon-wrap { position: relative; display: grid; width: 48px; height: 40px; place-items: center; background: transparent; color: var(--ink); }
 .so-nav .nav-item.active .so-face { box-shadow: 0 0 0 2px var(--app-bg), 0 0 0 4px var(--ink); }
@@ -29,9 +28,8 @@ html, body { overscroll-behavior-x: none; }
   .app-shell.app-shell.is-mobile-chat .so-nav { display: none; }
 }
 @media (min-width: 768px) {
-  .app-shell.app-shell .so-nav { height: auto; min-height: 0; padding: 18px 8px 20px; gap: 12px; border-top: 0; border-right: 1px solid var(--line); }
+  .app-shell.app-shell .so-nav { height: auto; min-height: 0; padding: 18px 8px 20px; gap: 12px; }
   .app-shell.app-shell .so-nav .nav-item { height: 56px; min-height: 56px; flex: 0 0 56px; border-radius: 14px; }
-  .app-shell.app-shell .so-nav .nav-item:hover { background: var(--field); }
   .app-shell.app-shell .so-nav .nav-icon-wrap { width: 48px; height: 48px; position: relative; overflow: visible; clip: auto; }
   .app-shell.app-shell .so-nav .nav-badge { top: 4px; }
   .app-shell.app-shell > .main-content:has(> .so-page) { padding-bottom: 24px; }
@@ -39,10 +37,10 @@ html, body { overscroll-behavior-x: none; }
 
 /* ---------- Top bars, buttons, rows ---------- */
 .so-bar { position: sticky; z-index: 12; top: 0; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; min-height: var(--bar); box-sizing: border-box; padding: 3px 8px; background: var(--app-bg); color: var(--ink); }
-.so-bar h1 { margin: 0; overflow: hidden; font-size: 18px; font-weight: 750; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.so-bar h1 { margin: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .so-bar.is-left { display: flex; gap: 4px; }
 .so-bar.is-left h1 { flex: 1; text-align: left; }
-.so-icon { position: relative; display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; transition: opacity .15s, transform .15s; -webkit-tap-highlight-color: transparent; }
+.so-icon { position: relative; display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; transition: opacity .15s, transform .15s; }
 .so-icon:active { opacity: .55; transform: scale(.92); }
 .so-icon:disabled { opacity: .4; cursor: default; }
 .so-dot { position: absolute; top: 8px; right: 7px; width: 9px; height: 9px; border: 2px solid var(--app-bg); border-radius: 50%; background: #ff3040; }
@@ -53,15 +51,12 @@ html, body { overscroll-behavior-x: none; }
 .so-primary { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; padding: 0 20px; border: 0; border-radius: 10px; background: var(--blue, #4a5df9); color: #fff; font-size: 14px; font-weight: 650; cursor: pointer; transition: opacity .15s; }
 .so-primary:active { opacity: .7; }
 .so-primary:disabled { opacity: .45; cursor: default; }
-.so-primary.is-light { background: #fff; color: #111; }
 .so-link { min-height: 40px; padding: 0 8px; border: 0; background: transparent; color: var(--blue-text, var(--blue)); font-size: 14px; font-weight: 700; cursor: pointer; }
 .theme-dark { --blue-text: #85a1ff; }
 .so-link:disabled { opacity: .4; cursor: default; }
-.so-quiet { min-height: 40px; border: 0; background: transparent; color: var(--ink); font-size: 14px; font-weight: 650; cursor: pointer; }
-.so-quiet.is-danger { color: #ed4956; }
+.so-quiet { border: 0; background: transparent; color: var(--ink); font-weight: 650; cursor: pointer; }
 .so-follow { min-height: 34px; flex: 0 0 auto; padding: 0 18px; border: 0; border-radius: 9px; background: var(--blue); color: #fff; font-size: 13.5px; font-weight: 650; white-space: nowrap; cursor: pointer; }
-.so-follow.is-quiet { background: var(--field); color: var(--ink); }
-.so-follow.is-outline { padding: 0 14px; border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent); background: transparent; color: var(--ink); }
+.so-follow.is-outline { border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent); }
 .so-follow:active { opacity: .7; }
 .so-follow:disabled { cursor: default; opacity: .75; }
 .so-face { display: grid; overflow: hidden; flex: 0 0 auto; place-items: center; border-radius: 50%; font-weight: 700; letter-spacing: -.3px; user-select: none; }
@@ -71,14 +66,13 @@ html, body { overscroll-behavior-x: none; }
 .so-row-main { display: flex; min-width: 0; min-height: 46px; flex: 1; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: var(--ink); font-size: 14px; text-align: left; cursor: pointer; }
 .so-row-main > span { display: grid; min-width: 0; }
 .so-row-main > span > *, .so-row-main > span:not(.so-round) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.so-row-main strong { font-weight: 650; }
-.so-row-main small { color: var(--muted); font-size: 13px; }
+.so-row-main small { color: var(--muted); }
 .so-row > .so-icon { width: 34px; height: 34px; margin-right: -8px; color: var(--muted); }
 .so-row.is-loading .skeleton-block:first-child { width: 46px; height: 46px; border-radius: 50%; }
 .so-row.is-loading .skeleton-block:last-child { width: 55%; height: 13px; border-radius: 6px; }
 .so-round { display: grid; width: 46px; height: 46px; flex: 0 0 auto; place-items: center; border: 1px solid var(--line); border-radius: 50%; }
-.so-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px 4px; color: var(--ink); font-size: 15px; }
-.so-section-head button { min-height: 34px; padding: 0 4px; border: 0; background: transparent; color: var(--blue-text, var(--blue)); font-size: 14px; font-weight: 650; cursor: pointer; }
+.so-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px 4px; color: var(--ink); }
+.so-section-head button { min-height: 34px; padding: 0 4px; border: 0; background: transparent; cursor: pointer; }
 .so-group-title { margin: 0; padding: 18px 16px 8px; color: var(--ink); font-size: 15.5px; font-weight: 700; }
 .so-hint { display: block; margin: 0; padding: 6px 16px; color: var(--muted); font-size: 12.5px; line-height: 1.5; text-align: center; }
 .so-empty { display: grid; justify-items: center; gap: 8px; padding: 56px 28px; color: var(--ink); text-align: center; }
@@ -87,8 +81,8 @@ html, body { overscroll-behavior-x: none; }
 .so-empty strong { font-size: 20px; letter-spacing: -.3px; }
 .so-empty p { max-width: 300px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
 .so-empty .so-primary { margin-top: 10px; }
-.so-field { display: flex; min-width: 0; min-height: 40px; align-items: center; gap: 9px; box-sizing: border-box; padding: 0 12px; border-radius: 12px; background: var(--field); color: var(--muted); }
-.so-field input { min-width: 0; height: 40px; flex: 1; padding: 0; border: 0; outline: 0 !important; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
+.so-field { display: flex; min-width: 0; min-height: 40px; align-items: center; gap: 9px; box-sizing: border-box; padding: 0 12px; }
+.so-field input { min-width: 0; height: 40px; flex: 1; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
 .so-field input::placeholder { color: var(--muted); }
 .so-field button { display: grid; width: 32px; height: 32px; margin-right: -8px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
 .so-chips { display: flex; gap: 8px; overflow-x: auto; padding: 6px 16px 10px; scrollbar-width: none; overscroll-behavior-x: contain; }
@@ -182,7 +176,7 @@ span.so-media.skeleton-block { display: block; height: 340px; }
 .so-story-side.is-left { left: -52px; transform: rotate(180deg); }
 .so-story-side.is-right { right: -52px; }
 .so-story-reply { display: flex; width: min(100%, 460px); min-height: 64px; align-items: center; gap: 4px; box-sizing: border-box; padding: 8px 8px max(8px, env(safe-area-inset-bottom)) 12px; }
-.so-story-reply input { min-width: 0; height: 44px; flex: 1; box-sizing: border-box; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .4); border-radius: 99px; outline: 0; background: transparent; color: #fff; font: inherit; font-size: 16px; }
+.so-story-reply input { min-width: 0; height: 44px; flex: 1; box-sizing: border-box; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .4); border-radius: 99px; background: transparent; color: #fff; font: inherit; font-size: 16px; }
 .so-story-reply input::placeholder { color: rgba(255, 255, 255, .75); }
 @media (min-width: 721px) {
   .so-story-viewer { justify-content: center; }
@@ -260,7 +254,7 @@ button.so-setting { cursor: pointer; }
 .so-reel-author > button:not(.so-face-button, .so-follow) { display: grid; min-width: 0; min-height: 38px; align-content: center; padding: 0; border: 0; background: transparent; color: #fff; text-align: left; text-shadow: inherit; cursor: pointer; }
 .so-reel-author strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .so-reel-author small { display: flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
-.so-reel-author .so-follow { min-height: 32px; border-color: rgba(255, 255, 255, .7); color: #fff; }
+.so-reel-author .so-follow { border-color: rgba(255, 255, 255, .7); }
 .so-reel-caption { display: block; min-height: 32px; max-height: 34dvh; overflow: hidden; padding: 2px 0; border: 0; background: transparent; color: #fff; font-size: 14px; line-height: 1.4; text-align: left; text-overflow: ellipsis; white-space: nowrap; text-shadow: inherit; cursor: pointer; }
 .so-reel-caption.is-open { overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .reel-viewer-heart-burst { color: #ff3040 !important; }
@@ -293,14 +287,13 @@ button.so-setting { cursor: pointer; }
 .so-profile-numbers b { font-size: 16.5px; line-height: 1.2; }
 .so-bio { margin: 0; padding: 4px 16px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .so-profile-actions { display: flex; gap: 7px; padding: 12px 16px 6px; }
-.so-profile-actions > button { min-width: 0; min-height: 36px; flex: 1; padding: 0 8px; border: 0; border-radius: 9px; background: var(--field); color: var(--ink); font-size: 14px; font-weight: 650; cursor: pointer; }
-.so-profile-actions > .so-follow:not(.is-quiet) { background: var(--blue); color: #fff; }
+.so-profile-actions > button { min-width: 0; flex: 1; padding: 0 8px; border: 0; cursor: pointer; }
 .so-profile-actions > .is-square { display: grid; width: 38px; flex: 0 0 38px; place-items: center; padding: 0; }
 .so-profile-actions > button:active { opacity: .65; }
 .so-highlights { display: flex; gap: 6px; overflow-x: auto; padding: 12px 12px 8px; scrollbar-width: none; }
 .so-highlights .so-story { width: 80px; }
 .so-tabs { position: sticky; z-index: 11; top: var(--bar); display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; margin-top: 4px; border-bottom: 1px solid var(--line); background: var(--app-bg); }
-.so-tabs::after { content: ""; position: absolute; bottom: -1px; left: 0; width: calc(100% / var(--tabs, 3)); height: 1.5px; background: linear-gradient(var(--ink), var(--ink)) center / 46% 100% no-repeat; transform: translateX(calc(var(--place, 0) * 100%)); transition: transform .26s cubic-bezier(.2, .8, .2, 1); }
+.so-tabs::after { content: ""; position: absolute; bottom: -1px; left: 0; width: calc(100% / var(--tabs, 3)); transform: translateX(calc(var(--place, 0) * 100%)); }
 .so-tabs button { display: grid; min-height: 46px; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .so-tabs button[aria-selected="true"] { color: var(--ink); }
 .so-pager { overflow-x: clip; touch-action: pan-y; }
@@ -313,7 +306,7 @@ button.so-setting { cursor: pointer; }
 .so-private strong { font-size: 14.5px; }
 .so-private p { margin: 2px 0 0; color: var(--muted); line-height: 1.4; }
 .so-suggestions > div:last-child { display: flex; gap: 6px; overflow-x: auto; padding: 6px 16px 16px; scrollbar-width: none; overscroll-behavior-x: contain; }
-.so-suggestions article { position: relative; display: grid; width: 152px; flex: 0 0 auto; justify-items: center; gap: 3px; box-sizing: border-box; padding: 18px 12px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.so-suggestions article { position: relative; display: grid; width: 152px; flex: 0 0 auto; justify-items: center; gap: 3px; box-sizing: border-box; padding: 18px 12px 12px; }
 .so-suggestions article > strong, .so-suggestions article > small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .so-suggestions article > strong { margin-top: 7px; }
 .so-suggestions article > small { color: var(--muted); }
@@ -324,10 +317,10 @@ button.so-setting { cursor: pointer; }
 .so-complete > small { margin-top: 2px; color: var(--muted); font-size: 12px; }
 .so-complete > small b { color: #17935f; }
 .so-complete > div { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px; scrollbar-width: none; overscroll-behavior-x: contain; }
-.so-complete article { display: grid; width: 210px; flex: 0 0 auto; grid-template-rows: auto auto 1fr auto; justify-items: center; gap: 5px; box-sizing: border-box; padding: 20px 14px 14px; border: 1px solid var(--line); border-radius: 12px; text-align: center; }
+.so-complete article { display: grid; width: 210px; flex: 0 0 auto; grid-template-rows: auto auto 1fr auto; justify-items: center; gap: 5px; box-sizing: border-box; padding: 20px 14px 14px; text-align: center; }
 .so-complete article > span { display: grid; width: 54px; height: 54px; place-items: center; border: 1.5px solid var(--ink); border-radius: 50%; }
 .so-complete article p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
-.so-complete article button { min-height: 36px; margin-top: 8px; padding: 0 18px; border: 0; border-radius: 9px; background: var(--blue); color: #fff; font-size: 13.5px; font-weight: 650; cursor: pointer; }
+.so-complete article button { min-height: 36px; margin-top: 8px; padding: 0 18px; border: 0; background: var(--blue); color: #fff; font-size: 13.5px; font-weight: 650; cursor: pointer; }
 .so-complete article button.is-done { background: var(--field); color: var(--ink); }
 @media (min-width: 721px) {
   .so-profile-top { gap: 40px; padding: 26px 24px 10px; }
@@ -338,8 +331,6 @@ button.so-setting { cursor: pointer; }
 /* ---------- Sheets ---------- */
 .app-shell .tg-backdrop { z-index: 900; background: rgba(0, 0, 0, .55); }
 .app-shell .tg-sheet { background: var(--sheet); border-color: transparent; }
-.tg-sheet-grip { display: none; }
-.app-shell .toast { z-index: 1200; bottom: calc(var(--nav) + 20px); font-size: 13px; }
 .app-shell .upload-progress-pill { z-index: 1150; }
 .app-shell .undo-delete-bar.is-floating { z-index: 1150; }
 .so-sheet .so-glyph { color: inherit; }
@@ -351,7 +342,7 @@ button.so-setting { cursor: pointer; }
 @media (max-width: 720px) {
   .app-shell .tg-backdrop { place-items: end center; padding: 0; }
   .app-shell .tg-sheet { width: 100%; max-width: 560px; max-height: 86dvh; box-sizing: border-box; padding: 6px 10px max(16px, env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; animation: so-sheet-up .26s cubic-bezier(.2, .8, .2, 1); }
-  .tg-sheet-grip { display: block; width: 38px; height: 4px; margin: 4px auto 4px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 28%, transparent); }
+  .tg-sheet-grip { width: 38px; height: 4px; margin: 4px auto 4px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 28%, transparent); }
   .app-shell .so-sheet .tg-sheet-head { position: relative; min-height: 40px; justify-content: center; }
   .app-shell .so-sheet .tg-sheet-head .icon-button { position: absolute; right: 0; }
 }
@@ -375,7 +366,7 @@ button.so-setting { cursor: pointer; }
 .so-reply-to button { display: grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .so-comment-form { display: flex; align-items: center; gap: 10px; padding: 8px 12px 6px; }
 .so-comment-form label { display: flex; min-width: 0; min-height: 44px; flex: 1; align-items: center; box-sizing: border-box; padding: 0 5px 0 16px; border: 1px solid var(--line); border-radius: 99px; }
-.so-comment-form input { min-width: 0; height: 42px; flex: 1; padding: 0; border: 0; outline: 0 !important; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
+.so-comment-form input { min-width: 0; height: 42px; flex: 1; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
 .so-comment-form input::placeholder { color: var(--muted); }
 .so-comment-form label button { display: grid; width: 44px; height: 34px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 99px; background: var(--blue); color: #fff; cursor: pointer; }
 .app-shell .so-share { width: min(520px, 100%); overflow: hidden; }
@@ -405,7 +396,7 @@ button.so-save-row { cursor: pointer; }
 .so-new-collection header button[type="submit"] { color: var(--blue-text, var(--blue)); font-weight: 700; }
 .so-new-collection header button:disabled { opacity: .4; }
 .so-new-collection label { display: grid; width: 100%; gap: 6px; color: var(--muted); font-size: 13px; }
-.so-new-collection input, .so-edit textarea { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
+.so-new-collection input, .so-edit textarea { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); font: inherit; font-size: 16px; }
 .so-edit form { display: grid; gap: 6px; }
 .so-more-top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 6px 0 12px; border-bottom: 1px solid var(--line); }
 .so-more-top button { display: grid; justify-items: center; gap: 6px; padding: 4px; border: 0; background: transparent; color: var(--ink); font-size: 12.5px; cursor: pointer; }
@@ -417,13 +408,10 @@ button.so-save-row { cursor: pointer; }
 .app-shell.app-shell.is-chats-page > .main-content { padding: 0; min-height: 0; }
 .app-shell.app-shell.is-chats-page .chat-sidebar, .app-shell.app-shell.is-chats-page .tg-chat-content { background: var(--app-bg); }
 .app-shell.app-shell.is-chats-page .tg-chat-row:hover .tg-chat-content { background: var(--green-faint); }
-.app-shell.app-shell.is-chats-page .tg-chat-row:is(.selected, .is-checked) .tg-chat-content { background: var(--field); }
 .app-shell.app-shell.is-chats-page .search-box { background: var(--field); }
 .tg-sidebar .tg-head { padding-right: 8px; padding-left: 16px; gap: 2px; }
 .tg-sidebar .tg-head .icon-button:first-child { margin-left: -10px; }
 .tg-sidebar .tg-head h1 { min-width: 0; overflow: hidden; font-size: 21px; text-overflow: ellipsis; white-space: nowrap; }
-.app-shell.app-shell.is-chats-page .chat-list { gap: 2px; }
-.tg-swipe-under { inset: 1px; border-radius: 12px; }
 .so-notes { display: flex; flex: 0 0 auto; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 30px 8px 6px; scrollbar-width: none; overscroll-behavior-x: contain; }
 .so-note { position: relative; display: grid; width: 92px; flex: 0 0 auto; justify-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .so-note small { max-width: 88px; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
@@ -437,16 +425,14 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
 .so-accounts .so-row { padding-right: 10px; padding-left: 10px; gap: 10px; }
 .so-note-sheet form { display: grid; gap: 8px; padding: 0 6px; }
 .so-note-stage { display: grid; justify-items: center; gap: 12px; padding: 10px 8px 4px; }
-.so-note-stage textarea, .so-note-stage p { order: -1; width: min(230px, 100%); margin: 0; box-sizing: border-box; padding: 12px 16px; border: 0; border-radius: 20px; outline: 0; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; text-align: center; resize: none; overflow-wrap: anywhere; }
+.so-note-stage textarea, .so-note-stage p { order: -1; width: min(230px, 100%); margin: 0; box-sizing: border-box; padding: 12px 16px; border: 0; border-radius: 20px; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; text-align: center; resize: none; overflow-wrap: anywhere; }
 .so-note-full { margin: 0; padding: 8px 16px 20px; color: var(--ink); font-size: 18px; text-align: center; overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .app-shell.app-shell.is-chats-page .chat-sidebar { padding-bottom: var(--nav); }
   .app-shell.app-shell.is-chats-page .chat-workspace { border-radius: 0; }
-  .app-shell.app-shell.is-chats-page .tg-chat-row.selected:not(.is-checked) .tg-chat-content { background: var(--app-bg); }
   .app-shell.app-shell.is-chats-page .new-chat-button { bottom: calc(var(--nav) + 16px); }
   .app-shell.app-shell.is-chats-page .chats-dial-menu { bottom: calc(var(--nav) + 82px); }
   .app-shell.app-shell.is-chats-page .tg-undo { bottom: calc(var(--nav) + 10px); }
-  .app-shell.app-shell.is-chats-page .chat-list { padding-bottom: 84px; }
 }
 @media (min-width: 721px) and (max-width: 767px) {
   .app-shell.app-shell.is-chats-page > .main-content { padding-bottom: var(--nav); }
@@ -471,7 +457,7 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
 .so-range input { flex: 1; min-height: 32px; accent-color: #fff; }
 .so-composer-body > .so-hint { text-align: right; }
 .so-caption-box { display: flex; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.so-caption-box textarea { min-width: 0; flex: 1; padding: 6px 0; border: 0; outline: 0 !important; background: transparent; color: #fff; font: inherit; font-size: 16px; line-height: 1.4; resize: none; }
+.so-caption-box textarea { min-width: 0; flex: 1; padding: 6px 0; border: 0; background: transparent; color: #fff; font: inherit; font-size: 16px; line-height: 1.4; resize: none; }
 .so-camera, .so-review, .so-template-view { position: relative; width: min(100%, 520px); min-height: 0; flex: 1; margin: 0 auto; overflow: hidden; border-radius: 0 0 18px 18px; background: #000; touch-action: none; }
 .so-camera > video, .so-review > :is(video, img), .so-template-view > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .so-review > :is(video, img), .so-template-view > video { object-fit: contain; }
@@ -502,14 +488,14 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
 .so-filters [aria-checked="true"] i { border-color: #fff; }
 .so-review > footer { position: absolute; z-index: 3; right: 0; bottom: 0; left: 0; display: grid; gap: 10px; padding: 34px 12px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0, 0, 0, .75)); }
 .so-review footer .so-filters { position: static; padding: 0; }
-.so-review footer > input { min-width: 0; height: 44px; box-sizing: border-box; padding: 0 16px; border: 0; border-radius: 99px; outline: 0; background: rgba(255, 255, 255, .18); color: #fff; font: inherit; font-size: 16px; backdrop-filter: blur(10px); }
+.so-review footer > input { min-width: 0; height: 44px; box-sizing: border-box; padding: 0 16px; border: 0; border-radius: 99px; background: rgba(255, 255, 255, .18); color: #fff; font: inherit; font-size: 16px; backdrop-filter: blur(10px); }
 .so-review footer > input::placeholder { color: rgba(255, 255, 255, .8); }
 .so-review footer > div:last-child { display: flex; gap: 8px; }
 .so-review footer > div:last-child > button { min-height: 46px; flex: 1; border-radius: 99px; }
 .so-audience { display: flex; min-width: 0; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; border: 0; background: rgba(60, 64, 70, .85); color: #fff; font-size: 14px; font-weight: 650; white-space: nowrap; cursor: pointer; }
 .so-audience:disabled { opacity: .45; cursor: default; }
 .so-audience.is-close > span { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: #1cb84f; }
-.so-story-text { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 26dvh 26px 150px; border: 0; outline: 0 !important; background: var(--grad); color: #fff; font: 700 26px/1.35 system-ui, sans-serif; text-align: center; resize: none; }
+.so-story-text { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: 26dvh 26px 150px; border: 0; background: var(--grad); color: #fff; font: 700 26px/1.35 system-ui, sans-serif; text-align: center; resize: none; }
 .so-story-text::placeholder { color: rgba(255, 255, 255, .7); }
 .so-modes { display: flex; min-height: 56px; flex: 0 0 auto; align-items: center; justify-content: center; gap: 2px; padding-bottom: env(safe-area-inset-bottom); }
 .so-modes button { min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: rgba(255, 255, 255, .6); font-size: 13.5px; font-weight: 700; letter-spacing: .3px; cursor: pointer; }

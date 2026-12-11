@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -35,7 +36,9 @@ export default defineConfig(({ mode }) => {
     throw new Error("The Supabase key for the app is a secret (service_role) key. Use the publishable or anon key; the secret key must never be sent to browsers.");
   }
 
-  const define: Record<string, string> = {};
+  // The version shown in Settings is the one in package.json.
+  const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  const define: Record<string, string> = { "import.meta.env.VITE_APP_VERSION": JSON.stringify(version) };
   if (supabaseUrl) define["import.meta.env.VITE_SUPABASE_URL"] = JSON.stringify(supabaseUrl);
   if (supabaseKey) define["import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"] = JSON.stringify(supabaseKey);
 

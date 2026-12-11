@@ -1,7 +1,10 @@
 // The one list of themes. Settings dresses the whole app in one of them; a chat can wear another.
 // Every theme has a day side and a night side; the Day/Night switch picks between them.
 
-export type ThemeId = "normal" | "inchat" | "ocean" | "forest" | "sunset" | "rose" | "lavender" | "coffee" | "midnight" | "aurora" | "waves" | "stars" | "petals";
+import { sidesFrom } from "./own";
+
+/** A theme of the list, or one's own colour: "own-" and six digits. */
+export type ThemeId = `own-${string}` | "normal" | "inchat" | "ocean" | "forest" | "sunset" | "rose" | "lavender" | "coffee" | "midnight" | "aurora" | "waves" | "stars" | "petals";
 
 /** One side of a theme. Everything else (hover tints, borders, focus rings) is mixed from these. */
 type Side = {
@@ -102,8 +105,16 @@ export const themes: Theme[] = [
 ];
 
 const byId = new Map(themes.map((theme) => [theme.id as string, theme]));
-export const themeById = (id: string): Theme => byId.get(id) ?? themes[0];
-export const isThemeId = (id: string): id is ThemeId => byId.has(id);
+export const isOwnTheme = (id: string) => /^own-[0-9a-f]{6}$/.test(id);
+/** The theme made from a colour such as "#1a2b3c". */
+export const ownThemeId = (hex: string) => `own-${hex.slice(1)}` as ThemeId;
+export const ownColour = (id: string) => `#${id.slice(4)}`;
+
+export function themeById(id: string): Theme {
+  if (!byId.has(id) && isOwnTheme(id)) byId.set(id, { id: id as ThemeId, label: ownColour(id).toUpperCase(), ...sidesFrom(ownColour(id)) });
+  return byId.get(id) ?? themes[0];
+}
+export const isThemeId = (id: string): id is ThemeId => byId.has(id) || isOwnTheme(id);
 
 // The colour themes of earlier versions, so a saved choice keeps a close match.
 const renamed: Record<string, ThemeId> = { classic: "normal", leaf: "forest", frost: "ocean", violet: "lavender", teal: "ocean", plum: "lavender", amber: "sunset", neon: "aurora", sky: "waves" };

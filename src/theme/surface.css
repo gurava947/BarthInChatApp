@@ -1,7 +1,7 @@
 /* What the bars, menus and dialogs are made of. Normal is solid colour. Glass lets the page show through,
    blurred. Liquid glass also bends it at the edges (utils/liquid.ts). Chosen in Settings › Chat settings. */
 
-:root, .app-shell, .login-screen, .theme-dark {
+:root, .app-shell, .login-screen, .theme-dark, .skin {
   --bar-bg: var(--app-bg); --bar-fx: none; --bar-edge: none;
   --pop-bg: var(--sheet); --card-bg: var(--sheet); --pop-fx: none; --pop-edge: 0 0 0 .5px var(--hair);
   --box-bg: var(--field); --box-fx: none; --box-edge: none;
@@ -22,9 +22,7 @@
 .app-shell.app-shell .message-area { padding-top: calc(var(--chat-top, 60px) + 10px); padding-bottom: calc(var(--chat-bottom, 66px) + 12px); scroll-padding: var(--chat-top, 60px) 0 var(--chat-bottom, 66px); }
 .app-shell .jump-end { bottom: calc(var(--chat-bottom, 66px) + 12px); }
 .app-shell.app-shell .composer-wrap { position: absolute; z-index: 7; right: 0; bottom: 0; left: 0; margin: 0; padding: 7px 10px calc(8px + env(safe-area-inset-bottom)); border: 0; background: var(--bar-bg); box-shadow: 0 -1px 0 var(--hair); }
-.app-shell.app-shell .composer, .app-shell.app-shell .composer:focus-within { background: var(--box-bg); box-shadow: var(--box-edge); }
-.conversation-panel.is-themed > .chat-top { --bar-bg: color-mix(in srgb, var(--chat-accent) 13%, var(--card)); }
-.app-shell.app-shell .conversation-panel.is-themed .composer-wrap { --bar-bg: color-mix(in srgb, var(--chat-accent) 10%, var(--card)); --box-bg: var(--card); padding: 7px 10px calc(8px + env(safe-area-inset-bottom)); }
+.app-shell.app-shell .composer { background: var(--box-bg); box-shadow: var(--box-edge); }
 .app-shell.app-shell .conversation-panel .chat-tray { margin: 8px -10px calc(-8px - env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); background: none; }
 
 /* ---------- Menus, dialogs, messages that slide up ---------- */
@@ -71,9 +69,9 @@ html.theme-dark:is([data-surface="glass"], [data-surface="liquid"]) { --shine: r
 /* Liquid glass catches more light at its rim. */
 html[data-surface="liquid"] { --shine: rgba(255, 255, 255, .95); --rim: rgba(255, 255, 255, .5); --liquid-light: 1.06; }
 html.theme-dark[data-surface="liquid"] { --shine: rgba(255, 255, 255, .36); --rim: rgba(255, 255, 255, .15); --liquid-light: .72; }
-html[data-glass~="bars"] :is(.app-shell, .theme-dark) { --bar-bg: color-mix(in srgb, var(--app-bg) var(--glass-solid, 55%), transparent); --bar-fx: var(--frost); --bar-edge: inset 0 -.5px 0 var(--rim); }
-html[data-glass~="menus"] :is(.app-shell, .theme-dark) { --pop-bg: color-mix(in srgb, var(--sheet) calc(var(--glass-solid, 55%) + 22%), transparent); --card-bg: color-mix(in srgb, var(--sheet) calc(var(--glass-solid, 55%) + 28%), transparent); --pop-fx: var(--frost-deep); --pop-edge: inset 0 .7px 0 var(--shine), inset 0 0 0 .7px var(--rim), 0 0 0 .5px color-mix(in srgb, var(--ink) 8%, transparent); --head-bg: transparent; --veil: rgba(6, 8, 14, .3); }
-html[data-glass~="box"] :is(.app-shell, .theme-dark) { --box-bg: color-mix(in srgb, var(--sheet) var(--glass-solid, 55%), transparent); --box-fx: var(--frost); --box-edge: var(--lift-1), inset 0 .7px 0 var(--shine), inset 0 0 0 .7px var(--rim); }
+html[data-glass~="bars"] :is(.app-shell, .theme-dark, .skin) { --bar-bg: color-mix(in srgb, var(--app-bg) var(--glass-solid, 55%), transparent); --bar-fx: var(--frost); --bar-edge: inset 0 -.5px 0 var(--rim); }
+html[data-glass~="menus"] :is(.app-shell, .theme-dark, .skin) { --pop-bg: color-mix(in srgb, var(--sheet) calc(var(--glass-solid, 55%) + 22%), transparent); --card-bg: color-mix(in srgb, var(--sheet) calc(var(--glass-solid, 55%) + 28%), transparent); --pop-fx: var(--frost-deep); --pop-edge: inset 0 .7px 0 var(--shine), inset 0 0 0 .7px var(--rim), 0 0 0 .5px color-mix(in srgb, var(--ink) 8%, transparent); --head-bg: transparent; --veil: rgba(6, 8, 14, .3); }
+html[data-glass~="box"] :is(.app-shell, .theme-dark, .skin) { --box-bg: color-mix(in srgb, var(--sheet) var(--glass-solid, 55%), transparent); --box-fx: var(--frost); --box-edge: var(--lift-1), inset 0 .7px 0 var(--shine), inset 0 0 0 .7px var(--rim); }
 
 html[data-surface="liquid"] .app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu, .toast) { box-shadow: var(--lift-2), inset 1px 1px 1px -.3px var(--shine), inset -1px -1px 1px -.3px var(--rim), inset 0 0 16px -2px var(--rim); }
 html[data-surface="liquid"][data-glass~="box"] .app-shell.app-shell :is(.composer, .chat-tray) { box-shadow: var(--lift-1), inset 1px 1px 1px -.3px var(--shine), inset -1px -1px 1px -.3px var(--rim), inset 0 0 12px -2px var(--rim); }

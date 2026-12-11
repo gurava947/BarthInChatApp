@@ -1,9 +1,12 @@
-import { useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { createContext, useContext, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { useLayer } from "../../utils/layers";
 import type { Chat, IconName } from "../../types";
+
+/** The colours of the chat a dialog was opened from, when they are not the app's own. */
+export const Skin = createContext<CSSProperties | undefined>(undefined);
 
 /** Every dialog in the app: from the bottom on phones, a card in the middle on larger screens. A question is a
     small card on both. Closes with Escape, the Back button, a press outside or a drag down. */
@@ -11,6 +14,7 @@ export function Sheet({ title, onClose, children, className = "", question = fal
   const backdropRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; x: number; at: number; shift: number; on: boolean } | null>(null);
+  const skin = useContext(Skin);
   useLayer(onClose);
   const pull = (shift: number) => {
     if (sheetRef.current) sheetRef.current.style.translate = shift ? `0 ${shift}px` : "";
@@ -51,7 +55,7 @@ export function Sheet({ title, onClose, children, className = "", question = fal
     window.setTimeout(() => { if (sheet === sheetRef.current) pull(0); }, 260);
   };
   // Always on top of the whole app, whichever sticky bar or scrolled list it was opened from.
-  return createPortal(<div ref={backdropRef} className={`tg-backdrop${question ? " is-question" : ""}`} onClick={(event) => { event.stopPropagation(); onClose(); }} onTouchStart={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+  return createPortal(<div ref={backdropRef} className={`tg-backdrop${question ? " is-question" : ""}${skin ? " skin" : ""}`} style={skin} onClick={(event) => { event.stopPropagation(); onClose(); }} onTouchStart={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
     <div ref={sheetRef} className={`tg-sheet ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()} onTouchStart={startDrag} onTouchMove={moveDrag} onTouchEnd={endDrag} onTouchCancel={endDrag}>
       {!question && <>
         <span className="tg-sheet-grip" aria-hidden="true" />

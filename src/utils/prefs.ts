@@ -5,8 +5,10 @@ import { api, isSupabaseChatMode } from "../services/api";
 import { currentThemeId, dressApp, type ThemeId } from "../theme/themes";
 import { paintIcons } from "../theme/icons";
 import { setLiquid } from "./liquid";
+import type { ChatWallpaperTheme } from "../types";
 
 export const nameColors = ["#e0793c", "#d4588a", "#8b6ce0", "#3a86c8", "#2f9c86", "#4c9a52"];
+export const quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
 /** Tile colours behind the logo on the browser tab. */
 export const appIcons = [
   { id: "default", label: "White", tile: "#ffffff" },
@@ -34,7 +36,11 @@ export type Prefs = {
   colorTheme: ThemeId;
   textSize: number;
   bubbleRadius: number;
-  wallpaper: "doodle" | "dots" | "waves" | "plain";
+  wallpaper: ChatWallpaperTheme;
+  wallpaperBlur: boolean;
+  wallpaperMotion: boolean;
+  /** Colours of one's own themes, newest first. */
+  ownThemes: string[];
   nameColor: string;
   appIcon: typeof appIcons[number]["id"];
   chatListLines: 2 | 3;
@@ -58,6 +64,10 @@ export type Prefs = {
   folders: ChatFolder[];
   recentChats: string[];
   recentEmojis: string[];
+  /** What a double tap on a message answers with; "" for nothing. */
+  quickReaction: string;
+  /** The order pinned chats were dragged into. */
+  pinnedOrder: string[];
   /** Deleting: ask first, what "Delete" does by default, and how long Undo stays on screen. */
   deleteConfirm: boolean;
   deleteDefault: "ask" | "me" | "everyone";
@@ -91,7 +101,10 @@ const defaults: Prefs = {
   colorTheme: "normal",
   textSize: 14,
   bubbleRadius: 17,
-  wallpaper: "doodle",
+  wallpaper: "pattern-doodle",
+  wallpaperBlur: false,
+  wallpaperMotion: false,
+  ownThemes: [],
   nameColor: nameColors[0],
   appIcon: "default",
   chatListLines: 2,
@@ -114,6 +127,8 @@ const defaults: Prefs = {
   folders: [],
   recentChats: [],
   recentEmojis: [],
+  quickReaction: "❤️",
+  pinnedOrder: [],
   deleteConfirm: true,
   deleteDefault: "ask",
   deleteUndoSeconds: 5,
@@ -139,6 +154,9 @@ const listeners = new Set<() => void>();
 function tidy(saved: Record<string, unknown>): Partial<Prefs> {
   const next = { ...saved } as Partial<Prefs> & { reduceMotion?: boolean };
   if (typeof next.colorTheme === "string") next.colorTheme = currentThemeId(next.colorTheme);
+  const wallpaper = String(saved.wallpaper ?? "");
+  if (wallpaper === "plain") next.wallpaper = "none";
+  else if (["doodle", "dots", "waves"].includes(wallpaper)) next.wallpaper = `pattern-${wallpaper}`;
   if (next.reduceMotion) next.animations = false;
   delete next.reduceMotion;
   return next;

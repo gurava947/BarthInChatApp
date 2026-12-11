@@ -6,7 +6,8 @@ import { BottomNav } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
 import { CallOverlay } from "./components/Pages/CallOverlay";
 import { LoginPage } from "./components/Pages/LoginPage";
-import { readLinkProblem, signInWith } from "./services/auth";
+import { saveNewPassword } from "./services/password";
+import { nameFrom, readLinkProblem, signInWith } from "./services/auth";
 import { HomePage } from "./components/Pages/HomePage";
 import { Shortcuts } from "./components/Layout/Shortcuts";
 import { SocialProvider, type CreateMode, type FollowState, type Social } from "./components/Social/context";
@@ -46,6 +47,8 @@ import { LinkSheet, NewSignIn } from "./components/Pages/Devices";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
+import { isThemeId, type ThemeId } from "./theme/themes";
+import { ThemeOffer } from "./components/Pages/ThemePanel";
 import { openOutbox, useOutbox, withOutbox } from "./utils/outbox";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
@@ -844,7 +847,7 @@ function App() {
     pageSwipeStart.current = null;
     const target = event.target;
     const touch = event.changedTouches[0];
-    if (event.touches.length !== 1 || !(target instanceof Element) || target.closest("input, textarea, select, [role='dialog']")) return;
+    if (event.touches.length !== 1 || !(target instanceof Element) || target.closest("input, textarea, select, [role='dialog'], .message-row.is-selecting")) return;
     // From the left edge a swipe goes back; elsewhere it changes the tab.
     const back = touch.clientX < 28 && (trail.length > 0 || (page === "Chats" && (mobileChatOpen || showNewMessage)));
     if (!back && (trail.length > 0 || page === "Profile" || !swipePages.includes(page) || showNewMessage || (page === "Chats" && mobileChatOpen)
@@ -1042,8 +1045,7 @@ function App() {
     if (error) throw error;
     if (!data.session) throw new Error("You could not be signed in. Try again.");
     if (await startMfaChallenge()) return;
-    const metadataName = typeof data.user.user_metadata.name === "string" ? data.user.user_metadata.name.trim() : "";
-    await activateUser(metadataName || email.split("@")[0], email);
+    await activateUser(nameFrom(data.user), email);
   };
 
   /** A phone that is signed in has let this computer in. */
@@ -1061,10 +1063,9 @@ function App() {
     if (secondStep) {
       const result = await api.verifySecondStep(code.trim(), trust);
       const { data } = await (await loadSupabase()).auth.getSession();
-      const email = data.session?.user.email;
-      if (!email) throw new Error("Your sign-in has ended. Sign in again.");
-      const named: unknown = data.session?.user.user_metadata.name;
-      await activateUser(typeof named === "string" && named.trim() || email.split("@")[0], email);
+      const person = data.session?.user;
+      if (!person?.email) throw new Error("Your sign-in has ended. Sign in again.");
+      await activateUser(nameFrom(person), person.email);
       if (result.usedBackupCode) notify(result.codesLeft ? `Backup code used. ${result.codesLeft} left.` : "That was your last backup code. Make new ones in Settings.", 6000);
       return;
     }
@@ -1077,19 +1078,16 @@ function App() {
     if (sessionError) throw new Error(sessionError.message);
     const session = data.session;
     if (!session?.user.email) throw new Error("The verified session does not include an email address.");
-    const email = session.user.email;
-    const metadataName = typeof session.user.user_metadata.name === "string"
-      ? session.user.user_metadata.name.trim()
-      : "";
     setMfaChallenge(null);
-    await activateUser(metadataName || email.split("@")[0], email);
+    await activateUser(nameFrom(session.user), session.user.email);
   };
 
   const cancelMfaLogin = () => {
     setMfaChallenge(null);
     setSecondStep(false);
-    setPasswordRecovery(false);
+    // The sign-in of the emailed link goes first, or leaving this page would use it to come in.
     void loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(({ error }) => {
+      setPasswordRecovery(false);
       if (error) setServerError(`Could not clear the pending sign-in: ${error.message}`);
     }).catch((error: unknown) => {
       setServerError(error instanceof Error ? error.message : "Could not clear the pending sign-in.");
@@ -1097,15 +1095,13 @@ function App() {
   };
 
   const updatePassword = async (password: string): Promise<string> => {
-    if (password.length < 12) throw new Error("Use a password with at least 12 characters.");
+    const everywhere = await saveNewPassword(password);
     const supabase = await loadSupabase();
-    const { error } = await supabase.auth.updateUser({ password });
-    if (error) throw error;
     const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
     if (signOutError) throw new Error(`Password updated, but this session could not be cleared: ${signOutError.message}`);
     setPasswordRecovery(false);
     window.history.replaceState(null, "", window.location.pathname);
-    return "Password updated. Sign in with your new password.";
+    return everywhere ? "Password updated. Sign in with your new password." : "Password updated. Sign in, then check Settings › Devices: some may still be signed in.";
   };
 
   const resetPassword = async (email: string) => {
@@ -1140,13 +1136,13 @@ function App() {
           localStorage.removeItem(userStorageKey);
           return;
         }
-        const email = data.session.user.email;
-        if (!email) throw new Error("The signed-in account does not have an email address.");
+        const person = data.session.user;
+        if (!person.email) {
+          await clearSession();
+          throw new Error("That account did not share an email address. Use another one.");
+        }
         if (await startMfaChallenge()) return;
-        const metadataName = typeof data.session.user.user_metadata.name === "string"
-          ? data.session.user.user_metadata.name.trim()
-          : "";
-        const result = await api.login(metadataName || email.split("@")[0], email);
+        const result = await api.login(nameFrom(person), person.email);
         if (active) applyAuthenticatedUser(result);
       } catch (error) {
         if (!active || (error instanceof ApiError && error.code === "mfa_required")) return;
@@ -1710,6 +1706,7 @@ function App() {
     return items;
   };
   useEffect(() => { if (data) checkNewsRef.current(); }, [Boolean(data), user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [themeOffer, setThemeOffer] = useState<ThemeId | "">("");
   // A shared link such as /?post=… opens that post once the account is loaded.
   useEffect(() => {
     if (!data || linkOpened.current || isSupabaseChatMode) return;
@@ -1720,6 +1717,8 @@ function App() {
       window.history.replaceState(window.history.state, "", "/");
       return;
     }
+    const offered = asked.get("theme") ?? "";
+    if (isThemeId(offered)) { setThemeOffer(offered); window.history.replaceState(window.history.state, "", "/"); return; }
     const id = asked.get("post");
     const name = /^\/profile\/([^/]+)\/?$/.exec(window.location.pathname)?.[1];
     if (!id && !name) return;
@@ -1930,6 +1929,7 @@ function App() {
       else if (shared) openPage("Home");
     }} /></Suspense>}
     {linking && <LinkSheet key={linking} id={linking} onClose={() => { setLinking(""); window.dispatchEvent(new Event("inchat:devices")); }} />}
+    {themeOffer && <ThemeOffer id={themeOffer} night={darkMode} onClose={() => setThemeOffer("")} />}
     {deleteConfirmation && <ConfirmSheet title={deleteConfirmation.title} message={deleteConfirmation.message} action="Delete" onClose={() => setDeleteConfirmation(null)} onCancel={() => resolveDeleteConfirmation(false)} onConfirm={() => resolveDeleteConfirmation(true)} />}
     {toast && <div className="toast" role="status"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}
   </div></PostSheets></SocialProvider>;

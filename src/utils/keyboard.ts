@@ -1,3 +1,10 @@
+/** Rings around what has the focus are for people who move with the Tab key. A click or a tap takes them away again. */
+export function watchTabKey() {
+  const root = document.documentElement;
+  window.addEventListener("keydown", (event) => { if (event.key === "Tab") root.classList.add("by-tab"); }, true);
+  window.addEventListener("pointerdown", () => root.classList.remove("by-tab"), true);
+}
+
 // The phone's keyboard. While it is open the bottom bar steps aside, and on an iPhone (where the keyboard lies
 // over the page instead of making it shorter) the app ends where the keyboard begins.
 

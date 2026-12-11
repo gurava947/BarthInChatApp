@@ -11,7 +11,6 @@ input, textarea { caret-color: var(--accent); accent-color: var(--accent); }
 .app-shell.app-shell.is-chats-page :is(.chat-sidebar, .conversation-head) { border-color: var(--line); background: var(--app-bg); }
 .app-shell.app-shell .chat-workspace { background: var(--app-bg); }
 .app-shell.app-shell :is(.search-box, .modal-search) { border: 1px solid transparent; background: var(--field); color: var(--ink); }
-.app-shell.app-shell :is(.search-box, .modal-search):focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--card); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
 .app-shell.app-shell .search-box input { color: var(--ink); }
 .app-shell.app-shell :is(input, textarea)::placeholder { color: var(--muted); opacity: .9; }
 .app-shell.app-shell .toggle.checked { background: var(--accent); }
@@ -23,8 +22,7 @@ html.theme-dark .app-shell.app-shell .toggle.checked span { background: var(--on
 .app-shell.app-shell .tg-unread.is-muted { background: var(--muted); color: var(--app-bg); }
 .app-shell.app-shell :is(.tg-tabs, .mld-tabs) button[aria-selected="true"] { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
 .app-shell.app-shell .tg-chat-row.is-selected { background: var(--accent-soft); }
-.login-screen { background: var(--app-bg); }
-.login-card { border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.login-card { color: var(--ink); }
 .login-card input { border-color: var(--line); background: var(--field); color: var(--ink); }
 
 /* ---------- Logo ---------- */
@@ -42,10 +40,8 @@ html.theme-dark .inchat-logo .logo-night { display: inline; }
 .app-icon-row button i { border: 1px solid var(--line); }
 
 /* ---------- Touch and focus ---------- */
-button, [role="button"], a.tg-row { -webkit-tap-highlight-color: transparent; }
 html:not(.no-animations) :is(.app-shell, .login-screen) button:not(:disabled) { transition: scale .14s cubic-bezier(.2, .9, .3, 1.4), background-color .18s, color .18s, opacity .18s, box-shadow .18s, border-color .18s; }
 html:not(.no-animations) :is(.app-shell, .login-screen) button:active:not(:disabled) { scale: .95; transition-duration: .05s; }
-:is(.app-shell, .login-screen) :is(.tg-field, .login-card input):focus { border-color: var(--accent); outline: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .field-error { margin: 4px 2px 0; display: block; color: #e5383b; font-size: 12px; }
 :is(input, textarea)[aria-invalid="true"] { border-color: #e5383b !important; animation: field-shake .34s ease; }
 @keyframes field-shake { 25% { transform: translateX(-5px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
@@ -62,16 +58,16 @@ html:not(.no-animations) :is(.app-shell, .login-screen) button:active:not(:disab
 html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation: none !important; }
 
 /* ---------- Messages ---------- */
-.app-shell.app-shell .chat-body { position: relative; min-height: 0; flex: 1 1 0; display: flex; overflow: hidden; }
-.app-shell.app-shell .chat-wall { position: absolute; inset: 0; overflow: hidden; background: var(--chat-wallpaper-background, var(--wall)); background-size: cover; pointer-events: none; }
+.app-shell.app-shell .chat-body { min-height: 0; flex: 1 1 0; display: flex; overflow: hidden; }
+.app-shell.app-shell .chat-wall { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .app-shell.app-shell .message-area { position: relative; width: 100%; min-width: 0; flex: 1; gap: 0; padding: 10px max(12px, calc((100% - 840px) / 2)) 12px; background: transparent; }
 .app-shell.app-shell .day-divider { margin: 12px 0 4px; }
 .app-shell.app-shell .message-row { margin-top: 2px; gap: 6px; }
 .app-shell.app-shell .message-row.starts-run { margin-top: 9px; }
 .app-shell.app-shell .message-row.has-reactions { margin-bottom: 18px; }
 .app-shell.app-shell .message-row .message-bubble { position: relative; width: fit-content; max-width: min(84%, 640px); padding: 6px 11px 7px; border: 0; border-radius: var(--bubble-radius, 17px); box-shadow: 0 1px 1.5px rgba(12, 20, 40, .08); }
-.app-shell.app-shell .message-row .message-bubble.their-bubble { border-top-left-radius: 6px; border-bottom-left-radius: 6px; background: var(--chat-bubble-theirs); color: var(--chat-bubble-theirs-text); }
-.app-shell.app-shell .message-row .message-bubble.mine-bubble { border-top-right-radius: 6px; border-bottom-right-radius: 6px; background: var(--chat-bubble-mine); color: var(--chat-bubble-mine-text); }
+.app-shell.app-shell .message-row .message-bubble.their-bubble { border-top-left-radius: 6px; border-bottom-left-radius: 6px; background: var(--bubble-theirs); color: var(--bubble-theirs-text); }
+.app-shell.app-shell .message-row .message-bubble.mine-bubble { border-top-right-radius: 6px; border-bottom-right-radius: 6px; background: var(--bubble-mine); color: var(--bubble-mine-text); }
 .app-shell.app-shell .message-row.starts-run .their-bubble { border-top-left-radius: var(--bubble-radius, 17px); }
 .app-shell.app-shell .message-row.starts-run .mine-bubble { border-top-right-radius: var(--bubble-radius, 17px); }
 .app-shell.app-shell .message-row.ends-run .their-bubble { border-bottom-left-radius: 3px; }
@@ -84,6 +80,9 @@ html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation
 .app-shell.app-shell .message-row .message-time .material-icon { margin: 0; }
 .app-shell.app-shell .message-bubble.has-card .message-time { float: none; margin: 4px 6px 0; display: flex; justify-content: flex-end; }
 .app-shell.app-shell .message-row .message-bubble.is-picture { padding: 3px; }
+/* A photo on its own is the bubble: no ring of the bubble's colour around it, and the same four corners. */
+.app-shell.app-shell .message-row .message-bubble.is-picture:has(> .shared-media-list:first-child > .album) { padding: 0; background: none; }
+.app-shell.app-shell .message-bubble.is-picture > .shared-media-list:first-child, .app-shell.app-shell .message-bubble.is-picture > .shared-media-list:first-child > .album { border-radius: inherit; }
 .app-shell.app-shell .message-bubble.is-picture .message-time { position: absolute; right: 10px; bottom: 10px; margin: 0; padding: 2px 7px; border-radius: 10px; background: rgba(0, 0, 0, .5); color: #fff; opacity: 1; pointer-events: none; }
 .message-ticks { display: inline-flex; }
 .message-ticks.is-read { color: color-mix(in srgb, currentColor 22%, #2ea8ff); }
@@ -115,11 +114,9 @@ html.no-animations :is(.message-bubble, .message-clock) { animation: none !impor
 .app-shell.app-shell .chat-search-bar > input { min-height: 38px; padding: 0 14px; border: 0; border-radius: 20px; background: var(--field); color: var(--ink); }
 /* The writing box */
 .app-shell.app-shell .conversation-panel.is-app-theme .composer-wrap { margin: 0; padding: 7px 10px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--app-bg); }
-.app-shell.app-shell .composer { min-height: 46px; padding: 3px 4px 3px 10px; border: 1px solid transparent; border-radius: 24px; background: var(--field); }
-.app-shell.app-shell .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--card); box-shadow: none; }
 .app-shell.app-shell .composer-tool { color: var(--muted); }
 .app-shell.app-shell .composer-tool:hover { background: transparent; color: var(--accent); }
-.app-shell.app-shell .composer .send-button { width: 38px; height: 38px; min-width: 38px; border-radius: 50%; }
+.app-shell.app-shell .composer .send-button { border-radius: 50%; }
 
 /* ---------- Moving wallpapers ---------- */
 .chat-wall i, .mini-wall::before { position: absolute; display: block; pointer-events: none; }
@@ -168,14 +165,12 @@ html.no-animations .chat-wall i { animation-play-state: paused; }
 .mini-field b { height: 12px; flex: 1; border-radius: 7px; background: var(--field); }
 .mini-field u { width: 13px; height: 13px; border-radius: 50%; background: var(--grad); }
 .theme-mini em { position: absolute; top: 4px; right: 5px; padding: 1px 5px; border-radius: 7px; background: var(--badge); color: #fff; font-size: 8px; font-style: normal; font-weight: 800; }
-.theme-bar { position: sticky; z-index: 4; bottom: 8px; margin-top: 14px; padding: 8px; display: flex; gap: 8px; border: 1px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--card) 92%, transparent); backdrop-filter: blur(12px); }
+.theme-bar { position: sticky; z-index: 4; bottom: 8px; margin-top: 14px; padding: 8px; display: flex; gap: 8px; border: 1px solid var(--line); backdrop-filter: blur(12px); }
 .theme-bar.is-changed { box-shadow: 0 8px 28px rgba(0, 0, 0, .16); }
-.theme-bar button { min-height: 42px; flex: 1; border: 0; border-radius: 13px; background: var(--field); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.theme-bar button { flex: 1; border: 0; color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
 .theme-bar button.is-main { flex: 1.5; background: var(--grad); color: #fff; }
 .theme-bar button:disabled { opacity: .45; cursor: default; }
 .main-content .theme-bar { bottom: calc(var(--nav, 0px) + 8px); }
-.theme-own { margin-top: 14px; }
-.theme-own summary { padding: 10px 2px; color: var(--accent); font-size: 14px; font-weight: 700; cursor: pointer; }
 .theme-dots { padding: 4px 2px 10px; display: flex; flex-wrap: wrap; gap: 10px; }
 .theme-dots button { width: 40px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background-size: cover !important; cursor: pointer; }
 .theme-dots.is-wall button { width: 46px; height: 58px; border-radius: 12px; }
@@ -230,18 +225,16 @@ html.no-animations .chat-wall i { animation-play-state: paused; }
 html.no-animations .call-overlay, html.no-animations .call-overlay * { animation: none !important; }
 
 /* ---------- Profile photos, two-factor, sign-in ---------- */
-.mini-face { display: inline-grid; place-items: center; overflow: hidden; border-radius: 50%; }
+.mini-face { display: inline-grid; place-items: center; border-radius: 50%; }
 .mini-face img, .avatar .avatar-image { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .conversation-presence-label.is-online .presence-indicator { background: #1fae5b; }
 .conversation-presence-label.is-online { color: #16914a; }
 html.theme-dark .conversation-presence-label.is-online { color: #4cd388; }
 .hint-link { padding: 6px 4px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
 .settings-hint.is-strong { margin: 6px 16px 10px; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); color: var(--ink); }
-.login-trust { display: flex !important; flex-direction: row !important; align-items: center; gap: 9px; font-weight: 500 !important; }
+.login-trust { display: flex !important; flex-direction: row !important; font-weight: 500 !important; }
 .login-trust input { width: 18px !important; height: 18px !important; min-height: 0 !important; }
-.login-links { display: flex; justify-content: space-between; gap: 8px; }
-.login-lost { padding: 12px 14px; border-radius: 14px; background: var(--field); }
-.login-lost p { margin: 0 0 6px; font-size: 13px; line-height: 1.45; }
+.login-lost p { margin: 0 0 6px; line-height: 1.45; }
 .login-card .text-button { text-align: center; justify-content: center; }
 
 /* ---------- Chat header ---------- */
@@ -277,7 +270,6 @@ button[aria-busy="true"]::before { content: ""; width: 15px; height: 15px; margi
 .app-shell.app-shell .call-control-label { max-width: 78px; font-size: 12px; line-height: 1.2; white-space: normal; text-align: center; text-wrap: balance; }
 .app-shell.app-shell .call-overlay:not(.is-small):not(.is-ringing) .call-controls { gap: clamp(4px, 2.5vw, 20px); }
 .app-shell.app-shell .call-overlay:not(.is-small):not(.is-ringing) .call-control { min-width: clamp(56px, 17vw, 78px); }
-.app-shell.app-shell .chat-wall { box-shadow: inset 0 0 0 100vmax rgba(0, 0, 0, var(--wallpaper-dim, 0)); }
 .app-shell.app-shell .message-area { box-shadow: none; }
 .app-shell.app-shell .call-history-event strong { font-size: 13.5px; }
 .app-shell.app-shell .call-history-event small { font-size: 12px; }

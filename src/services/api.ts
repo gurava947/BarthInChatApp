@@ -316,6 +316,8 @@ export const api = {
   accountOverview: (userId: string) => request<{ blocked: { id: string; name: string }[]; }>(`/account/overview?userId=${encodeURIComponent(userId)}`),
   devices: () => request<DeviceList>("/devices"),
   /** Signs one device out, or every other one. */
+  /** The password was changed: every other sign-in ends. */
+  endOtherSignIns: () => request<{ ended: number }>("/devices/password", { method: "POST" }),
   endDevice: (id: string) => request<DeviceList>(`/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   changeDevice: (id: string, change: { confirmed?: true; calls?: boolean }) => request<DeviceList>(`/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
   setUnusedDays: (days: number) => request<DeviceList>("/devices/unused", { method: "PUT", body: JSON.stringify({ days }) }),

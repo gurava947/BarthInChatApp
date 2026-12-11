@@ -12,25 +12,20 @@
 .call-row:nth-child(2), .status-card:nth-child(2) { animation-delay: .04s; }
 .call-row:nth-child(3), .status-card:nth-child(3) { animation-delay: .08s; }
 .call-row:nth-child(n+4), .status-card:nth-child(n+4) { animation-delay: .12s; }
-
-.delete-confirm-backdrop, .feed-modal-backdrop { animation: ui-fade .18s ease-out; }
-.delete-confirm-dialog { animation: ui-pop .22s cubic-bezier(.2, .9, .3, 1.3); }
 .chat-more-menu, .message-menu { animation: ui-pop .16s ease-out; }
 .toast { animation: ui-sheet .24s cubic-bezier(.2, .8, .2, 1); }
-
-button:not(:disabled) { -webkit-tap-highlight-color: transparent; }
 .primary-button:active:not(:disabled), .send-button:active:not(:disabled), .icon-button:active:not(:disabled),
 .new-chat-button:active:not(:disabled), .nav-item:active .nav-icon-wrap { transform: scale(.92); }
 .primary-button, .send-button, .icon-button, .new-chat-button, .nav-icon-wrap, .nav-item { transition: transform .14s ease, background-color .18s ease, color .18s ease, filter .18s ease; }
 
 /* ---------- Message actions ---------- */
-.message-row .message-bubble { position: relative; min-width: 0; -webkit-touch-callout: none; }
+.message-row .message-bubble { position: relative; min-width: 0; }
 .message-row.is-menu-open { position: relative; z-index: 5; }
-.message-actions { position: relative; flex: 0 0 auto; align-self: center; }
+.message-actions { position: relative; flex: 0 0 auto; }
 .message-more { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .15s ease, background-color .15s ease; }
 .message-row:hover .message-more, .message-more:focus-visible, .message-row.is-menu-open .message-more { opacity: 1; }
 .message-more:hover { background: var(--green-faint); color: var(--ink); }
-.message-menu { position: absolute; bottom: calc(100% + 4px); z-index: 20; min-width: 140px; padding: 5px; display: grid; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: 0 12px 34px rgba(0, 0, 0, .22); }
+.message-menu { position: absolute; bottom: calc(100% + 4px); z-index: 20; padding: 5px; display: grid; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: 0 12px 34px rgba(0, 0, 0, .22); }
 .mine .message-menu { right: 0; transform-origin: bottom right; }
 .theirs .message-menu { left: 0; transform-origin: bottom left; }
 .message-menu button { min-height: 38px; padding: 0 12px; display: flex; align-items: center; gap: 9px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); font-size: 12px; cursor: pointer; }
@@ -55,6 +50,3 @@ button:not(:disabled) { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
-
-/* ---------- Small fixes ---------- */
-/* The type badge sat underneath the options button in the same corner. */

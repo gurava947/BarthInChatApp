@@ -4,9 +4,11 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import { Logo } from "../Brand/Logo";
+import { ChatPeek } from "./ChatPeek";
 import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
-import { setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
+import { buzz, getPrefs, setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
+import { carry } from "../../utils/carry";
 import { animateRemoval } from "../../utils/animateRemoval";
 import { useLayer } from "../../utils/layers";
 import { useBars } from "../../utils/useBars";
@@ -35,7 +37,7 @@ const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: Ic
   folder: { label: "Folder", icon: "folder" },
 };
 
-function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, swipeAction, onOpen, onToggle, onSwipe, onOpenProfile }: {
+function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, swipeAction, onOpen, onToggle, onSwipe, onPeek, onDrag, onOpenProfile }: {
   chat: Chat;
   selected: boolean;
   checked: boolean;
@@ -47,6 +49,10 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
   onOpen: (chat: Chat) => void;
   onToggle: (chatId: string) => void;
   onSwipe: (chat: Chat) => void;
+  /** Holding the photo shows the chat without opening it. */
+  onPeek: (chat: Chat) => void;
+  /** The chat is pulled out of its place. */
+  onDrag: (chat: Chat, x: number, y: number) => void;
   onOpenProfile: (userId: string) => void;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
@@ -57,7 +63,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
     gesture.current = null;
     if (contentRef.current) {
       contentRef.current.style.transform = "";
-      contentRef.current.parentElement?.classList.remove("is-swiping");
+      contentRef.current.parentElement?.classList.remove("is-swiping", "is-held");
     }
   };
   useEffect(() => end, []);
@@ -69,6 +75,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
       timer: window.setTimeout(() => {
         if (!gesture.current) return;
         gesture.current.held = true;
+        contentRef.current?.parentElement?.classList.add("is-held");
         suppressClick.current = true;
         onToggle(chat.id);
       }, 500),
@@ -77,12 +84,21 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
   // The row follows the finger directly (no React re-render) to stay smooth.
   const move = (event: ReactPointerEvent) => {
     const state = gesture.current;
-    if (!state || state.held) return;
+    if (!state) return;
     const dx = event.clientX - state.x;
     const dy = event.clientY - state.y;
+    if (state.held || (event.pointerType === "mouse" && Math.hypot(dx, dy) > 10)) {
+      if (Math.hypot(dx, dy) < 10) return;
+      // Held and then pulled: it is being carried, not chosen.
+      if (state.held) onToggle(chat.id);
+      end();
+      suppressClick.current = true;
+      onDrag(chat, event.clientX, event.clientY);
+      return;
+    }
     if (!state.swiping && Math.hypot(dx, dy) > 10) {
       window.clearTimeout(state.timer);
-      if (event.pointerType === "mouse" || selecting || swipeAction === "off" || Math.abs(dy) > Math.abs(dx) || dx > 0) return end();
+      if (selecting || swipeAction === "off" || Math.abs(dy) > Math.abs(dx) || dx > 0) return end();
       state.swiping = true;
       suppressClick.current = true;
       contentRef.current?.parentElement?.classList.add("is-swiping");
@@ -100,10 +116,26 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
   const sender = chat.group?.kind === "group" && last ? (last.author === "me" ? "You" : last.senderName) : "";
   const action = swipeAction === "off" ? null : swipeLabels[swipeAction];
 
-  return <div className={`tg-chat-row${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id}>
+  return <div className={`tg-chat-row${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id} data-drop={`chat:${chat.id}`}>
     {action && <div className={`tg-swipe-under is-${swipeAction}`} aria-hidden="true"><Icon name={action.icon} size={20} /><span>{action.label}</span></div>}
     <div className="tg-chat-content" ref={contentRef}>
-      <ProfileAvatarButton className="tg-chat-avatar" userId={chat.id} name={chat.name} initials={chat.initials} online={showPresenceStatus && Boolean(chat.online)} onOpenProfile={chat.group || selecting || isSupabaseChatMode ? () => selecting ? onToggle(chat.id) : onOpen(chat) : onOpenProfile} />
+      <span className="peek-hold" onPointerDown={(event) => {
+        if (event.button !== 0 || selecting) return;
+        const x = event.clientX;
+        const y = event.clientY;
+        const timer = window.setTimeout(() => {
+          stop();
+          const skip = (click: Event) => { click.preventDefault(); click.stopPropagation(); };
+          window.addEventListener("click", skip, { capture: true, once: true });
+          window.addEventListener("pointerup", () => window.setTimeout(() => window.removeEventListener("click", skip, true), 80), { once: true });
+          onPeek(chat);
+        }, 450);
+        const moved = (move: PointerEvent) => { if (Math.hypot(move.clientX - x, move.clientY - y) > 10) stop(); };
+        const stop = () => { window.clearTimeout(timer); window.removeEventListener("pointermove", moved); window.removeEventListener("pointerup", stop); window.removeEventListener("pointercancel", stop); };
+        window.addEventListener("pointermove", moved);
+        window.addEventListener("pointerup", stop);
+        window.addEventListener("pointercancel", stop);
+      }} onContextMenu={(event) => event.preventDefault()}><ProfileAvatarButton className="tg-chat-avatar" userId={chat.id} name={chat.name} initials={chat.initials} online={showPresenceStatus && Boolean(chat.online)} onOpenProfile={chat.group || selecting || isSupabaseChatMode ? () => selecting ? onToggle(chat.id) : onOpen(chat) : onOpenProfile} /></span>
       {checked && <span className="tg-checked-badge"><Icon name="check" size={13} /></span>}
       <button type="button" className={`tg-chat-main lines-${lines}`}
         onPointerDown={start} onPointerMove={move} onPointerUp={release} onPointerCancel={end}
@@ -188,6 +220,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [error, setError] = useState("");
+  const [peeking, setPeeking] = useState<Chat | null>(null);
   const undoRef = useRef<Undo | null>(null);
   undoRef.current = undo;
 
@@ -226,8 +259,10 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const archived = chats.filter((chat) => chat.archived);
   const viewingArchive = showArchived && archived.length > 0;
   const needle = search.trim().toLowerCase();
+  const place = (id: string) => { const at = prefs.pinnedOrder.indexOf(id); return at < 0 ? 999 : at; };
   const visible = (needle ? chats : chats.filter((chat) => Boolean(chat.archived) === viewingArchive && (!folder || viewingArchive || folder.chatIds.includes(chat.id))))
     .slice().sort((first, second) => Number(Boolean(second.pinned)) - Number(Boolean(first.pinned))
+      || (first.pinned && second.pinned ? place(first.id) - place(second.id) : 0)
       || (second.messages[second.messages.length - 1]?.createdAt ?? "").localeCompare(first.messages[first.messages.length - 1]?.createdAt ?? ""));
   const selection = chats.filter((chat) => checked.includes(chat.id));
 
@@ -276,6 +311,70 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     else if (prefs.swipeAction === "delete") setDeleting([chat]);
     else if (prefs.swipeAction === "folder") setFolderChats([chat.id]);
   };
+  // A pinned chat goes where it is put; any chat can be put into a folder.
+  const pinnedIds = visible.filter((chat) => chat.pinned).map((chat) => chat.id);
+  const dragChat = (chat: Chat, x: number, y: number) => {
+    if (isSupabaseChatMode || searching) return;
+    setChecked([]);
+    const others = chat.pinned ? pinnedIds.filter((id) => id !== chat.id) : [];
+    carry(x, y, {
+      label: chat.name,
+      accepts: (spot) => spot.startsWith("folder:") || (spot.startsWith("chat:") && others.includes(spot.slice(5))),
+      onDrop: (spot) => {
+        if (spot.startsWith("folder:")) {
+          const id = spot.slice(7);
+          const { folders } = getPrefs();
+          setPrefs({ folders: folders.map((item) => item.id === id ? { ...item, chatIds: [...new Set([...item.chatIds, chat.id])] } : item) });
+          setUndo({ text: `Added to ${folders.find((item) => item.id === id)?.name}.`, seconds: 5, undo: () => setPrefs({ folders }) });
+        } else if (spot) {
+          const to = pinnedIds.indexOf(spot.slice(5));
+          others.splice(to, 0, chat.id);
+          setPrefs({ pinnedOrder: others });
+        }
+      },
+    });
+  };
+  // Folder tabs change places as one is pulled along the row.
+  const dragFolder = (id: string, x: number, y: number) => carry(x, y, {
+    label: prefs.folders.find((item) => item.id === id)?.name ?? "",
+    accepts: (spot) => spot.startsWith("folder:") && spot !== `folder:${id}`,
+    onDrop: () => undefined,
+    onOver: (spot, at) => {
+      const { folders } = getPrefs();
+      const tab = document.querySelector(`[data-drop="${CSS.escape(spot)}"]`)?.getBoundingClientRect();
+      const from = folders.findIndex((item) => item.id === id);
+      const to = folders.findIndex((item) => `folder:${item.id}` === spot);
+      if (!tab || from < 0 || to < 0 || (to > from ? at < tab.left + tab.width * 0.4 : at > tab.right - tab.width * 0.4)) return;
+      const next = folders.filter((item) => item.id !== id);
+      next.splice(to, 0, folders[from]);
+      setPrefs({ folders: next });
+    },
+  });
+  const folderPress = (id: string) => (event: ReactPointerEvent) => {
+    if (event.button !== 0) return;
+    const { clientX, clientY, pointerType } = event;
+    let ready = pointerType === "mouse";
+    const timer = window.setTimeout(() => { ready = true; }, 320);
+    const stop = () => { window.clearTimeout(timer); window.removeEventListener("pointermove", moved); window.removeEventListener("pointerup", stop); window.removeEventListener("pointercancel", stop); window.removeEventListener("touchmove", hold); };
+    const hold = (touch: TouchEvent) => { if (ready && touch.cancelable) touch.preventDefault(); };
+    const moved = (move: PointerEvent) => {
+      if (Math.hypot(move.clientX - clientX, move.clientY - clientY) < 8) return;
+      stop();
+      if (ready) dragFolder(id, move.clientX, move.clientY);
+    };
+    window.addEventListener("pointermove", moved);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+    window.addEventListener("touchmove", hold, { passive: false });
+  };
+  const sideRef = useRef<HTMLElement>(null);
+  // A chat that is held keeps the list from scrolling, so it can be pulled out.
+  useEffect(() => {
+    const list = sideRef.current?.querySelector(".chat-list");
+    const hold = (event: Event) => { if (event.cancelable && list?.querySelector(".is-held")) event.preventDefault(); };
+    list?.addEventListener("touchmove", hold, { passive: false });
+    return () => list?.removeEventListener("touchmove", hold);
+  }, []);
   const open = (chat: Chat) => {
     if (searching) setPrefs({ recentChats: [chat.id, ...prefs.recentChats.filter((id) => id !== chat.id)].slice(0, 8) });
     onSelect(chat);
@@ -294,7 +393,6 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".search-box")) document.activeElement.blur();
   };
   // Escape and Back close these one at a time, before they leave the list. A hidden list (a chat is open on a phone) is left alone.
-  const sideRef = useRef<HTMLElement>(null);
   useBars(sideRef, { "--side-top": ".side-top" });
   useLayer(() => setShowArchived(false), viewingArchive && !covered);
   useLayer(closeSearch, searching && !covered);
@@ -302,7 +400,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   useLayer(() => setMenuOpen(""), Boolean(menuOpen));
   useLayer(() => setFabOpen(false), fabOpen);
 
-  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={open} onToggle={(id) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); }} onSwipe={swipe} onOpenProfile={onOpenProfile} />;
+  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={open} onToggle={(id) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); }} onSwipe={swipe} onPeek={(item) => { if (!isSupabaseChatMode) { buzz(14); setPeeking(item); } }} onDrag={dragChat} onOpenProfile={onOpenProfile} />;
   const lock = useLock();
   const recent = prefs.recentChats.flatMap((id) => everyChat.filter((chat) => chat.id === id));
   const results = searching ? searchMessages(everyChat, tab, needle) : [];
@@ -332,7 +430,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
 
     {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label="Chat folders">
       <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>All</button>
-      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} onClick={() => setFolderId(item.id)}>{item.name}</button>)}
+      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} data-drop={`folder:${item.id}`} onPointerDown={folderPress(item.id)} onContextMenu={(event) => event.preventDefault()} onClick={() => setFolderId(item.id)}>{item.name}</button>)}
     </div>}
     {searching && <div className="tg-tabs" role="tablist" aria-label="Search categories">{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
     {error && <p className="feed-error" role="alert">{error}</p>}
@@ -392,6 +490,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       <span className="tg-countdown">{undo.seconds}</span><span>{undo.text}</span>
       <button type="button" onClick={() => { undo.undo(); setUndo(null); }}>Undo</button>
     </div>}
+    {peeking && <ChatPeek chat={everyChat.find((chat) => chat.id === peeking.id) ?? peeking} onClose={() => setPeeking(null)} onOpen={() => open(peeking)} onRead={() => markRead([peeking])} onMute={() => void setFlags([peeking], { muted: !peeking.muted })} onPin={() => void setFlags([peeking], { pinned: !peeking.pinned })} />}
     {newGroup && <NewGroupSheet contacts={everyChat.filter((chat) => !chat.group)} onClose={() => setNewGroup(false)} onCreate={(name, members) => {
       api.createGroup(userId, name, members).then(async ({ id }) => {
         await onChanged();

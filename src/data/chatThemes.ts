@@ -1,3 +1,4 @@
+import { isThemeId, ownThemeId, type ThemeId } from "../theme/themes";
 import type { ChatBubbleTheme, ChatTheme, ChatWallpaperTheme } from "../types";
 
 type ThemeGroup<T extends string, O> = {
@@ -141,3 +142,14 @@ export const wallpaperThemeGroups: Array<ThemeGroup<ChatWallpaperTheme, { backgr
 
 export const chatBubbleThemes = bubbleThemeGroups.flatMap((group) => group.options);
 export const chatWallpaperThemes = wallpaperThemeGroups.flatMap((group) => group.options);
+
+/** A chat that has no colours of its own. */
+export const followsApp = (theme: ChatTheme) => theme.bubble === "app" || (theme.bubble === defaultChatTheme.bubble && theme.wallpaper === "none");
+
+/** The theme a chat wears. The message colours of earlier versions each became a theme of that colour. */
+export function themeIdOf(theme: ChatTheme, appTheme: ThemeId): ThemeId {
+  if (followsApp(theme)) return appTheme;
+  const id = theme.bubble.startsWith("app-") ? theme.bubble.slice(4) : "";
+  if (id) return isThemeId(id) ? id : appTheme;
+  return ownThemeId((chatBubbleThemes.find((option) => option.id === theme.bubble) ?? chatBubbleThemes[0]).mine);
+}

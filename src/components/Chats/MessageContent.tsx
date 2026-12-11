@@ -1,64 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { VoicePlayer } from "./Voice";
 import { usePrefs } from "../../utils/prefs";
 import { discardMessage } from "../../utils/outbox";
-import { useLayer } from "../../utils/layers";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { initialsOf, useSocial } from "../Social/context";
 import { Sheet } from "./Dialogs";
+import { PhotoViewer } from "./PhotoViewer";
 import { EventCover } from "./share/EventCover";
 import { FileBadge, fileSize } from "./share/MediaReview";
 import { mapLink, TileMap, type Spot } from "./share/TileMap";
 import type { EventPayload, MediaFile, Message, Person, PollPayload, SharedContact } from "../../types";
 
 const isVisual = (file: MediaFile) => /^(image|video)\//.test(file.mimeType) && !/^(sticker|videonote)-/.test(file.name);
-
-/** Full-screen photos and videos. With "tap to show next media", the side thirds move between them. */
-function PhotoViewer({ files, start, onClose }: { files: MediaFile[]; start: number; onClose: () => void }) {
-  const [index, setIndex] = useState(start);
-  const { tapNextMedia } = usePrefs();
-  const swipe = useRef<{ x: number; y: number } | null>(null);
-  const step = (by: number) => setIndex((current) => (current + by + files.length) % files.length);
-  useLayer(onClose);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "ArrowRight") step(1);
-      if (event.key === "ArrowLeft") step(-1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  const file = files[index];
-  const video = file.mimeType.startsWith("video/");
-  return createPortal(<div className="photo-viewer" role="dialog" aria-modal="true" aria-label={file.name} onTouchStart={(event) => {
-    event.stopPropagation();
-    swipe.current = { x: event.touches[0].clientX, y: event.touches[0].clientY };
-  }} onTouchEnd={(event) => {
-    const from = swipe.current;
-    swipe.current = null;
-    if (!from) return;
-    const dx = event.changedTouches[0].clientX - from.x;
-    const dy = event.changedTouches[0].clientY - from.y;
-    if (dy > 110 && dy > Math.abs(dx)) onClose();
-    else if (files.length > 1 && Math.abs(dx) > 60) step(dx < 0 ? 1 : -1);
-  }} onClick={(event) => {
-    event.stopPropagation();
-    if (video && event.target instanceof HTMLVideoElement) return;
-    const side = event.clientX / window.innerWidth;
-    if (tapNextMedia && files.length > 1 && side > 0.67) step(1);
-    else if (tapNextMedia && files.length > 1 && side < 0.33) step(-1);
-    else onClose();
-  }}>
-    {video ? <video key={file.url} src={file.url} controls autoPlay playsInline /> : <img key={file.url} src={file.url} alt={file.name} />}
-    <div className="photo-viewer-bar" onClick={(event) => event.stopPropagation()}>
-      <button type="button" aria-label="Close photo" onClick={onClose}><Icon name="close" /></button>
-      <span>{files.length > 1 ? `${index + 1} of ${files.length}` : file.name}</span>
-      <a href={file.url} download={file.name} aria-label="Download photo"><Icon name="down" /></a>
-    </div>
-  </div>, document.body);
-}
 
 /** How far a file has gone, with a way to stop it. */
 function Going({ message }: { message: Message }) {

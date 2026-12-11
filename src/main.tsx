@@ -5,11 +5,12 @@ import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./styles.css";
 import { applyPrefs } from "./utils/prefs";
 import { watchDialogs } from "./utils/ghosts";
-import { watchKeyboard } from "./utils/keyboard";
+import { watchKeyboard, watchTabKey } from "./utils/keyboard";
 
 applyPrefs();
 watchDialogs();
 watchKeyboard();
+watchTabKey();
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {

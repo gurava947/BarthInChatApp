@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
@@ -9,23 +9,26 @@ import { ContactsSheet, EventSheet, LocationSheet, PollSheet } from "./share/Sha
 import type { Spot } from "./share/TileMap";
 import { ChatThemePicker } from "./ChatThemePicker";
 import { MessageContent } from "./MessageContent";
-import { chatBubbleThemes, chatWallpaperThemes } from "../../data/chatThemes";
+import { followsApp, themeIdOf } from "../../data/chatThemes";
+import { ChatWall } from "./ChatWall";
 import { formatLastActive } from "../../utils/presence";
 import { dissolve } from "../../utils/dust";
 import { useLayer } from "../../utils/layers";
 import { useBars } from "../../utils/useBars";
-import { getPrefs, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { getPrefs, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { burst } from "../../utils/burst";
+import { useMessageDrag } from "./useMessageDrag";
 import { discardMessage, justSent, retryMessage, sendFiles, sendText } from "../../utils/outbox";
-import { themeById, themeVariables, isThemeId } from "../../theme/themes";
+import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
-import { ConfirmSheet, ReportSheet, Sheet } from "./Dialogs";
+import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { EmojiPanel } from "./EmojiPanel";
 import { MessageText } from "./MessageText";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
 import type { CallEntry, Chat, ChatTheme, EventDraft, Message, User } from "../../types";
 
-const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
+const reactionEmojis = quickReactions;
 const canForward = (message: Message) => ["text", "media", "feed"].includes(message.kind)
   || (message.payload?.kind === "location" && !message.payload.liveShareId);
 const snippet = (message: Message) => {
@@ -183,32 +186,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     return area && { left: area.left, right: area.right, top: area.top + barHeight(".chat-top"), bottom: area.bottom - barHeight(".composer-wrap") };
   };
   const loadingOlderMessages = useRef<string | null>(null);
-  // A chat wears the app's theme, one of the app's other themes, or bubbles and a wallpaper of its own.
-  const { colorTheme, folders } = usePrefs();
+  // A chat wears the app's theme, another one of its themes, or one made from a colour; its dialogs wear it too.
+  const prefs = usePrefs();
+  const { folders } = prefs;
   const trial = useThemeOnTrial();
-  const chatThemeId = theme.bubble.startsWith("app-") ? theme.bubble.slice(4) : "";
-  const followsApp = !chatThemeId && theme.bubble === "featured-1" && theme.wallpaper === "none";
-  const bubbleTheme = chatBubbleThemes.find((option) => option.id === theme.bubble) ?? chatBubbleThemes[0];
-  const wallpaperTheme = theme.wallpaper === "none" ? undefined : chatWallpaperThemes.find((option) => option.id === theme.wallpaper);
-  const live = followsApp || isThemeId(chatThemeId) ? themeById(chatThemeId || (trial ?? colorTheme)).live : undefined;
-  const themeStyle = followsApp || chatThemeId ? {
-    ...(isThemeId(chatThemeId) ? themeVariables(themeById(chatThemeId), darkMode) : {}),
-    "--chat-bubble-mine": "var(--bubble-mine)",
-    "--chat-bubble-mine-text": "var(--bubble-mine-text)",
-    "--chat-bubble-theirs": "var(--bubble-theirs)",
-    "--chat-bubble-theirs-text": "var(--bubble-theirs-text)",
-    "--chat-accent": "var(--accent)",
-    "--chat-accent-text": "var(--on-accent)",
-    "--chat-wallpaper-background": "var(--wall)",
-  } as CSSProperties : {
-    "--chat-bubble-mine": bubbleTheme.mine,
-    "--chat-bubble-mine-text": bubbleTheme.mineText,
-    "--chat-bubble-theirs": bubbleTheme.theirs,
-    "--chat-bubble-theirs-text": bubbleTheme.theirsText,
-    "--chat-accent": bubbleTheme.mine,
-    "--chat-accent-text": bubbleTheme.mineText,
-    ...(wallpaperTheme ? { "--chat-wallpaper-background": wallpaperTheme.background } : {}),
-  } as CSSProperties;
+  const follows = followsApp(theme);
+  const themeId = themeIdOf(theme, trial ?? prefs.colorTheme);
+  const skin = useMemo(() => follows ? undefined : themeVariables(themeById(themeId), darkMode) as CSSProperties, [follows, themeId, darkMode]);
+  const ownWall = theme.wallpaper !== "none" || !follows;
+  const sentCount = chat.messages.filter((message) => message.author === "me").length;
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
@@ -290,16 +276,17 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setReplyingTo(message);
     composerInputRef.current?.focus();
   };
-  // Pulling a message to the right answers it.
-  const replySwipe = useRef<{ row: HTMLElement; id: number; x: number; y: number; on: boolean; ready: boolean } | null>(null);
+  // Pulling a message to the right answers it, to the left forwards it.
+  const replySwipe = useRef<{ row: HTMLElement; id: number; x: number; y: number; way: 1 | -1; on: boolean; ready: boolean } | null>(null);
   const endReplySwipe = () => {
     const swipe = replySwipe.current;
     replySwipe.current = null;
     if (!swipe?.on) return;
     swipe.row.style.removeProperty("--reply-pull");
-    swipe.row.classList.remove("is-pulled", "is-pull-ready");
+    swipe.row.classList.remove("is-pulled", "is-pulled-left", "is-pull-ready");
     const message = swipe.ready && chat.messages.find((item) => item.id === swipe.id);
-    if (message) startReply(message);
+    if (message && swipe.way === 1) startReply(message);
+    else if (message && canForward(message)) setForwarding([message]);
   };
   useEffect(() => {
     const area = messageAreaRef.current;
@@ -310,23 +297,25 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       const row = event.target instanceof Element ? event.target.closest<HTMLElement>(".message-row[data-message-id]") : null;
       const id = Number(row?.dataset.messageId);
       if (event.touches.length !== 1 || !row || id < 0 || touch.clientX < 30 || isSupabaseChatMode || (event.target as Element).closest(".voice-wave, .message-menu, video")) return;
-      replySwipe.current = { row, id, x: touch.clientX, y: touch.clientY, on: false, ready: false };
+      replySwipe.current = { row, id, x: touch.clientX, y: touch.clientY, way: 1, on: false, ready: false };
     };
     const move = (event: TouchEvent) => {
       const swipe = replySwipe.current;
-      if (!swipe) return;
+      if (!swipe || lifted.current) return;
       const dx = event.touches[0].clientX - swipe.x;
       const dy = event.touches[0].clientY - swipe.y;
       if (!swipe.on) {
         if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-        if (dx < 12 || Math.abs(dy) > dx * 0.7) { replySwipe.current = null; return; }
+        if (Math.abs(dy) > Math.abs(dx) * 0.7) { replySwipe.current = null; return; }
         swipe.on = true;
+        swipe.way = dx > 0 ? 1 : -1;
         cancelLongPress();
         swipe.row.classList.add("is-pulled");
+        swipe.row.classList.toggle("is-pulled-left", swipe.way < 0);
       }
       event.preventDefault();
-      const pull = Math.min(84, Math.max(0, dx - 12) * 0.7);
-      swipe.row.style.setProperty("--reply-pull", `${pull}px`);
+      const pull = Math.min(84, Math.max(0, dx * swipe.way - 12) * 0.7);
+      swipe.row.style.setProperty("--reply-pull", `${pull * swipe.way}px`);
       if (pull > 46 !== swipe.ready) {
         swipe.ready = pull > 46;
         swipe.row.classList.toggle("is-pull-ready", swipe.ready);
@@ -354,6 +343,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const react = (message: Message, emoji: string) => {
     if (isSupabaseChatMode) return;
     const mine = message.reactions?.find((reaction) => reaction.mine)?.emoji;
+    if (mine !== emoji) burst(emoji, messageAreaRef.current?.querySelector(`[data-message-id="${message.id}"] .message-bubble`) ?? null);
     void runAction(() => api.reactToMessage(user.id, message.id, mine === emoji ? null : emoji));
   };
   const jumpToMessage = (messageId: number) => {
@@ -412,6 +402,33 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const shift = box.right > maxRight ? Math.max(maxRight - box.right, minLeft - box.left) : box.left < minLeft ? minLeft - box.left : 0;
     if (shift) menu.style.translate = `${Math.round(shift)}px 0`;
   }, [menuMessageId, menuOpensDown]);
+  const [dragging, setDragging] = useState<Message[] | null>(null);
+  const forwardTo = (messages: Message[], target: Chat) => {
+    setForwarding(null);
+    setSelected([]);
+    void runAction(async () => {
+      for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
+    }).then((sent) => { if (sent) setNotice(`Forwarded to ${target.name}.`); });
+  };
+  const dropTargets = chats.filter((target) => target.id !== chat.id && !target.blocked && !target.unavailable);
+  const lifted = useMessageDrag(messageAreaRef, chat.id, {
+    on: !isSupabaseChatMode,
+    selected,
+    messagesOf: (id) => chat.messages.filter((message) => selected.includes(id) ? selected.includes(message.id) : message.id === id),
+    label: snippet,
+    onStart: (messages) => { cancelLongPress(); tap.current.held = false; setMenuMessageId(null); setDragging(messages); },
+    onDrop: (drop, messages) => {
+      setDragging(null);
+      if (drop === "reply") { setSelected([]); startReply(messages[0]); }
+      else if (drop === "bin") requestDelete(messages);
+      else if (drop.startsWith("chat:")) {
+        const target = dropTargets.find((item) => item.id === drop.slice(5));
+        if (target && messages.every(canForward)) forwardTo(messages, target);
+        else setActionError("These messages cannot be forwarded.");
+      }
+    },
+    onSweep: setSelected,
+  });
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
   const tap = useRef<{ timer: number; held: boolean }>({ timer: 0, held: false });
   const cancelLongPress = () => {
@@ -542,7 +559,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const joined = (first: number, second: number) => {
     const one = timeline[first];
     const two = timeline[second];
-    return one?.type === "message" && two?.type === "message" && one.message.author === two.message.author
+    return one?.type === "message" && two?.type === "message" && one.message.kind !== "notice" && two.message.kind !== "notice" && one.message.author === two.message.author
       && (one.message.author === "me" || one.message.senderName === two.message.senderName)
       && dayKey(one.timestamp) === dayKey(two.timestamp) && Date.parse(two.timestamp) - Date.parse(one.timestamp) < 300_000;
   };
@@ -641,16 +658,16 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     typingActiveRef.current = false;
   }, [chat.id, onTypingChange]);
 
-  return <section
+  return <Skin.Provider value={skin}><section
     ref={panelRef}
-    className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper}${followsApp || chatThemeId ? " is-app-theme" : " is-themed"}${isGroup ? " is-group" : ""}`}
-    style={themeStyle}
+    className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper} is-app-theme${skin ? " skin" : ""}${isGroup ? " is-group" : ""}`}
+    style={skin}
     aria-label={`Conversation with ${chat.name}`}
     onClick={(event) => {
       if ((emojiOpen || toolsOpen) && !(event.target instanceof Element && event.target.closest(".composer-wrap"))) { setEmojiOpen(false); setToolsOpen(false); }
     }}
     onDragOver={(event) => {
-      if (!canShareFiles || !event.dataTransfer.types.includes("Files")) return;
+      if (!canShareFiles || dragging || !event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
       setDropping(true);
     }}
@@ -664,7 +681,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     onTouchStart={(event) => {
       const touch = event.changedTouches[0];
       const target = event.target;
-      touchStart.current = touch.clientX <= 28 && !(target instanceof Element && target.closest("button, input, textarea, select, a, video"))
+      touchStart.current = touch.clientX <= 28 && !selected.length && !(target instanceof Element && target.closest("button, input, textarea, select, a, video"))
         ? { x: touch.clientX, y: touch.clientY }
         : null;
     }}
@@ -767,7 +784,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     </button>}
     </div>
     <div className="chat-body">
-    <div className="chat-wall" data-live={live} aria-hidden="true">{live && Array.from({ length: live === "petals" ? 10 : 3 }, (_, index) => <i key={index} />)}</div>
+    <ChatWall id={ownWall ? theme.wallpaper : prefs.wallpaper} themeId={themeId} night={darkMode} viewerId={user.id} blur={ownWall ? theme.blur : theme.blur || prefs.wallpaperBlur} motion={theme.motion || !ownWall && prefs.wallpaperMotion} step={sentCount} />
     <div className="message-area" ref={messageAreaRef} aria-busy={isRefreshingChat || isLoadingOlderMessages} onTouchStart={(event) => {
       const touch = event.touches[0];
       refreshTouchStart.current = touch && event.currentTarget.scrollTop <= 0 ? { x: touch.clientX, y: touch.clientY } : null;
@@ -790,7 +807,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span></div>
       {timeline.map((item, index) => <Fragment key={item.key}>
         {(index === 0 || dayKey(timeline[index - 1].timestamp) !== dayKey(item.timestamp)) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
-        {item.type === "message"
+        {item.type === "message" && item.message.kind === "notice"
+        ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? "You" : item.message.senderName ?? chat.name} {item.message.text}</span></div>
+        : item.type === "message"
         ? <div data-message-id={item.message.id} className={`message-row ${item.message.author === "me" ? "mine" : "theirs"}${startsRun(index) ? " starts-run" : ""}${endsRun(index) ? " ends-run" : ""}${item.message.reactions?.length ? " has-reactions" : ""}${item.message.sending ? ` is-${item.message.sending}` : ""}${justSent(item.message.clientId) ? " is-flying" : item.message.author === "them" && Date.now() - Date.parse(item.message.createdAt) < 1600 ? " is-arriving" : ""}${deletingMessageIds.has(item.message.id) ? " is-deleting" : ""}${menuMessageId === item.message.id ? " is-menu-open" : ""}${selected.length ? " is-selecting" : ""}${selected.includes(item.message.id) ? " is-selected" : ""}`}
           onClickCapture={(event) => {
             if (!selected.length || item.message.id < 0) return;
@@ -819,7 +838,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             }}
             onDoubleClick={(event) => {
               window.clearTimeout(tap.current.timer);
-              if (!(event.target instanceof Element && event.target.closest("button, a, video, .voice-player"))) react(item.message, "❤️");
+              if (!(event.target instanceof Element && event.target.closest("button, a, video, .voice-player"))) { const { quickReaction } = getPrefs(); if (quickReaction) { window.getSelection()?.removeAllRanges(); react(item.message, quickReaction); } }
             }}
             onPointerDown={(event) => {
               cancelLongPress();
@@ -900,7 +919,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     </div>
     {farFromEnd && <button type="button" className="jump-end" aria-label={missed ? `${missed} new messages, go to the last one` : "Go to the last message"} onClick={() => messageAreaRef.current?.scrollTo({ top: messageAreaRef.current.scrollHeight, behavior: "smooth" })}><Icon name="down" size={24} />{missed > 0 && <b>{missed}</b>}</button>}
     </div>
-    <div className="composer-wrap">
+    <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? "Reply" : undefined}>
       {pendingDelete && <div className="undo-delete-bar" role="status">
         <span>{pendingDelete.count > 1 ? `${pendingDelete.count} messages deleted` : "Message deleted"}</span>
         <button type="button" onClick={pendingDelete.undo}>Undo <small>{pendingDelete.left}s</small></button>
@@ -966,12 +985,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     </div>
     {forwarding && <Sheet title={forwarding.length > 1 ? `Forward ${forwarding.length} messages to…` : "Forward to…"} onClose={() => setForwarding(null)} className="forward-sheet">
       {chats.filter((target) => !target.blocked && !target.unavailable).map((target) => <button type="button" className="tg-row forward-target" key={target.id} onClick={() => {
-        const messages = forwarding;
-        setForwarding(null);
-        setSelected([]);
-        void runAction(async () => {
-          for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
-        });
+        forwardTo(forwarding, target);
       }}><MiniFace id={target.id} initials={target.initials} className="tg-mini-avatar" /><span>{target.name}</span></button>)}
     </Sheet>}
     {mediaTab && <MediaLinksDocs chat={chat} tab={mediaTab} onTab={setMediaTab} onClose={() => setMediaTab("")} onJump={(id) => { setMediaTab(""); jumpToMessage(id); }} />}
@@ -1003,6 +1017,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     {reporting && <ReportSheet name={chat.name} onClose={() => setReporting(false)} onReport={(reason, details) => {
       void runAction(() => api.report(user.id, chat.id, reason, details)).then((sent) => { if (sent) setNotice("Report sent. Thank you."); });
     }} />}
+    {dragging && <div className="drag-dock" aria-hidden="true">{dropTargets.slice(0, 12).map((target) => <span key={target.id} data-drop={`chat:${target.id}`}><MiniFace id={target.id} initials={target.initials} className="tg-mini-avatar" /><small>{target.name.split(" ")[0]}</small></span>)}</div>}
+    {dragging && <div className={`drag-bin${dragging[0]?.author === "me" ? " is-left" : ""}`} data-drop="bin" aria-hidden="true"><Icon name="delete" size={28} /></div>}
     {dropping && <div className="drop-here" aria-hidden="true"><span><Icon name="attach" size={30} />Let go to send to {chat.name}</span></div>}
     {sharing === "camera" && <ChatCamera onClose={() => setSharing("")} onGallery={() => cameraGallery.current?.click()} onCapture={(file) => { setSharing(""); review([file]); }} />}
     <input ref={cameraGallery} type="file" accept="image/*,video/*" multiple hidden onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) { setSharing(""); review(files); } }} />
@@ -1025,8 +1041,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         field.value = "";
       }}><input name="list" className="tg-field" maxLength={24} placeholder="New list" aria-label="New list name" /><button type="submit" className="pill-button">Add</button></form>
     </Sheet>}
-    {themePickerOpen && <ChatThemePicker theme={theme} darkMode={darkMode} canShare={!isSupabaseChatMode && !isSaved} chatName={chat.name} onChange={onThemeChange} onClose={() => setThemePickerOpen(false)} />}
-  </section>;
+    {themePickerOpen && <ChatThemePicker theme={theme} userId={user.id} darkMode={darkMode} canShare={!isSupabaseChatMode && !isSaved} chatName={chat.name} onChange={onThemeChange} onClose={() => setThemePickerOpen(false)} />}
+  </section></Skin.Provider>;
 }
 
 /** Everything shared in this chat, in three tabs; tapping an item jumps to its message. */

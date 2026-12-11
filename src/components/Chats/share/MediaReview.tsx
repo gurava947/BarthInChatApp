@@ -24,7 +24,7 @@ export function FileBadge({ name }: { name: string }) {
 }
 
 /** A photo made ready to travel: HD keeps the detail, otherwise it is made small enough to arrive at once. */
-async function readyPhoto(file: File, hd: boolean): Promise<File> {
+export async function readyPhoto(file: File, hd: boolean): Promise<File> {
   if (!isPhoto(file)) return file;
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });

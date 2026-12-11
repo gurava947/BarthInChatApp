@@ -3,9 +3,11 @@ import QRCode from "qrcode";
 import { Icon } from "../Icon";
 import { Sheet } from "../Chats/Dialogs";
 import { api } from "../../services/api";
-import { appIcons, nameColors, setPrefs, swipeActions, usePrefs, type ChatFolder, type Prefs } from "../../utils/prefs";
+import { appIcons, nameColors, setPrefs, swipeActions, usePrefs, type ChatFolder, type Prefs, quickReactions } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
 import { StyleSettings, ThemeSettings } from "./ThemePanel";
+import { burst } from "../../utils/burst";
+import { WallpaperGallery } from "./WallpaperGallery";
 import type { Chat, IconName, User } from "../../types";
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
@@ -71,9 +73,9 @@ export function Choices<Value extends string | number>({ label, value, options, 
 
 export const Heading = ({ children }: { children: ReactNode }) => <h2 className="settings-subheading">{children}</h2>;
 const swipeNames = { archive: "Archive", pin: "Pin", mute: "Mute", delete: "Delete", read: "Mark read", folder: "Add to folder", off: "Off" } as const;
-const wallpapers = [["doodle", "Doodle"], ["dots", "Dots"], ["waves", "Waves"], ["plain", "Plain"]] as const;
 
-export function ChatSettings({ darkMode, onThemeMode, onToggleTheme }: {
+export function ChatSettings({ userId, darkMode, onThemeMode, onToggleTheme }: {
+  userId: string;
   darkMode: boolean;
   onThemeMode: (mode: Exclude<Prefs["themeMode"], "">) => void;
   onToggleTheme: (x: number, y: number) => void;
@@ -96,7 +98,7 @@ export function ChatSettings({ darkMode, onThemeMode, onToggleTheme }: {
     </div>
 
     <span className="settings-label">Chat wallpaper</span>
-    <div className="wallpaper-row" role="group" aria-label="Chat wallpaper">{wallpapers.map(([id, label]) => <button type="button" key={id} className={`wallpaper-swatch is-${id}`} aria-pressed={prefs.wallpaper === id} onClick={() => setPrefs({ wallpaper: id })}><span>{label}</span></button>)}</div>
+    <WallpaperGallery value={{ id: prefs.wallpaper, blur: prefs.wallpaperBlur, motion: prefs.wallpaperMotion }} plainId="none" plainLabel="None" themeId={prefs.colorTheme} night={darkMode} viewerId={userId} onChange={({ id, blur, motion }) => setPrefs({ wallpaper: id, wallpaperBlur: blur, wallpaperMotion: motion })} />
     <label className="settings-label">Darken wallpaper · {Math.round(prefs.wallpaperDim * 100)}%<input type="range" min={0} max={0.7} step={0.05} value={prefs.wallpaperDim} onChange={(event) => setPrefs({ wallpaperDim: Number(event.target.value) })} /></label>
     <p className="settings-hint">A single chat can use its own wallpaper from its ⋮ menu → Chat theme.</p>
 
@@ -119,6 +121,9 @@ export function ChatSettings({ darkMode, onThemeMode, onToggleTheme }: {
     <ToggleRow icon="ai" title="Animations" description="Sending, deleting, dialogs and moving themes" checked={prefs.animations} onClick={() => setPrefs({ animations: !prefs.animations })} />
     <ToggleRow icon="volumeUp" title="App sounds" description="Small sounds for sending and deleting" checked={prefs.appSounds} onClick={() => setPrefs({ appSounds: !prefs.appSounds })} />
     <ToggleRow icon="touchUp" title="Vibration" description="A short buzz on phones" checked={prefs.vibration} onClick={() => setPrefs({ vibration: !prefs.vibration })} />
+
+    <span className="settings-label">Double tap on a message</span>
+    <div className="quick-reactions" role="group" aria-label="Double tap reaction">{[...quickReactions, ""].map((emoji) => <button type="button" key={emoji} aria-label={emoji ? `React with ${emoji}` : "No reaction"} aria-pressed={prefs.quickReaction === emoji} onClick={(event) => { setPrefs({ quickReaction: emoji }); if (emoji) burst(emoji, event.currentTarget); }}>{emoji || "Off"}</button>)}</div>
 
     <Heading>Media and sound</Heading>
     <ToggleRow icon="image" title="Tap to show next media" description="Tap the sides of an open photo" checked={prefs.tapNextMedia} onClick={() => setPrefs({ tapNextMedia: !prefs.tapNextMedia })} />

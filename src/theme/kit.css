@@ -1,7 +1,7 @@
 /* The design kit: one look for every button, field, list, menu, dialog and bar. It is the last layer of
    styles, so what it says goes, and each part of the app only adds what is special about it. */
 
-:root, .app-shell, .login-screen, .theme-dark {
+:root, .app-shell, .login-screen, .theme-dark, .skin {
   --hair: color-mix(in srgb, var(--ink) 9%, transparent);
   --wash: color-mix(in srgb, var(--ink) 6%, transparent);
   --wash-deep: color-mix(in srgb, var(--ink) 12%, transparent);
@@ -19,14 +19,14 @@ button { border: 0; }
 
 /* ---------- Dialogs ---------- */
 .tg-backdrop { z-index: 900; display: grid; place-items: center; padding: 24px 16px; background: none; animation: none; }
-.tg-backdrop::before { content: ""; position: absolute; z-index: -1; inset: 0; background: rgba(6, 8, 14, .5); opacity: calc(1 - var(--pulled, 0)); animation: kit-fade .26s ease-out backwards; }
+.tg-backdrop::before { content: ""; position: absolute; z-index: -1; inset: 0; opacity: calc(1 - var(--pulled, 0)); animation: kit-fade .26s ease-out backwards; }
 .tg-backdrop > .tg-sheet {
   position: relative; width: min(420px, 100%); max-width: none; max-height: min(84dvh, 740px); padding: 0 12px 14px; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin;
-  border: 0; border-radius: 28px; background: var(--sheet); color: var(--ink); box-shadow: var(--lift-3); transition: translate .42s var(--glide); animation: kit-pop .3s var(--ease) backwards; box-sizing: border-box;
+  border: 0; border-radius: 28px; color: var(--ink); transition: translate .42s var(--glide); animation: kit-pop .3s var(--ease) backwards; box-sizing: border-box;
 }
 .tg-backdrop > .tg-sheet.is-dragged { transition: none; }
 .tg-sheet-grip { display: none; }
-.tg-sheet .tg-sheet-head { position: sticky; z-index: 6; top: 0; min-height: 58px; margin: 0 -12px; padding: 10px 14px 6px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--sheet); box-sizing: border-box; }
+.tg-sheet .tg-sheet-head { position: sticky; z-index: 6; top: 0; min-height: 58px; margin: 0 -12px; padding: 10px 14px 6px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; box-sizing: border-box; }
 .app-shell .tg-sheet .tg-sheet-head strong { min-width: 0; overflow: hidden; font-size: 18px; font-weight: 700; letter-spacing: -.3px; line-height: 1.3; text-overflow: ellipsis; }
 .tg-sheet .tg-sheet-head .icon-button { position: static; width: 32px; min-width: 32px; height: 32px; min-height: 32px; background: var(--wash); color: var(--muted); }
 .tg-sheet .tg-sheet-text { padding: 2px 10px 10px; font-size: 14.5px; line-height: 1.45; }
@@ -75,7 +75,7 @@ button { border: 0; }
 :is(.primary-button, .so-primary, .account-save, .two-step-start, .login-submit, .pill-button, .theme-bar .is-main, .two-step-actions .is-main):disabled { background: var(--wash-deep); color: var(--muted); opacity: 1; cursor: default; }
 .so-primary.is-light { background: #fff; color: #111; }
 :is(.so-follow, .connection-state-button, .chat-cell-button) { min-height: 36px; height: auto; padding: 0 18px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; cursor: pointer; }
-.so-follow.is-quiet, .connection-state-button.is-pending { background: var(--wash); color: var(--ink); }
+.so-follow.is-quiet { background: var(--wash); color: var(--ink); }
 .so-follow.is-outline { padding: 0 16px; background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--wash-deep); }
 .so-reel-author .so-follow { min-height: 32px; background: transparent; color: #fff; box-shadow: inset 0 0 0 1.2px rgba(255, 255, 255, .8); }
 .so-quiet { min-height: 44px; border-radius: 999px; font-size: 15px; }
@@ -90,17 +90,15 @@ button { border: 0; }
 
 /* ---------- Fields ---------- */
 :is(.tg-field, .sheet-form :is(input:not([type="checkbox"], [type="range"], [type="file"]), textarea), .settings-form :is(input, textarea), .two-step-field input) {
-  width: 100%; min-height: 48px; padding: 12px 16px; border: 1.5px solid transparent; border-radius: 16px; outline: 0; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; box-sizing: border-box; transition: border-color .18s, box-shadow .18s, background-color .18s;
+  width: 100%; min-height: 48px; padding: 12px 16px; border: 1.5px solid transparent; border-radius: 16px; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; box-sizing: border-box; transition: border-color .18s, box-shadow .18s, background-color .18s;
 }
-:is(.tg-field, .sheet-form :is(input, textarea), .settings-form :is(input, textarea), .two-step-field input):is(:focus, :focus-visible):not([type="checkbox"], [type="range"]) { border-color: var(--accent); outline: 0; background: var(--card); box-shadow: 0 0 0 4px var(--glow); }
 :is(.sheet-form, .settings-form) textarea, textarea.tg-field { min-height: 92px; resize: none; }
 .sheet-form { padding: 0 8px; display: grid; gap: 14px; }
 .sheet-form > label:not(.profile-photo-picker) { display: grid; gap: 7px; color: var(--muted); font-size: 13.5px; font-weight: 600; text-align: left; }
 .sheet-form .tg-sheet-actions { margin: 0 -4px; }
-.search-box, .modal-search, .so-field, .so-search, .share-search, .emoji-search { border: 1.5px solid transparent; border-radius: 999px; background: var(--field); color: var(--ink); transition: border-color .18s, box-shadow .18s, background-color .18s; }
+.search-box, .modal-search, .so-field, .share-search, .emoji-search { border: 1.5px solid transparent; border-radius: 999px; background: var(--field); color: var(--ink); transition: border-color .18s, box-shadow .18s, background-color .18s; }
 .app-shell .search-box { min-height: 44px; padding: 0 16px; gap: 10px; }
 .app-shell .search-box input { font-size: 16px; }
-:is(.search-box, .modal-search, .so-field, .share-search, .emoji-search):focus-within { border-color: transparent; outline: 0; background: var(--field); box-shadow: 0 0 0 2px var(--glow); }
 
 /* ---------- Switches, ticks and sliders ---------- */
 .app-shell .toggle { position: relative; width: 52px; height: 32px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 17%, transparent); box-shadow: none; transition: background-color .26s ease; }
@@ -115,10 +113,9 @@ html.theme-dark .app-shell .toggle:not(.checked) { background: color-mix(in srgb
 :is(.tg-row, .tg-check, .people-pick-row, .login-trust) input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
 :is(.tg-row, .tg-check, .people-pick-row, .login-trust) input[type="checkbox"]:checked::after { opacity: 1; transform: rotate(45deg); }
 /* The filled part is the thumb's own wide border picture, cut to a line. */
-input[type="range"]:not(.reel-time-range) { --knob: 24px; --line-size: 5px; width: 100%; height: 34px; margin: 0; padding: 0; overflow: hidden; appearance: none; border: 0; background: none; cursor: pointer; outline: 0; }
+input[type="range"]:not(.reel-time-range) { --knob: 24px; --line-size: 5px; width: 100%; height: 34px; margin: 0; padding: 0; overflow: hidden; appearance: none; border: 0; background: none; cursor: pointer; }
 input[type="range"]:not(.reel-time-range)::-webkit-slider-thumb { width: var(--knob); height: var(--knob); appearance: none; border: 0; border-radius: 50%; background: radial-gradient(circle, #fff 31%, var(--accent) 34%); border-image: linear-gradient(90deg, var(--accent) 50%, var(--wash-deep) 0) 0 1 / calc(50% - var(--line-size) / 2) 100vw / 0 100vw; transition: --knob .2s; }
 input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob); height: var(--knob); border: 0; border-radius: 50%; background: radial-gradient(circle, #fff 31%, var(--accent) 34%); border-image: linear-gradient(90deg, var(--accent) 50%, var(--wash-deep) 0) 0 1 / calc(50% - var(--line-size) / 2) 100vw / 0 100vw; box-sizing: border-box; }
-input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var(--glow); border-radius: 10px; }
 
 /* ---------- Profile circles: a photo, or white initials on the person's own colour ---------- */
 [data-tone] { background: var(--tone, var(--grad)); color: #fff; font-weight: 650; letter-spacing: 0; }
@@ -130,7 +127,7 @@ input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var
 [data-tone="5"] { --tone: linear-gradient(145deg, #6db6ff, #2667d8); }
 [data-tone="6"] { --tone: linear-gradient(145deg, #ff86bd, #cf2f86); }
 [data-tone="7"] { --tone: linear-gradient(145deg, #8e98f5, #4b50c9); }
-.avatar .online-dot { width: 14px; height: 14px; right: 0; bottom: 0; border: 2.5px solid var(--app-bg); background: #23c26b; box-sizing: border-box; }
+.avatar .online-dot { width: 14px; height: 14px; right: 0; bottom: 0; border: 2.5px solid var(--dot-ring, var(--app-bg)); background: #23c26b; box-sizing: border-box; }
 
 /* ---------- Lists ---------- */
 .tg-row { min-height: 54px; padding: 8px 12px; gap: 14px; border-radius: 16px; color: var(--ink); font: inherit; font-size: 15.5px; line-height: 1.3; }
@@ -149,7 +146,7 @@ input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var
 :is(.tg-row, .people-pick-row):active { background: var(--wash); }
 
 /* ---------- Menus: they grow out of the button that opened them ---------- */
-.app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) { min-width: 216px; padding: 6px; display: grid; gap: 0; border: 0; border-radius: 20px; background: var(--sheet); color: var(--ink); box-shadow: var(--lift-2), 0 0 0 .5px var(--hair); animation: kit-grow .24s var(--ease) backwards; }
+.app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) { min-width: 216px; padding: 6px; display: grid; gap: 0; border: 0; border-radius: 20px; color: var(--ink); animation: kit-grow .24s var(--ease) backwards; }
 .app-shell :is(.tg-menu, .chat-more-menu) { transform-origin: top right; }
 .app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) > :is(button, [role="option"]) { min-height: 46px; padding: 0 14px; display: flex; align-items: center; justify-content: flex-start; gap: 14px; border-radius: 14px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; text-align: left; white-space: nowrap; cursor: pointer; }
 .app-shell :is(.tg-menu, .chat-more-menu, .message-menu) > button > .material-icon { color: var(--muted); }
@@ -161,7 +158,7 @@ input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var
 .message-menu .reaction-picker { margin: 0 0 4px; padding: 2px 2px 6px; border-bottom: 1px solid var(--hair); }
 .message-menu .reaction-picker button { min-height: 44px; border-radius: 14px; background: transparent; font-size: 24px; }
 @media (hover: hover) { .app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) > :is(button, [role="option"]):hover { background: var(--wash); } }
-.app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) > :is(button, [role="option"]):focus-visible { outline: 0; background: var(--wash); }
+.app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) > :is(button, [role="option"]):focus-visible { background: var(--wash); }
 :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu)[data-leaving] { animation: kit-shrink-menu .16s ease-in forwards !important; }
 @keyframes kit-grow { from { opacity: 0; transform: scale(.7); } }
 @keyframes kit-shrink-menu { to { opacity: 0; transform: scale(.86); } }
@@ -208,7 +205,7 @@ input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var
 .app-shell.is-chats-page .conversation-head .conversation-avatar-link { width: 42px; height: 42px; }
 .app-shell.is-chats-page .conversation-head .conversation-avatar { font-size: 15px; }
 .app-shell.is-chats-page .conversation-actions { gap: 0; }
-.app-shell.is-chats-page .conversation-actions .icon-button, .conversation-panel.is-themed .conversation-head .icon-button { width: 42px; min-width: 42px; height: 42px; background: transparent; color: var(--chat-accent, var(--ink)); }
+.app-shell.is-chats-page .conversation-actions .icon-button { width: 42px; min-width: 42px; height: 42px; background: transparent; color: var(--chat-accent, var(--ink)); }
 .app-shell.is-chats-page .conversation-panel.is-app-theme .conversation-actions .icon-button { color: var(--ink); }
 .conversation-contact-info > strong { font-size: 16.5px; letter-spacing: -.2px; }
 @media (max-width: 767px) { .app-shell.is-chats-page .conversation-head { height: 60px; padding: 0 4px 0 6px; gap: 8px; } .app-shell.is-chats-page .conversation-head .mobile-back { width: 40px; min-width: 40px; height: 40px; flex: 0 0 40px; } }
@@ -238,7 +235,7 @@ input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var
 
 /* ---------- Settings ---------- */
 .app-shell .settings-page .settings-group, .app-shell.is-authenticated:not(.is-chats-page) .settings-page .surface-card { padding: 6px; border: 0; border-radius: 24px; background: var(--panel); box-shadow: none; }
-.app-shell, .theme-dark { --panel: color-mix(in srgb, var(--ink) 4%, var(--card)); }
+.app-shell, .theme-dark, .skin { --panel: color-mix(in srgb, var(--ink) 4%, var(--card)); }
 .app-shell .settings-page .setting-row { position: relative; min-height: 60px; padding: 9px 12px; gap: 14px; border: 0; border-radius: 18px; }
 .app-shell .settings-page .setting-copy { gap: 2px; }
 .app-shell .settings-page .setting-copy strong { font-size: 15.5px; font-weight: 600; line-height: 1.3; }
@@ -259,10 +256,12 @@ input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var
 .app-shell .account-card > header > .material-icon { border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
 .app-shell .account-card h2 { font-size: 16.5px; letter-spacing: -.2px; }
 .app-shell .account-card header p { font-size: 13.5px; }
+@media (min-width: 768px) { .app-shell .tg-chat-row.selected:not(.is-checked) { --dot-ring: var(--field); } }
+.app-shell .account-card .field-box input { background: var(--card); box-shadow: 0 0 0 1px var(--hair); }
+.app-shell .account-status { display: flex; align-items: center; line-height: 1.4; }
 .app-shell .account-field-top { font-size: 13.5px; }
 .app-shell .account-field-top small { font-size: 12.5px; }
 .app-shell .account-input-wrap { min-height: 48px; border: 1.5px solid transparent; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--hair); }
-.app-shell .account-input-wrap:focus-within { border-color: var(--accent); background: var(--card); box-shadow: 0 0 0 4px var(--glow); }
 .app-shell .account-field > small { font-size: 12.5px; line-height: 1.4; }
 
 /* ---------- Choosing a style ---------- */
@@ -294,7 +293,6 @@ input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var
 .share-switch input { width: 52px; height: 32px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 17%, transparent); transition: background-color .26s; }
 .share-switch input::after { width: 26px; height: 26px; box-shadow: 0 2px 6px rgba(0, 0, 0, .22); transition: translate .34s var(--spring); }
 .app-shell.app-shell .share-sheet :is(.share-field input, .share-field textarea, .share-option input, .share-search) { min-height: 48px; padding: 12px 16px; border-radius: 16px; font-size: 16px; }
-.app-shell.app-shell .share-sheet :is(.share-field input, .share-field textarea, .share-option input, .share-search):focus { outline: 0; background: var(--card); box-shadow: 0 0 0 4px var(--glow); }
 .app-shell.app-shell .share-sheet .share-search { border-radius: 999px; }
 .app-shell.app-shell .share-send { position: sticky; z-index: 3; bottom: 0; min-height: 50px; border-radius: 999px; background: var(--grad); color: var(--on-grad); font-size: 16px; font-weight: 650; }
 .app-shell.app-shell .share-send:disabled { background: color-mix(in srgb, var(--ink) 12%, var(--sheet)); color: var(--muted); opacity: 1; }
@@ -302,7 +300,7 @@ input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var
 .tg-swipe-under { inset: 0; border-radius: inherit; }
 .is-question .sheet-form { gap: 0; }
 .is-question .sheet-form > label { margin: 14px 0 0; }
-.tg-sheet .theme-bar { bottom: -14px; margin: 14px -12px -14px; padding: 12px; border: 0; border-top: 1px solid var(--hair); border-radius: 0; background: var(--sheet); box-shadow: none; }
+.tg-sheet .theme-bar { bottom: -14px; margin: 14px -12px -14px; padding: 12px; border: 0; border-top: 1px solid var(--hair); background: var(--sheet); box-shadow: none; }
 .theme-bar { border-radius: 999px; border-color: var(--hair); background: var(--pop-bg, var(--card)); }
 .theme-bar button { min-height: 44px; border-radius: 999px; background: var(--wash); font-weight: 650; }
 .settings-intro-card { margin: 4px 4px 10px; border-radius: 20px; background: var(--accent-soft); color: var(--ink); }

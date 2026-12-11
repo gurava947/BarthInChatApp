@@ -4,9 +4,10 @@ type ChatThemeTile = 1 | 2 | 3 | 4;
 type BubbleThemeCategory = "featured" | "nature" | "live" | "minimal" | "doodle";
 type WallpaperThemeCategory = "featured" | "nature" | "live" | "vibrant" | "gradient" | "colour";
 /** One of the app's themes, or a bubble style of its own. */
-export type ChatBubbleTheme = `app-${string}` | `${BubbleThemeCategory}-${ChatThemeTile}`;
-export type ChatWallpaperTheme = "none" | `app-${string}` | `${WallpaperThemeCategory}-${ChatThemeTile}`;
-export type ChatTheme = { bubble: ChatBubbleTheme; wallpaper: ChatWallpaperTheme };
+export type ChatBubbleTheme = "app" | `app-${string}` | `${BubbleThemeCategory}-${ChatThemeTile}`;
+/** A ready wallpaper, or one's own photo or colour. */
+export type ChatWallpaperTheme = "none" | `app-${string}` | `scene-${number}` | `pattern-${string}` | `photo-${string}` | `hex-${string}` | `${WallpaperThemeCategory}-${ChatThemeTile}`;
+export type ChatTheme = { bubble: ChatBubbleTheme; wallpaper: ChatWallpaperTheme; blur?: boolean; motion?: boolean };
 
 export type IconName =
   | "search" | "camera" | "more" | "plus" | "chat" | "updates" | "movie"

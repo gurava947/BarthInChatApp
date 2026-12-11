@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Avatar } from "../Avatar/Avatar";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
+import { PasswordField } from "../Form/Field";
 import { Icon } from "../Icon";
 import { Sheet } from "../Chats/Dialogs";
 import { useSocial } from "../Social/context";
@@ -16,6 +17,7 @@ import { DeviceSettings } from "./Devices";
 import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
 import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
+import { saveNewPassword } from "../../services/password";
 import { pushState, type PushState } from "../../utils/push";
 import { TwoFactorSettings } from "./TwoFactor";
 import type { IconName } from "../../types";
@@ -222,7 +224,8 @@ const errorText = (cause: unknown, fallback: string) => cause instanceof Error ?
 function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl: string; onRenamed: (user: User) => void }) {
   const [name, setName] = useState(user.name);
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [hasPassword, setHasPassword] = useState(true);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -258,16 +261,22 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
   const savePassword = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      const { error } = await (await loadSupabase()).auth.updateUser({ password });
-      if (error) throw error;
+      const everywhere = await saveNewPassword(password, hasPassword ? { email: user.email, password: current } : undefined);
       setPassword("");
-      return "Password changed.";
+      setCurrent("");
+      return everywhere ? "Password changed. Your other devices were signed out." : "Password changed. Some devices may still be signed in: check Settings › Devices.";
     });
   };
+  // Someone who came with Google or Microsoft has no password yet.
+  useEffect(() => {
+    if (linkedKey()) return;
+    void loadSupabase().then((supabase) => supabase.auth.getUser()).then(({ data }) => {
+      const ways = data.user?.identities?.map((way) => way.provider) ?? [];
+      setHasPassword(!ways.length || ways.includes("email"));
+    }).catch(() => undefined);
+  }, []);
 
   const username = details.username || cleanUsername(user.name);
-  const strength = password.length === 0 ? 0 : Math.min(4, (password.length >= 12 ? 1 : 0) + (/[A-Z]/.test(password) && /[a-z]/.test(password) ? 1 : 0) + (/\d/.test(password) ? 1 : 0) + (/[^A-Za-z0-9]/.test(password) ? 1 : 0));
-  const strengthText = ["", "Weak", "Okay", "Good", "Strong"][strength];
 
   return <div className="account-page">
     <div className="account-hero">
@@ -303,14 +312,12 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
     </section>
 
     {!linkedKey() && <section className="account-card">
-      <header><Icon name="lock" /><div><h2>Password</h2><p>Use at least 12 characters. Mixing cases, numbers and symbols makes it stronger.</p></div></header>
+      <header><Icon name="lock" /><div><h2>Password</h2><p>{hasPassword ? "Changing it signs out your other devices." : "You sign in with Google or Microsoft. Add a password to sign in with your email too."}</p></div></header>
       <form className="account-stack-form" onSubmit={savePassword}>
-        <label className="account-field">
-          <span className="account-field-top"><span>New password</span>{strength > 0 && <small className={`account-strength-text is-${strength}`}>{strengthText}</small>}</span>
-          <span className="account-input-wrap has-action"><input type={showPassword ? "text" : "password"} autoComplete="new-password" value={password} placeholder="At least 12 characters" onChange={(event) => setPassword(event.target.value)} /><button type="button" className="account-eye" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}><Icon name="eye" /></button></span>
-          <span className={`account-strength is-${strength}`} aria-hidden="true"><i /><i /><i /><i /></span>
-        </label>
-        <button className="account-save is-wide" type="submit" disabled={busy || password.length < 12}>Change password</button>
+        <input type="text" autoComplete="username" value={user.email} readOnly hidden />
+        {hasPassword && <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />}
+        <PasswordField label="New password" isNew autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+        <button className="account-save is-wide" type="submit" disabled={busy || password.length < 12 || hasPassword && !current}>{hasPassword ? "Change password" : "Add password"}</button>
       </form>
     </section>}
 
@@ -432,7 +439,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       </div>
       <div className="settings-group surface-card">
         <SettingRow icon="user" title="Sign out" description="You can sign in again at any time" onClick={onSignOut} />
-        <div className="settings-build"><Logo height={44} /><span><strong>INChat</strong><small>Messages, stories and reels</small></span><small className="build-version">Version 1.1</small></div>
+        <div className="settings-build"><Logo height={44} /><span><strong>INChat</strong><small>Messages, stories and reels</small></span><small className="build-version">Version {import.meta.env.VITE_APP_VERSION}</small></div>
       </div>
     </div>}
     {wide && !current && <div className="settings-empty"><Logo height={84} /><p>Choose a setting</p></div>}
@@ -474,7 +481,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
             <small className="storage-preserve-note">Only your account view is cleared; other participants keep their messages.</small>
           </div>
         </>}
-        {section === "appearance" && <ChatSettings darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
+        {section === "appearance" && <ChatSettings userId={user.id} darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
         {section === "deleting" && <DeleteSettings />}
         {section === "lists" && <PeopleListsSettings userId={user.id} chats={chats} />}
         {section === "hiddenWords" && <HiddenWordsSettings userId={user.id} />}

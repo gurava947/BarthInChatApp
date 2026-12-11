@@ -114,6 +114,8 @@ export function createDevices({ database }) {
     return { id, seenAt: at, endedAt: null, confirmed: isNews ? 0 : 1, calls: 1 };
   }
 
+  const isEnded = (userId, sessionId) => Boolean(rowOf.get(userId, sessionId)?.endedAt);
+
   // ---------- Keys of sign-ins made by scanning ----------
   const isOwnToken = (token) => typeof token === "string" && token.startsWith("ist_");
   /** The account behind one of INChat's own keys, in the shape Supabase describes a person. */
@@ -176,6 +178,15 @@ export function createDevices({ database }) {
         : mine(request.params.id, userId) ? [request.params.id] : [];
       endAll(userId, ids);
       response.json(listOf(request, userId));
+    });
+    // The password was changed. Whoever knew the old one is signed out everywhere, at once.
+    app.post("/api/devices/password", (request, response) => {
+      const { userId, sessionId } = request.newPassword ?? {};
+      if (!userId) return response.status(401).json({ error: "Sign in to continue." });
+      const ids = database.prepare("SELECT id FROM sign_ins WHERE user_id = ? AND session_id != ? AND ended_at IS NULL").all(userId, sessionId).map((row) => row.id);
+      endAll(userId, ids);
+      notify(userId, "security", { title: "Your password was changed", body: "Your other devices were signed out. If this was not you, choose Forgot password now.", tag: "password", url: "/?open=devices" }, { urgent: true });
+      response.json({ ended: ids.length });
     });
     app.patch("/api/devices/:id", (request, response) => {
       const userId = owner(request, response);
@@ -250,5 +261,5 @@ export function createDevices({ database }) {
     });
   }
 
-  return { register, use, end, isOwnToken, personOf, isOpenPath };
+  return { register, use, isEnded, end, isOwnToken, personOf, isOpenPath };
 }

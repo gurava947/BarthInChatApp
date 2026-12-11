@@ -17,6 +17,8 @@ const sentences: Record<string, string> = {
   email_address_invalid: "That email address does not look right.",
   validation_failed: "That email address does not look right.",
   otp_expired: "That link has expired. Ask for a new one.",
+  reauthentication_needed: "Sign out, sign in again, then change the password.",
+  session_not_found: "Your sign-in has ended. Sign in again.",
   user_banned: "This account has been closed.",
 };
 
@@ -34,6 +36,12 @@ export function signInProblem(cause: unknown, otherwise = "That did not work. Tr
   if (/already registered/i.test(message)) return sentences.user_already_exists;
   if (/rate limit|too many/i.test(message)) return sentences.over_request_rate_limit;
   return message || otherwise;
+}
+
+/** The name an account came with: the one typed when it was made, or the one Google or Microsoft gave. */
+export function nameFrom(person: { email?: string; user_metadata: Record<string, unknown> }) {
+  const given = [person.user_metadata.name, person.user_metadata.full_name].find((name): name is string => typeof name === "string" && Boolean(name.trim()));
+  return [...(given?.trim() || (person.email ?? "").split("@")[0])].slice(0, 60).join("").trim();
 }
 
 const authUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
@@ -70,7 +78,13 @@ export function readLinkProblem() {
   window.history.replaceState(null, "", window.location.pathname);
   if (found.get("error_code") === "otp_expired") return sentences.otp_expired;
   if (found.get("error") === "access_denied") return "Sign-in was cancelled.";
-  return found.get("error_description") || "That sign-in did not finish. Try again.";
+  // Anyone can write a link, so its own words are never shown.
+  const said = found.get("error_description") ?? "";
+  if (/email/i.test(said) && /external provider|getting user/i.test(said)) return "That account did not share an email address. Use another one.";
+  if (/multiple accounts/i.test(said)) return "Another account already uses this email. Sign in with your email and password.";
+  if (/unverified|not (been )?(confirmed|verified)/i.test(said)) return "Confirm your email first. The link is in your inbox.";
+  if (/signups? not allowed/i.test(said)) return sentences.signup_disabled;
+  return "That sign-in did not finish. Try again.";
 }
 
 /** 0 (too short) to 4 (strong), and a word for it. */

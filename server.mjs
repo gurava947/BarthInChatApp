@@ -43,8 +43,11 @@ const port = Number(process.env.PORT ?? process.env.INCHAT_PORT ?? 3005);
 const databasePath = resolve(process.env.INCHAT_DB_PATH ?? "data/inchat.sqlite");
 const uploadsDirectory = resolve(process.env.INCHAT_UPLOAD_DIR ?? "data/uploads");
 // The same themes the whole app can wear (src/theme/themes.ts).
+const ownTheme = /^app-own-[0-9a-f]{6}$/;
+const ownWallpaper = /^(photo-[\w-]{1,64}|hex-[0-9a-f]{6}|scene-[1-6]|pattern-(doodle|dots|waves|stars|hearts|leaves|kolam|tiles)|app-own-[0-9a-f]{6})$/;
 const appThemes = ["normal", "inchat", "ocean", "forest", "sunset", "rose", "lavender", "coffee", "midnight", "aurora", "waves", "stars", "petals"].map((id) => `app-${id}`);
 const validBubbleThemes = new Set([
+  "app",
   ...appThemes,
   "featured-1", "featured-2", "featured-3", "featured-4",
   "nature-1", "nature-2", "nature-3", "nature-4",
@@ -422,6 +425,8 @@ function signedInAt(claims) {
   const times = (Array.isArray(claims?.amr) ? claims.amr : []).map((step) => Number(step?.timestamp)).filter(Number.isFinite);
   return times.length ? Math.max(...times) * 1000 : 0;
 }
+/** True when this sign-in began with a link sent to the person's own email address. */
+const cameByEmail = (claims) => (Array.isArray(claims?.amr) ? claims.amr : []).some((step) => ["otp", "recovery", "magiclink"].includes(step?.method));
 /** True when they proved it in the last ten minutes: with this sign-in, or with another one sent along as proof. */
 async function freshSignIn(request) {
   const isFresh = (token) => Date.now() - signedInAt(tokenClaims(token)) < 10 * 60_000;
@@ -452,7 +457,15 @@ app.use("/api", async (request, response, next) => {
   request.authenticatedSupabaseUser = authUser;
   request.authenticatedAccessToken = token;
   const localUser = accountByEmail.get(authUser.email);
-  if (!account.assured({ userId: localUser?.id, authUser, claims: tokenClaims(token), token, cookieHeader: request.get("cookie") })) {
+  const assured = account.assured({ userId: localUser?.id, authUser, claims: tokenClaims(token), token, cookieHeader: request.get("cookie") });
+  // A new password can be chosen with an emailed link, before any second step and without becoming a device.
+  if (localUser && request.method === "POST" && request.path === "/devices/password" && (assured || cameByEmail(tokenClaims(token)))) {
+    const sessionId = account.sessionKey(tokenClaims(token), token);
+    if (devices.isEnded(localUser.id, sessionId)) return response.status(401).json({ error: "You were signed out on this device.", code: "signed_out" });
+    request.newPassword = { userId: localUser.id, sessionId };
+    return next();
+  }
+  if (!assured) {
     if (localUser && request.method === "POST" && ["/two-factor/verify", "/two-factor/recovery"].includes(request.path)) {
       request.unverifiedUserId = localUser.id;
       return next();
@@ -603,9 +616,12 @@ function parseJson(value, fallback = null) {
 function normalizeChatTheme(value) {
   if (typeof value === "string") return Object.hasOwn(legacyChatThemes, value) ? legacyChatThemes[value] : null;
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  if (Object.keys(value).length !== 2) return null;
-  if (!validBubbleThemes.has(value.bubble) || !validWallpaperThemes.has(value.wallpaper)) return null;
-  return { bubble: value.bubble, wallpaper: value.wallpaper };
+  const { bubble, wallpaper, blur, motion, ...rest } = value;
+  if (Object.keys(rest).length || [blur, motion].some((choice) => choice !== undefined && typeof choice !== "boolean")) return null;
+  if (typeof bubble !== "string" || typeof wallpaper !== "string") return null;
+  if (!validBubbleThemes.has(bubble) && !ownTheme.test(bubble)) return null;
+  if (!validWallpaperThemes.has(wallpaper) && !ownWallpaper.test(wallpaper)) return null;
+  return { bubble, wallpaper, ...(blur && { blur }), ...(motion && { motion }) };
 }
 
 function storedChatTheme(value) {
@@ -712,8 +728,16 @@ function removeMedia(mediaId, ownerId) {
   return true;
 }
 
+/** Whether a photo hangs as a wallpaper: in anybody's chats, or in this person's. */
+function wearsPhoto(wallpaper, userId) {
+  const named = `%"${wallpaper}"%`;
+  if (userId) return Boolean(database.prepare("SELECT 1 FROM chat_preferences WHERE user_id = ? AND theme_json LIKE ?").get(userId, named));
+  return Boolean(database.prepare("SELECT 1 FROM chat_preferences WHERE theme_json LIKE ? UNION SELECT 1 FROM user_prefs WHERE prefs_json LIKE ?").get(named, named));
+}
+
 function mediaIsReferenced(mediaId) {
   if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId) || Boolean(account.avatarOwner(mediaId))) return true;
+  if (wearsPhoto(`photo-${mediaId}`)) return true;
   return database.prepare("SELECT metadata_json FROM messages WHERE metadata_json IS NOT NULL")
     .all().some((row) => (parseJson(row.metadata_json, {}).mediaIds ?? []).includes(mediaId));
 }
@@ -1666,7 +1690,7 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const mayRead = media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
-    isPublicPostMedia || isConnectedStoryMedia || (isValidUser(userId) && maySeePhoto(media.id, userId));
+    isPublicPostMedia || isConnectedStoryMedia || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId)));
   if (!mayRead) return response.status(403).json({ error: "This file is not shared with this account." });
   // A function response is limited to about 4.5 MB, so big files are fetched by the browser from
   // the store itself, through a link that is signed for this file and expires within the hour.
@@ -2379,6 +2403,11 @@ app.put("/api/chats/:contactId/preferences", (request, response) => {
   }
   const normalizedTheme = normalizeChatTheme(theme);
   if (!normalizedTheme) return response.status(400).json({ error: "Choose one of the chat themes." });
+  // A photo must be one's own, or the one this chat already wears.
+  if (normalizedTheme.wallpaper.startsWith("photo-") && !wearsPhoto(normalizedTheme.wallpaper, userId)
+    && !database.prepare("SELECT 1 FROM media_files WHERE id = ? AND owner_id = ? AND mime_type LIKE 'image/%'").get(normalizedTheme.wallpaper.slice(6), userId)) {
+    return response.status(403).json({ error: "Choose one of your own photos." });
+  }
   const updatedAt = new Date().toISOString();
   const save = (owner, peer) => database.prepare(`
     INSERT INTO chat_preferences (user_id, peer_id, theme_json, updated_at) VALUES (?, ?, ?, ?)

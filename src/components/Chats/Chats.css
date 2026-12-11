@@ -2,19 +2,13 @@
 .load-older-messages { min-height: 34px; align-self: center; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
 .load-older-messages:hover:not(:disabled) { background: var(--green-faint); color: var(--ink); }
 .load-older-messages:disabled { opacity: .7; cursor: wait; }
-.load-older-messages:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .search-everywhere { min-height: 42px; margin: -8px 16px 14px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; touch-action: manipulation; }
 .search-everywhere > .material-icon { flex: 0 0 auto; color: var(--green); }
 .search-everywhere strong { color: var(--ink); font-weight: 650; }
 .search-everywhere:hover { background: var(--green-faint); color: var(--ink); }
-.search-everywhere:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
-@container (max-width: 760px) {
-  .chat-workspace { grid-template-columns: 1fr; }
-}
 .chat-more-wrap { position: relative; z-index: 21; flex: 0 0 auto; }
-.chat-more-menu { position: absolute; z-index: 20; top: calc(100% + 10px); right: 0; left: auto; width: 180px; min-width: 0; max-width: min(180px, calc(100vw - 24px)); padding: 8px; display: grid; gap: 7px; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--card); box-shadow: 0 14px 36px rgba(0,0,0,.2); transform: none; box-sizing: border-box; }
-.chat-more-menu button { min-height: 31px; padding: 0 8px; display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--green-faint); color: var(--muted); font-size: 11px; text-align: left; }
-.chat-theme-backdrop { position: fixed; z-index: 85; inset: 0; padding: 20px; display: grid; place-items: center; overflow: hidden; background: rgba(8, 18, 12, .56); backdrop-filter: blur(9px) saturate(115%); animation: fade-in .16s ease-out; }
+.chat-more-menu { position: absolute; z-index: 20; top: calc(100% + 10px); right: 0; left: auto; min-width: 0; display: grid; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: var(--card); box-shadow: 0 14px 36px rgba(0,0,0,.2); transform: none; box-sizing: border-box; }
+.chat-more-menu button { display: flex; align-items: center; border-radius: 8px; text-align: left; }
 
 .shared-media-list { min-width: 170px; display: grid; gap: 7px; }
 .shared-media-image-link { max-width: 280px; display: grid; gap: 4px; color: inherit; text-decoration: none; }
@@ -29,29 +23,24 @@
 .shared-media-document > span, .shared-contact-card > span:last-child, .shared-location-card > span:last-child { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .shared-media-document strong, .shared-contact-card strong, .shared-location-card strong { overflow: hidden; font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .shared-media-document small, .shared-contact-card small, .shared-location-card small { overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
-.shared-poll-card, .shared-event-card { min-width: 190px; max-width: 300px; padding: 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
+.shared-poll-card, .shared-event-card { padding: 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
 .shared-poll-heading { display: flex; align-items: flex-start; gap: 8px; color: var(--green); }
-.shared-poll-heading strong { color: var(--ink); font-size: 11.5px; line-height: 1.4; }
+.shared-poll-heading strong { color: var(--ink); line-height: 1.4; }
 .shared-poll-options { margin-top: 9px; display: grid; gap: 5px; }
-.shared-poll-option { min-height: 32px; padding: 5px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--green-faint); color: var(--ink); text-align: left; cursor: pointer; }
+.shared-poll-option { padding: 5px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--green-faint); color: var(--ink); text-align: left; cursor: pointer; }
 .shared-poll-option.selected { border-color: var(--green); }
 .shared-poll-option:disabled { opacity: .7; cursor: default; }
-.shared-poll-option span { overflow-wrap: anywhere; font-size: 11px; }
-.shared-poll-option small { color: var(--muted); font-size: 11px; }
+.shared-poll-option span { overflow-wrap: anywhere; }
+.shared-poll-option small { color: var(--muted); }
 .shared-event-place, .shared-event-description { color: var(--muted); font-size: 11px; line-height: 1.45; }
 .shared-event-place { margin: 8px 0 0; }
 .shared-event-description { margin: 5px 0 0; }
 .shared-event-actions { margin-top: 9px; display: flex; align-items: center; gap: 5px; }
-.shared-event-actions button { min-height: 27px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--green-faint); color: var(--ink); font-size: 11px; cursor: pointer; }
+.shared-event-actions button { border: 1px solid var(--line); border-radius: 8px; background: var(--green-faint); color: var(--ink); cursor: pointer; }
 .shared-event-actions button.selected { border-color: var(--green); color: var(--green); }
-.shared-event-actions span { margin-left: auto; color: var(--muted); font-size: 11px; }
-
-.chat-tools-backdrop { position: fixed; z-index: 75; inset: 0; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgba(5, 15, 9, .56); backdrop-filter: blur(9px) saturate(115%); animation: fade-in .16s ease-out; }
+.shared-event-actions span { margin-left: auto; color: var(--muted); }
 
 @media (max-width: 560px) {
   .search-everywhere { min-height: 44px; margin-right: 14px; margin-left: 14px; font-size: 13px; }
-  .chat-more-menu { right: 0; left: auto; width: min(180px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
-  .chat-theme-backdrop { padding: 0; place-items: stretch; background: var(--card); backdrop-filter: none; }
-  .chat-tools-backdrop { padding: 0; }
-  .chat-tools-backdrop { align-items: flex-end; }
+  .chat-more-menu { right: 0; left: auto; }
 }
