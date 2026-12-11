@@ -253,8 +253,6 @@ button:disabled { cursor: not-allowed; }
 .call-control.is-active .call-control-icon { background: #f2f5f2; color: #17241b; }
 .call-control.is-danger .call-control-icon { border-color: #ef5c55; background: #ef5c55; color: #fff; }
 .call-control:disabled { opacity: .48; cursor: default; }
-.call-control-label { color: rgba(255,255,255,.82); font-size: 11.5px; white-space: nowrap; }
-.call-control.is-danger .call-control-label { color: #fff; }
 .call-error { position: absolute; right: 18px; bottom: 145px; left: 18px; z-index: 3; margin: 0; background: rgba(94,31,29,.92); color: #fff; text-align: center; }
 .enable-call-audio { position: absolute; bottom: 140px; left: 50%; z-index: 3; width: auto; margin: 0; padding: 10px 15px; transform: translateX(-50%); border-color: rgba(255,255,255,.16); background: rgba(26,41,31,.94); color: #fff; }
 .call-settings-backdrop { position: absolute; inset: 0; z-index: 5; display: flex; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.58); backdrop-filter: blur(4px); }
@@ -323,7 +321,6 @@ button:disabled { cursor: not-allowed; }
   .call-controls { gap: 7px; }
   .call-control { min-width: 50px; }
   .call-control-icon { width: 50px; height: 50px; }
-  .call-control-label { max-width: 58px; font-size: 11px; white-space: normal; text-align: center; }
   .call-mini-return { padding: 0 9px; font-size: 11px; }
 }
 .call-audio-sink { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; clip-path: inset(50%); }

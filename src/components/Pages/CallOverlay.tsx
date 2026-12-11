@@ -62,9 +62,8 @@ function ControlButton({ icon, label, active = false, danger = false, onClick, d
   onClick: () => void;
   disabled?: boolean;
 }) {
-  return <button className={`call-control${active ? " is-active" : ""}${danger ? " is-danger" : ""}`} type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={active}>
-    <span className="call-control-icon"><Icon name={icon} size={23} /></span>
-    <span className="call-control-label">{label}</span>
+  return <button className={`call-control${active ? " is-active" : ""}${danger ? " is-danger" : ""}`} type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} aria-pressed={active}>
+    <span className="call-control-icon"><Icon name={icon} size={25} /></span>
   </button>;
 }
 

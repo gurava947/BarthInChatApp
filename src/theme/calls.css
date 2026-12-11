@@ -8,16 +8,15 @@ html[data-surface="liquid"] .call-overlay.skin { --disc-edge: var(--lift-2), ins
 .call-overlay.skin :is(.call-top-icon, .call-control-icon, .call-duration-pill, .call-kind-label) { border: 0; background: var(--disc); color: var(--ink); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); box-shadow: var(--disc-edge); }
 .call-overlay.skin .call-kind-label { padding: 9px 16px; border-radius: 999px; font-size: 14px; }
 .call-overlay.skin .call-presence { position: relative; z-index: 2; width: fit-content; min-height: 0; margin: 0 auto; padding: 6px 14px; border-radius: 999px; background: var(--disc); color: var(--ink); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); font-size: 13px; }
-.call-overlay.skin :is(.call-control, .call-control-label) { color: var(--ink); }
+.call-overlay.skin .call-control { color: var(--ink); }
 .call-overlay.skin .call-control:hover .call-control-icon { background: var(--disc); }
 .call-overlay.skin .call-control:active .call-control-icon { transform: scale(.92); }
 .call-overlay.skin .call-control.is-active .call-control-icon { background: var(--ink); color: var(--card); }
 .call-overlay.skin .call-control.is-danger .call-control-icon { background: #e5383b; color: #fff; }
-.call-overlay.skin .call-control.is-danger .call-control-label { color: var(--ink); }
 .call-overlay.skin .call-duration-pill { top: calc(max(14px, env(safe-area-inset-top)) + 102px); }
 
 /* The whole screen: the buttons on one glass bar, the person on a glass card. */
-.call-overlay.skin:not(.is-small, .is-ringing) .call-controls { right: auto; left: 50%; width: max-content; max-width: calc(100% - 20px); padding: 16px 14px 12px; border-radius: 34px; background: var(--disc); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); box-shadow: var(--disc-edge); transform: translateX(-50%); }
+.call-overlay.skin:not(.is-small, .is-ringing) .call-controls { right: auto; left: 50%; width: max-content; max-width: calc(100% - 20px); padding: 13px 14px; border-radius: 999px; background: var(--disc); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); box-shadow: var(--disc-edge); transform: translateX(-50%); }
 .call-overlay.skin:not(.is-small, .is-ringing) .call-control:not(.is-danger, .is-active) .call-control-icon { background: color-mix(in srgb, var(--ink) 9%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
 .call-overlay.skin:not(.is-small, .is-ringing) .call-control[aria-label^="Accept"] .call-control-icon { background: #1f9d55; color: #fff; }
 .call-overlay.skin:not(.is-small, .is-ringing) .call-peer-placeholder { width: min(300px, 78vw); margin-bottom: 70px; padding: 34px 22px 28px; border-radius: 36px; background: var(--disc); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); box-shadow: var(--disc-edge); text-align: center; }

@@ -2,6 +2,10 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.4.1 (11 December 2026)
+
+- Call buttons show only icons. The name of a button still shows when the mouse rests on it, and screen readers still read it.
+
 ## 1.4.0 (11 December 2026)
 
 ### Added
