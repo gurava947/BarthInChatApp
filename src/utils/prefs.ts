@@ -87,6 +87,9 @@ export type Prefs = {
   showPresence: boolean;
   /** Photos go out in full quality. */
   hdPhotos: boolean;
+  /** My QR code: its colour (a place in the list) and the emoji that flies behind it. */
+  qrColor: number;
+  qrEmoji: string;
   wallpaperDim: number;
   /** How bars, menus and dialogs are made: solid, frosted glass, or glass that also bends what is behind it. */
   surface: "normal" | "glass" | "liquid";
@@ -150,6 +153,8 @@ const defaults: Prefs = {
   loopReels: true,
   showPresence: true,
   hdPhotos: false,
+  qrColor: 0,
+  qrEmoji: "❤️",
   wallpaperDim: 0,
   surface: "normal",
   glassBlur: 20,

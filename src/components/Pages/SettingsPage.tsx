@@ -12,7 +12,8 @@ import type { Chat, PrivacySettings, StorageInfo, StorageUsage, User } from "../
 import { CollectionsSettings, DeleteSettings, HiddenWordsSettings, PeopleListsSettings, StoryArchiveSettings } from "./ExtraSettings";
 import { FolderSettings } from "./ChatFolders";
 import { DeviceCache, LoadSettings, PowerSettings, UsageChart } from "./DataSettings";
-import { BlockedUsers, ChatSettings, MyQrCode, SettingRow, ToggleRow } from "./SettingsSections";
+import { MyQrCode } from "./QrCard";
+import { BlockedUsers, ChatSettings, SettingRow, ToggleRow } from "./SettingsSections";
 import { PrivacySection } from "./Privacy";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
@@ -488,7 +489,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {loadError && <p className="feed-error" role="alert">{loadError}</p>}
       </div>
     </div>}
-    {showQr && <MyQrCode user={user} onClose={() => setShowQr(false)} />}
+    {showQr && <MyQrCode onClose={() => setShowQr(false)} />}
     {deleteDialogOpen && <Sheet title="Delete your account?" onClose={closeDeleteDialog} question>
       <form className="sheet-form" onSubmit={submitDelete}>
         <span className="question-icon is-danger" aria-hidden="true"><Icon name="delete" size={24} /></span>

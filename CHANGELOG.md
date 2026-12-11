@@ -11,10 +11,12 @@ Newest first. Each version number matches the one shown at the bottom of Setting
 - A storage ring in Data and storage, a button that clears files kept on the device, and separate switches for photos and videos.
 - Send photos in HD by default.
 - A wheel to choose what swiping a chat does, with a live example.
+- My QR code opens your profile. It has six colours, flying emojis, a scanner, and it can be shared or saved as a picture.
 - Chat folders can hold all people, all groups or unread chats, keep single chats out, and have an icon and a colour.
 
 ### Fixed
 - The time no longer covers the "Load photo" button.
+- Taps and swipes work while a screen is still sliding.
 - Effects become lighter by themselves on a slow phone.
 
 ## 1.2.0 (11 December 2026)

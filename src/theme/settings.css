@@ -52,3 +52,22 @@
 .folder-kinds button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .folder-out { color: var(--muted); }
 .app-shell .tg-tabs > button > .material-icon { margin-right: 6px; vertical-align: -4px; color: var(--tab-tone, inherit); }
+
+/* ---------- My QR code ---------- */
+.qr-stage { position: relative; padding: 26px 12px 20px; display: grid; overflow: hidden; border-radius: 24px; background: linear-gradient(145deg, color-mix(in srgb, var(--qr-from) 16%, var(--card)), color-mix(in srgb, var(--qr-to) 18%, var(--card))); isolation: isolate; }
+.qr-stage :is(.gradient-qr-code, .gradient-qr-badge) { background: linear-gradient(135deg, var(--qr-from), var(--qr-to)); }
+.qr-stage .gradient-qr::before { background: linear-gradient(135deg, var(--qr-from), var(--qr-to)); }
+.qr-rain { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.qr-rain i { position: absolute; bottom: -36px; font-style: normal; animation: qr-rise 6s linear infinite; will-change: transform; }
+@keyframes qr-rise { from { transform: translateY(0) rotate(-12deg); opacity: 0; } 15%, 75% { opacity: .9; } to { transform: translateY(-460px) rotate(16deg); opacity: 0; } }
+:is(.qr-colors, .qr-emojis) { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; }
+.qr-colors button { width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer; }
+.qr-colors button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--ink); }
+.qr-emojis { gap: 4px; }
+.qr-emojis button { min-width: 42px; height: 42px; padding: 0 8px; border: 0; border-radius: 14px; background: none; color: var(--muted); font: inherit; font-size: 20px; cursor: pointer; }
+.qr-emojis button:first-child { font-size: 14px; font-weight: 600; }
+.qr-emojis button[aria-pressed="true"] { background: var(--wash); color: var(--ink); }
+.qr-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; text-align: center; }
+.qr-actions { margin-top: 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.qr-actions button { min-height: 64px; display: grid; place-items: center; align-content: center; gap: 4px; border: 0; border-radius: 20px; background: var(--wash); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: transform .12s; }
+.qr-actions button:active { transform: scale(.96); }

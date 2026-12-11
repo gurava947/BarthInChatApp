@@ -9,7 +9,7 @@ import { StyleSettings, ThemeSettings } from "./ThemePanel";
 import { burst } from "../../utils/burst";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { SwipeWheel } from "./DataSettings";
-import type { IconName, User } from "../../types";
+import type { IconName } from "../../types";
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
@@ -164,16 +164,6 @@ export function BlockedUsers({ userId, onChanged }: { userId: string; onChanged:
     {overview && !overview.blocked.length && <p className="settings-hint">Nobody is blocked.</p>}
     {error && <p className="feed-error" role="alert">{error}</p>}
   </>;
-}
-
-export function MyQrCode({ user, onClose }: { user: User; onClose: () => void }) {
-  return <Sheet title="My QR code" onClose={onClose}>
-    <GradientQr value={window.location.origin} label="QR code that opens INChat" name={user.name} />
-    <div className="qr-caption">
-      <strong>Scan to open INChat</strong>
-      <span>Then search for <b>{user.name}</b> to connect.</span>
-    </div>
-  </Sheet>;
 }
 
 /** A QR code painted with the INChat gradient, on a white card so every scanner can read it. */
