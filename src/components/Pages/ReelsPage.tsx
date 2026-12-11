@@ -9,7 +9,6 @@ import { useFeedMuted } from "../Social/PostCard";
 import type { FeedPost } from "../../types";
 import { useExtras } from "../../services/extras";
 import { usePrefs } from "../../utils/prefs";
-import "./Features.css";
 
 /** Where the person was, so coming back from a profile or another tab continues there. */
 let lastReelId = "";

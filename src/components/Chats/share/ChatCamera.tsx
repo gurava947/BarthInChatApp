@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../Icon";
+import { useLayer } from "../../../utils/layers";
 import { filtersWork, photoFilters } from "./PhotoEditor";
 import { ShareIcon } from "./ShareIcons";
 
@@ -28,14 +29,7 @@ export function ChatCamera({ onCapture, onGallery, onClose }: { onCapture: (file
   const keep = useRef(false);
   const view = useRef({ mode, front, look });
   view.current = { mode, front, look };
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeRef.current(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useLayer(onClose);
   useEffect(() => {
     let active = true;
     let frame = 0;

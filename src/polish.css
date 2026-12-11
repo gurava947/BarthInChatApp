@@ -8,15 +8,14 @@
 
 .main-content > * { animation: ui-rise .26s ease-out; }
 .main-content > .chat-workspace { animation-name: ui-fade; }
-.chat-item-container, .call-row, .note-card, .status-card { animation: ui-rise .26s ease-out backwards; }
-.chat-item-container:nth-child(2), .call-row:nth-child(2), .status-card:nth-child(2) { animation-delay: .04s; }
-.chat-item-container:nth-child(3), .call-row:nth-child(3), .status-card:nth-child(3) { animation-delay: .08s; }
-.chat-item-container:nth-child(n+4), .call-row:nth-child(n+4), .status-card:nth-child(n+4) { animation-delay: .12s; }
+.call-row, .status-card { animation: ui-rise .26s ease-out backwards; }
+.call-row:nth-child(2), .status-card:nth-child(2) { animation-delay: .04s; }
+.call-row:nth-child(3), .status-card:nth-child(3) { animation-delay: .08s; }
+.call-row:nth-child(n+4), .status-card:nth-child(n+4) { animation-delay: .12s; }
 
 .delete-confirm-backdrop, .feed-modal-backdrop { animation: ui-fade .18s ease-out; }
 .delete-confirm-dialog { animation: ui-pop .22s cubic-bezier(.2, .9, .3, 1.3); }
-.feed-composer-modal { animation: ui-sheet .26s cubic-bezier(.2, .8, .2, 1); }
-.chat-more-menu, .chat-item-menu, .emoji-picker, .message-menu { animation: ui-pop .16s ease-out; }
+.chat-more-menu, .message-menu { animation: ui-pop .16s ease-out; }
 .toast { animation: ui-sheet .24s cubic-bezier(.2, .8, .2, 1); }
 
 button:not(:disabled) { -webkit-tap-highlight-color: transparent; }
@@ -50,47 +49,12 @@ button:not(:disabled) { -webkit-tap-highlight-color: transparent; }
 
 /* ---------- Overflow and readability ---------- */
 .message-bubble p { overflow-wrap: anywhere; }
-.mine-bubble .shared-media-name { color: inherit; opacity: .85; }
-.chat-topline .chat-presence { max-width: none; flex: 0 0 auto; }
-.updates-section-heading { flex-wrap: wrap; gap: 10px; }
-.updates-heading-actions { flex-wrap: wrap; justify-content: flex-end; }
-@media (max-width: 720px) {
-  .updates-page, .updates-content { width: 100%; max-width: 100%; min-width: 0; }
-  .updates-content .status-list { margin-right: 0; margin-left: 0; }
-}
 
 /* ---------- Profile: one accent action, everything else quiet ---------- */
-.profile-page .profile-heading-actions .profile-share-button,
-.profile-page .profile-heading-actions .profile-settings-button,
-.profile-page .profile-complete-actions .profile-add-bio,
-.profile-page .profile-bottom-actions > button {
-  border: 1px solid var(--line) !important; background: var(--card) !important; color: var(--ink) !important; text-shadow: none; filter: none;
-}
-.profile-page .profile-heading-actions button:hover,
-.profile-page .profile-complete-actions .profile-add-bio:hover,
-.profile-page .profile-bottom-actions > button:hover { background: var(--green-soft) !important; }
-.profile-page .profile-complete-actions .profile-add-bio,
-.profile-page .profile-bottom-actions > button { justify-content: center; padding: 0 12px; font-size: 11px; }
-.profile-page .profile-bottom-actions { flex-direction: row; }
-.profile-page .profile-bottom-actions > button { flex: 1 1 0; gap: 7px; }
-.profile-page .profile-stats > button.active { border: 0; border-radius: 11px; background: var(--green-soft); box-shadow: none; }
-.profile-page .profile-stats > button.active strong, .profile-page .profile-stats > button.active span { color: var(--green); text-shadow: none; }
-.profile-page .profile-tabs button { min-width: 0; flex: 1 1 0; border-radius: 0; background: transparent; color: var(--muted); }
-.profile-page .profile-tabs button.active { border-bottom-color: var(--ink); background: transparent; color: var(--ink); filter: none; }
-.profile-page .profile-tabs button.active > span { color: var(--ink); }
-@media (max-width: 480px) {
-  .profile-page .profile-tabs button { padding: 0 2px; gap: 4px; font-size: 11.5px; }
-  .profile-page .profile-tabs button svg { display: none; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
 /* ---------- Small fixes ---------- */
-.updates-section-heading > .updates-heading-actions { display: flex; flex-direction: row; align-items: center; }
-.profile-post-menu-trigger { padding: 0; }
-.profile-page .profile-bottom-actions > button.profile-bottom-find.profile-bottom-find { border: 1px solid var(--line) !important; background: var(--card) !important; color: var(--ink) !important; text-shadow: none; }
-.profile-page .profile-bottom-actions > button.profile-bottom-find.profile-bottom-find:hover { background: var(--green-soft) !important; }
 /* The type badge sat underneath the options button in the same corner. */
-.profile-post-item .profile-tile-kind { top: 9px; right: auto; bottom: auto; left: 9px; }

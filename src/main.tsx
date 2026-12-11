@@ -2,22 +2,14 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
-import "./index.css";
-import "./polish.css";
-import "./features.css";
-// Shared page styles (live location bar, cards) are used outside the lazy pages too.
-import "./components/Pages/Features.css";
-// The feed-style pages, last so they win over the earlier styles.
-import "./social.css";
-// The theme colours, messages, dialogs and motion.
-import "./theme/app.css";
-import "./theme/share.css";
-import "./theme/studio.css";
+import "./styles.css";
 import { applyPrefs } from "./utils/prefs";
 import { watchDialogs } from "./utils/ghosts";
+import { watchKeyboard } from "./utils/keyboard";
 
 applyPrefs();
 watchDialogs();
+watchKeyboard();
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {

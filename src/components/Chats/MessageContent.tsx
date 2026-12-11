@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { VoicePlayer } from "./Voice";
 import { usePrefs } from "../../utils/prefs";
 import { discardMessage } from "../../utils/outbox";
+import { useLayer } from "../../utils/layers";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { initialsOf, useSocial } from "../Social/context";
@@ -20,9 +21,9 @@ function PhotoViewer({ files, start, onClose }: { files: MediaFile[]; start: num
   const { tapNextMedia } = usePrefs();
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const step = (by: number) => setIndex((current) => (current + by + files.length) % files.length);
+  useLayer(onClose);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
       if (event.key === "ArrowRight") step(1);
       if (event.key === "ArrowLeft") step(-1);
     };
@@ -124,7 +125,7 @@ function Contacts({ people, me, onOpenProfile }: { people: SharedContact[]; me: 
   const { chats, openChat } = useSocial();
   const [open, setOpen] = useState(false);
   const row = (person: SharedContact) => <div className="shared-contact-row" key={person.id}>
-    <button type="button" className="shared-contact-who" onClick={() => onOpenProfile(person.id)}><MiniFace id={person.id} initials={initialsOf(person.name)} bg="var(--accent-soft)" fg="var(--accent)" /><strong>{person.name}</strong></button>
+    <button type="button" className="shared-contact-who" onClick={() => onOpenProfile(person.id)}><MiniFace id={person.id} initials={initialsOf(person.name)} /><strong>{person.name}</strong></button>
   </div>;
   const reach = (person: SharedContact) => chats.some((chat) => chat.id === person.id) ? openChat(person.id) : onOpenProfile(person.id);
   return <div className="shared-contact-card">
@@ -153,7 +154,7 @@ function Poll({ poll, onVote }: { poll: PollPayload; onVote: (optionId: number, 
     >
       <i className={`poll-mark${poll.multiple ? " is-square" : ""}`}>{option.selected && <Icon name="check" size={14} />}</i>
       <span>{option.text}</span>
-      <em>{option.voters?.slice(0, 3).map((voter) => <MiniFace key={voter.id} id={voter.id} initials={initialsOf(voter.name)} bg="var(--accent-soft)" fg="var(--accent)" />)}</em>
+      <em>{option.voters?.slice(0, 3).map((voter) => <MiniFace key={voter.id} id={voter.id} initials={initialsOf(voter.name)} />)}</em>
       <small>{option.votes}</small>
       <b className="poll-bar"><i style={{ width: voted || closed || option.votes ? `${(option.votes / most) * 100}%` : 0 }} /></b>
     </button>)}</div>
@@ -163,7 +164,7 @@ function Poll({ poll, onVote }: { poll: PollPayload; onVote: (optionId: number, 
 }
 
 function PeopleList({ title, people, count }: { title: string; people: Person[]; count: number }) {
-  return <section className="people-list"><h3>{title}<small>{count}</small></h3>{people.map((person) => <p key={person.id}><MiniFace id={person.id} initials={initialsOf(person.name)} bg="var(--accent-soft)" fg="var(--accent)" />{person.name}</p>)}</section>;
+  return <section className="people-list"><h3>{title}<small>{count}</small></h3>{people.map((person) => <p key={person.id}><MiniFace id={person.id} initials={initialsOf(person.name)} />{person.name}</p>)}</section>;
 }
 
 /** Puts the event in the device's own calendar. */

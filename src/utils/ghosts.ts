@@ -1,7 +1,7 @@
 // Dialogs leave as smoothly as they came: when one is taken off the page it plays its way out first.
 import { animationsEnabled } from "./prefs";
 
-const backdrops = ".chat-theme-backdrop, .chat-tools-backdrop, .feed-modal-backdrop, .profile-modal-backdrop, .forward-backdrop, .tg-backdrop, .modal-backdrop, .call-settings-backdrop, .profile-delete-backdrop, .delete-confirm-backdrop, .so-sheet-backdrop";
+const backdrops = ".tg-backdrop, .tg-menu, .chat-more-menu, .message-menu, .select-menu";
 
 export function watchDialogs() {
   new MutationObserver((records) => {
@@ -15,7 +15,7 @@ export function watchDialogs() {
       node.setAttribute("aria-hidden", "true");
       node.querySelectorAll<HTMLMediaElement>("video, audio").forEach((media) => media.pause());
       host.append(node);
-      window.setTimeout(() => node.remove(), 210);
+      window.setTimeout(() => node.remove(), 250);
     }
   }).observe(document.body, { childList: true, subtree: true });
 }

@@ -4,8 +4,7 @@ import { Icon } from "../Icon";
 import type { DirectoryUser, FeedPost, ProfileInfo, User } from "../../types";
 import { getImageCropGeometry } from "../../utils/cropImage";
 import type { ImageCropSettings } from "../../utils/cropImage";
-import { cleanUsername } from "../../utils/username";
-import "./Features.css";
+import { cleanUsername, handle } from "../../utils/username";
 import { ProfileOptions } from "./ProfileOptions";
 import { GradientQr } from "./SettingsSections";
 import { ThemeToggle } from "../Layout/ThemeToggle";
@@ -27,12 +26,12 @@ type ProfileTab = "posts" | "reels" | "reposts" | "people";
 
 function readProfile(user: User): ProfileFields {
   // The server's copy is the one everybody sees.
-  if (user.username !== undefined) return { name: user.name, username: user.username || user.email.split("@")[0], pronouns: user.pronouns ?? "", bio: user.bio ?? "", avatarUrl: user.avatarUrl ?? "" };
+  if (user.username !== undefined) return { name: user.name, username: user.username || cleanUsername(user.name), pronouns: user.pronouns ?? "", bio: user.bio ?? "", avatarUrl: user.avatarUrl ?? "" };
   try {
     const stored = JSON.parse(localStorage.getItem(`inchat-profile-${user.id}`) ?? "null") as Partial<ProfileFields> | null;
-    return { name: stored?.name || user.name, username: cleanUsername(stored?.username ?? "") || user.email.split("@")[0], pronouns: stored?.pronouns || "", bio: stored?.bio || "", avatarUrl: stored?.avatarUrl || "" };
+    return { name: stored?.name || user.name, username: cleanUsername(stored?.username ?? "") || cleanUsername(user.name), pronouns: stored?.pronouns || "", bio: stored?.bio || "", avatarUrl: stored?.avatarUrl || "" };
   } catch {
-    return { name: user.name, username: user.email.split("@")[0], pronouns: "", bio: "", avatarUrl: "" };
+    return { name: user.name, username: cleanUsername(user.name), pronouns: "", bio: "", avatarUrl: "" };
   }
 }
 
@@ -89,14 +88,6 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const note = notes.find((item) => item.authorId === user.id);
   const loadInfo = () => api.profileInfo(user.id, viewer.id).then(setInfo).catch(() => undefined);
   const statsKey = `${user.id}:${state}:${myPosts.length}`;
-  // Escape, and so the phone's back button, closes the edit and share windows.
-  const windowOpen = modal === "edit" || modal === "share";
-  useEffect(() => {
-    if (!windowOpen) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setModal(null); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [windowOpen]);
   useEffect(() => { void loadInfo(); }, [statsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Once the big button has scrolled away, a small one shows in the top bar.
   useEffect(() => {
@@ -138,7 +129,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
     setUsernameError("");
     try {
       const avatarUrl = photoDraft ? await cropPhoto(photoDraft, cropZoom, cropOffset.x, cropOffset.y) : fields.avatarUrl;
-      const next = { ...fields, name: fields.name.trim() || user.name, username: cleanUsername(fields.username) || user.email.split("@")[0], avatarUrl };
+      const next = { ...fields, name: fields.name.trim() || user.name, username: cleanUsername(fields.username) || cleanUsername(user.name), avatarUrl };
       setSavingProfile(true);
       await onSaveProfile(next);
       setFields(next);
@@ -245,7 +236,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
     <div className="so-section-head"><strong>Suggested for you</strong><button type="button" onClick={() => setModal("discover")}>See all</button></div>
     <div>{suggestions.map((person) => <article key={person.id}>
       <button type="button" className="so-icon" aria-label={`Hide ${person.name}`} onClick={() => setHiddenSuggestions((current) => [...current, person.id])}><Glyph name="close" size={14} /></button>
-      <FaceButton id={person.id} name={person.name} size={78} /><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small><FollowButton id={person.id} name={person.name} />
+      <FaceButton id={person.id} name={person.name} size={78} /><strong>{person.name}</strong><small>{handle(person)}</small><FollowButton id={person.id} name={person.name} />
     </article>)}</div>
   </section>;
   const photo = (size: number) => fields.avatarUrl ? <span className="so-face" style={{ width: size, height: size }}><img src={fields.avatarUrl} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
@@ -258,7 +249,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       <h1>{(info?.private ?? false) && <Glyph name="lock" size={15} />}<span>{fields.username}</span></h1>
       {isOwnProfile
         ? <><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button type="button" className="so-icon" aria-label="Settings" onClick={onOpenSettings}><Glyph name="bars" size={26} /></button></>
-        : <>{scrolled && state !== "following" && <FollowButton id={user.id} name={fields.name} className="is-small" />}<ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} joined={directory.find((person) => person.id === user.id)?.email.split("@")[0] ?? ""} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} /></>}
+        : <>{scrolled && state !== "following" && <FollowButton id={user.id} name={fields.name} className="is-small" />}<ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} username={fields.username} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} /></>}
     </header>
     <PullToRefresh onRefresh={async () => { await Promise.all([refresh(), loadInfo()]); }} />
     <div className="so-profile-top">
@@ -301,7 +292,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
               : empty("gallery", "No posts yet", ""))}
             {item.id === "reels" && (reels.length ? grid(reels) : empty("reels", isOwnProfile ? "Create your first reel" : "No reels yet", isOwnProfile ? "Share a short video." : "", isOwnProfile ? <button type="button" className="so-primary" onClick={() => openCreate("reel")}>Create</button> : undefined))}
             {item.id === "reposts" && (reposts.length ? grid(reposts) : empty("repost", "No reposts yet", isOwnProfile ? "Posts and reels you repost show here." : ""))}
-            {item.id === "people" && (connectionsList.length ? connectionsList.map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={46} /><button type="button" className="so-row-main" onClick={() => onOpenProfile(person.id)}><span><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small></span></button><FollowButton id={person.id} name={person.name} /></div>)
+            {item.id === "people" && (connectionsList.length ? connectionsList.map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={46} /><button type="button" className="so-row-main" onClick={() => onOpenProfile(person.id)}><span><strong>{person.name}</strong><small>{handle(person)}</small></span></button><FollowButton id={person.id} name={person.name} /></div>)
               : empty("users", "No connections yet", "Find people and connect to see them here.", <button type="button" className="so-primary" onClick={() => setModal("discover")}>Find people</button>))}
           </div>)}
         </div>
@@ -319,15 +310,14 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       {!(info?.[modal] ?? []).length && <p className="so-hint">{modal === "followers" ? "No followers yet." : "Not following anyone yet."}</p>}
     </Sheet>}
     {modal === "discover" && <Sheet title="Discover people" onClose={() => setModal(null)} className="so-sheet so-people-sheet">
-      {directory.filter((person) => person.id !== user.id).map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={44} onClick={() => { setModal(null); onOpenProfile(person.id); }} /><button type="button" className="so-row-main" onClick={() => { setModal(null); onOpenProfile(person.id); }}><span><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small></span></button><FollowButton id={person.id} name={person.name} /></div>)}
+      {directory.filter((person) => person.id !== user.id).map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={44} onClick={() => { setModal(null); onOpenProfile(person.id); }} /><button type="button" className="so-row-main" onClick={() => { setModal(null); onOpenProfile(person.id); }}><span><strong>{person.name}</strong><small>{handle(person)}</small></span></button><FollowButton id={person.id} name={person.name} /></div>)}
       {!directory.length && <p className="so-hint">More people will appear here when they join INChat.</p>}
     </Sheet>}
 
-    {modal === "edit" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" onClick={() => setModal(null)}>
-      <form className="profile-modal" onSubmit={(event) => { event.preventDefault(); void saveProfile(); }} onClick={(event) => event.stopPropagation()}>
-        <div className="profile-modal-heading"><div><p className="eyebrow">YOUR PROFILE</p><h2 id="edit-profile-title">Edit profile</h2></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div>
-        <label className="profile-photo-picker"><span className="edit-photo-preview"><Avatar initials={initials(fields.name)} imageUrl={photoDraft || fields.avatarUrl} bg="#e2f3e8" fg="#159b62" className="profile-page-avatar" /><strong>{photoDraft ? "Crop selected photo" : "Add profile photo"}</strong><small>JPG, PNG or WebP · up to 8 MB</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { selectPhoto(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /></label>
-        {photoDraft && <div className="profile-crop-editor">
+    {modal === "edit" && <Sheet title="Edit profile" onClose={() => setModal(null)} className="edit-profile-sheet">
+      <form className="sheet-form" onSubmit={(event) => { event.preventDefault(); void saveProfile(); }}>
+        <label className="profile-photo-picker"><span className="edit-photo-preview"><Avatar id={user.id} initials={initials(fields.name)} imageUrl={photoDraft || fields.avatarUrl} className="profile-page-avatar" /><strong>{photoDraft ? "Crop selected photo" : "Add profile photo"}</strong><small>JPG, PNG or WebP · up to 8 MB</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { selectPhoto(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /></label>
+        {photoDraft && <div className="profile-crop-editor no-drag">
           <div className="profile-crop-window" onPointerDown={beginCropDrag} onPointerMove={updateCropDrag} onPointerUp={finishCropDrag} onPointerCancel={finishCropDrag}>
             <img src={photoDraft} alt="Crop preview" draggable={false} onLoad={(event) => setPhotoDimensions({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} style={photoCropPreviewStyle} />
           </div>
@@ -336,14 +326,18 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
           <label>Vertical framing<input type="range" min="-1" max="1" step="0.01" value={cropOffset.y} onChange={(event) => setCropOffset((current) => ({ ...current, y: Number(event.target.value) }))} /></label>
           <small>Drag the square preview or use the framing controls.</small>
         </div>}
-        {profileSaveError && <p className="profile-form-error" role="alert">{profileSaveError}</p>}
+        {profileSaveError && <p className="feed-error" role="alert">{profileSaveError}</p>}
         <label>Name<input value={fields.name} onChange={(event) => setFields({ ...fields, name: event.target.value })} maxLength={60} required /></label>
         <label>Username<input value={fields.username} aria-invalid={Boolean(usernameError)} onChange={(event) => { setUsernameError(""); setFields({ ...fields, username: event.target.value }); }} maxLength={30} />{usernameError && <small className="field-error" role="alert">{usernameError}</small>}</label>
         <label>Pronouns<input value={fields.pronouns} onChange={(event) => setFields({ ...fields, pronouns: event.target.value })} maxLength={30} placeholder="Add your pronouns" /></label>
-        <label>Bio<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} maxLength={150} rows={4} placeholder="Tell people a little about you" /></label>
-        <div className="profile-modal-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="primary-button" type="submit" aria-busy={savingProfile} disabled={savingProfile}><Icon name="check" size={15} />Save</button></div>
+        <label>Bio<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} maxLength={150} rows={3} placeholder="Tell people a little about you" /></label>
+        <div className="tg-sheet-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="is-primary" type="submit" aria-busy={savingProfile} disabled={savingProfile}>Save</button></div>
       </form>
-    </div>}
-    {modal === "share" && <div className="profile-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-profile-title" onClick={() => setModal(null)}><div className="profile-modal share-profile-modal" onClick={(event) => event.stopPropagation()}><div className="profile-modal-heading"><div><p className="eyebrow">SHARE YOUR PROFILE</p><h2 id="share-profile-title">{fields.name}</h2><small>@{fields.username}</small></div><button type="button" className="icon-button" onClick={() => setModal(null)} aria-label="Close"><Icon name="close" /></button></div><div className="share-qr-wrap"><GradientQr value={profileUrl} label={`Scannable QR code for ${fields.name}'s profile`} name={fields.name} /><span className="qr-caption-line">Scan to view <b>@{fields.username}</b></span></div><div className="share-social-grid" aria-label="Share profile on social media">{shareTargets.map((target) => <a className={`share-social-button share-social-${target.id}`} href={target.buildUrl(profileUrl, `View ${fields.name}'s INChat profile`)} target="_blank" rel="noreferrer" key={target.id}><Icon name={target.icon} size={16} /><span>{target.label}</span></a>)}</div><div className="share-profile-actions"><button type="button" className="primary-button" onClick={() => void shareProfile()}><Icon name="share" size={15} />Share profile</button><button type="button" onClick={() => setModal("discover")}><Icon name="search" size={15} />Find people</button></div></div></div>}
+    </Sheet>}
+    {modal === "share" && <Sheet title="Share profile" onClose={() => setModal(null)} className="share-profile-sheet">
+      <div className="share-qr-wrap"><GradientQr value={profileUrl} label={`Scannable QR code for ${fields.name}'s profile`} name={fields.name} /><span className="qr-caption-line">Scan to view <b>@{fields.username}</b></span></div>
+      <div className="share-social-grid" aria-label="Share profile on social media">{shareTargets.map((target) => <a className={`share-social-button share-social-${target.id}`} href={target.buildUrl(profileUrl, `View ${fields.name}'s INChat profile`)} target="_blank" rel="noreferrer" key={target.id}><Icon name={target.icon} size={18} /><span>{target.label}</span></a>)}</div>
+      <div className="tg-sheet-actions"><button type="button" onClick={() => setModal("discover")}>Find people</button><button type="button" className="is-primary" onClick={() => void shareProfile()}>Share profile</button></div>
+    </Sheet>}
   </section>;
 }

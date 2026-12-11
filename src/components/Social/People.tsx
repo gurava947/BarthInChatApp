@@ -1,0 +1,87 @@
+// Finding people: the same card and the same button wherever someone can be found.
+import { useEffect, useMemo, useState } from "react";
+import { Scanner } from "../Form/Scanner";
+import { Icon } from "../Icon";
+import { Face, useSocial } from "./context";
+import { api, isSupabaseChatMode } from "../../services/api";
+import { handle } from "../../utils/username";
+import { usernameIn } from "../../utils/scan";
+import type { DirectoryUser } from "../../types";
+
+/** Connect, Requested, Accept or Message: the next step with this person. The pill grows or shrinks as it changes. */
+export function ConnectButton({ person }: { person: DirectoryUser }) {
+  const { connect, answerRequest, openChat, requests } = useSocial();
+  const [busy, setBusy] = useState(false);
+  const request = requests.find((item) => item.senderId === person.id);
+  const step = person.status === "connected" ? "message" : person.status === "outgoing" ? "requested" : request ? "accept" : "connect";
+  const label = { message: "Message", requested: "Requested", accept: "Accept", connect: "Connect" }[step];
+  const go = async () => {
+    if (step === "message") { openChat(person.id); return; }
+    if (busy || step === "requested") return;
+    setBusy(true);
+    try { await (step === "accept" ? answerRequest(request!.id, true) : connect(person.id)); } finally { setBusy(false); }
+  };
+  return <button type="button" className="connect-button" data-step={step} aria-busy={busy} disabled={step === "requested"} aria-label={`${label} ${person.name}`} onClick={() => void go()}>
+    <span key={busy ? "busy" : step}>{busy ? <i className="spin" /> : <>{step === "requested" && <Icon name="check" size={16} />}{label}</>}</span>
+  </button>;
+}
+
+export function PersonCard({ person, onOpen }: { person: DirectoryUser; onOpen: (id: string) => void }) {
+  const { requests, answerRequest } = useSocial();
+  const request = person.status === "incoming" ? requests.find((item) => item.senderId === person.id) : undefined;
+  const note = request ? "Wants to connect" : person.mutual ? `${person.mutual} friend${person.mutual === 1 ? "" : "s"} in common` : "";
+  return <article className="person-card">
+    <button type="button" className="person-open" aria-label={`Open ${person.name}'s profile`} onClick={() => onOpen(person.id)}>
+      <span className={`person-face${person.online ? " is-online" : ""}`}><Face id={person.id} name={person.name} size={54} /></span>
+      <span className="person-text"><strong>{person.name}</strong><small>{handle(person)}</small>{(note || person.online) && <em>{[person.online && "Online", note].filter(Boolean).join(" · ")}</em>}</span>
+    </button>
+    <ConnectButton person={person} />
+    {request && <button type="button" className="icon-button" aria-label={`Decline ${person.name}`} onClick={() => void answerRequest(request.id, false)}><Icon name="close" size={20} /></button>}
+  </article>;
+}
+
+/** Everyone the words find, best first. A whole email address finds its owner, who decides whether it may. */
+export function usePeopleSearch(query: string) {
+  const { people } = useSocial();
+  const needle = query.trim().toLocaleLowerCase().replace(/^@/, "");
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(needle);
+  const [byEmail, setByEmail] = useState("");
+  const [looking, setLooking] = useState(false);
+  useEffect(() => {
+    setByEmail("");
+    setLooking(email && !isSupabaseChatMode);
+    if (!email || isSupabaseChatMode) return;
+    let active = true;
+    const timer = window.setTimeout(() => void api.findByEmail(needle).then(({ id }) => { if (active) setByEmail(id ?? ""); }).catch(() => undefined).finally(() => { if (active) setLooking(false); }), 350);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [needle, email]);
+  const found = useMemo(() => {
+    const place = (person: DirectoryUser) => {
+      if (person.id === byEmail) return 0;
+      const name = person.name.toLocaleLowerCase();
+      const at = handle(person).toLocaleLowerCase().replace(/^@/, "");
+      return at === needle || name === needle ? 1 : at.startsWith(needle) || name.startsWith(needle) ? 2 : name.split(/\s+/).some((part) => part.startsWith(needle)) ? 3 : name.includes(needle) || at.includes(needle) ? 4 : 9;
+    };
+    return [...people.values()].map((person) => ({ person, at: place(person) })).filter(({ at }) => at < 9)
+      .sort((a, b) => a.at - b.at || (b.person.mutual ?? 0) - (a.person.mutual ?? 0) || a.person.name.localeCompare(b.person.name)).map(({ person }) => person);
+  }, [people, needle, byEmail]);
+  // Nothing typed yet: people who are waiting for an answer, then people friends know.
+  const suggested = useMemo(() => [...people.values()].filter((person) => person.status !== "connected")
+    .sort((a, b) => Number(b.status === "incoming") - Number(a.status === "incoming") || Number(a.status === "outgoing") - Number(b.status === "outgoing") || (b.mutual ?? 0) - (a.mutual ?? 0) || a.name.localeCompare(b.name)), [people]);
+  return { found: needle ? found : [], suggested, looking };
+}
+
+export const PeopleSkeleton = () => <div aria-hidden="true">{[0, 1, 2].map((row) => <div className="person-card is-empty" key={row}><i /><span><u /><u /></span></div>)}</div>;
+
+/** Scanning the code on someone's profile opens that profile. */
+export function ScanPerson({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
+  const { people, user } = useSocial();
+  return <Scanner title="Scan a profile code" hint="Point the camera at someone’s INChat code. It is in their Settings." onClose={onClose} onFound={(text) => {
+    const name = usernameIn(text);
+    const person = name ? [...people.values()].find((item) => handle(item).replace(/^@/, "").toLowerCase() === name) : undefined;
+    if (name && handle(user).replace(/^@/, "").toLowerCase() === name) return "That is your own code.";
+    if (!person) return name ? `There is no account called @${name}.` : "That is not an INChat profile code.";
+    onClose();
+    onOpen(person.id);
+  }} />;
+}

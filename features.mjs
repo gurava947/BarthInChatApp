@@ -4,6 +4,23 @@ import { extname } from "node:path";
 
 export const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
 const defaultPrivacy = { lastSeen: true, readReceipts: true, typing: true, privateAccount: false };
+/** Who may see something of a person, or do something to them. The first choice of each is where it starts.
+    "common" means people who know someone they know. */
+export const privacyRules = {
+  lastSeen: ["everyone", "contacts", "nobody"],
+  photo: ["everyone", "contacts", "nobody"],
+  bio: ["everyone", "contacts", "nobody"],
+  birthday: ["contacts", "everyone", "nobody"],
+  phone: ["nobody", "contacts", "everyone"],
+  forwards: ["everyone", "contacts", "nobody"],
+  calls: ["contacts", "nobody"],
+  groups: ["contacts", "nobody"],
+  messages: ["everyone", "common", "nobody"],
+  email: ["everyone", "nobody"],
+};
+/** Someone who was blocked sees none of these, whatever the rule says. */
+const hiddenFromBlocked = new Set(["lastSeen", "photo", "bio", "birthday", "phone", "messages", "calls", "email"]);
+const idList = (value) => [...new Set(Array.isArray(value) ? value.filter((id) => typeof id === "string" && id.length < 80) : [])].slice(0, 500);
 // Account-level lists that follow the account to every device.
 const extraLists = ["closeFriends", "hideStoryFrom", "hiddenWords", "restricted", "favorites", "notInterested", "interested"];
 const disappearChoices = [0, 86_400, 604_800, 7_776_000];
@@ -39,12 +56,14 @@ export function createFeatures({ database, mediaStore }) {
 
   const privacyRow = database.prepare("SELECT privacy_json AS json FROM user_settings WHERE user_id = ?");
   const groupSenderRow = database.prepare("SELECT messages.sender_id AS id, users.name FROM messages JOIN chat_groups ON chat_groups.id = messages.recipient_id JOIN users ON users.id = messages.sender_id WHERE messages.id = ?");
-  const metaRow = database.prepare("SELECT reply_to_id AS replyToId, forwarded_from AS forwardedFrom, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id = ?");
   const replyRow = database.prepare(`
     SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName
     FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id = ?
   `);
   const reactionRows = database.prepare("SELECT user_id AS userId, emoji FROM message_reactions WHERE message_id = ?");
+  if (!database.prepare("PRAGMA table_info(message_meta)").all().some((column) => column.name === "forwarded_id")) {
+    database.exec("ALTER TABLE message_meta ADD COLUMN forwarded_id TEXT");
+  }
   if (!database.prepare("PRAGMA table_info(chat_flags)").all().some((column) => column.name === "muted_until")) {
     database.exec("ALTER TABLE chat_flags ADD COLUMN muted_until TEXT");
   }
@@ -55,8 +74,14 @@ export function createFeatures({ database, mediaStore }) {
   if (!database.prepare("PRAGMA table_info(user_settings)").all().some((column) => column.name === "extras_json")) {
     database.exec("ALTER TABLE user_settings ADD COLUMN extras_json TEXT");
   }
+  const metaRow = database.prepare("SELECT reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id = ?");
   const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ? AND peer_id = ?");
   const extrasRow = database.prepare("SELECT extras_json AS json FROM user_settings WHERE user_id = ?");
+
+  const contactRows = database.prepare("SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?");
+  const contactRow = database.prepare("SELECT 1 FROM connections WHERE user_a_id = ? AND user_b_id = ?");
+  const blockRow = database.prepare("SELECT 1 FROM blocks WHERE user_id = ? AND blocked_id = ?");
+  const contactsOf = (userId) => contactRows.all(userId, userId, userId).map((row) => row.id);
 
   // A page full of chats needs the details of hundreds of messages. They are read together in a few
   // queries here, and the functions below look in this box first.
@@ -70,13 +95,17 @@ export function createFeatures({ database, mediaStore }) {
     return rows;
   };
   const openBox = (viewerId, messageIds) => {
-    const meta = collect("SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id IN (?)", messageIds);
+    const meta = collect("SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id IN (?)", messageIds);
     const reactions = new Map();
     for (const row of collect("SELECT message_id AS messageId, user_id AS userId, emoji FROM message_reactions WHERE message_id IN (?)", messageIds)) {
       reactions.set(row.messageId, [...(reactions.get(row.messageId) ?? []), row]);
     }
     const keyed = (rows, key) => new Map(rows.map((row) => [row[key], row]));
     box = {
+      viewerId,
+      privacy: new Map(),
+      contacts: new Set(contactRows.all(viewerId, viewerId, viewerId).map((row) => row.id)),
+      blockedBy: new Set(database.prepare("SELECT user_id AS id FROM blocks WHERE blocked_id = ?").all(viewerId).map((row) => row.id)),
       meta: keyed(meta, "messageId"),
       reactions,
       replies: keyed(collect("SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)", [...new Set(meta.map((row) => row.replyToId).filter(Boolean))]), "id"),
@@ -114,19 +143,53 @@ export function createFeatures({ database, mediaStore }) {
   };
 
   const privacyOf = (userId) => {
-    try {
-      return { ...defaultPrivacy, ...JSON.parse((box ? box.settings.get(userId)?.privacy : privacyRow.get(userId)?.json) ?? "{}") };
-    } catch {
-      return { ...defaultPrivacy };
+    const known = box?.privacy.get(userId);
+    if (known) return known;
+    let stored = {};
+    try { stored = JSON.parse((box ? box.settings.get(userId)?.privacy : privacyRow.get(userId)?.json) ?? "{}") ?? {}; } catch { /* keep the defaults */ }
+    const privacy = { ...defaultPrivacy, ...stored, who: {} };
+    for (const [rule, choices] of Object.entries(privacyRules)) {
+      const saved = stored.who?.[rule];
+      privacy.who[rule] = { to: choices.includes(saved?.to) ? saved.to : choices[0], always: idList(saved?.always), never: idList(saved?.never) };
     }
+    // Before there were rules, last seen was only on or off.
+    if (!stored.who?.lastSeen && stored.lastSeen === false) privacy.who.lastSeen.to = "nobody";
+    privacy.lastSeen = privacy.who.lastSeen.to !== "nobody";
+    box?.privacy.set(userId, privacy);
+    return privacy;
   };
+  const isContact = (first, second) => {
+    if (box?.viewerId === first) return box.contacts.has(second);
+    if (box?.viewerId === second) return box.contacts.has(first);
+    return Boolean(contactRow.get(...[first, second].sort()));
+  };
+  /** Whether a person's own rule lets another person see or do something. */
+  const allows = (ownerId, otherId, rule) => {
+    if (ownerId === otherId) return true;
+    if (hiddenFromBlocked.has(rule) && (box?.viewerId === otherId ? box.blockedBy.has(ownerId) : blockRow.get(ownerId, otherId))) return false;
+    const { to, always, never } = privacyOf(ownerId).who[rule];
+    if (never.includes(otherId)) return false;
+    if (always.includes(otherId) || to === "everyone") return true;
+    if (to === "contacts") return isContact(ownerId, otherId);
+    if (to !== "common") return false;
+    const mine = new Set(contactsOf(ownerId));
+    return contactsOf(otherId).some((id) => mine.has(id));
+  };
+  /** A profile with what its owner keeps from this person left out. */
+  const trimProfile = (ownerId, viewerId, profile) => profile && ({
+    ...profile,
+    ...(allows(ownerId, viewerId, "photo") ? {} : { avatarUrl: "" }),
+    ...(allows(ownerId, viewerId, "bio") ? {} : { bio: "", pronouns: "" }),
+  });
 
   /** Ids of accounts whose posts are only for their connections and followers. */
   const privateAccounts = () => new Set(database.prepare("SELECT user_id AS id, privacy_json AS json FROM user_settings WHERE privacy_json LIKE '%privateAccount%'").all()
     .filter((row) => { try { return JSON.parse(row.json).privateAccount === true; } catch { return false; } }).map((row) => row.id));
 
   // Like Telegram, hiding your own last seen or read receipts also hides other people's from you.
-  const bothAllow = (firstId, secondId, key) => privacyOf(firstId)[key] && privacyOf(secondId)[key];
+  const bothAllow = (firstId, secondId, key) => key === "lastSeen"
+    ? allows(firstId, secondId, key) && allows(secondId, firstId, key)
+    : privacyOf(firstId)[key] && privacyOf(secondId)[key];
 
   const decorate = (message, viewerId) => {
     const meta = box ? box.meta.get(message.id) : metaRow.get(message.id);
@@ -147,6 +210,8 @@ export function createFeatures({ database, mediaStore }) {
       editedAt: meta?.editedAt ?? null,
       pinned: Boolean(meta?.pinnedAt),
       forwardedFrom: meta?.forwardedFrom ?? null,
+      // Only someone who lets their forwarded messages lead back to them can be opened from one.
+      forwardedId: meta?.forwardedId && allows(meta.forwardedId, viewerId, "forwards") ? meta.forwardedId : null,
       replyTo: meta?.replyToId
         ? { id: meta.replyToId, authorName: reply?.authorName ?? "", text: reply ? reply.body || (reply.kind === "media" ? "Attachment" : reply.kind) : "Deleted message" }
         : null,
@@ -183,7 +248,7 @@ export function createFeatures({ database, mediaStore }) {
     if (target) database.prepare("INSERT INTO message_meta (message_id, reply_to_id) VALUES (?, ?)").run(messageId, replyToId);
   };
 
-  const register = ({ app, authEnabled, isConnected, emitUserChange }) => {
+  const register = ({ app, authEnabled, isConnected, emitUserChange, audienceOf }) => {
     const actor = (request) => request.authenticatedLocalUserId
       ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
 
@@ -278,8 +343,10 @@ export function createFeatures({ database, mediaStore }) {
       }
       const id = Number(database.prepare("INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json) VALUES (?, ?, ?, ?, ?, ?)")
         .run(message.userId, recipientId, message.body, createdAt, message.kind, Object.keys(payload).length ? JSON.stringify(payload) : null).lastInsertRowid);
+      const before = metaRow.get(message.id);
       const author = database.prepare("SELECT name FROM users WHERE id = ?").get(message.senderId)?.name ?? "";
-      setMeta(id, "forwarded_from", metaRow.get(message.id)?.forwardedFrom ?? author);
+      setMeta(id, "forwarded_from", before?.forwardedFrom ?? author);
+      setMeta(id, "forwarded_id", before?.forwardedFrom ? before.forwardedId ?? null : message.senderId);
       emitUserChange([message.userId, recipientId], "message", { messageId: id, senderId: message.userId, recipientId, body: message.body, kind: message.kind, createdAt });
       request.app.locals.pushMessage?.({ id, senderId: message.userId, recipientId, kind: message.kind, body: message.body, payload });
       response.status(201).json({ id });
@@ -336,9 +403,17 @@ export function createFeatures({ database, mediaStore }) {
       const userId = actor(request);
       if (!database.prepare("SELECT 1 FROM users WHERE id = ?").get(userId)) return response.status(400).json({ error: "A valid userId is required." });
       const privacy = privacyOf(userId);
-      for (const key of Object.keys(defaultPrivacy)) {
-        if (typeof request.body.privacy?.[key] === "boolean") privacy[key] = request.body.privacy[key];
+      const wanted = request.body.privacy ?? {};
+      for (const key of Object.keys(defaultPrivacy)) if (typeof wanted[key] === "boolean") privacy[key] = wanted[key];
+      if (typeof wanted.lastSeen === "boolean" && !wanted.who?.lastSeen) privacy.who.lastSeen.to = wanted.lastSeen ? "everyone" : "nobody";
+      for (const [rule, choices] of Object.entries(privacyRules)) {
+        const next = wanted.who?.[rule];
+        if (!next || typeof next !== "object") continue;
+        if (!choices.includes(next.to)) return response.status(400).json({ error: "Choose one of the answers in the list." });
+        const never = idList(next.never).filter((id) => id !== userId);
+        privacy.who[rule] = { to: next.to, always: idList(next.always).filter((id) => id !== userId && !never.includes(id)), never };
       }
+      privacy.lastSeen = privacy.who.lastSeen.to !== "nobody";
       const extras = extrasOf(userId);
       const incoming = request.body.extras ?? {};
       for (const key of extraLists) {
@@ -357,9 +432,8 @@ export function createFeatures({ database, mediaStore }) {
         INSERT INTO user_settings (user_id, privacy_json, extras_json) VALUES (?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET privacy_json = excluded.privacy_json, extras_json = excluded.extras_json
       `).run(userId, JSON.stringify(privacy), JSON.stringify(extras));
-      const peers = database.prepare("SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?")
-        .all(userId, userId, userId).map((row) => row.id);
-      emitUserChange([userId, ...peers], "privacy");
+      // Everyone who can see this person somewhere sees the change at once.
+      emitUserChange(request.body.privacy ? audienceOf(userId) : [userId, ...contactsOf(userId)], "privacy");
       response.json({ privacy, extras });
     });
   };
@@ -369,5 +443,5 @@ export function createFeatures({ database, mediaStore }) {
     return Boolean(flags?.muted) && (!flags.mutedUntil || flags.mutedUntil > new Date().toISOString());
   };
 
-  return { register, openBox, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, privateAccounts, setReply, extrasOf, canSeeStory, expireDisappearing };
+  return { register, openBox, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireDisappearing };
 }

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { Icon } from "../Icon";
-import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
+import { Sheet } from "../Chats/Dialogs";
 import { api } from "../../services/api";
 import { appIcons, nameColors, setPrefs, swipeActions, usePrefs, type ChatFolder, type Prefs } from "../../utils/prefs";
-import { ThemeSettings } from "./ThemePanel";
+import { useLayer } from "../../utils/layers";
+import { StyleSettings, ThemeSettings } from "./ThemePanel";
 import type { Chat, IconName, User } from "../../types";
 
-const loadSupabase = async () => (await import("../../services/supabase")).supabase;
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
 export function Toggle({ checked, onClick, label }: { checked: boolean; onClick: () => void; label: string }) {
@@ -15,11 +15,22 @@ export function Toggle({ checked, onClick, label }: { checked: boolean; onClick:
 }
 
 export function ToggleRow({ icon, title, description, checked, onClick }: { icon: IconName; title: string; description: string; checked: boolean; onClick: () => void }) {
-  return <div className="setting-row">
+  return <div className="setting-row" onClick={onClick}>
     <span className="setting-icon"><Icon name={icon} size={19} /></span>
     <span className="setting-copy"><strong>{title}</strong><small>{description}</small></span>
     <Toggle checked={checked} onClick={onClick} label={title} />
   </div>;
+}
+
+export function SettingRow({ icon, title, description, trailing, onClick }: { icon: IconName; title: string; description: string; trailing?: ReactNode; onClick?: () => void }) {
+  const contents = <>
+    <span className="setting-icon"><Icon name={icon} size={19} /></span>
+    <span className="setting-copy"><strong>{title}</strong><small>{description}</small></span>
+    {trailing ?? <Icon name="chevron" size={18} className="setting-chevron" />}
+  </>;
+  return onClick
+    ? <button className="setting-row setting-row-action" type="button" onClick={onClick}>{contents}</button>
+    : <div className="setting-row">{contents}</div>;
 }
 
 /** A modern dropdown: the current choice on a pill, options in a floating list with a check mark. */
@@ -40,11 +51,10 @@ export function Choices<Value extends string | number>({ label, value, options, 
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
     document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", key); };
+    return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
+  useLayer(() => setOpen(false), open);
   const current = options.find(([option]) => option === value)?.[1] ?? "";
   return <div className={`select-row${open ? " is-open" : ""}${up ? " opens-up" : ""}`} ref={box}>
     <span className="select-row-label">{label}</span>
@@ -78,6 +88,7 @@ export function ChatSettings({ darkMode, onThemeMode, onToggleTheme }: {
   return <div className="appearance-block">
     <span className="settings-label">Theme</span>
     <ThemeSettings darkMode={darkMode} />
+    <StyleSettings />
     <label className="settings-label">Message text size · {prefs.textSize}<input type="range" min={12} max={22} value={prefs.textSize} onChange={(event) => setPrefs({ textSize: Number(event.target.value) })} /></label>
     <div className="chat-preview-sample" aria-hidden="true">
       <p className="sample-theirs"><span className="sample-quote"><b>You</b>What time is it?</span>It’s morning here ☀️</p>
@@ -177,31 +188,6 @@ export function BlockedUsers({ userId, onChanged }: { userId: string; onChanged:
     {overview?.blocked.map((person) => <div className="tg-row" key={person.id}><Icon name="block" size={18} /><span>{person.name}</span><button type="button" onClick={() => void run(api.setBlocked(userId, person.id, false)).then(onChanged)}>Unblock</button></div>)}
     {overview && !overview.blocked.length && <p className="settings-hint">Nobody is blocked.</p>}
     {error && <p className="feed-error" role="alert">{error}</p>}
-  </>;
-}
-
-function deviceName(agent: string) {
-  const browser = /Edg\//.test(agent) ? "Edge" : /OPR\//.test(agent) ? "Opera" : /Chrome\//.test(agent) ? "Chrome" : /Firefox\//.test(agent) ? "Firefox" : /Safari\//.test(agent) ? "Safari" : "Browser";
-  const system = /Android/.test(agent) ? "Android" : /iPhone|iPad/.test(agent) ? "iOS" : /Windows/.test(agent) ? "Windows" : /Mac OS/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "this system";
-  return `${browser} on ${system}`;
-}
-
-export function DeviceSettings({ user }: { user: User }) {
-  const { overview, error, run } = useOverview(user.id);
-  const [confirming, setConfirming] = useState(false);
-  const endOthers = () => run((async () => {
-    const { error: signOutError } = await (await loadSupabase()).auth.signOut({ scope: "others" });
-    if (signOutError) throw signOutError;
-    await api.forgetOtherDevices(user.id);
-  })());
-  return <>
-    {overview?.devices.map((device) => <div className="setting-row" key={device.id}>
-      <span className="setting-icon"><Icon name="devices" size={19} /></span>
-      <span className="setting-copy"><strong>{deviceName(device.agent)}</strong><small>{device.current ? "This device" : `Last active ${new Date(device.lastActive).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`}</small></span>
-    </div>)}
-    <button type="button" className="tg-row is-danger" onClick={() => setConfirming(true)}><Icon name="lock" size={18} /><span>Sign out all other devices</span></button>
-    {error && <p className="feed-error" role="alert">{error}</p>}
-    {confirming && <ConfirmSheet title="Sign out other devices" message="Every other browser signed in to this account will have to sign in again." action="Sign out others" onClose={() => setConfirming(false)} onConfirm={() => void endOthers()} />}
   </>;
 }
 

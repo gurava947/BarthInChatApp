@@ -1,0 +1,18 @@
+/* Every style of the app, in order. A rule in "kit" wins over any rule in "base", however it is written. */
+@layer base, kit;
+@import "./components/Icon/Icon.css" layer(base);
+@import "./components/Layout/Layout.css" layer(base);
+@import "./components/Chats/Chats.css" layer(base);
+@import "./index.css" layer(base);
+@import "./polish.css" layer(base);
+@import "./features.css" layer(base);
+@import "./components/Pages/Features.css" layer(base);
+@import "./social.css" layer(base);
+@import "./theme/app.css" layer(base);
+@import "./theme/share.css" layer(base);
+@import "./theme/studio.css" layer(base);
+@import "./theme/kit.css" layer(kit);
+@import "./theme/login.css" layer(kit);
+@import "./theme/secure.css" layer(kit);
+@import "./theme/people.css" layer(kit);
+@import "./theme/surface.css" layer(kit);

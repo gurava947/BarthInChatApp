@@ -1,5 +1,8 @@
-import type { CSSProperties } from "react";
+import { toneOf } from "../../utils/tone";
+import { Icon } from "../Icon";
 
-export function Avatar({ initials, bg, fg, online = false, className = "", imageUrl = "" }: { initials: string; bg: string; fg: string; online?: boolean; className?: string; imageUrl?: string }) {
-  return <span className={`avatar ${className}`} style={{ "--avatar-bg": bg, "--avatar-fg": fg } as CSSProperties} aria-hidden="true">{imageUrl ? <img className="avatar-image" src={imageUrl} alt="" /> : initials}{online && <i className="online-dot" />}</span>;
+/** A person's photo, or their initials on their own colour. */
+export function Avatar({ id, initials, online = false, className = "", imageUrl = "" }: { id: string; initials: string; online?: boolean; className?: string; imageUrl?: string }) {
+  const tone = toneOf(id);
+  return <span className={`avatar ${className}`.trim()} data-tone={imageUrl ? undefined : tone} aria-hidden="true">{imageUrl ? <img className="avatar-image" src={imageUrl} alt="" /> : tone === "saved" ? <Icon name="bookmark" size={24} /> : initials}{online && <i className="online-dot" />}</span>;
 }

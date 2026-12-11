@@ -1,9 +1,12 @@
 // Search: a photo and video grid, and people or posts once something is typed.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "../Social/Glyph";
-import { FaceButton, FollowButton, compact, useSocial } from "../Social/context";
+import { compact, useSocial } from "../Social/context";
 import { PullToRefresh } from "../Social/usePull";
 import { useExtras } from "../../services/extras";
+import { useLayer } from "../../utils/layers";
+import { Icon } from "../Icon";
+import { PeopleSkeleton, PersonCard, ScanPerson, usePeopleSearch } from "../Social/People";
 import type { FeedPost } from "../../types";
 
 function readRecent(userId: string): string[] {
@@ -28,11 +31,14 @@ export function PostTile({ post, onOpen }: { post: FeedPost; onOpen: () => void 
 let resumeQuery = "";
 
 export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
-  const { user, people, feed, openPosts, openProfile, openReel, refresh } = useSocial();
+  const { user, feed, openPosts, openProfile, openReel, refresh } = useSocial();
   const extras = useExtras();
   const [query, setQuery] = useState(initialQuery || resumeQuery);
   const [searching, setSearching] = useState(Boolean(query));
   const [recent, setRecent] = useState(() => readRecent(user.id));
+  const [tab, setTab] = useState<"All" | "People" | "Posts" | "Reels">("All");
+  const [scanning, setScanning] = useState(false);
+  const { found, suggested, looking } = usePeopleSearch(query.startsWith("#") ? "" : query);
   const [allRecent, setAllRecent] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { resumeQuery = ""; }, []);
@@ -40,8 +46,12 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
   const needle = query.trim().toLocaleLowerCase();
   const visible = useMemo(() => feed.filter((post) => post.authorId === user.id || !extras.notInterested.includes(post.id)), [extras.notInterested, feed, user.id]);
   const grid = visible.filter((post) => post.media || post.caption);
-  const persons = [...people.values()].filter((person) => !needle || `${person.name} ${person.email.split("@")[0]}`.toLocaleLowerCase().includes(needle)).slice(0, 30);
-  const results = needle ? grid.filter((post) => `${post.authorName} ${post.caption}`.toLocaleLowerCase().includes(needle)) : [];
+  const matching = needle ? grid.filter((post) => `${post.authorName} ${post.caption}`.toLocaleLowerCase().includes(needle)) : [];
+  const results = tab === "Posts" ? matching.filter((post) => post.kind === "post") : tab === "Reels" ? matching.filter((post) => post.kind === "reel") : tab === "People" ? [] : matching;
+  const persons = tab === "Posts" || tab === "Reels" ? [] : needle ? found : suggested;
+  const shownPersons = persons.slice(0, tab === "All" ? 5 : 60);
+  const browse = tab === "Posts" ? grid.filter((post) => post.kind === "post") : tab === "Reels" ? grid.filter((post) => post.kind === "reel") : [];
+  const shownPosts = needle ? results : browse;
   const topics = useMemo(() => {
     const counts = new Map<string, number>();
     for (const post of visible) for (const tag of post.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []) counts.set(tag.toLocaleLowerCase(), (counts.get(tag.toLocaleLowerCase()) ?? 0) + 1);
@@ -57,6 +67,7 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
     if (term) keep([term, ...recent.filter((item) => item.toLocaleLowerCase() !== term.toLocaleLowerCase())].slice(0, 12));
   };
   const leave = () => { setSearching(false); setQuery(""); input.current?.blur(); };
+  useLayer(leave, searching);
   const open = (post: FeedPost, list: FeedPost[], title: string) => {
     record();
     resumeQuery = query;
@@ -70,7 +81,8 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
       {searching && <button type="button" className="so-icon" aria-label="Close search" onClick={leave}><Glyph name="back" /></button>}
       <form className="so-field" role="search" onSubmit={(event) => { event.preventDefault(); record(); input.current?.blur(); }}>
         <Glyph name="search" size={18} />
-        <input ref={input} value={query} enterKeyHint="search" placeholder="Search" aria-label="Search people, posts and topics" onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setQuery(event.target.value); }} onKeyDown={(event) => { if (event.key === "Escape") leave(); }} />
+        <input ref={input} value={query} enterKeyHint="search" placeholder="People, posts and reels" aria-label="Search people, posts and topics" onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setQuery(event.target.value); }} />
+        {!query && <button type="button" aria-label="Scan a profile code" onClick={() => setScanning(true)}><Icon name="scan" size={20} /></button>}
         {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); input.current?.focus(); }}><Glyph name="close" size={15} /></button>}
       </form>
       {!searching && <button type="button" className="so-icon" aria-label="Saved posts" onClick={() => openPosts("Saved", [], undefined, true)}><Glyph name="save" /></button>}
@@ -81,23 +93,22 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
         ? <div className="so-grid">{grid.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, grid, "Explore")} />)}</div>
         : <div className="so-empty"><span><Glyph name="gallery" size={34} /></span><strong>Nothing to explore yet</strong><p>Photos and reels people share will show here.</p></div>}
     </>}
-    {searching && <div className="so-search-panel">
-      {!needle && recent.length > 0 && <>
+    {searching && <div className="tg-tabs search-tabs" role="tablist" aria-label="What to search">{(["All", "People", "Posts", "Reels"] as const).map((name) => <button type="button" role="tab" key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
+    {searching && <div className="so-search-panel" key={tab}>
+      {!needle && tab === "All" && recent.length > 0 && <>
         <div className="so-section-head"><strong>Recent</strong><button type="button" onClick={() => allRecent || recent.length <= 5 ? keep([]) : setAllRecent(true)}>{allRecent || recent.length <= 5 ? "Clear all" : "See all"}</button></div>
         {recent.slice(0, allRecent ? 12 : 5).map((term) => <div className="so-row" key={term}>
           <button type="button" className="so-row-main" onClick={() => { setQuery(term); record(term); }}><span className="so-round"><Glyph name="clock" size={20} /></span><span>{term}</span></button>
           <button type="button" className="so-icon" aria-label={`Remove ${term}`} onClick={() => keep(recent.filter((item) => item !== term))}><Glyph name="close" size={15} /></button>
         </div>)}
       </>}
-      {!needle && topics.length > 0 && <><div className="so-section-head"><strong>Topics</strong></div><div className="so-chips">{topics.map((tag) => <button type="button" key={tag} onClick={() => { setQuery(tag); record(tag); }}>{tag}</button>)}</div></>}
-      {persons.length > 0 && !needle.startsWith("#") && <><div className="so-section-head"><strong>{needle ? "People" : "Suggested for you"}</strong></div>
-        {persons.map((person) => <div className="so-row" key={person.id}>
-          <FaceButton id={person.id} name={person.name} size={46} onClick={() => visit(person.id)} />
-          <button type="button" className="so-row-main" onClick={() => visit(person.id)}><span><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small></span></button>
-          <FollowButton id={person.id} name={person.name} />
-        </div>)}</>}
-      {results.length > 0 && <><div className="so-section-head"><strong>Posts and reels</strong></div><div className="so-grid">{results.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, results, "Posts")} />)}</div></>}
-      {needle && !persons.length && !results.length && <div className="so-empty"><span><Glyph name="search" size={34} /></span><strong>No results</strong><p>Nothing matches “{query.trim()}”.</p></div>}
+      {!needle && tab !== "People" && topics.length > 0 && <><div className="so-section-head"><strong>Topics</strong></div><div className="so-chips">{topics.map((tag) => <button type="button" key={tag} onClick={() => { setQuery(tag); record(tag); }}>{tag}</button>)}</div></>}
+      {shownPersons.length > 0 && !needle.startsWith("#") && <><div className="so-section-head"><strong>{needle ? "People" : "Suggested for you"}</strong>{persons.length > shownPersons.length && <button type="button" onClick={() => setTab("People")}>See all</button>}</div>
+        {shownPersons.map((person) => <PersonCard key={person.id} person={person} onOpen={visit} />)}</>}
+      {looking && <PeopleSkeleton />}
+      {shownPosts.length > 0 && <><div className="so-section-head"><strong>{tab === "All" ? "Posts and reels" : tab}</strong></div><div className="so-grid">{shownPosts.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, shownPosts, "Posts")} />)}</div></>}
+      {!looking && (needle || tab !== "All") && (!persons.length || needle.startsWith("#")) && !shownPosts.length && <div className="so-empty"><span><Glyph name="search" size={34} /></span><strong>{needle ? "No results" : "Nothing here yet"}</strong>{needle && <p>Nothing matches “{query.trim()}”.</p>}</div>}
     </div>}
+    {scanning && <ScanPerson onOpen={visit} onClose={() => setScanning(false)} />}
   </section>;
 }

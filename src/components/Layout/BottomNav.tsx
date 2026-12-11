@@ -1,7 +1,6 @@
 import type { Page } from "../../types";
 import { Face, useSocial } from "../Social/context";
 import { Glyph, type GlyphName } from "../Social/Glyph";
-import "./Layout.css";
 
 const items: { id: Page; label: string; glyph: GlyphName }[] = [
   { id: "Home", label: "Home", glyph: "home" },

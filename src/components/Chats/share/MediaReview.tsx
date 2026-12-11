@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../Icon";
+import { useLayer } from "../../../utils/layers";
 import { PhotoEditor } from "./PhotoEditor";
 
 export const mostFiles = 10;
@@ -68,15 +69,11 @@ export function MediaReview({ files: first, to, asDocument = false, onSend, onCl
     made.current.set(file, link);
     return link;
   });
-  const closeRef = useRef(onClose);
-  closeRef.current = () => editing ? setEditing(false) : onClose();
+  useLayer(() => editing ? setEditing(false) : onClose());
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeRef.current(); };
     const pictures = made.current;
     mounted.current = true;
-    window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("keydown", onKey);
       mounted.current = false;
       window.setTimeout(() => { if (!mounted.current) pictures.forEach((link) => URL.revokeObjectURL(link)); }, 1000);
     };

@@ -5,8 +5,6 @@ type ProfileAvatarButtonProps = {
   userId: string;
   name: string;
   initials: string;
-  bg: string;
-  fg: string;
   online?: boolean;
   className?: string;
   avatarClassName?: string;
@@ -14,7 +12,7 @@ type ProfileAvatarButtonProps = {
   onOpenProfile: (userId: string) => void;
 };
 
-export function ProfileAvatarButton({ userId, name, initials, bg, fg, online, className = "", avatarClassName = "", imageUrl, onOpenProfile }: ProfileAvatarButtonProps) {
+export function ProfileAvatarButton({ userId, name, initials, online, className = "", avatarClassName = "", imageUrl, onOpenProfile }: ProfileAvatarButtonProps) {
   const photo = useFace(userId);
   return <button
     type="button"
@@ -23,6 +21,6 @@ export function ProfileAvatarButton({ userId, name, initials, bg, fg, online, cl
     title={`Open ${name}'s profile`}
     onClick={() => onOpenProfile(userId)}
   >
-    <Avatar initials={initials} bg={bg} fg={fg} online={online} imageUrl={imageUrl || photo} className={avatarClassName} />
+    <Avatar id={userId} initials={initials} online={online} imageUrl={imageUrl || photo} className={avatarClassName} />
   </button>;
 }

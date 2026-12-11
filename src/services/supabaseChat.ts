@@ -152,7 +152,6 @@ export async function loadSupabaseChatBootstrap(userId: string): Promise<Bootstr
         id,
         senderId: sender.id,
         senderName: sender.name,
-        senderEmail: "",
         createdAt: request.created_at,
       }];
     });
@@ -170,7 +169,6 @@ export async function loadSupabaseChatBootstrap(userId: string): Promise<Bootstr
     return {
       id: profile.id,
       name: profile.name,
-      email: "",
       initials: initials(profile.name),
       ...colors(profile.name),
       online: false,
@@ -210,7 +208,6 @@ export async function loadSupabaseChatBootstrap(userId: string): Promise<Bootstr
     return {
       id: peerId,
       name: profile.name,
-      email: "",
       initials: initials(profile.name),
       preview: lastMessage?.text ?? "Start a conversation",
       time: lastMessage?.time ?? "",

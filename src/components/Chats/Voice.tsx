@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { getPrefs } from "../../utils/prefs";
+import { useLayer } from "../../utils/layers";
 import { ShareIcon } from "./share/ShareIcons";
 
 const maximumSeconds = 300;
@@ -140,6 +141,7 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
   };
   const finishRef = useRef(finish);
   finishRef.current = finish;
+  useLayer(() => finish(false));
   // Holding the button: let go to send, slide up to keep recording, slide left to throw it away.
   useEffect(() => {
     if (!hold || locked) return;
@@ -166,7 +168,7 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
     };
   }, [hold, locked]);
 
-  return <div className={`voice-recorder${locked ? " is-locked" : " is-held"}${draft ? " is-paused" : ""}`} role="group" aria-label="Recording voice message" onKeyDown={(event) => { if (event.key === "Escape") finish(false); }}>
+  return <div className={`voice-recorder${locked ? " is-locked" : " is-held"}${draft ? " is-paused" : ""}`} role="group" aria-label="Recording voice message">
     {locked
       ? <button type="button" className="composer-tool voice-cancel" aria-label="Cancel voice message" onClick={() => finish(false)}><Icon name="delete" /></button>
       : <span className="voice-recording-dot" aria-hidden="true" />}

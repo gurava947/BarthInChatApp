@@ -1,4 +1,4 @@
-import type { AccountExtras, ArchivedStory, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 
 const apiBase = "/api";
@@ -16,14 +16,37 @@ export class OfflineError extends Error {}
 /** Fired on window when the server wants the two-factor code before anything else. */
 export const secondStepEvent = "inchat:second-step";
 
+/** Fired on window when this device has been signed out from another one. */
+export const signedOutEvent = "inchat:signed-out";
+
+// A device let in by scanning its picture with a phone holds INChat's own key instead of a Supabase session.
+const linkedName = "inchat-linked-key";
+const deviceName = "inchat-device";
+export const linkedKey = () => localStorage.getItem(linkedName) ?? "";
+/** Forgets that anyone was signed in on this device. */
+export function forgetSignIn() {
+  setLinkedKey("");
+  localStorage.removeItem(deviceName);
+}
+export function setLinkedKey(key: string) {
+  if (key) localStorage.setItem(linkedName, key);
+  else localStorage.removeItem(linkedName);
+}
+
 function refusal(status: number, body: { error?: string; code?: string; field?: string; method?: string }, fallback: string) {
   const error = new ApiError(body.error ?? fallback, status, body.code, body.field, body.method);
   if (error.code === "mfa_required") window.dispatchEvent(new CustomEvent(secondStepEvent, { detail: error.method }));
+  if (error.code === "signed_out") window.dispatchEvent(new Event(signedOutEvent));
   return error;
 }
 
 export async function authorizationHeaders(headers?: HeadersInit): Promise<Headers> {
   const result = new Headers(headers);
+  const linked = linkedKey();
+  if (linked) {
+    result.set("Authorization", `Bearer ${linked}`);
+    return result;
+  }
   const { supabase } = await import("./supabase");
   const { data, error } = await supabase.auth.getSession();
   if (error) throw new OfflineError(`Could not read the sign-in session: ${error.message}`);
@@ -165,15 +188,29 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return result;
 }
 
+/** For the pages that come before signing in. */
+async function ask<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${apiBase}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .catch(() => { throw new OfflineError("You are offline. Check your connection and try again."); });
+  const result = await response.json().catch(() => ({})) as T & { error?: string };
+  if (!response.ok) throw refusal(response.status, result, "Something went wrong. Try again in a moment.");
+  return result;
+}
+
 export const api = {
   logout: () => isSupabaseChatMode
     ? Promise.resolve({ signedOut: true })
     : request<{ signedOut: boolean }>("/logout", { method: "POST" }),
   login: async (name: string, email: string) => isSupabaseChatMode
-    ? { user: await (await import("./supabaseChat")).loadSupabaseChatUser(name, email) }
-    : request<{ user: User }>("/login", {
+    ? { user: await (await import("./supabaseChat")).loadSupabaseChatUser(name, email), device: undefined }
+    : request<{ user: User; device?: string }>("/login", {
         method: "POST",
+        // Signing in again on the same browser is not a new device.
+        headers: { "X-Inchat-Device": localStorage.getItem(deviceName) ?? "" },
         body: JSON.stringify({ name, email }),
+      }).then((result) => {
+        if (result.device) localStorage.setItem(deviceName, result.device);
+        return result;
       }),
   deleteAccount: (userId: string, confirmationEmail: string) => request<{ deleted: boolean }>("/account", {
     method: "DELETE",
@@ -266,7 +303,7 @@ export const api = {
   }),
   storyArchive: (userId: string) => request<{ stories: ArchivedStory[] }>(`/updates/archive?userId=${encodeURIComponent(userId)}`),
   deleteArchivedStory: (userId: string, id: string) => request<{ deleted: boolean }>(`/updates/archive/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  savePrivacy: (userId: string, privacy: Partial<PrivacySettings>) => request<{ privacy: PrivacySettings }>("/settings", {
+  savePrivacy: (userId: string, privacy: Partial<Omit<PrivacySettings, "who">> & { who?: Partial<PrivacySettings["who"]> }) => request<{ privacy: PrivacySettings }>("/settings", {
     method: "PUT",
     body: JSON.stringify({ userId, privacy }),
   }),
@@ -276,8 +313,16 @@ export const api = {
   report: (userId: string, targetId: string, reason: string, details: string) => request<{ reported: boolean }>("/reports", { method: "POST", body: JSON.stringify({ userId, targetId, reason, details }) }),
   clearChatHistory: (userId: string, contactId: string) => request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId }) }),
   hideMessages: (userId: string, messageIds: number[]) => request<{ hidden: number }>("/messages/hide", { method: "POST", body: JSON.stringify({ userId, messageIds }) }),
-  accountOverview: (userId: string) => request<{ blocked: { id: string; name: string }[]; devices: { id: string; agent: string; lastActive: string; current: boolean }[] }>(`/account/overview?userId=${encodeURIComponent(userId)}`),
-  forgetOtherDevices: (userId: string) => request<{ cleared: boolean }>("/devices/others", { method: "DELETE", body: JSON.stringify({ userId }) }),
+  accountOverview: (userId: string) => request<{ blocked: { id: string; name: string }[]; }>(`/account/overview?userId=${encodeURIComponent(userId)}`),
+  devices: () => request<DeviceList>("/devices"),
+  /** Signs one device out, or every other one. */
+  endDevice: (id: string) => request<DeviceList>(`/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  changeDevice: (id: string, change: { confirmed?: true; calls?: boolean }) => request<DeviceList>(`/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(change) }),
+  setUnusedDays: (days: number) => request<DeviceList>("/devices/unused", { method: "PUT", body: JSON.stringify({ days }) }),
+  startLink: (proof: string) => ask<{ id: string; number: number }>("/link", { proof }),
+  claimLink: (id: string, secret: string) => ask<{ token?: string; waiting?: boolean }>(`/link/${encodeURIComponent(id)}/claim`, { secret }),
+  linkInfo: (id: string) => request<{ name: string; place: string; choices: number[] }>(`/link/${encodeURIComponent(id)}`),
+  approveLink: (id: string, number: number) => request<{ approved: boolean }>(`/link/${encodeURIComponent(id)}/approve`, { method: "POST", body: JSON.stringify({ number }) }),
   createFeedPost: (userId: string, kind: "post" | "reel", mediaId: string | null, caption: string) => request<{ post: FeedPost }>("/feed", {
     method: "POST",
     body: JSON.stringify({ userId, kind, mediaId, caption }),
@@ -395,7 +440,8 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ followerId, followeeId }),
   }),
-  saveProfile: (userId: string, fields: { username: string; bio: string; pronouns: string; avatarMediaId?: string | null }) => request<{ profile: ProfileFields }>("/profile", { method: "PUT", body: JSON.stringify({ userId, ...fields }) }),
+  saveProfile: (userId: string, fields: { name?: string; username?: string; bio?: string; pronouns?: string; avatarMediaId?: string | null }) => request<{ profile: ProfileFields }>("/profile", { method: "PUT", body: JSON.stringify({ userId, ...fields }) }),
+  findByEmail: (email: string) => request<{ id: string | null }>(`/people/by-email?email=${encodeURIComponent(email)}`),
   getPrefs: (userId: string) => request<{ prefs: Record<string, unknown>; updatedAt: string | null }>(`/prefs?userId=${encodeURIComponent(userId)}`),
   savePrefs: (userId: string, prefs: Record<string, unknown>, source: string) => request<{ updatedAt: string }>("/prefs", { method: "PUT", body: JSON.stringify({ userId, prefs, source }) }),
   pushKey: () => request<{ key: string }>("/push/key"),
@@ -403,7 +449,7 @@ export const api = {
   unsubscribePush: (userId: string, endpoint: string) => request<{ subscribed: boolean }>("/push/unsubscribe", { method: "POST", body: JSON.stringify({ userId, endpoint }) }),
   testPush: (userId: string) => request<{ sent: boolean }>("/push/test", { method: "POST", body: JSON.stringify({ userId }) }),
   twoFactor: () => request<TwoFactorStatus>("/two-factor"),
-  setUpTwoFactor: (userId: string) => request<{ secret: string; uri: string }>("/two-factor/setup", { method: "POST", body: JSON.stringify({ userId }) }),
+  setUpTwoFactor: (userId: string, proof = "") => request<{ secret: string; uri: string }>("/two-factor/setup", { method: "POST", body: JSON.stringify({ userId, proof: proof || undefined }) }),
   enableTwoFactor: (userId: string, code: string) => request<{ codes: string[] }>("/two-factor/enable", { method: "POST", body: JSON.stringify({ userId, code }) }),
   newBackupCodes: (userId: string, code: string) => request<{ codes: string[] }>("/two-factor/codes", { method: "POST", body: JSON.stringify({ userId, code }) }),
   disableTwoFactor: (userId: string, code: string) => request<{ disabled: boolean }>("/two-factor/disable", { method: "POST", body: JSON.stringify({ userId, code }) }),

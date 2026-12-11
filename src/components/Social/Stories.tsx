@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { Glyph } from "./Glyph";
 import { Face, FaceButton, ago, errorText, useSocial } from "./context";
+import { useLayer } from "../../utils/layers";
 import type { StoryUpdate } from "../../types";
 
 export type StoryGroup = { authorId: string; authorName: string; items: StoryUpdate[] };
@@ -75,6 +76,8 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
+  useLayer(onClose);
+
   const hasStory = Boolean(story);
   useEffect(() => { if (!hasStory) closeRef.current(); }, [hasStory]);
   useEffect(() => {
@@ -82,7 +85,6 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
   }, [story?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeRef.current();
       if (event.target instanceof HTMLInputElement) return;
       if (event.key === "ArrowRight") goRef.current(1);
       if (event.key === "ArrowLeft") goRef.current(-1);

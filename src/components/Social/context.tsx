@@ -1,6 +1,8 @@
 // Everything the feed-style pages share: who is signed in, the people they can see, and what they can do.
 import { createContext, useContext } from "react";
 import { useFace } from "../../utils/faces";
+import { toneOf } from "../../utils/tone";
+import { Glyph } from "./Glyph";
 import type { Chat, ConnectionRequest, DirectoryUser, FeedComment, FeedPost, Page, StoryUpdate, User, UserNote } from "../../types";
 
 export type FollowState = "self" | "following" | "requested" | "incoming" | "none";
@@ -20,6 +22,8 @@ export type Social = {
   loopReels: boolean;
   followState: (id: string) => FollowState;
   toggleFollow: (id: string) => Promise<void>;
+  /** Asks someone to connect. */
+  connect: (id: string) => Promise<void>;
   answerRequest: (id: number, accept: boolean) => Promise<void>;
   openPage: (page: Page) => void;
   openProfile: (id: string) => void;
@@ -82,14 +86,11 @@ export function postDate(value: string) {
   return new Date(value).toLocaleDateString([], { day: "numeric", month: "long" });
 }
 
-const tones = [["#fde2ec", "#b4246b"], ["#e6e3ff", "#4d43c4"], ["#ffe8d6", "#b4541a"], ["#dff3ee", "#1f7a67"], ["#e2eefc", "#2566b0"], ["#f6e2fb", "#8a2fa3"]];
-
 /** The round profile picture of anyone, at any size. */
 export function Face({ id, name, size = 40 }: { id: string; name: string; size?: number }) {
   const image = useFace(id);
-  const [bg, fg] = tones[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % tones.length];
-  return <span className="so-face" style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
-    {image ? <img src={image} alt="" /> : initialsOf(name)}
+  return <span className="so-face" data-tone={image ? undefined : toneOf(id)} style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
+    {image ? <img src={image} alt="" /> : toneOf(id) === "saved" ? <Glyph name="save" size={Math.round(size * 0.44)} /> : initialsOf(name)}
   </span>;
 }
 

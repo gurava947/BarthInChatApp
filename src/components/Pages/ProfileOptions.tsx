@@ -8,13 +8,13 @@ import { Sheet } from "../Chats/Dialogs";
 
 const reasons = ["Spam", "Scam or fraud", "Violence", "Personal data", "I don't like it", "Other"];
 
-export function ProfileOptions({ viewerId, personId, name, profileUrl, connected, joined = "", onShowQr, onShare }: {
+export function ProfileOptions({ viewerId, personId, name, profileUrl, connected, username = "", onShowQr, onShare }: {
   viewerId: string;
   personId: string;
   name: string;
   profileUrl: string;
   connected: boolean;
-  joined?: string;
+  username?: string;
   onShowQr: () => void;
   onShare?: () => void;
 }) {
@@ -49,7 +49,7 @@ export function ProfileOptions({ viewerId, personId, name, profileUrl, connected
         {connected && row("block", "Block", () => setView("block"), undefined, true)}
         {connected && row("report", "Report", () => setView("report"), undefined, true)}
       </>}
-      {view === "about" && <p className="tg-sheet-text"><strong>{name}</strong>{joined && <><br />@{joined}</>}<br />{connected ? "You are connected on INChat." : "You are not connected yet."}</p>}
+      {view === "about" && <p className="tg-sheet-text"><strong>{name}</strong>{username && <><br />@{username}</>}<br />{connected ? "You are connected on INChat." : "You are not connected yet."}</p>}
       {view === "report" && reasons.map((reason) => <button type="button" className="tg-row" key={reason} onClick={() => { setView("menu"); setStatus(""); api.report(viewerId, personId, reason, "").then(() => setStatus("Thanks for reporting. We'll review it.")).catch(fail); }}><span>{reason}</span></button>)}
       {view === "block" && <>
         <p className="tg-sheet-text">{name} will not be able to message or call you. You can unblock them in Settings › Privacy and security.</p>

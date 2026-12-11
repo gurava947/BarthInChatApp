@@ -1,7 +1,10 @@
 import { useFace } from "../../utils/faces";
+import { toneOf } from "../../utils/tone";
+import { Icon } from "../Icon";
 
 /** A small round profile picture for lists: the photo, or the initials. */
-export function MiniFace({ id, initials, bg, fg, className = "" }: { id: string; initials: string; bg: string; fg: string; className?: string }) {
+export function MiniFace({ id, initials, className = "" }: { id: string; initials: string; className?: string }) {
   const photo = useFace(id);
-  return <span className={`mini-face ${className}`} style={{ background: bg, color: fg }} aria-hidden="true">{photo ? <img src={photo} alt="" loading="lazy" /> : initials}</span>;
+  const tone = toneOf(id);
+  return <span className={`mini-face ${className}`.trim()} data-tone={photo ? undefined : tone} aria-hidden="true">{photo ? <img src={photo} alt="" loading="lazy" /> : tone === "saved" ? <Icon name="bookmark" size={18} /> : initials}</span>;
 }

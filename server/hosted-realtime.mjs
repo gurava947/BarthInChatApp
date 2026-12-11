@@ -13,13 +13,32 @@ export function createHostedRealtime({ database, supabaseUrl, supabaseKey, secre
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       online_until TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS realtime_topics (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS active_calls (
       id TEXT PRIMARY KEY,
       state_json TEXT NOT NULL
     );
   `);
 
-  const topicOf = (userId) => `inchat-${createHmac("sha256", secret).update(userId).digest("base64url")}`;
+  // Only accounts that have ever signed a device out have a number here; it is looked up once every few seconds.
+  let numbers = { until: 0, of: new Map() };
+  const version = (userId) => {
+    if (numbers.until < Date.now()) numbers = { until: Date.now() + 5_000, of: new Map(database.prepare("SELECT user_id AS userId, version FROM realtime_topics").all().map((row) => [row.userId, Number(row.version)])) };
+    return numbers.of.get(userId) ?? 0;
+  };
+  const topicOf = (userId) => {
+    const number = version(userId);
+    return `inchat-${createHmac("sha256", secret).update(number ? `${userId}:${number}` : userId).digest("base64url")}`;
+  };
+  /** After a device is signed out: the account moves to a new topic, which that device is not told about. */
+  function changeTopic(userId) {
+    publish(userId, "topic:changed", null);
+    database.prepare("INSERT INTO realtime_topics (user_id, version) VALUES (?, 1) ON CONFLICT(user_id) DO UPDATE SET version = realtime_topics.version + 1").run(userId);
+    numbers.until = 0;
+  }
 
   // Messages raised while handling one request leave together, in order, in a single HTTP call.
   const sending = new Set();
@@ -148,5 +167,5 @@ export function createHostedRealtime({ database, supabaseUrl, supabaseKey, secre
     });
   }
 
-  return { io, calls, isOnline, onlineUserIds, register, broadcast, topicOf };
+  return { io, calls, isOnline, onlineUserIds, register, broadcast, topicOf, changeTopic };
 }

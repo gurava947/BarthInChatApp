@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { lockNow, useLock } from "../../utils/lock";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
@@ -7,6 +8,8 @@ import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
 import { animateRemoval } from "../../utils/animateRemoval";
+import { useLayer } from "../../utils/layers";
+import { useBars } from "../../utils/useBars";
 import { Glyph } from "../Social/Glyph";
 import { AccountsToFollow, NotesRow } from "../Social/Notes";
 import { useSocial } from "../Social/context";
@@ -52,7 +55,10 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
   const end = () => {
     if (gesture.current) window.clearTimeout(gesture.current.timer);
     gesture.current = null;
-    if (contentRef.current) contentRef.current.style.transform = "";
+    if (contentRef.current) {
+      contentRef.current.style.transform = "";
+      contentRef.current.parentElement?.classList.remove("is-swiping");
+    }
   };
   useEffect(() => end, []);
   const start = (event: ReactPointerEvent) => {
@@ -79,6 +85,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
       if (event.pointerType === "mouse" || selecting || swipeAction === "off" || Math.abs(dy) > Math.abs(dx) || dx > 0) return end();
       state.swiping = true;
       suppressClick.current = true;
+      contentRef.current?.parentElement?.classList.add("is-swiping");
       event.currentTarget.setPointerCapture(event.pointerId);
     }
     if (state.swiping && contentRef.current) contentRef.current.style.transform = `translateX(${Math.max(-130, Math.min(0, dx))}px)`;
@@ -96,7 +103,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
   return <div className={`tg-chat-row${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id}>
     {action && <div className={`tg-swipe-under is-${swipeAction}`} aria-hidden="true"><Icon name={action.icon} size={20} /><span>{action.label}</span></div>}
     <div className="tg-chat-content" ref={contentRef}>
-      <ProfileAvatarButton className="tg-chat-avatar" userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} online={showPresenceStatus && Boolean(chat.online)} onOpenProfile={chat.group || selecting || isSupabaseChatMode ? () => selecting ? onToggle(chat.id) : onOpen(chat) : onOpenProfile} />
+      <ProfileAvatarButton className="tg-chat-avatar" userId={chat.id} name={chat.name} initials={chat.initials} online={showPresenceStatus && Boolean(chat.online)} onOpenProfile={chat.group || selecting || isSupabaseChatMode ? () => selecting ? onToggle(chat.id) : onOpen(chat) : onOpenProfile} />
       {checked && <span className="tg-checked-badge"><Icon name="check" size={13} /></span>}
       <button type="button" className={`tg-chat-main lines-${lines}`}
         onPointerDown={start} onPointerMove={move} onPointerUp={release} onPointerCancel={end}
@@ -147,8 +154,10 @@ function searchMessages(chats: Chat[], tab: SearchTab, needle: string) {
     .sort((first, second) => second.message.id - first.message.id).slice(0, 60);
 }
 
-export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, selectedId, search, setSearch, pendingRequestCount, typingUserIds, showPresenceStatus, actions, onChanged, onSelect, onNewMessage, onSearchExplore, onOpenProfile }: {
+export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyChat, selectedId, search, setSearch, pendingRequestCount, typingUserIds, showPresenceStatus, actions, onChanged, onSelect, onNewMessage, onSearchExplore, onOpenProfile }: {
   userId: string;
+  /** An open chat hides the list (phones). */
+  covered: boolean;
   chats: Chat[];
   allChats: Chat[];
   selectedId: string;
@@ -174,12 +183,6 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
   const [tab, setTab] = useState<SearchTab>("Chats");
   const [newGroup, setNewGroup] = useState(false);
   const [fabOpen, setFabOpen] = useState(false);
-  useEffect(() => {
-    if (!fabOpen) return;
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setFabOpen(false); };
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [fabOpen]);
   const [deleting, setDeleting] = useState<Chat[] | null>(null);
   const [folderChats, setFolderChats] = useState<string[] | null>(null);
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
@@ -218,13 +221,6 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
       flush();
     };
   }, []);
-  useEffect(() => {
-    // Only change state when something is open, so Escape does not re-render the whole list for nothing.
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { setChecked((current) => current.length ? [] : current); setMenuOpen(""); } };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   const chats = allChats.filter((chat) => !hiddenIds.includes(chat.id));
   const folder = prefs.folders.find((item) => item.id === folderId);
   const archived = chats.filter((chat) => chat.archived);
@@ -295,13 +291,24 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
     setSearching(false);
     setSearch("");
     setTab("Chats");
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".search-box")) document.activeElement.blur();
   };
+  // Escape and Back close these one at a time, before they leave the list. A hidden list (a chat is open on a phone) is left alone.
+  const sideRef = useRef<HTMLElement>(null);
+  useBars(sideRef, { "--side-top": ".side-top" });
+  useLayer(() => setShowArchived(false), viewingArchive && !covered);
+  useLayer(closeSearch, searching && !covered);
+  useLayer(() => setChecked([]), checked.length > 0 && !covered);
+  useLayer(() => setMenuOpen(""), Boolean(menuOpen));
+  useLayer(() => setFabOpen(false), fabOpen);
 
   const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={open} onToggle={(id) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); }} onSwipe={swipe} onOpenProfile={onOpenProfile} />;
+  const lock = useLock();
   const recent = prefs.recentChats.flatMap((id) => everyChat.filter((chat) => chat.id === id));
   const results = searching ? searchMessages(everyChat, tab, needle) : [];
 
-  return <aside className="chat-sidebar tg-sidebar">
+  return <aside className="chat-sidebar tg-sidebar" ref={sideRef}>
+    <div className="side-top">
     {checked.length > 0
       ? <div className="tg-head is-selecting">
         <button type="button" className="icon-button" aria-label="Cancel selection" onClick={() => setChecked([])}><Icon name="close" /></button>
@@ -315,10 +322,22 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
         {viewingArchive && <button type="button" className="icon-button" aria-label="Back to chats" onClick={() => setShowArchived(false)}><Icon name="back" /></button>}
         {!viewingArchive && <Logo height={34} className="head-logo" />}
         <h1>{viewingArchive ? "Archived" : username}</h1>
+        {lock.on && !viewingArchive && <button type="button" className="icon-button" aria-label="Lock INChat" title="Lock INChat" onClick={lockNow}><Icon name="lock" /></button>}
         {!isSupabaseChatMode && !viewingArchive && <button type="button" className="icon-button" aria-label="Calls" title="Calls" onClick={actions.onOpenCalls}><Glyph name="call" /></button>}
         {!viewingArchive && <button type="button" className="icon-button" aria-label="New message" title="New message" onClick={onNewMessage}><Glyph name="compose" /></button>}
         {!isSupabaseChatMode && <button type="button" className="icon-button" aria-label="Chat list menu" aria-expanded={menuOpen === "main"} onClick={() => setMenuOpen(menuOpen ? "" : "main")}><Icon name="moreVertical" /></button>}
       </div>}
+
+    <label className="search-box"><Icon name="search" size={19} /><input type="search" value={search} onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setSearch(event.target.value); }} placeholder="Search chats" aria-label="Search chats by person or message" />{searching && <button className="clear-search" type="button" aria-label="Close search" onClick={closeSearch}><Icon name="close" size={16} /></button>}</label>
+
+    {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label="Chat folders">
+      <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>All</button>
+      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} onClick={() => setFolderId(item.id)}>{item.name}</button>)}
+    </div>}
+    {searching && <div className="tg-tabs" role="tablist" aria-label="Search categories">{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
+    {error && <p className="feed-error" role="alert">{error}</p>}
+
+    </div>
     {menuOpen && <>
       <div className="tg-menu-catcher" onClick={() => setMenuOpen("")} />
       <div className="tg-menu is-head" role="menu">
@@ -335,16 +354,6 @@ export function ChatSidebar({ userId, chats: allChats, allChats: everyChat, sele
         </>}
       </div>
     </>}
-
-    <label className="search-box"><Icon name="search" size={19} /><input type="search" value={search} onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setSearch(event.target.value); }} onKeyDown={(event) => { if (event.key === "Escape") { closeSearch(); event.currentTarget.blur(); } }} placeholder="Search chats" aria-label="Search chats by person or message" />{searching && <button className="clear-search" type="button" aria-label="Close search" onClick={closeSearch}><Icon name="close" size={16} /></button>}</label>
-
-    {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label="Chat folders">
-      <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>All</button>
-      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} onClick={() => setFolderId(item.id)}>{item.name}</button>)}
-    </div>}
-    {searching && <div className="tg-tabs" role="tablist" aria-label="Search categories">{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
-    {error && <p className="feed-error" role="alert">{error}</p>}
-
     <div className="chat-list">
       <PullToRefresh onRefresh={reload} />
       {!isSupabaseChatMode && !searching && !viewingArchive && <>

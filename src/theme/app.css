@@ -22,7 +22,7 @@ html.theme-dark .app-shell.app-shell .toggle.checked span { background: var(--on
 .app-shell.app-shell :is(.tg-unread, .nav-badge):not(.is-muted) { background: var(--badge); color: #fff; }
 .app-shell.app-shell .tg-unread.is-muted { background: var(--muted); color: var(--app-bg); }
 .app-shell.app-shell :is(.tg-tabs, .mld-tabs) button[aria-selected="true"] { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
-.app-shell.app-shell .tg-chat-row.is-selected, .app-shell.app-shell .chat-item.selected { background: var(--accent-soft); }
+.app-shell.app-shell .tg-chat-row.is-selected { background: var(--accent-soft); }
 .login-screen { background: var(--app-bg); }
 .login-card { border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .login-card input { border-color: var(--line); background: var(--field); color: var(--ink); }
@@ -45,7 +45,7 @@ html.theme-dark .inchat-logo .logo-night { display: inline; }
 button, [role="button"], a.tg-row { -webkit-tap-highlight-color: transparent; }
 html:not(.no-animations) :is(.app-shell, .login-screen) button:not(:disabled) { transition: scale .14s cubic-bezier(.2, .9, .3, 1.4), background-color .18s, color .18s, opacity .18s, box-shadow .18s, border-color .18s; }
 html:not(.no-animations) :is(.app-shell, .login-screen) button:active:not(:disabled) { scale: .95; transition-duration: .05s; }
-:is(.app-shell, .login-screen) :is(.tg-field, .login-card input, .profile-edit-dialog input, .profile-edit-dialog textarea, .tool-form input, .tool-form textarea):focus { border-color: var(--accent); outline: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+:is(.app-shell, .login-screen) :is(.tg-field, .login-card input):focus { border-color: var(--accent); outline: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .field-error { margin: 4px 2px 0; display: block; color: #e5383b; font-size: 12px; }
 :is(input, textarea)[aria-invalid="true"] { border-color: #e5383b !important; animation: field-shake .34s ease; }
 @keyframes field-shake { 25% { transform: translateX(-5px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
@@ -53,14 +53,11 @@ html:not(.no-animations) :is(.app-shell, .login-screen) button:active:not(:disab
 /* ---------- Dialogs: the same way in and out everywhere ---------- */
 :is(.tg-backdrop, .forward-backdrop, .delete-confirm-backdrop, .modal-backdrop, .profile-modal-backdrop, .profile-delete-backdrop, .feed-modal-backdrop, .call-settings-backdrop, .chat-tools-backdrop, .chat-theme-backdrop, .so-sheet-backdrop) { animation: dialog-veil .2s ease-out; }
 :is(.tg-backdrop, .forward-backdrop, .delete-confirm-backdrop, .modal-backdrop, .profile-modal-backdrop, .profile-delete-backdrop, .feed-modal-backdrop, .call-settings-backdrop, .chat-tools-backdrop, .chat-theme-backdrop) > :first-child { animation: dialog-pop .26s cubic-bezier(.2, .9, .3, 1.15); }
-[data-leaving] { pointer-events: none; animation: dialog-veil .2s ease-in reverse forwards !important; }
-[data-leaving] > :first-child { animation: dialog-pop .2s ease-in reverse forwards !important; }
 @keyframes dialog-veil { from { opacity: 0; } }
 @keyframes dialog-pop { from { opacity: 0; transform: scale(.94) translateY(10px); } }
 @keyframes dialog-rise { from { transform: translateY(100%); } }
 @media (max-width: 640px) {
   :is(.tg-backdrop, .forward-backdrop, .chat-tools-backdrop, .chat-theme-backdrop, .so-sheet-backdrop) > :first-child { animation: dialog-rise .28s cubic-bezier(.2, .85, .25, 1); }
-  [data-leaving]:is(.tg-backdrop, .forward-backdrop, .chat-tools-backdrop, .chat-theme-backdrop, .so-sheet-backdrop) > :first-child { animation: dialog-rise .2s ease-in reverse forwards !important; }
 }
 html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation: none !important; }
 
@@ -88,7 +85,6 @@ html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation
 .app-shell.app-shell .message-bubble.has-card .message-time { float: none; margin: 4px 6px 0; display: flex; justify-content: flex-end; }
 .app-shell.app-shell .message-row .message-bubble.is-picture { padding: 3px; }
 .app-shell.app-shell .message-bubble.is-picture .message-time { position: absolute; right: 10px; bottom: 10px; margin: 0; padding: 2px 7px; border-radius: 10px; background: rgba(0, 0, 0, .5); color: #fff; opacity: 1; pointer-events: none; }
-.app-shell.app-shell .message-bubble.is-picture .shared-media-name { display: none; }
 .message-ticks { display: inline-flex; }
 .message-ticks.is-read { color: color-mix(in srgb, currentColor 22%, #2ea8ff); }
 .mine-bubble .message-ticks.is-read { color: color-mix(in srgb, currentColor 40%, #5fd0ff); }
@@ -114,7 +110,7 @@ html.no-animations :is(.message-bubble, .message-clock) { animation: none !impor
 .jump-end { position: absolute; z-index: 3; right: 14px; bottom: 12px; width: 42px; height: 42px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); cursor: pointer; animation: dialog-pop .2s ease-out; }
 .jump-end b { position: absolute; top: -7px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; border-radius: 10px; background: var(--badge); color: #fff; font-size: 11px; box-sizing: border-box; }
 /* The chat's search bar takes the header's place. */
-.app-shell.app-shell .conversation-panel:has(> .chat-search-bar) > .conversation-head { display: none; }
+.app-shell.app-shell .chat-top:has(> .chat-search-bar) > .conversation-head { display: none; }
 .app-shell.app-shell .chat-search-bar { min-height: 60px; border-bottom: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .app-shell.app-shell .chat-search-bar > input { min-height: 38px; padding: 0 14px; border: 0; border-radius: 20px; background: var(--field); color: var(--ink); }
 /* The writing box */
@@ -239,30 +235,7 @@ html.no-animations .call-overlay, html.no-animations .call-overlay * { animation
 .conversation-presence-label.is-online .presence-indicator { background: #1fae5b; }
 .conversation-presence-label.is-online { color: #16914a; }
 html.theme-dark .conversation-presence-label.is-online { color: #4cd388; }
-.two-step { display: grid; }
-.two-step-start { margin: 4px 16px 14px; min-height: 46px; border: 0; border-radius: 14px; background: var(--grad); color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
-.two-step-card { margin: 4px 12px 14px; padding: 16px; display: grid; gap: 12px; border: 1px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--field) 45%, var(--card)); }
-.two-step-card > strong { font-size: 15px; }
-.two-step-card p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
-.two-step-field { display: grid; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
-.two-step-field input { min-height: 46px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 13px; background: var(--card); color: var(--ink); font: inherit; font-size: 17px; letter-spacing: .5px; box-sizing: border-box; }
-.two-step-field input[autocomplete="one-time-code"] { letter-spacing: 4px; text-align: center; font-weight: 700; }
-.two-step-field input:focus { border-color: var(--accent); outline: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
-.two-step-actions { display: flex; gap: 8px; }
-.two-step-actions button { min-height: 44px; flex: 1; border: 0; border-radius: 13px; background: var(--field); color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-.two-step-actions .is-main { background: var(--grad); color: #fff; }
-.two-step-actions button:disabled { opacity: .6; }
-.two-step-list { margin: 0; padding-left: 20px; display: grid; gap: 10px; color: var(--ink); font-size: 14px; line-height: 1.4; }
-.two-step-qr { margin: 10px 0 8px; display: block; border: 8px solid #fff; border-radius: 14px; background: #fff; }
-.two-step-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.two-step-key code, .two-step-codes code { padding: 6px 9px; border-radius: 9px; background: var(--field); color: var(--ink); font: 600 13.5px/1.3 ui-monospace, Consolas, monospace; }
-.two-step-key button, .two-step-quiet, .hint-link { padding: 6px 4px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
-.two-step-codes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: center; }
-.two-step-quiet { justify-self: start; margin: 2px 16px 8px; }
-.two-step-quiet.is-danger { color: #e5383b; }
-.two-step-alert { margin: 6px 12px 12px; padding: 14px; border-radius: 16px; background: color-mix(in srgb, #e5383b 12%, var(--card)); }
-.two-step-alert p { margin: 0 0 10px; color: var(--ink); font-size: 13.5px; line-height: 1.45; }
-.two-step-alert button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 12px; background: #e5383b; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.hint-link { padding: 6px 4px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
 .settings-hint.is-strong { margin: 6px 16px 10px; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); color: var(--ink); }
 .login-trust { display: flex !important; flex-direction: row !important; align-items: center; gap: 9px; font-weight: 500 !important; }
 .login-trust input { width: 18px !important; height: 18px !important; min-height: 0 !important; }

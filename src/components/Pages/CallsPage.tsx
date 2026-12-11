@@ -15,7 +15,7 @@ function CallRow({ entry, onCall, onDeleteCall, onOpenProfile }: {
   const detail = `${entry.direction === "incoming" ? "Incoming" : "Outgoing"} ${entry.kind} · ${entry.status}${duration} · ${entry.time}`;
   const statusClass = entry.status === "missed" ? "call-row-missed" : entry.status === "completed" ? "call-row-completed" : "";
   return <article className={`call-row ${statusClass}`} data-call-id={entry.id}>
-    <ProfileAvatarButton userId={entry.contactId} name={entry.name} initials={entry.initials} bg={entry.bg} fg={entry.fg} onOpenProfile={onOpenProfile} />
+    <ProfileAvatarButton userId={entry.contactId} name={entry.name} initials={entry.initials} onOpenProfile={onOpenProfile} />
     <span className="call-copy"><strong>{entry.name}</strong><small><button className={`call-history-redial call-history-${entry.status}`} type="button" aria-label={`Redial ${entry.kind} call with ${entry.name}`} onClick={() => onCall(entry.contactId, entry.kind)}><span className={`call-type status-${entry.status}`} title={detail}><Icon name={icon} size={14} /></span>{detail}</button></small></span>
     <span className="call-actions">
       <button className="icon-button call-action" type="button" aria-label={`Start audio call with ${entry.name}`} title={`Start audio call with ${entry.name}`} onClick={() => onCall(entry.contactId, "voice")}><Icon name="call" size={19} /></button>

@@ -94,28 +94,43 @@ async function openBroadcast(hub: Hub, isStopped: () => boolean): Promise<Transp
     return result;
   };
 
-  const [{ supabase }, { topic }] = await Promise.all([import("./supabase"), call<{ topic: string }>("topic")]);
+  const [{ supabase }, { topic: firstTopic }] = await Promise.all([import("./supabase"), call<{ topic: string }>("topic")]);
   let connected = false;
-  const channel = supabase.channel(topic, { config: { broadcast: { ack: false, self: false } } });
-  channel.on("broadcast", { event: "inchat" }, ({ payload }) => {
-    const message = payload as { event?: unknown; data?: unknown } | undefined;
-    if (typeof message?.event === "string") hub.fire(message.event, message.data ?? undefined);
-  });
+  let topic = "";
+  let channel: ReturnType<typeof supabase.channel>;
   // Report in only once listening, so that nothing sent in between (such as a ringing call) is missed.
-  const reportIn = (fresh: boolean) => call("presence", { fresh });
-  channel.subscribe((status) => {
-    if (isStopped()) return;
-    if (status === "SUBSCRIBED") {
-      void reportIn(true).then(() => {
-        if (isStopped()) return;
-        connected = true;
-        hub.fire("connect");
-      }).catch((error: unknown) => hub.fire("connect_error", error));
-    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-      connected = false;
-      if (status !== "CLOSED") hub.fire("connect_error", new Error("Live updates were interrupted. Reconnecting…"));
-    }
-  });
+  const reportIn = async (fresh: boolean) => {
+    const now = await call<{ topic?: string }>("presence", { fresh });
+    if (now.topic && now.topic !== topic && !isStopped()) listen(now.topic);
+  };
+  const listen = (next: string) => {
+    const before = channel;
+    topic = next;
+    connected = false;
+    const mine = channel = supabase.channel(next, { config: { broadcast: { ack: false, self: false } } });
+    mine.on("broadcast", { event: "inchat" }, ({ payload }) => {
+      const message = payload as { event?: unknown; data?: unknown } | undefined;
+      if (typeof message?.event !== "string") return;
+      // A device was signed out, so this account's updates have moved to an address that device is not told.
+      if (message.event === "topic:changed") void call<{ topic: string }>("topic").then((answer) => { if (answer.topic !== topic && !isStopped()) listen(answer.topic); }).catch(() => undefined);
+      else hub.fire(message.event, message.data ?? undefined);
+    });
+    mine.subscribe((status) => {
+      if (isStopped() || mine !== channel) return;
+      if (status === "SUBSCRIBED") {
+        void reportIn(true).then(() => {
+          if (isStopped() || mine !== channel) return;
+          connected = true;
+          hub.fire("connect");
+        }).catch((error: unknown) => hub.fire("connect_error", error));
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        connected = false;
+        if (status !== "CLOSED") hub.fire("connect_error", new Error("Live updates were interrupted. Reconnecting…"));
+      }
+    });
+    if (before) void supabase.removeChannel(before);
+  };
+  listen(firstTopic);
 
   const heartbeat = window.setInterval(() => {
     if (connected) void reportIn(false).catch(() => undefined);

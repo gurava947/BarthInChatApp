@@ -10,7 +10,7 @@ const names = [...new Set([...table.matchAll(/:\s*"([a-z0-9_]+)"/g)].map((match)
 if (!names.length) throw new Error("No icon names found in Icon.tsx");
 
 const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
-const cssUrl = `https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..700,0..1,-50..200&icon_names=${names.join(",")}&display=block`;
+const cssUrl = `https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,300..700,0..1,0&icon_names=${names.join(",")}&display=block`;
 const css = await (await fetch(cssUrl, { headers: { "user-agent": userAgent } })).text();
 const fontUrl = css.match(/url\((https:[^)]+)\)\s*format\('woff2'\)/)?.[1];
 if (!fontUrl) throw new Error(`Google Fonts did not return a woff2 file:\n${css.slice(0, 400)}`);

@@ -9,6 +9,7 @@ import { Server } from "socket.io";
 import { createAccount } from "./account.mjs";
 import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
+import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore } from "./server/media-store.mjs";
 import { createPostgresDatabase } from "./server/pg.mjs";
@@ -319,6 +320,7 @@ database.exec("INSERT OR IGNORE INTO poll_choices (message_id, user_id, option_i
 const groups = createGroups({ database });
 const features = createFeatures({ database, mediaStore });
 const account = createAccount({ database, keepAlive });
+const devices = createDevices({ database });
 const app = express();
 const httpServer = createServer(app);
 const lanHost = process.env.INCHAT_LAN_HOST?.trim();
@@ -402,6 +404,7 @@ function tokenClaims(token) {
 const checkedTokens = new Map();
 const tokenCacheMs = 20_000;
 async function supabaseUser(token) {
+  if (devices.isOwnToken(token)) return devices.personOf(token);
   const key = createHash("sha256").update(token).digest("base64url");
   const known = checkedTokens.get(key);
   if (known && known.until > Date.now()) return known.user;
@@ -414,9 +417,22 @@ async function supabaseUser(token) {
 }
 const accountByEmail = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE");
 const openPaths = new Set(["/health", "/push/decline"]);
+/** When the person last proved who they are, as their sign-in says (milliseconds). */
+function signedInAt(claims) {
+  const times = (Array.isArray(claims?.amr) ? claims.amr : []).map((step) => Number(step?.timestamp)).filter(Number.isFinite);
+  return times.length ? Math.max(...times) * 1000 : 0;
+}
+/** True when they proved it in the last ten minutes: with this sign-in, or with another one sent along as proof. */
+async function freshSignIn(request) {
+  const isFresh = (token) => Date.now() - signedInAt(tokenClaims(token)) < 10 * 60_000;
+  if (!supabaseAuth || isFresh(request.authenticatedAccessToken)) return true;
+  const proof = request.body?.proof;
+  if (typeof proof !== "string" || devices.isOwnToken(proof) || !isFresh(proof)) return false;
+  return (await supabaseUser(proof))?.email?.toLowerCase() === request.authenticatedSupabaseUser.email.toLowerCase();
+}
 
 app.use("/api", async (request, response, next) => {
-  if (openPaths.has(request.path) || !supabaseAuth) return next();
+  if (openPaths.has(request.path) || devices.isOpenPath(request.path) || !supabaseAuth) return next();
 
   const authorization = request.get("authorization") ?? "";
   const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
@@ -443,6 +459,12 @@ app.use("/api", async (request, response, next) => {
     }
     return response.status(403).json({ error: "Enter your two-factor code to continue.", code: "mfa_required", method: account.secondStep(localUser?.id, authUser) });
   }
+  const device = localUser && devices.use(localUser.id, account.sessionKey(tokenClaims(token), token), request, signedInAt(tokenClaims(token)));
+  if (device === null) {
+    clearSessionCookie(response);
+    return response.status(401).json({ error: "You were signed out on this device.", code: "signed_out" });
+  }
+  request.deviceId = device?.id;
   setSessionCookie(response, token);
   if (request.path === "/login") return next();
   if (!localUser) return response.status(401).json({ error: "Sign in again to finish setting up your account." });
@@ -463,7 +485,9 @@ app.use("/api", async (request, response, next) => {
   }
   next();
 });
-features.register({ app, authEnabled: Boolean(supabaseAuth), isConnected: (a, b) => isConnected(a, b), emitUserChange: (...args) => emitUserChange(...args) });
+/** Everyone who can see this person somewhere: they all get the new photo, name or rule at once. */
+const audienceOf = (userId) => [userId, ...database.prepare("SELECT id FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId).map((row) => row.id)];
+features.register({ app, authEnabled: Boolean(supabaseAuth), isConnected: (a, b) => isConnected(a, b), emitUserChange: (...args) => emitUserChange(...args), audienceOf });
 function hideConversation(userId, peerId, isGroup) {
   const filter = isGroup ? "recipient_id = ?" : "(sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)";
   const values = isGroup ? [peerId] : [userId, peerId, peerId, userId];
@@ -475,8 +499,9 @@ account.register({
   authEnabled: Boolean(supabaseAuth),
   emitUserChange: (...args) => emitUserChange(...args),
   claimsOf: (token) => tokenClaims(token),
-  // Everyone who can see this person somewhere: they all get the new photo or name at once.
-  audienceOf: (userId) => [userId, ...database.prepare("SELECT id FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId).map((row) => row.id)],
+  freshSignIn,
+  audienceOf,
+  allows: features.allows,
   declineCall: (callId, userId) => {
     const call = activeCalls.get(callId);
     if (call?.recipientId === userId && call.status === "ringing") finishCall(callId, "missed");
@@ -484,7 +509,18 @@ account.register({
 });
 app.locals.dropMedia = (mediaId, ownerId) => cleanupMediaIfUnreferenced(mediaId, ownerId);
 app.locals.pushMessage = (message) => pushMessage(message);
-groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args), claims: (token) => tokenClaims(token), hideConversation });
+groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args), hideConversation, allows: features.allows });
+devices.register({
+  app,
+  emit: (userId, event, data) => io.to(`user:${userId}`).emit(event, data),
+  notify: account.notify,
+  trust: (userId, token) => account.markVerified(userId, account.sessionKey(null, token)),
+  // A device that was signed out hears nothing more, whatever its page does.
+  shutOut: (userId, ids) => {
+    realtime?.changeTopic(userId);
+    for (const socket of io.sockets?.sockets?.values() ?? []) if (ids.includes(socket.data.deviceId)) setTimeout(() => socket.disconnect(true), 400);
+  },
+});
 function isConnected(firstId, secondId) {
   return groups.canTalk(firstId, secondId);
 }
@@ -677,7 +713,7 @@ function removeMedia(mediaId, ownerId) {
 }
 
 function mediaIsReferenced(mediaId) {
-  if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId) || account.isAvatar(mediaId)) return true;
+  if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId) || Boolean(account.avatarOwner(mediaId))) return true;
   return database.prepare("SELECT metadata_json FROM messages WHERE metadata_json IS NOT NULL")
     .all().some((row) => (parseJson(row.metadata_json, {}).mediaIds ?? []).includes(mediaId));
 }
@@ -923,7 +959,8 @@ app.get("/api/health", async (request, response) => {
   }
   response.json(checks);
 });
-app.post("/api/logout", (_request, response) => {
+app.post("/api/logout", (request, response) => {
+  if (request.deviceId) devices.end(request.deviceId);
   clearSessionCookie(response);
   response.json({ signedOut: true });
 });
@@ -981,6 +1018,8 @@ app.delete("/api/account", (request, response) => {
 });
 
 app.post("/api/login", (request, response) => {
+  // A device that was let in by scanning has an account already.
+  if (request.authenticatedSupabaseUser?.linked) return response.json({ user: userById.get(request.authenticatedSupabaseUser.id), device: request.deviceId });
   const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
   const email = typeof request.body.email === "string" ? request.body.email.trim().toLowerCase() : "";
   if (name.length < 1 || name.length > 60 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -996,14 +1035,16 @@ app.post("/api/login", (request, response) => {
 
   const existingUser = database.prepare("SELECT id FROM users WHERE email = ?").get(email);
   const id = existingUser?.id ?? authUser?.id ?? randomUUID();
-  if (!existingUser) {
-    database.prepare("INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)").run(id, email, name, new Date().toISOString());
-  } else if (existingUser.id === authUser?.id && name !== userById.get(existingUser.id)?.name) {
-    database.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, existingUser.id);
-  }
+  if (!existingUser) database.prepare("INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)").run(id, email, name, new Date().toISOString());
+  // The name of an account that exists is changed in its profile only, so Google cannot change it back.
+  account.giveUsername(id, name);
   const user = userById.get(id);
-  if (request.authenticatedAccessToken) setSessionCookie(response, request.authenticatedAccessToken);
-  response.json({ user });
+  const token = request.authenticatedAccessToken;
+  if (token) {
+    setSessionCookie(response, token);
+    request.deviceId ??= devices.use(id, account.sessionKey(tokenClaims(token), token), request, signedInAt(tokenClaims(token)))?.id;
+  }
+  response.json({ user, device: request.deviceId });
   io.emit("data:changed", { type: "user", userId: id });
 });
 
@@ -1038,7 +1079,7 @@ app.get("/api/bootstrap", (request, response) => {
   const photoOf = (id) => profiles.get(id)?.avatarUrl ?? "";
 
   const contacts = database.prepare(`
-    SELECT users.id, users.email, users.name, users.created_at AS createdAt, users.last_seen_at AS lastSeenAt
+    SELECT users.id, users.name, users.created_at AS createdAt, users.last_seen_at AS lastSeenAt
     FROM users
     JOIN connections ON (
       (connections.user_a_id = users.id AND connections.user_b_id = ?) OR
@@ -1095,6 +1136,7 @@ app.get("/api/bootstrap", (request, response) => {
   prepareRows(allMessages, [...feedRows, ...storyRows].map((row) => row.mediaId));
   features.openBox(userId, allMessages.map((message) => message.id));
   groups.openBox(userId);
+  for (const [id, profile] of profiles) profiles.set(id, features.trimProfile(id, userId, profile));
   const byChat = new Map();
   for (const message of allMessages) byChat.set(message.peerId, [...(byChat.get(message.peerId) ?? []), message]);
   const themes = new Map(database.prepare("SELECT peer_id AS peerId, theme_json AS themeJson FROM chat_preferences WHERE user_id = ?").all(userId).map((row) => [row.peerId, row.themeJson]));
@@ -1141,7 +1183,6 @@ app.get("/api/bootstrap", (request, response) => {
       avatarUrl: photoOf(contact.id),
       username: profiles.get(contact.id)?.username ?? "",
       bio: profiles.get(contact.id)?.bio ?? "",
-      email: contact.email,
       initials: initials(contact.name),
       preview: lastMessage ? chatPreview(lastMessage) : "Start a conversation",
       time: lastMessage ? lastMessage.time : "",
@@ -1199,13 +1240,12 @@ app.get("/api/bootstrap", (request, response) => {
     };
   });
   const incomingRequests = database.prepare(`
-    SELECT requests.id, requests.sender_id AS senderId, users.name AS senderName, users.email AS senderEmail,
-      requests.created_at AS createdAt
+    SELECT requests.id, requests.sender_id AS senderId, users.name AS senderName, requests.created_at AS createdAt
     FROM connection_requests AS requests
     JOIN users ON users.id = requests.sender_id
     WHERE requests.recipient_id = ? AND requests.status = 'pending'
     ORDER BY requests.created_at, requests.id
-  `).all(userId);
+  `).all(userId).map((request) => ({ ...request, senderUsername: profiles.get(request.senderId)?.username ?? "" }));
   const connectedIds = new Set(database.prepare(`
     SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS contactId
     FROM connections WHERE user_a_id = ? OR user_b_id = ?
@@ -1214,8 +1254,14 @@ app.get("/api/bootstrap", (request, response) => {
   const outgoingIds = new Set(database.prepare(`
     SELECT recipient_id AS contactId FROM connection_requests WHERE sender_id = ? AND status = 'pending'
   `).all(userId).map((request) => request.contactId));
+  // How many friends each person shares with this one.
+  const mutual = new Map();
+  for (const { a, b } of database.prepare("SELECT user_a_id AS a, user_b_id AS b FROM connections").all()) {
+    if (connectedIds.has(a) && b !== userId) mutual.set(b, (mutual.get(b) ?? 0) + 1);
+    if (connectedIds.has(b) && a !== userId) mutual.set(a, (mutual.get(a) ?? 0) + 1);
+  }
   const directory = database.prepare(`
-    SELECT id, email, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid' ORDER BY name COLLATE NOCASE
+    SELECT id, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid' ORDER BY name COLLATE NOCASE
   `).all(userId).map((contact) => {
     const [bg, fg] = avatarColors(contact.name);
     const status = connectedIds.has(contact.id)
@@ -1232,6 +1278,7 @@ app.get("/api/bootstrap", (request, response) => {
       fg,
       online: isOnline(contact.id),
       lastSeenAt: contact.lastSeenAt,
+      mutual: mutual.get(contact.id) ?? 0,
       status,
       ...(profiles.get(contact.id) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }),
     };
@@ -1360,6 +1407,9 @@ app.get("/api/chats/:contactId/messages", (request, response) => {
   response.json({ messages: messages.map((message) => features.decorate(message, userId)), hasMore });
 });
 
+const notTakingRequests = "This person is not taking new requests.";
+const hasAsked = (senderId, recipientId) => Boolean(database.prepare("SELECT 1 FROM connection_requests WHERE sender_id = ? AND recipient_id = ? AND status = 'pending'").get(senderId, recipientId));
+
 app.post("/api/connection-requests", (request, response) => {
   const { senderId, recipientId } = request.body;
   if (typeof senderId !== "string" || typeof recipientId !== "string" || senderId === recipientId) {
@@ -1374,6 +1424,7 @@ app.post("/api/connection-requests", (request, response) => {
   if (groups.isLinked(senderId, recipientId)) {
     return response.status(409).json({ error: "You are already connected to this account." });
   }
+  if (!features.allows(recipientId, senderId, "messages") && !hasAsked(recipientId, senderId)) return response.status(403).json({ error: notTakingRequests });
   const existing = database.prepare(`
     SELECT id FROM connection_requests WHERE sender_id = ? AND recipient_id = ? AND status = 'pending'
   `).get(senderId, recipientId);
@@ -1403,6 +1454,10 @@ app.post("/api/follows", (request, response) => {
     emitUserChange([followerId, followeeId], "follow");
     return response.status(201).json({ status: "accepted" });
   }
+  if (groups.groupOf(followeeId) || groups.hasBlocked(followerId, followeeId) || groups.hasBlocked(followeeId, followerId)) {
+    return response.status(403).json({ error: "This account is not available for connection." });
+  }
+  if (!features.allows(followeeId, followerId, "messages") && !hasAsked(followeeId, followerId)) return response.status(403).json({ error: notTakingRequests });
   const existing = database.prepare(`
     SELECT id FROM connection_requests
     WHERE sender_id = ? AND recipient_id = ? AND status = 'pending'
@@ -1595,6 +1650,11 @@ if (mediaStore.kind === "blob") {
   });
 }
 
+function maySeePhoto(mediaId, viewerId) {
+  const ownerId = account.avatarOwner(mediaId);
+  return Boolean(ownerId) && features.allows(ownerId, viewerId, "photo");
+}
+
 app.get("/api/media/:mediaId", async (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(request.params.mediaId);
@@ -1606,7 +1666,7 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const mayRead = media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
-    isPublicPostMedia || isConnectedStoryMedia || (isValidUser(userId) && account.isAvatar(media.id));
+    isPublicPostMedia || isConnectedStoryMedia || (isValidUser(userId) && maySeePhoto(media.id, userId));
   if (!mayRead) return response.status(403).json({ error: "This file is not shared with this account." });
   // A function response is limited to about 4.5 MB, so big files are fetched by the browser from
   // the store itself, through a link that is signed for this file and expires within the hour.
@@ -2501,6 +2561,10 @@ io.use(async (socket, next) => {
     if (!localUser || socket.handshake.query.userId !== localUser.id) {
       return next(new Error("This connection does not match the signed-in account."));
     }
+    const headers = { get: (name) => socket.handshake.headers[name.toLowerCase()] };
+    const device = devices.use(localUser.id, account.sessionKey(tokenClaims(token), token), headers, signedInAt(tokenClaims(token)));
+    if (!device) return next(new Error("You were signed out on this device."));
+    socket.data.deviceId = device.id;
     socket.data.userId = localUser.id;
     next();
   } catch (error) {
@@ -2582,6 +2646,10 @@ function registerSocketHandlers(socket, userId) {
     }
     if (!isConnected(userId, recipientId)) {
       acknowledge?.({ error: "Accept this account's connection request before calling." });
+      return;
+    }
+    if (!features.allows(recipientId, userId, "calls")) {
+      acknowledge?.({ error: "This person does not take calls from you. Send a message instead." });
       return;
     }
     const busy = [...activeCalls.values()].some((call) =>

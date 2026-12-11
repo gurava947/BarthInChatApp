@@ -1,7 +1,6 @@
 import { ChatSidebar, type ChatListActions } from "./ChatSidebar";
 import { ConversationPanel } from "./ConversationPanel";
 import type { CallEntry, Chat, ChatTheme, EventDraft, User } from "../../types";
-import "./Chats.css";
 
 export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search, setSearch, draft, setDraft, mobileOpen, pendingRequestCount, chatTheme, showPresenceStatus, typingUserIds, onTypingChange, onCall, onSelect, onBack, onNewMessage, listActions, allChats, onDeleteMessage, onLoadOlderMessages, onRefreshChat, onSend, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onSearchExplore, onOpenProfile }: {
   user: User;
@@ -40,7 +39,7 @@ export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search
   onOpenProfile: (userId: string) => void;
 }) {
   return <section className={`chat-workspace${mobileOpen ? " mobile-chat-open" : ""}`} aria-label="Chats">
-    <ChatSidebar userId={user.id} actions={listActions} allChats={allChats} onChanged={onRefreshChat} chats={chats} selectedId={selectedId} search={search} setSearch={setSearch} pendingRequestCount={pendingRequestCount} typingUserIds={typingUserIds} showPresenceStatus={showPresenceStatus} onSelect={onSelect} onNewMessage={onNewMessage} onSearchExplore={onSearchExplore} onOpenProfile={onOpenProfile} />
+    <ChatSidebar covered={mobileOpen && window.matchMedia("(max-width: 767px)").matches} userId={user.id} actions={listActions} allChats={allChats} onChanged={onRefreshChat} chats={chats} selectedId={selectedId} search={search} setSearch={setSearch} pendingRequestCount={pendingRequestCount} typingUserIds={typingUserIds} showPresenceStatus={showPresenceStatus} onSelect={onSelect} onNewMessage={onNewMessage} onSearchExplore={onSearchExplore} onOpenProfile={onOpenProfile} />
     {selectedChat
       ? <ConversationPanel user={user} chat={selectedChat} chats={allChats} calls={calls.filter((call) => call.contactId === selectedChat.id)} theme={chatTheme} darkMode={listActions.darkMode} showPresenceStatus={showPresenceStatus} draft={draft} setDraft={setDraft} isTyping={typingUserIds.has(selectedChat.id)} onTypingChange={onTypingChange} onCall={onCall} onSend={onSend} onBack={onBack} onDeleteMessage={onDeleteMessage} onLoadOlderMessages={onLoadOlderMessages} onRefreshChat={onRefreshChat} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onShareLocation={onShareLocation} onCreatePoll={onCreatePoll} onCreateEvent={onCreateEvent} onShareContact={onShareContact} onThemeChange={onThemeChange} onOpenProfile={onOpenProfile} />
       : null}

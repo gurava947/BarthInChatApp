@@ -5,6 +5,7 @@ import { Face, compact, errorText, useSocial, type CreateMode } from "../Social/
 import { PostComposer } from "../Social/PostComposer";
 import { filterCss, filters, recorderType, renderPhoto, renderVideo, videoFile, type FilterId } from "../Social/renderVideo";
 import { Sheet } from "../Chats/Dialogs";
+import { useLayer } from "../../utils/layers";
 import type { FeedPost } from "../../types";
 
 export type CreateOptions = { seconds?: number; audioUrl?: string; audioName?: string };
@@ -89,10 +90,9 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
   }, [track]);
   useEffect(() => {
     alive.current = true;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !document.querySelector(".tg-sheet")) onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => { alive.current = false; window.removeEventListener("keydown", onKey); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { alive.current = false; };
+  }, []);
+  useLayer(() => onClose());
   useEffect(() => {
     if (!recording) { setElapsed(0); return; }
     const from = Date.now();

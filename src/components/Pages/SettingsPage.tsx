@@ -1,13 +1,19 @@
 import { useEffect, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent } from "react";
+import { Avatar } from "../Avatar/Avatar";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
+import { Sheet } from "../Chats/Dialogs";
 import { useSocial } from "../Social/context";
+import { useLayer } from "../../utils/layers";
 import { Logo } from "../Brand/Logo";
 import type { Chat, PrivacySettings, StorageInfo, StorageUsage, User } from "../../types";
 import { CollectionsSettings, DeleteSettings, HiddenWordsSettings, PeopleListsSettings, StoryArchiveSettings } from "./ExtraSettings";
-import { BlockedUsers, ChatSettings, DeviceSettings, FolderSettings, MyQrCode, ToggleRow } from "./SettingsSections";
-import { api, isSupabaseChatMode } from "../../services/api";
+import { BlockedUsers, ChatSettings, FolderSettings, MyQrCode, SettingRow, ToggleRow } from "./SettingsSections";
+import { PrivacySection } from "./Privacy";
+import { PasscodeSettings } from "./PasscodeSettings";
+import { DeviceSettings } from "./Devices";
+import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
 import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
 import { pushState, type PushState } from "../../utils/push";
@@ -192,19 +198,8 @@ function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function SettingRow({ icon, title, description, trailing, onClick }: { icon: IconName; title: string; description: string; trailing?: ReactNode; onClick?: () => void }) {
-  const contents = <>
-    <span className="setting-icon"><Icon name={icon} size={19} /></span>
-    <span className="setting-copy"><strong>{title}</strong><small>{description}</small></span>
-    {trailing ?? <Icon name="chevron" size={18} className="setting-chevron" />}
-  </>;
-  return onClick
-    ? <button className="setting-row setting-row-action" type="button" onClick={onClick}>{contents}</button>
-    : <div className="setting-row">{contents}</div>;
-}
-
-export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices";
-const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean }[] = [
+export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked";
+const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
   { id: "privacy", icon: "lock", title: "Privacy and security", description: "Last seen, blocked users, two-step verification", color: "#8e8e93", words: "read receipts typing presence block" },
@@ -216,7 +211,10 @@ const sections: { id: Section; icon: IconName; title: string; description: strin
   { id: "notifications", icon: "bell", title: "Notifications", description: "Sounds, calls, badges", color: "#e5484d", words: "preview alerts ringtone" },
   { id: "data", icon: "storage", title: "Data and storage", description: "Storage used, media loading, reels", color: "#17935f", words: "autoplay loop clear history power saving battery" },
   { id: "folders", icon: "folder", title: "Chat folders", description: "Group chats into tabs", color: "#3aa0d8", words: "tabs", local: true },
-  { id: "devices", icon: "devices", title: "Devices", description: "Signed-in browsers", color: "#7a5af8", words: "sessions", local: true },
+  { id: "devices", icon: "devices", title: "Devices", description: "Signed-in browsers", color: "#7a5af8", words: "sessions qr link sign in phone computer", local: true },
+  { id: "twoStep", icon: "shield", title: "Two-step sign-in", description: "A code from your phone after your password", color: "#1f9d55", words: "verification authenticator backup codes security", local: true, parent: "privacy" },
+  { id: "passcode", icon: "fingerprint", title: "Passcode lock", description: "Lock INChat on this device", color: "#1f9d55", words: "pin fingerprint face security", parent: "privacy" },
+  { id: "blocked", icon: "block", title: "Blocked people", description: "They cannot write to you or call you", color: "#d14343", words: "block unblock", local: true, parent: "privacy" },
 ];
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
@@ -242,17 +240,15 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
   const saveName = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      const { error } = await (await loadSupabase()).auth.updateUser({ data: { name: name.trim() } });
-      if (error) throw error;
-      const result = await api.login(name.trim(), user.email);
-      onRenamed(result.user);
-      return result.user.name === name.trim() ? "Name saved." : "This account keeps its first name.";
+      await api.saveProfile(user.id, { name: name.trim() });
+      onRenamed({ ...user, name: name.trim() });
+      return "Name saved.";
     });
   };
-  const [details, setDetails] = useState({ username: user.username || user.email.split("@")[0], bio: user.bio ?? "" });
+  const [details, setDetails] = useState({ username: user.username || cleanUsername(user.name), bio: user.bio ?? "" });
   const saveDetails = (event: FormEvent) => {
     event.preventDefault();
-    const username = cleanUsername(details.username) || user.email.split("@")[0];
+    const username = cleanUsername(details.username) || cleanUsername(user.name);
     setDetails({ ...details, username });
     void run(async () => {
       await api.saveProfile(user.id, { username, bio: details.bio.trim(), pronouns: user.pronouns ?? "" });
@@ -269,13 +265,13 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
     });
   };
 
-  const username = details.username || user.email.split("@")[0];
+  const username = details.username || cleanUsername(user.name);
   const strength = password.length === 0 ? 0 : Math.min(4, (password.length >= 12 ? 1 : 0) + (/[A-Z]/.test(password) && /[a-z]/.test(password) ? 1 : 0) + (/\d/.test(password) ? 1 : 0) + (/[^A-Za-z0-9]/.test(password) ? 1 : 0));
   const strengthText = ["", "Weak", "Okay", "Good", "Strong"][strength];
 
   return <div className="account-page">
     <div className="account-hero">
-      <span className="account-hero-avatar">{avatarUrl ? <img src={avatarUrl} alt="" /> : initials(user.name || "?")}</span>
+      <Avatar id={user.id} initials={initials(user.name || "?")} imageUrl={avatarUrl} className="account-hero-avatar" />
       <div className="account-hero-text">
         <strong>{user.name}</strong>
         <span>@{username}</span>
@@ -306,7 +302,7 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
       </form>
     </section>
 
-    <section className="account-card">
+    {!linkedKey() && <section className="account-card">
       <header><Icon name="lock" /><div><h2>Password</h2><p>Use at least 12 characters. Mixing cases, numbers and symbols makes it stronger.</p></div></header>
       <form className="account-stack-form" onSubmit={savePassword}>
         <label className="account-field">
@@ -316,7 +312,7 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
         </label>
         <button className="account-save is-wide" type="submit" disabled={busy || password.length < 12}>Change password</button>
       </form>
-    </section>
+    </section>}
 
     {status && <p className="settings-status account-status" role="status">{status}</p>}
   </div>;
@@ -359,6 +355,11 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   }, []);
   const [query, setQuery] = useState("");
   const [showQr, setShowQr] = useState(false);
+  // Back goes from one setting to the list of settings first.
+  const [cameFrom, setCameFrom] = useState<Section | null>(null);
+  const openSub = (next: Section) => { setCameFrom(section); setSection(next); };
+  const goUp = () => { setSection(cameFrom); setCameFrom(null); };
+  useLayer(goUp, (cameFrom !== null || !wide) && section !== null && section !== startSection);
   const [privacy, setPrivacy] = useState<PrivacySettings | null>(null);
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -378,16 +379,6 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     }).catch((cause: unknown) => { if (active) setLoadError(errorText(cause, "Could not load these settings.")); });
     return () => { active = false; };
   }, [section, user.id, storage.messages]);
-  const togglePrivacy = (key: keyof PrivacySettings) => {
-    if (!privacy) return;
-    const previous = privacy;
-    setPrivacy({ ...privacy, [key]: !privacy[key] });
-    setLoadError("");
-    api.savePrivacy(user.id, { [key]: !previous[key] }).catch((cause: unknown) => {
-      setPrivacy(previous);
-      setLoadError(errorText(cause, "Could not save this privacy setting."));
-    });
-  };
   const closeDeleteDialog = () => {
     if (deleting) return;
     setDeleteDialogOpen(false);
@@ -410,7 +401,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     <ToggleRow icon={icon} title={title} description={description} checked={checked} onClick={onClick} />;
   const current = sections.find((item) => item.id === section);
   const needle = query.trim().toLowerCase();
-  const listed = sections.filter((item) => !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${item.words}`.toLowerCase().includes(needle));
+  const listed = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${item.words}`.toLowerCase().includes(needle));
   const { username: handle } = useSocial();
   const usageRows = usage ? [["Photos", usage.photos], ["Videos", usage.videos], ["Voice messages", usage.voice], ["Files", usage.files]] as const : [];
   const usageTotal = usageRows.reduce((total, [, bytes]) => total + bytes, 0);
@@ -425,14 +416,14 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       <label className="search-box"><Icon name="search" size={19} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search settings" aria-label="Search settings" /></label>
       {!needle && <div className="settings-hero">
         <span className="settings-hero-avatar">
-          <ProfileAvatarButton userId={user.id} name={user.name} initials={initials(user.name)} imageUrl={avatarUrl} bg="#e2f3e8" fg="#159b62" className="settings-hero-avatar-link" avatarClassName="profile-avatar" onOpenProfile={onOpenProfile} />
+          <ProfileAvatarButton userId={user.id} name={user.name} initials={initials(user.name)} imageUrl={avatarUrl} className="settings-hero-avatar-link" avatarClassName="profile-avatar" onOpenProfile={onOpenProfile} />
           <button type="button" className="settings-hero-camera" aria-label="Change profile photo" onClick={onOpenProfile}><Icon name="camera" size={16} /></button>
         </span>
         <strong className="settings-hero-name" title={user.name}>{user.name}</strong>
         <span className="settings-hero-meta"><small title={user.email}>{user.email}</small><small>@{handle}</small></span>
       </div>}
       <div className="settings-group surface-card">
-        {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} aria-current={wide && section === item.id ? "true" : undefined} onClick={() => setSection(item.id)}>
+        {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} aria-current={wide && (section === item.id || current?.parent === item.id) ? "true" : undefined} onClick={() => { setCameFrom(null); setSection(item.id); }}>
           <span className="setting-icon is-tinted" style={{ background: item.color }}><Icon name={item.icon} size={18} /></span>
           <span className="setting-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
           <Icon name="chevron" size={18} className="setting-chevron" />
@@ -447,7 +438,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     {wide && !current && <div className="settings-empty"><Logo height={84} /><p>Choose a setting</p></div>}
     {current && <div className="settings-screen" key={current.id}>
       <div className="settings-screen-head">
-        <button type="button" className="icon-button" aria-label="Back to settings" onClick={() => startSection && section === startSection && onBack ? onBack() : setSection(null)}><Icon name="back" /></button>
+        <button type="button" className="icon-button" aria-label="Back to settings" onClick={() => startSection && section === startSection && onBack ? onBack() : goUp()}><Icon name="back" /></button>
         <h1>{current.title}</h1>
       </div>
       <div className="settings-group surface-card">
@@ -464,17 +455,10 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           {toggleRow("chat", "Badge counter", "Unread count on the Chats tab and page title", prefs.badgeCount, () => setPrefs({ badgeCount: !prefs.badgeCount }))}
           <p className="settings-hint">Mute a single chat from its ⋮ menu.</p>
         </>}
-        {section === "privacy" && <>
-          {privacy && <>
-            {!isSupabaseChatMode && toggleRow("lock", "Private account", "Only people you are connected with see your posts", privacy.privateAccount, () => togglePrivacy("privateAccount"))}
-            {toggleRow("eye", "Last seen and online", "If off, you also cannot see other people's", privacy.lastSeen, () => togglePrivacy("lastSeen"))}
-            {toggleRow("check", "Read receipts", "If off, you also cannot see other people's", privacy.readReceipts, () => togglePrivacy("readReceipts"))}
-            {toggleRow("edit", "Typing indicator", "Let others see when you are typing", privacy.typing, () => togglePrivacy("typing"))}
-          </>}
-          {toggleRow("eye", "Show presence in my chats", "Show online status on this device", showPresenceStatus, onTogglePresenceStatus)}
-          {!isSupabaseChatMode && <BlockedUsers userId={user.id} onChanged={onChanged} />}
-          {isSupabaseChatMode ? <OlderTwoFactor /> : <TwoFactorSettings user={user} older={<OlderTwoFactor />} />}
-        </>}
+        {section === "privacy" && (isSupabaseChatMode ? <OlderTwoFactor /> : <PrivacySection userId={user.id} privacy={privacy} showPresence={showPresenceStatus} onPresence={onTogglePresenceStatus} onPrivacy={setPrivacy} onError={setLoadError} onOpen={openSub} />)}
+        {section === "twoStep" && <TwoFactorSettings user={user} older={linkedKey() ? <p className="settings-hint">This account uses an earlier kind of two-step sign-in. Change it on a device where you signed in with your password.</p> : <OlderTwoFactor />} />}
+        {section === "passcode" && <PasscodeSettings name={user.name} />}
+        {section === "blocked" && <BlockedUsers userId={user.id} onChanged={onChanged} />}
         {section === "data" && <>
           {usage && <div className="usage-block">
             <strong className="usage-total">{formatBytes(usageTotal)}</strong><small>media in your chats and posts</small>
@@ -497,21 +481,21 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "archive" && <StoryArchiveSettings userId={user.id} />}
         {section === "collections" && <CollectionsSettings userId={user.id} />}
         {section === "folders" && <FolderSettings chats={chats} />}
-        {section === "devices" && <DeviceSettings user={user} />}
+        {section === "devices" && <DeviceSettings />}
         {isSupabaseChatMode && (section === "privacy" || section === "data") && <p className="settings-hint">Some of these settings are not available here yet.</p>}
         {loadError && <p className="feed-error" role="alert">{loadError}</p>}
       </div>
     </div>}
     {showQr && <MyQrCode user={user} onClose={() => setShowQr(false)} />}
-    {deleteDialogOpen && <div className="profile-delete-backdrop" onClick={closeDeleteDialog}>
-      <form className="profile-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-account-title" onSubmit={submitDelete} onClick={(event) => event.stopPropagation()}>
-        <div className="profile-delete-icon"><Icon name="delete" size={22} /></div>
-        <h2 id="delete-account-title">Delete your account?</h2>
-        <p>Everything in <strong>{user.email}</strong> goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files. Your email and password stay, so you can sign in again and start fresh.</p>
-        <label className="delete-confirm-label">Type your account email to continue<input type="email" value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={user.email} autoComplete="off" autoFocus /></label>
+    {deleteDialogOpen && <Sheet title="Delete your account?" onClose={closeDeleteDialog} question>
+      <form className="sheet-form" onSubmit={submitDelete}>
+        <span className="question-icon is-danger" aria-hidden="true"><Icon name="delete" size={24} /></span>
+        <strong className="question-title">Delete your account?</strong>
+        <p className="question-text">Everything in <b>{user.email}</b> goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files. Your email and password stay, so you can sign in again and start fresh.</p>
+        <label>Type your account email to continue<input type="email" value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={user.email} autoComplete="off" autoFocus /></label>
         {deleteError && <p className="feed-error" role="alert">{deleteError}</p>}
-        <div className="profile-delete-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep my account</button><button className="account-delete-confirm" type="submit" aria-busy={deleting} disabled={!emailMatches || deleting}>{deleting ? "Deleting…" : "Delete everything"}</button></div>
+        <div className="tg-sheet-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep it</button><button className="is-danger" type="submit" aria-busy={deleting} disabled={!emailMatches || deleting}>{deleting ? "Deleting…" : "Delete"}</button></div>
       </form>
-    </div>}
+    </Sheet>}
   </section>;
 }

@@ -5,6 +5,7 @@ import { Face, FaceButton, FollowButton, ago, errorText, useSocial } from "../So
 import { Thumb, usePostSheets } from "../Social/PostSheets";
 import { PullToRefresh } from "../Social/usePull";
 import { hasHiddenWord, useExtras } from "../../services/extras";
+import { useLayer } from "../../utils/layers";
 import { setPrefs, usePrefs, type NotificationKind, type NotificationPrefs } from "../../utils/prefs";
 import type { NotificationItem } from "../../types";
 
@@ -40,6 +41,8 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
   const [hidden, setHidden] = useState<string[]>([]);
   const reload = () => load().then(setItems).catch((cause: unknown) => { setItems((current) => current ?? []); notify(errorText(cause, "Could not load notifications.")); });
   useEffect(() => { void reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useLayer(() => setView(view === "sleep" ? "settings" : "list"), view !== "list");
 
   if (view !== "list") return <NotificationSettings view={view} onView={setView} deviceAlerts={deviceAlerts} onToggleDeviceAlerts={onToggleDeviceAlerts} />;
 

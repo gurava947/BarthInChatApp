@@ -88,7 +88,7 @@ function PeopleList({ userId, listKey, chats }: { userId: string; listKey: ListK
     <p className="settings-hint">{listInfo[listKey].hint}</p>
     {chats.length > 6 && <label className="search-box"><Icon name="search" size={18} /><input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search people" aria-label="Search people" /></label>}
     {people.map((chat) => <label className="people-pick-row" key={chat.id}>
-      <MiniFace id={chat.id} initials={chat.initials} bg={chat.bg} fg={chat.fg} className="people-pick-avatar" />
+      <MiniFace id={chat.id} initials={chat.initials} className="people-pick-avatar" />
       <span className="people-pick-name">{chat.name}</span>
       <input type="checkbox" checked={chosen.includes(chat.id)} onChange={(event) => { setError(""); toggleInList(userId, listKey, chat.id, event.target.checked).catch((cause) => setError(errorText(cause))); }} aria-label={`${listInfo[listKey].title}: ${chat.name}`} />
     </label>)}

@@ -12,6 +12,8 @@ import { MessageContent } from "./MessageContent";
 import { chatBubbleThemes, chatWallpaperThemes } from "../../data/chatThemes";
 import { formatLastActive } from "../../utils/presence";
 import { dissolve } from "../../utils/dust";
+import { useLayer } from "../../utils/layers";
+import { useBars } from "../../utils/useBars";
 import { getPrefs, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
 import { discardMessage, justSent, retryMessage, sendFiles, sendText } from "../../utils/outbox";
 import { themeById, themeVariables, isThemeId } from "../../theme/themes";
@@ -149,12 +151,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const [listOpen, setListOpen] = useState(false);
   const cameraGallery = useRef<HTMLInputElement>(null);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
-  useEffect(() => {
-    if (!chatMenuOpen) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setChatMenuOpen(false); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [chatMenuOpen]);
   useEffect(() => { setChatMenuOpen(false); setDisappearOpen(false); setToolsOpen(false); setSharing(""); setReviewing(null); setListOpen(false); }, [chat.id]);
   useEffect(() => { if (!chatMenuOpen) setMoreMenu(false); }, [chatMenuOpen]);
   const [themePickerOpen, setThemePickerOpen] = useState(false);
@@ -167,6 +163,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
   const typingTimerRef = useRef<number | null>(null);
   const typingActiveRef = useRef(false);
+  const panelRef = useRef<HTMLElement>(null);
   const messageAreaRef = useRef<HTMLDivElement>(null);
   const emojiButtonRef = useRef<HTMLButtonElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -174,6 +171,17 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const previousChatId = useRef(chat.id);
   const followLatestMessage = useRef(true);
   const pendingHistoryScroll = useRef<{ height: number; top: number; firstMessageId: number } | null>(null);
+  // The header and the writing box float over the messages; the newest message stays in sight when they grow.
+  useBars(panelRef, { "--chat-top": ".chat-top", "--chat-bottom": ".composer-wrap" }, () => {
+    const area = messageAreaRef.current;
+    if (area && followLatestMessage.current && !pendingHistoryScroll.current) area.scrollTop = area.scrollHeight;
+  });
+  /** The part of the screen where messages can be seen: between the header and the writing box. */
+  const messageBounds = () => {
+    const area = messageAreaRef.current?.getBoundingClientRect();
+    const barHeight = (selector: string) => panelRef.current?.querySelector<HTMLElement>(selector)?.offsetHeight ?? 0;
+    return area && { left: area.left, right: area.right, top: area.top + barHeight(".chat-top"), bottom: area.bottom - barHeight(".composer-wrap") };
+  };
   const loadingOlderMessages = useRef<string | null>(null);
   // A chat wears the app's theme, one of the app's other themes, or bubbles and a wallpaper of its own.
   const { colorTheme, folders } = usePrefs();
@@ -381,7 +389,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     jumpToMessage(matches[next].id);
   };
   const openMenu = (messageId: number, anchor: Element) => {
-    const area = messageAreaRef.current?.getBoundingClientRect();
+    const area = messageBounds();
     const box = anchor.getBoundingClientRect();
     setMenuOpensDown(Boolean(area && box.top - area.top < area.bottom - box.bottom));
     setMenuMessageId(messageId);
@@ -391,14 +399,14 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   useLayoutEffect(() => {
     if (menuMessageId === null) return;
     const area = messageAreaRef.current;
-    const menu = area?.querySelector<HTMLElement>(".message-menu");
+    const menu = area?.querySelector<HTMLElement>(".message-menu:not([data-leaving])");
     if (!area || !menu) return;
     menu.style.translate = "";
     // Measure at full size: the opening "pop" animation starts scaled down.
     menu.style.animation = "none";
     const box = menu.getBoundingClientRect();
     menu.style.animation = "";
-    const bounds = area.getBoundingClientRect();
+    const bounds = messageBounds() ?? area.getBoundingClientRect();
     const minLeft = Math.max(bounds.left, 0) + 8;
     const maxRight = Math.min(bounds.right, window.innerWidth) - 8;
     const shift = box.right > maxRight ? Math.max(maxRight - box.right, minLeft - box.left) : box.left < minLeft ? minLeft - box.left : 0;
@@ -419,14 +427,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const closeOutside = (event: Event) => {
       if (!(event.target instanceof Element) || !event.target.closest(".message-row.is-menu-open")) setMenuMessageId(null);
     };
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setMenuMessageId(null); };
     document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
+    return () => document.removeEventListener("pointerdown", closeOutside);
   }, [menuMessageId]);
+  // Escape and Back close these one at a time, before they leave the chat.
+  useLayer(() => { setSearchQuery(null); setSearchList(false); }, searchQuery !== null);
+  useLayer(() => setSelected([]), selected.length > 0);
+  useLayer(() => { setEmojiOpen(false); setToolsOpen(false); }, emojiOpen || toolsOpen);
+  useLayer(() => setChatMenuOpen(false), chatMenuOpen);
+  useLayer(() => setMenuMessageId(null), menuMessageId !== null);
   // Settings → Chat settings → Deleting messages decides whether to ask, what Delete does, and the Undo time.
   const requestDelete = (targets: Message[]) => {
     const prefs = getPrefs();
@@ -633,18 +642,12 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   }, [chat.id, onTypingChange]);
 
   return <section
+    ref={panelRef}
     className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper}${followsApp || chatThemeId ? " is-app-theme" : " is-themed"}${isGroup ? " is-group" : ""}`}
     style={themeStyle}
     aria-label={`Conversation with ${chat.name}`}
     onClick={(event) => {
       if ((emojiOpen || toolsOpen) && !(event.target instanceof Element && event.target.closest(".composer-wrap"))) { setEmojiOpen(false); setToolsOpen(false); }
-    }}
-    onKeyDown={(event) => {
-      if ((emojiOpen || toolsOpen) && event.key === "Escape") {
-        setEmojiOpen(false);
-        setToolsOpen(false);
-        emojiButtonRef.current?.focus();
-      }
     }}
     onDragOver={(event) => {
       if (!canShareFiles || !event.dataTransfer.types.includes("Files")) return;
@@ -673,6 +676,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }}
     onTouchCancel={() => { touchStart.current = null; }}
   >
+    <div className="chat-top">
     <div className="conversation-head">
       {selectedMessages.length > 0 && <div className="selection-bar" role="toolbar" aria-label="Selected messages">
         <button type="button" className="icon-button" aria-label="Cancel selection" onClick={() => setSelected([])}><Icon name="close" /></button>
@@ -682,7 +686,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         {(!isSupabaseChatMode || selectedMessages.every((message) => message.author === "me")) && <button type="button" className="icon-button" aria-label="Delete" onClick={() => requestDelete(selectedMessages)}><Icon name="delete" /></button>}
       </div>}
       <button className="mobile-back icon-button" aria-label="Back to chats" onClick={onBack}><Icon name="back" /></button>
-      <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />
+      <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />
       <div className="conversation-contact-info">
         <strong title={chat.name}>{chat.name}</strong>
         {isGroup && <span className="conversation-presence-label" title={chat.group!.members.map((member) => member.name).join(", ")}>{chat.group!.members.length} {chat.group!.members.length === 1 ? "member" : "members"}</span>}
@@ -699,7 +703,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         <button className="icon-button conversation-call-action conversation-video-action" type="button" aria-label={`Start video call with ${chat.name}`} title={`Start video call with ${chat.name}`} onClick={() => onCall(chat.id, "video")}><Icon name="video" size={18} /></button></>}
         <div className="chat-more-wrap">
           <button className="icon-button subtle-action more-contact" aria-label="Chat options" aria-expanded={chatMenuOpen} onClick={() => { setMuteOpen(false); setDisappearOpen(false); setChatMenuOpen((open) => !open); }}><Icon name="moreVertical" /></button>
-          {chatMenuOpen && <><div className="tg-menu-catcher" onClick={() => setChatMenuOpen(false)} /><div className="chat-more-menu">
+          {chatMenuOpen && <><div className="tg-menu-catcher" onClick={() => setChatMenuOpen(false)} /><div className="chat-more-menu" role="menu" aria-label="Chat options">
             {disappearOpen ? <>
               <button type="button" onClick={() => setDisappearOpen(false)}><Icon name="back" size={16} /> Back</button>
               {disappearChoices.map(([label, seconds]) => <button type="button" key={label} aria-pressed={(chat.disappearSeconds ?? 0) === seconds} onClick={() => {
@@ -743,7 +747,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     </div>
     {searchQuery !== null && <div className="chat-search-bar" role="search">
       <input autoFocus type="search" value={searchQuery} placeholder="Search in this chat" aria-label="Search in this chat" onChange={(event) => { setSearchQuery(event.target.value); setSearchIndex(-1); }} onKeyDown={(event) => {
-        if (event.key === "Escape") setSearchQuery(null);
         if (event.key === "Enter") showMatch(searchIndex + 1);
       }} />
       <small>{needle ? (matches.length ? `${Math.max(searchIndex, 0) + 1} of ${matches.length}` : "No results") : ""}</small>
@@ -762,6 +765,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       <Icon name="pin" size={16} />
       <span><strong>Pinned message{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{snippet(pinnedMessage)}</small></span>
     </button>}
+    </div>
     <div className="chat-body">
     <div className="chat-wall" data-live={live} aria-hidden="true">{live && Array.from({ length: live === "petals" ? 10 : 3 }, (_, index) => <i key={index} />)}</div>
     <div className="message-area" ref={messageAreaRef} aria-busy={isRefreshingChat || isLoadingOlderMessages} onTouchStart={(event) => {
@@ -783,7 +787,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }}>
       {isRefreshingChat && <div className="chat-refresh-indicator" role="status"><span className="chat-refresh-spinner" />Refreshing conversation…</div>}
       {chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? "Loading older messages…" : "Load older messages"}</button>}
-      <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span></div>
+      <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span></div>
       {timeline.map((item, index) => <Fragment key={item.key}>
         {(index === 0 || dayKey(timeline[index - 1].timestamp) !== dayKey(item.timestamp)) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
         {item.type === "message"
@@ -796,7 +800,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             else toggleSelected(item.message.id);
           }}>
           {selected.length > 0 && <span className="select-circle" aria-hidden="true">{selected.includes(item.message.id) && <Icon name="check" size={14} />}</span>}
-          {isGroup && item.message.author === "them" && <ProfileAvatarButton userId={chat.id} name={item.message.senderName ?? chat.name} initials={item.message.senderName ? initials(item.message.senderName) : chat.initials} bg={chat.bg} fg={chat.fg} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />}
+          {isGroup && item.message.author === "them" && <ProfileAvatarButton userId={item.message.senderId ?? chat.id} name={item.message.senderName ?? chat.name} initials={item.message.senderName ? initials(item.message.senderName) : chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={item.message.senderId ? onOpenProfile : () => undefined} />}
           <div className={`message-bubble ${item.message.author === "me" ? "mine-bubble" : "their-bubble"}${item.message.payload?.kind && item.message.payload.kind !== "text" ? ` has-card is-${item.message.payload.kind}${item.message.payload.kind === "media" && !item.message.text && item.message.payload.files.every((file) => /^(image|video)\//.test(file.mimeType) && !file.name.startsWith("sticker-")) ? " is-picture" : ""}` : " is-text"}`}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -836,7 +840,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             onPointerCancel={cancelLongPress}
           >
             {isGroup && item.message.author === "them" && startsRun(index) && <strong className="sender-name">{item.message.senderName}</strong>}
-            {item.message.forwardedFrom && <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>}
+            {item.message.forwardedFrom && (item.message.forwardedId
+              ? <button type="button" className="forwarded-label" onClick={() => onOpenProfile(item.message.forwardedId!)}>Forwarded from {item.message.forwardedFrom}</button>
+              : <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>)}
             {item.message.replyTo && <button type="button" className="reply-quote" onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span></button>}
             {item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)
               ? <button type="button" className="hidden-word-message" onClick={() => setRevealedIds((ids) => new Set([...ids, item.message.id]))}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
@@ -886,7 +892,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         </button>}
       </Fragment>)}
       {isTyping && <div className="message-row theirs typing-row">
-        <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} bg={chat.bg} fg={chat.fg} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />
+        <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />
         <div className="typing-bubble" role="status" aria-label={`${chat.name} is typing`}>
           <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span>Typing…</span>
         </div>
@@ -958,19 +964,16 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       />}
       {toolsOpen && !selectedMessages.length && canShareFiles && !isRecordingVoice && <AttachTray onFiles={review} onChoose={(choice) => { setToolsOpen(false); setSharing(choice); }} />}
     </div>
-    {forwarding && <div className="forward-backdrop" onClick={() => setForwarding(null)}>
-      <div className="forward-sheet" role="dialog" aria-modal="true" aria-label="Forward message" onClick={(event) => event.stopPropagation()}>
-        <div className="forward-head"><strong>{forwarding.length > 1 ? `Forward ${forwarding.length} messages to…` : "Forward to…"}</strong><button type="button" className="icon-button" aria-label="Close" onClick={() => setForwarding(null)}><Icon name="close" size={18} /></button></div>
-        {chats.filter((target) => !target.blocked && !target.unavailable).map((target) => <button type="button" className="forward-target" key={target.id} onClick={() => {
-          const messages = forwarding;
-          setForwarding(null);
-          setSelected([]);
-          void runAction(async () => {
-            for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
-          });
-        }}><MiniFace id={target.id} initials={target.initials} bg={target.bg} fg={target.fg} />{target.name}</button>)}
-      </div>
-    </div>}
+    {forwarding && <Sheet title={forwarding.length > 1 ? `Forward ${forwarding.length} messages to…` : "Forward to…"} onClose={() => setForwarding(null)} className="forward-sheet">
+      {chats.filter((target) => !target.blocked && !target.unavailable).map((target) => <button type="button" className="tg-row forward-target" key={target.id} onClick={() => {
+        const messages = forwarding;
+        setForwarding(null);
+        setSelected([]);
+        void runAction(async () => {
+          for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
+        });
+      }}><MiniFace id={target.id} initials={target.initials} className="tg-mini-avatar" /><span>{target.name}</span></button>)}
+    </Sheet>}
     {mediaTab && <MediaLinksDocs chat={chat} tab={mediaTab} onTab={setMediaTab} onClose={() => setMediaTab("")} onJump={(id) => { setMediaTab(""); jumpToMessage(id); }} />}
     {deleteTargets && <ConfirmSheet
       title={deleteTargets.length > 1 ? `Delete ${deleteTargets.length} messages` : "Delete message"}

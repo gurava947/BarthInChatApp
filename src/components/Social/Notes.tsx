@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Sheet } from "../Chats/Dialogs";
 import { Glyph } from "./Glyph";
 import { Face, ago, errorText, useSocial } from "./context";
+import { handle } from "../../utils/username";
 import type { UserNote } from "../../types";
 
 export function NotesRow() {
@@ -78,7 +79,7 @@ export function AccountsToFollow() {
     <div className="so-section-head"><strong>Accounts to follow</strong><button type="button" onClick={() => openPage("Explore")}>See all</button></div>
     {list.map((person) => <div className="so-row" key={person.id}>
       <button type="button" className="so-face-button" aria-label={`Open ${person.name}'s profile`} onClick={() => openProfile(person.id)}><Face id={person.id} name={person.name} size={50} /></button>
-      <button type="button" className="so-row-main" onClick={() => openProfile(person.id)}><span><strong>{person.name}</strong><small>{person.email.split("@")[0]}</small></span></button>
+      <button type="button" className="so-row-main" onClick={() => openProfile(person.id)}><span><strong>{person.name}</strong><small>{handle(person)}</small></span></button>
       <button type="button" className="so-follow" aria-label={`Follow ${person.name}`} onClick={() => void toggleFollow(person.id)}>Follow</button>
       <button type="button" className="so-icon" aria-label={`Hide ${person.name}`} onClick={() => setHidden((current) => [...current, person.id])}><Glyph name="close" size={15} /></button>
     </div>)}

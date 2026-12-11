@@ -3,6 +3,8 @@ import { useFloating } from "../../hooks/useFloating";
 import { useFace } from "../../utils/faces";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
+import { Sheet } from "../Chats/Dialogs";
+import { useLayer } from "../../utils/layers";
 
 type CallOverlayProps = {
   peerOnline: boolean;
@@ -118,17 +120,7 @@ export function CallOverlay({
     void (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => onError("This browser could not open the small window."));
   };
   // Escape, and so the phone's Back button, makes the call small instead of leaving it.
-  useEffect(() => {
-    if (!full || settingsOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.stopPropagation();
-      if (call.status === "incoming") setOpened(false);
-      else setMinimized(true);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [full, settingsOpen, call.status]);
+  useLayer(() => { if (call.status === "incoming") setOpened(false); else setMinimized(true); }, full);
   // The screen stays on during a call.
   useEffect(() => {
     if (call.status !== "connected" || !("wakeLock" in navigator)) return;
@@ -197,7 +189,7 @@ export function CallOverlay({
           ? <video ref={remoteVideo} className="remote-video" autoPlay playsInline aria-label={`${call.peerName} video`} />
           : <div className="call-backdrop" aria-hidden="true" />}
         {!(call.kind === "video" && remoteStream) && <div className="call-peer-placeholder">
-          <Avatar initials={initials(call.peerName)} imageUrl={peerPhoto} bg="#244534" fg="#b7f1cf" className="call-peer-avatar" />
+          <Avatar id={call.peerId} initials={initials(call.peerName)} imageUrl={peerPhoto} className="call-peer-avatar" />
           <strong>{call.peerName}</strong>
           <small>{status}</small>
         </div>}
@@ -228,14 +220,10 @@ export function CallOverlay({
         </>}
       </div>
 
-      {settingsOpen && <div className="call-settings-backdrop" onClick={() => setSettingsOpen(false)}>
-        <section className="call-settings-sheet" role="dialog" aria-modal="true" aria-labelledby="call-settings-title" onClick={(event) => event.stopPropagation()}>
-          <div className="call-settings-handle" />
-          <div className="call-settings-header"><h2 id="call-settings-title">Call settings</h2><button className="call-top-icon" type="button" aria-label="Close call settings" onClick={() => setSettingsOpen(false)}><Icon name="close" /></button></div>
-          <AudioSetting title="Noise suppression" description="Reduce background noise from your microphone" checked={noiseSuppression} supported={audioSettingsSupport.noiseSuppression} disabled={!localStream} icon="noiseSuppression" onClick={() => runSetting(onToggleNoiseSuppression)} />
-          <AudioSetting title="Audio touch-up" description="Adjust microphone level automatically" checked={audioTouchUp} supported={audioSettingsSupport.audioTouchUp} disabled={!localStream} icon="touchUp" onClick={() => runSetting(onToggleAudioTouchUp)} />
-        </section>
-      </div>}
+      {settingsOpen && <Sheet title="Call settings" onClose={() => setSettingsOpen(false)} className="call-settings-sheet">
+        <AudioSetting title="Noise suppression" description="Reduce background noise from your microphone" checked={noiseSuppression} supported={audioSettingsSupport.noiseSuppression} disabled={!localStream} icon="noiseSuppression" onClick={() => runSetting(onToggleNoiseSuppression)} />
+        <AudioSetting title="Audio touch-up" description="Adjust microphone level automatically" checked={audioTouchUp} supported={audioSettingsSupport.audioTouchUp} disabled={!localStream} icon="touchUp" onClick={() => runSetting(onToggleAudioTouchUp)} />
+      </Sheet>}
     </section>
   </div>;
 }

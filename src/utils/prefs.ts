@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { api, isSupabaseChatMode } from "../services/api";
 import { currentThemeId, dressApp, type ThemeId } from "../theme/themes";
 import { paintIcons } from "../theme/icons";
+import { setLiquid } from "./liquid";
 
 export const nameColors = ["#e0793c", "#d4588a", "#8b6ce0", "#3a86c8", "#2f9c86", "#4c9a52"];
 /** Tile colours behind the logo on the browser tab. */
@@ -70,7 +71,18 @@ export type Prefs = {
   /** Photos go out in full quality. */
   hdPhotos: boolean;
   wallpaperDim: number;
+  /** How bars, menus and dialogs are made: solid, frosted glass, or glass that also bends what is behind it. */
+  surface: "normal" | "glass" | "liquid";
+  /** The blur behind the glass in pixels, and how much shows through it (0 to 1). */
+  glassBlur: number;
+  glassClear: number;
+  glassOn: GlassPart[];
+  /** The bottom bar hangs free as a pill. */
+  floatBar: boolean;
+  iconStyle: "outline" | "bold" | "filled";
 };
+export const glassParts = ["bars", "menus", "box"] as const;
+export type GlassPart = typeof glassParts[number];
 export type DeleteAnimation = "dust" | "slide" | "shatter" | "crumple" | "pop" | "none";
 
 const defaults: Prefs = {
@@ -112,6 +124,12 @@ const defaults: Prefs = {
   showPresence: true,
   hdPhotos: false,
   wallpaperDim: 0,
+  surface: "normal",
+  glassBlur: 20,
+  glassClear: 0.45,
+  glassOn: [...glassParts],
+  floatBar: false,
+  iconStyle: "outline",
 };
 const storageKey = "inchat-prefs";
 const ownerKey = "inchat-prefs-owner";
@@ -158,6 +176,13 @@ export function applyPrefs() {
   root.classList.toggle("no-animations", !current.animations || current.powerSaving);
   root.style.setProperty("--wallpaper-dim", String(Math.min(0.8, Math.max(0, current.wallpaperDim))));
   root.dataset.wallpaper = current.wallpaper;
+  root.dataset.surface = current.surface;
+  root.dataset.glass = current.surface === "normal" ? "" : current.glassOn.join(" ");
+  root.style.setProperty("--glass-blur", `${Math.min(40, Math.max(0, current.glassBlur))}px`);
+  root.style.setProperty("--glass-solid", `${Math.round((1 - Math.min(0.9, Math.max(0, current.glassClear))) * 100)}%`);
+  root.classList.toggle("float-bar", current.floatBar);
+  root.dataset.icons = current.iconStyle;
+  setLiquid(current.surface === "liquid");
   root.style.setProperty("--message-size", `${current.textSize}px`);
   root.style.setProperty("--bubble-radius", `${current.bubbleRadius}px`);
   root.style.setProperty("--name-color", current.nameColor);

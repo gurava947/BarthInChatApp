@@ -1,0 +1,37 @@
+/* Finding people. */
+
+.find-people { width: min(100%, 720px); min-height: 0; margin: 0 auto; padding: 0 8px 28px; flex: 1 1 auto; overflow-y: auto; color: var(--ink); box-sizing: border-box; }
+.find-bar { min-height: 56px; padding: 0 4px; display: flex; align-items: center; gap: 6px; }
+.find-bar h1 { margin: 0; flex: 1; font-size: 20px; font-weight: 700; letter-spacing: -.3px; }
+.app-shell .search-box.is-big { position: sticky; z-index: 4; top: 0; min-height: 54px; margin: 0 4px 10px; padding: 0 20px; display: flex; align-items: center; gap: 12px; }
+.search-box.is-big input { width: 100%; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 17px; }
+.so-explore .so-search-bar .so-field { min-height: 50px; }
+.so-explore .so-search-bar .so-field input { font-size: 16.5px; }
+.so-search-panel { animation: step-up .28s var(--ease) backwards; }
+@keyframes step-up { from { opacity: 0; transform: translateY(10px); } }
+
+.person-card { min-height: 74px; padding: 6px 10px; display: flex; align-items: center; gap: 8px; border-radius: 22px; transition: background-color .2s; }
+@media (hover: hover) { .person-card:not(.is-empty):hover { background: var(--wash); } }
+.so-explore .person-card { margin: 0 6px; }
+.person-open { min-width: 0; padding: 0; display: flex; flex: 1; align-items: center; gap: 14px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.person-face { position: relative; display: grid; flex: 0 0 auto; }
+.person-face.is-online::after { content: ""; position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; border: 3px solid var(--app-bg); border-radius: 50%; background: #23c26b; box-sizing: border-box; }
+.person-text { min-width: 0; display: grid; gap: 1px; }
+.person-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-text strong { font-size: 16px; font-weight: 650; letter-spacing: -.15px; }
+.person-text small { color: var(--muted); font-size: 13.5px; }
+.person-text em { color: var(--accent); font-size: 13px; font-style: normal; }
+
+.connect-button { min-width: 92px; height: 38px; padding: 0 16px; flex: 0 0 auto; overflow: hidden; border-radius: 99px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; transition: background-color .3s, color .3s; interpolate-size: allow-keywords; }
+.connect-button > span { height: 100%; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; animation: connect-swap .32s var(--ease); }
+.connect-button[data-step="requested"] { background: var(--wash); color: var(--muted); cursor: default; }
+.connect-button[data-step="message"] { background: var(--accent-soft); color: var(--accent); }
+.connect-button .spin { width: 17px; height: 17px; }
+@keyframes connect-swap { from { opacity: 0; transform: translateY(14px) scale(.9); } }
+
+.person-card.is-empty > i { width: 54px; height: 54px; border-radius: 50%; background: var(--wash); }
+.person-card.is-empty > span { display: grid; gap: 8px; }
+.person-card.is-empty u { width: 150px; height: 13px; border-radius: 7px; background: var(--wash); }
+.person-card.is-empty u + u { width: 96px; }
+.person-card.is-empty > * { animation: person-wait 1.1s ease-in-out infinite alternate; }
+@keyframes person-wait { to { opacity: .4; } }

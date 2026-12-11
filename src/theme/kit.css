@@ -1,0 +1,350 @@
+/* The design kit: one look for every button, field, list, menu, dialog and bar. It is the last layer of
+   styles, so what it says goes, and each part of the app only adds what is special about it. */
+
+:root, .app-shell, .login-screen, .theme-dark {
+  --hair: color-mix(in srgb, var(--ink) 9%, transparent);
+  --wash: color-mix(in srgb, var(--ink) 6%, transparent);
+  --wash-deep: color-mix(in srgb, var(--ink) 12%, transparent);
+  --glow: color-mix(in srgb, var(--accent) 20%, transparent);
+  --lift-1: 0 1px 2px rgba(12, 16, 28, .05), 0 3px 12px rgba(12, 16, 28, .05);
+  --lift-2: 0 2px 6px rgba(12, 16, 28, .07), 0 12px 36px rgba(12, 16, 28, .16);
+  --lift-3: 0 6px 18px rgba(8, 10, 18, .12), 0 30px 90px rgba(8, 10, 18, .28);
+  --danger: #e5383b;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --glide: cubic-bezier(.32, .72, 0, 1);
+  --spring: cubic-bezier(.3, 1.45, .5, 1);
+}
+html.theme-dark { color-scheme: dark; }
+button { border: 0; }
+
+/* ---------- Dialogs ---------- */
+.tg-backdrop { z-index: 900; display: grid; place-items: center; padding: 24px 16px; background: none; animation: none; }
+.tg-backdrop::before { content: ""; position: absolute; z-index: -1; inset: 0; background: rgba(6, 8, 14, .5); opacity: calc(1 - var(--pulled, 0)); animation: kit-fade .26s ease-out backwards; }
+.tg-backdrop > .tg-sheet {
+  position: relative; width: min(420px, 100%); max-width: none; max-height: min(84dvh, 740px); padding: 0 12px 14px; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin;
+  border: 0; border-radius: 28px; background: var(--sheet); color: var(--ink); box-shadow: var(--lift-3); transition: translate .42s var(--glide); animation: kit-pop .3s var(--ease) backwards; box-sizing: border-box;
+}
+.tg-backdrop > .tg-sheet.is-dragged { transition: none; }
+.tg-sheet-grip { display: none; }
+.tg-sheet .tg-sheet-head { position: sticky; z-index: 6; top: 0; min-height: 58px; margin: 0 -12px; padding: 10px 14px 6px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--sheet); box-sizing: border-box; }
+.app-shell .tg-sheet .tg-sheet-head strong { min-width: 0; overflow: hidden; font-size: 18px; font-weight: 700; letter-spacing: -.3px; line-height: 1.3; text-overflow: ellipsis; }
+.tg-sheet .tg-sheet-head .icon-button { position: static; width: 32px; min-width: 32px; height: 32px; min-height: 32px; background: var(--wash); color: var(--muted); }
+.tg-sheet .tg-sheet-text { padding: 2px 10px 10px; font-size: 14.5px; line-height: 1.45; }
+.tg-sheet .tg-hint { margin: 8px 10px 2px; font-size: 13px; line-height: 1.4; }
+.tg-sheet .tg-empty { padding: 34px 20px; font-size: 14.5px; }
+.tg-sheet-actions { padding: 14px 4px 2px; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 10px; }
+.tg-sheet-actions button { min-height: 48px; padding: 0 14px; border-radius: 999px; background: var(--wash); color: var(--ink); font: inherit; font-size: 15.5px; font-weight: 650; text-align: center; }
+.tg-sheet-actions button.is-primary { background: var(--grad); color: var(--on-grad); }
+.tg-sheet-actions button.is-danger { background: var(--danger); color: #fff; }
+.tg-sheet-actions button:disabled { opacity: .4; }
+
+/* A question: what happens, then two answers side by side. */
+.tg-backdrop.is-question > .tg-sheet { width: min(340px, 100%); padding: 26px 18px 18px; align-items: stretch; text-align: center; }
+.is-question .sheet-form { padding: 0; }
+.question-icon { width: 56px; height: 56px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.question-icon.is-danger { background: color-mix(in srgb, var(--danger) 13%, transparent); color: var(--danger); }
+.question-title { display: block; padding: 0 6px; font-size: 19px; font-weight: 700; letter-spacing: -.3px; line-height: 1.3; }
+.question-text { margin: 7px 0 4px; padding: 0 6px; color: var(--muted); font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.question-text b { color: var(--ink); font-weight: 650; }
+.is-question .tg-check { margin: 8px auto 0; display: inline-flex; align-items: center; justify-content: center; gap: 10px; color: var(--ink); font-size: 14.5px; cursor: pointer; }
+.is-question .tg-sheet-actions { padding: 18px 0 0; }
+
+@media (max-width: 640px) {
+  .tg-backdrop:not(.is-question) { place-items: end center; padding: 40px 8px calc(8px + env(safe-area-inset-bottom)); }
+  .tg-backdrop:not(.is-question) > .tg-sheet { width: 100%; max-width: 560px; max-height: 100%; padding-bottom: 12px; animation: kit-rise .44s var(--glide) backwards; }
+  .tg-backdrop:not(.is-question) .tg-sheet-grip { position: absolute; z-index: 7; top: 8px; left: 50%; width: 36px; height: 4px; margin: 0 0 0 -18px; display: block; border-radius: 4px; background: color-mix(in srgb, var(--ink) 20%, transparent); }
+  .tg-backdrop:not(.is-question) .tg-sheet-head { min-height: 62px; padding-top: 18px; }
+}
+@keyframes kit-fade { from { opacity: 0; } }
+@keyframes kit-pop { from { opacity: 0; transform: translateY(14px) scale(.94); } }
+@keyframes kit-rise { from { transform: translateY(calc(100% + 30px)); } }
+@keyframes kit-sink { to { transform: translateY(calc(100% + 30px)); } }
+@keyframes kit-shrink { to { opacity: 0; transform: scale(.94); } }
+@keyframes kit-out { to { opacity: 0; } }
+
+/* On the way out (utils/ghosts.ts keeps it on the page for a moment). */
+[data-leaving] { pointer-events: none; }
+.tg-backdrop[data-leaving]::before { animation: kit-out .22s ease-in forwards; }
+.tg-backdrop[data-leaving] > .tg-sheet { animation: kit-shrink .2s ease-in forwards; }
+@media (max-width: 640px) { .tg-backdrop[data-leaving]:not(.is-question) > .tg-sheet { animation: kit-sink .24s cubic-bezier(.4, 0, .9, .6) forwards; } }
+
+/* ---------- Buttons ---------- */
+:is(.primary-button, .so-primary, .account-save, .two-step-start, .login-submit, .pill-button, .theme-bar .is-main, .two-step-actions .is-main) {
+  min-height: 46px; padding: 0 22px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; background: var(--grad); color: var(--on-grad); box-shadow: none; font: inherit; font-size: 15px; font-weight: 650; line-height: 1.2; letter-spacing: -.1px; text-align: center; cursor: pointer; transform: none;
+}
+:is(.primary-button, .so-primary, .account-save, .two-step-start, .login-submit, .pill-button, .theme-bar .is-main, .two-step-actions .is-main):disabled { background: var(--wash-deep); color: var(--muted); opacity: 1; cursor: default; }
+.so-primary.is-light { background: #fff; color: #111; }
+:is(.so-follow, .connection-state-button, .chat-cell-button) { min-height: 36px; height: auto; padding: 0 18px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.so-follow.is-quiet, .connection-state-button.is-pending { background: var(--wash); color: var(--ink); }
+.so-follow.is-outline { padding: 0 16px; background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--wash-deep); }
+.so-reel-author .so-follow { min-height: 32px; background: transparent; color: #fff; box-shadow: inset 0 0 0 1.2px rgba(255, 255, 255, .8); }
+.so-quiet { min-height: 44px; border-radius: 999px; font-size: 15px; }
+.so-quiet.is-danger, .tg-row.is-danger { color: var(--danger); }
+.danger-button, .account-delete-button { min-height: 46px; padding: 0 20px; border-radius: 999px; background: color-mix(in srgb, var(--danger) 11%, transparent); color: var(--danger); font: inherit; font-size: 15px; font-weight: 650; cursor: pointer; }
+:is(.icon-button, .so-icon):not(.new-chat-button, .primary-button) { width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; transform: none; }
+.so-icon:not(.new-chat-button) { color: inherit; }
+@media (hover: hover) {
+  :is(.icon-button, .so-icon):not(.new-chat-button):hover { background: var(--wash); color: inherit; }
+  :is(.primary-button, .so-primary, .account-save, .two-step-start, .login-submit, .pill-button, .tg-sheet-actions button, .so-follow):hover:not(:disabled) { filter: brightness(1.06); }
+}
+
+/* ---------- Fields ---------- */
+:is(.tg-field, .sheet-form :is(input:not([type="checkbox"], [type="range"], [type="file"]), textarea), .settings-form :is(input, textarea), .two-step-field input) {
+  width: 100%; min-height: 48px; padding: 12px 16px; border: 1.5px solid transparent; border-radius: 16px; outline: 0; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; box-sizing: border-box; transition: border-color .18s, box-shadow .18s, background-color .18s;
+}
+:is(.tg-field, .sheet-form :is(input, textarea), .settings-form :is(input, textarea), .two-step-field input):is(:focus, :focus-visible):not([type="checkbox"], [type="range"]) { border-color: var(--accent); outline: 0; background: var(--card); box-shadow: 0 0 0 4px var(--glow); }
+:is(.sheet-form, .settings-form) textarea, textarea.tg-field { min-height: 92px; resize: none; }
+.sheet-form { padding: 0 8px; display: grid; gap: 14px; }
+.sheet-form > label:not(.profile-photo-picker) { display: grid; gap: 7px; color: var(--muted); font-size: 13.5px; font-weight: 600; text-align: left; }
+.sheet-form .tg-sheet-actions { margin: 0 -4px; }
+.search-box, .modal-search, .so-field, .so-search, .share-search, .emoji-search { border: 1.5px solid transparent; border-radius: 999px; background: var(--field); color: var(--ink); transition: border-color .18s, box-shadow .18s, background-color .18s; }
+.app-shell .search-box { min-height: 44px; padding: 0 16px; gap: 10px; }
+.app-shell .search-box input { font-size: 16px; }
+:is(.search-box, .modal-search, .so-field, .share-search, .emoji-search):focus-within { border-color: transparent; outline: 0; background: var(--field); box-shadow: 0 0 0 2px var(--glow); }
+
+/* ---------- Switches, ticks and sliders ---------- */
+.app-shell .toggle { position: relative; width: 52px; height: 32px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 17%, transparent); box-shadow: none; transition: background-color .26s ease; }
+.app-shell .toggle > span { width: 26px; height: 26px; border-radius: 999px; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .22); transition: transform .34s var(--spring), width .2s ease; }
+.app-shell .toggle:active > span { width: 31px; }
+.app-shell .toggle.checked { background: var(--accent); box-shadow: none; }
+.app-shell .toggle.checked > span { background: #fff; transform: translateX(20px); }
+.app-shell .toggle.checked:active > span { transform: translateX(15px); }
+html.theme-dark .app-shell .toggle:not(.checked) { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+:is(.tg-row, .tg-check, .people-pick-row, .login-trust) input[type="checkbox"] { position: relative; width: 24px; height: 24px; min-height: 0; margin: 0; padding: 0; flex: 0 0 auto; appearance: none; border: 2px solid color-mix(in srgb, var(--ink) 26%, transparent); border-radius: 50%; background: transparent; cursor: pointer; transition: background-color .16s, border-color .16s; box-sizing: border-box; }
+:is(.tg-row, .tg-check, .people-pick-row, .login-trust) input[type="checkbox"]::after { content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 10px; margin: -7px 0 0 -3.5px; border: solid var(--on-accent); border-width: 0 2.4px 2.4px 0; opacity: 0; transform: rotate(45deg) scale(.4); transition: transform .26s var(--spring), opacity .12s; box-sizing: content-box; }
+:is(.tg-row, .tg-check, .people-pick-row, .login-trust) input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+:is(.tg-row, .tg-check, .people-pick-row, .login-trust) input[type="checkbox"]:checked::after { opacity: 1; transform: rotate(45deg); }
+/* The filled part is the thumb's own wide border picture, cut to a line. */
+input[type="range"]:not(.reel-time-range) { --knob: 24px; --line-size: 5px; width: 100%; height: 34px; margin: 0; padding: 0; overflow: hidden; appearance: none; border: 0; background: none; cursor: pointer; outline: 0; }
+input[type="range"]:not(.reel-time-range)::-webkit-slider-thumb { width: var(--knob); height: var(--knob); appearance: none; border: 0; border-radius: 50%; background: radial-gradient(circle, #fff 31%, var(--accent) 34%); border-image: linear-gradient(90deg, var(--accent) 50%, var(--wash-deep) 0) 0 1 / calc(50% - var(--line-size) / 2) 100vw / 0 100vw; transition: --knob .2s; }
+input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob); height: var(--knob); border: 0; border-radius: 50%; background: radial-gradient(circle, #fff 31%, var(--accent) 34%); border-image: linear-gradient(90deg, var(--accent) 50%, var(--wash-deep) 0) 0 1 / calc(50% - var(--line-size) / 2) 100vw / 0 100vw; box-sizing: border-box; }
+input[type="range"]:focus-visible:not(.reel-time-range) { outline: 2px solid var(--glow); border-radius: 10px; }
+
+/* ---------- Profile circles: a photo, or white initials on the person's own colour ---------- */
+[data-tone] { background: var(--tone, var(--grad)); color: #fff; font-weight: 650; letter-spacing: 0; }
+[data-tone="0"] { --tone: linear-gradient(145deg, #ff9b78, #ea4a44); }
+[data-tone="1"] { --tone: linear-gradient(145deg, #ffb75e, #e3701d); }
+[data-tone="2"] { --tone: linear-gradient(145deg, #b69bff, #7547d8); }
+[data-tone="3"] { --tone: linear-gradient(145deg, #5fd39b, #17915a); }
+[data-tone="4"] { --tone: linear-gradient(145deg, #54cdd2, #11839b); }
+[data-tone="5"] { --tone: linear-gradient(145deg, #6db6ff, #2667d8); }
+[data-tone="6"] { --tone: linear-gradient(145deg, #ff86bd, #cf2f86); }
+[data-tone="7"] { --tone: linear-gradient(145deg, #8e98f5, #4b50c9); }
+.avatar .online-dot { width: 14px; height: 14px; right: 0; bottom: 0; border: 2.5px solid var(--app-bg); background: #23c26b; box-sizing: border-box; }
+
+/* ---------- Lists ---------- */
+.tg-row { min-height: 54px; padding: 8px 12px; gap: 14px; border-radius: 16px; color: var(--ink); font: inherit; font-size: 15.5px; line-height: 1.3; }
+.tg-row > .material-icon { color: var(--muted); }
+.tg-row.is-danger > .material-icon { color: inherit; }
+.tg-row > small { font-size: 13px; }
+.tg-mini-avatar { width: 42px; height: 42px; font-size: 14.5px; }
+.tg-caption { padding: 14px 14px 6px; font-size: 13px; font-weight: 600; }
+.contact-row { padding: 6px 12px; gap: 13px; border-radius: 16px; }
+.contact-row strong, .so-row-main strong, .call-copy strong { font-size: 15.5px; font-weight: 600; }
+.contact-row small, .so-row-main small { font-size: 13px; }
+.people-pick-row { min-height: 56px; padding: 6px 12px; gap: 14px; border-radius: 16px; }
+.people-pick-avatar { width: 42px; height: 42px; font-size: 14.5px; }
+.people-pick-name { font-size: 15.5px; }
+@media (hover: hover) { :is(.tg-row, .contact-row, .people-pick-row):hover { background: var(--wash); } }
+:is(.tg-row, .people-pick-row):active { background: var(--wash); }
+
+/* ---------- Menus: they grow out of the button that opened them ---------- */
+.app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) { min-width: 216px; padding: 6px; display: grid; gap: 0; border: 0; border-radius: 20px; background: var(--sheet); color: var(--ink); box-shadow: var(--lift-2), 0 0 0 .5px var(--hair); animation: kit-grow .24s var(--ease) backwards; }
+.app-shell :is(.tg-menu, .chat-more-menu) { transform-origin: top right; }
+.app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) > :is(button, [role="option"]) { min-height: 46px; padding: 0 14px; display: flex; align-items: center; justify-content: flex-start; gap: 14px; border-radius: 14px; background: transparent; color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; text-align: left; white-space: nowrap; cursor: pointer; }
+.app-shell :is(.tg-menu, .chat-more-menu, .message-menu) > button > .material-icon { color: var(--muted); }
+.app-shell :is(.tg-menu, .chat-more-menu, .message-menu) > button:is(.is-danger, .is-danger > .material-icon), .app-shell :is(.tg-menu, .chat-more-menu, .message-menu) > .is-danger > .material-icon { color: var(--danger); }
+.app-shell .chat-more-menu { width: auto; min-width: 236px; max-width: min(300px, calc(100vw - 24px)); overflow: hidden auto; }
+.app-shell .select-menu > [role="option"] { justify-content: space-between; }
+.app-shell .select-menu > [role="option"].is-selected { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.app-shell .message-menu { min-width: 224px; }
+.message-menu .reaction-picker { margin: 0 0 4px; padding: 2px 2px 6px; border-bottom: 1px solid var(--hair); }
+.message-menu .reaction-picker button { min-height: 44px; border-radius: 14px; background: transparent; font-size: 24px; }
+@media (hover: hover) { .app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) > :is(button, [role="option"]):hover { background: var(--wash); } }
+.app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu) > :is(button, [role="option"]):focus-visible { outline: 0; background: var(--wash); }
+:is(.tg-menu, .chat-more-menu, .message-menu, .select-menu)[data-leaving] { animation: kit-shrink-menu .16s ease-in forwards !important; }
+@keyframes kit-grow { from { opacity: 0; transform: scale(.7); } }
+@keyframes kit-shrink-menu { to { opacity: 0; transform: scale(.86); } }
+
+/* ---------- Tabs and chips ---------- */
+.app-shell :is(.tg-tabs, .so-chips) { padding: 4px 16px 10px; display: flex; gap: 8px; overflow-x: auto; border: 0; scrollbar-width: none; }
+.app-shell :is(.tg-tabs, .so-chips) > button { min-height: 36px; padding: 0 16px; flex: 0 0 auto; border-radius: 999px; background: var(--wash); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.app-shell :is(.tg-tabs, .so-chips) > button:is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) { background: var(--accent-soft); color: var(--accent); }
+.app-shell :is(.mld-tabs, .emoji-switch) { padding: 4px; gap: 2px; border-radius: 999px; background: var(--wash); }
+.app-shell :is(.mld-tabs, .emoji-switch) > button { min-height: 36px; padding: 0 16px; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; }
+.app-shell :is(.mld-tabs > button.selected, .mld-tabs > button[aria-selected="true"], .emoji-switch > button[aria-selected="true"]) { background: var(--card); color: var(--ink); box-shadow: var(--lift-1); }
+.so-tabs::after { height: 2.5px; border-radius: 3px; background: linear-gradient(var(--ink), var(--ink)) center / 40% 100% no-repeat; transition: transform .34s var(--ease); }
+
+/* ---------- Page headings ---------- */
+.so-bar h1 { font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
+.so-section-head, .so-section-head strong { font-size: 16px; font-weight: 700; letter-spacing: -.2px; }
+.so-section-head button { color: var(--accent); font-size: 14.5px; font-weight: 600; }
+
+/* ---------- Chats list ---------- */
+.app-shell.is-chats-page .tg-sidebar .search-box { margin: 2px 16px 10px; }
+.app-shell.app-shell.is-chats-page .chat-list { padding: 4px 6px 8px; gap: 0; }
+.app-shell .tg-chat-row { border-radius: 18px; }
+.app-shell .tg-chat-content { padding: 0 10px; gap: 13px; }
+.app-shell .tg-chat-row .tg-chat-avatar, .app-shell .tg-chat-row .tg-chat-avatar .avatar { width: 54px; height: 54px; font-size: 18px; }
+.app-shell .tg-chat-main { min-height: 74px; gap: 5px; }
+.app-shell .tg-chat-main.lines-3 { min-height: 92px; }
+.tg-line strong { font-size: 15.5px; font-weight: 650; letter-spacing: -.15px; }
+.tg-preview { font-size: 14px; }
+.tg-line-end { font-size: 12.5px; }
+.tg-line-end .material-icon { color: var(--accent); }
+.app-shell .tg-unread { min-width: 22px; height: 22px; padding: 0 7px; font-size: 12px; font-weight: 700; box-sizing: border-box; }
+.tg-checked-badge { left: 44px; bottom: 10px; width: 22px; height: 22px; border-width: 2.5px; background: var(--accent); color: var(--on-accent); }
+.app-shell.app-shell.is-chats-page .tg-chat-row:is(.selected, .is-checked) .tg-chat-content { background: var(--accent-soft); }
+.app-shell.app-shell.is-chats-page .tg-chat-row.selected:not(.is-checked) .tg-chat-content { background: var(--field); }
+.tg-archived { padding: 10px; gap: 13px; border-radius: 18px; }
+.app-shell.is-chats-page .new-chat-button { width: 56px; height: 56px; border-radius: 20px; box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 34%, transparent); }
+.fab-dial-label { padding: 10px 16px; border-radius: 999px; background: var(--sheet); font-size: 15px; box-shadow: var(--lift-2); }
+.app-shell.theme-dark .fab-dial-label { background: var(--sheet); }
+.fab-dial-icon { width: 48px; height: 48px; border-radius: 18px; }
+@media (max-width: 767px) { .app-shell.app-shell.is-chats-page .tg-chat-row.selected:not(.is-checked) .tg-chat-content { background: transparent; } }
+
+/* ---------- The chat ---------- */
+.app-shell.is-chats-page .conversation-head { height: 62px; padding: 0 10px 0 16px; gap: 11px; border-bottom: 1px solid var(--hair); }
+.app-shell.is-chats-page .conversation-head .conversation-avatar-link { width: 42px; height: 42px; }
+.app-shell.is-chats-page .conversation-head .conversation-avatar { font-size: 15px; }
+.app-shell.is-chats-page .conversation-actions { gap: 0; }
+.app-shell.is-chats-page .conversation-actions .icon-button, .conversation-panel.is-themed .conversation-head .icon-button { width: 42px; min-width: 42px; height: 42px; background: transparent; color: var(--chat-accent, var(--ink)); }
+.app-shell.is-chats-page .conversation-panel.is-app-theme .conversation-actions .icon-button { color: var(--ink); }
+.conversation-contact-info > strong { font-size: 16.5px; letter-spacing: -.2px; }
+@media (max-width: 767px) { .app-shell.is-chats-page .conversation-head { height: 60px; padding: 0 4px 0 6px; gap: 8px; } .app-shell.is-chats-page .conversation-head .mobile-back { width: 40px; min-width: 40px; height: 40px; flex: 0 0 40px; } }
+.app-shell.app-shell .composer { min-height: 50px; padding: 4px 5px 4px 8px; border: 0; border-radius: 26px; }
+.app-shell.app-shell .composer .composer-tool { width: 40px; height: 40px; border-radius: 50%; }
+.app-shell.app-shell .composer .send-button { width: 42px; min-width: 42px; height: 42px; }
+.app-shell .composer textarea { font-size: 16px; line-height: 22px; }
+
+/* ---------- Messages that slide up from below ---------- */
+.app-shell .toast { z-index: 1200; bottom: calc(var(--nav, 0px) + 18px); max-width: min(420px, calc(100% - 32px)); min-height: 48px; padding: 8px 20px 8px 10px; gap: 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--app-bg); box-shadow: var(--lift-2); font-size: 14.5px; font-weight: 550; line-height: 1.3; animation: kit-toast .42s var(--spring) backwards; box-sizing: border-box; }
+.app-shell .toast .toast-check { width: 32px; height: 32px; flex: 0 0 auto; border-radius: 50%; background: color-mix(in srgb, var(--app-bg) 18%, transparent); color: inherit; }
+.app-shell :is(.tg-undo, .undo-delete-bar) { min-height: 50px; padding: 6px 8px 6px 14px; border-radius: 18px; background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--app-bg); font-size: 14.5px; box-shadow: var(--lift-2); box-sizing: border-box; }
+.app-shell :is(.tg-undo, .undo-delete-bar) button { min-height: 38px; padding: 0 14px; border-radius: 999px; background: color-mix(in srgb, var(--app-bg) 16%, transparent); color: inherit; font: inherit; font-weight: 700; }
+.app-shell .undo-delete-bar small { color: inherit; opacity: .7; }
+.app-shell .upload-progress-pill { border: 0; border-radius: 22px; background: var(--sheet); box-shadow: var(--lift-2), 0 0 0 .5px var(--hair); }
+.app-shell .connection-banner { padding: 8px 18px; background: color-mix(in srgb, var(--danger) 12%, var(--app-bg)); color: color-mix(in srgb, var(--danger) 78%, var(--ink)); font-size: 13px; }
+@keyframes kit-toast { from { opacity: 0; transform: translate(-50%, 22px) scale(.9); } }
+
+/* ---------- Bottom bar (a rail on the left of larger screens) ---------- */
+.app-shell .so-nav { --at: 0; isolation: isolate; border-top-color: var(--hair); }
+.app-shell .so-nav:has(.nav-item:nth-child(2).active) { --at: 1; }
+.app-shell .so-nav:has(.nav-item:nth-child(3).active) { --at: 2; }
+.app-shell .so-nav:has(.nav-item:nth-child(4).active) { --at: 3; }
+.app-shell .so-nav:has(.nav-item:nth-child(5).active) { --at: 4; }
+.app-shell .so-nav .nav-item { position: relative; z-index: 1; }
+.app-shell.is-reels-page .so-nav { border-top-color: #1f1f1f; background: #000; }
+
+/* ---------- Settings ---------- */
+.app-shell .settings-page .settings-group, .app-shell.is-authenticated:not(.is-chats-page) .settings-page .surface-card { padding: 6px; border: 0; border-radius: 24px; background: var(--panel); box-shadow: none; }
+.app-shell, .theme-dark { --panel: color-mix(in srgb, var(--ink) 4%, var(--card)); }
+.app-shell .settings-page .setting-row { position: relative; min-height: 60px; padding: 9px 12px; gap: 14px; border: 0; border-radius: 18px; }
+.app-shell .settings-page .setting-copy { gap: 2px; }
+.app-shell .settings-page .setting-copy strong { font-size: 15.5px; font-weight: 600; line-height: 1.3; }
+.app-shell .settings-page .setting-copy small { font-size: 13px; line-height: 1.35; }
+.app-shell .settings-page .setting-icon { width: 36px; height: 36px; border-radius: 12px; background: var(--wash); color: var(--ink); }
+.app-shell .settings-page .setting-icon.is-tinted { color: #fff; box-shadow: none; }
+.app-shell .settings-page .setting-row-action > .material-icon:last-child { color: var(--muted); }
+.app-shell .settings-page :is(.settings-subheading, .tg-caption) { padding: 16px 14px 4px; color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.app-shell .settings-page :is(.settings-hint, .settings-status) { padding: 4px 14px 10px; font-size: 13px; line-height: 1.45; }
+.app-shell .select-row { min-height: 58px; padding: 8px 12px; }
+.app-shell .select-row-label { font-size: 15.5px; }
+.app-shell .select-trigger { height: 38px; padding: 0 10px 0 16px; border: 0; border-radius: 999px; background: var(--wash); color: var(--ink); font-size: 14.5px; font-weight: 550; box-shadow: none; }
+.app-shell .select-row.is-open .select-trigger { box-shadow: 0 0 0 2px var(--glow); }
+.app-shell .account-card { border: 0; border-radius: 24px; background: var(--panel); }
+.app-shell .account-hero { border-radius: 24px; background: var(--accent-soft); }
+.app-shell .account-hero-avatar { width: 62px; height: 62px; flex: 0 0 62px; font-size: 22px; box-shadow: none; }
+.app-shell .account-hero-text span { color: var(--accent); font-size: 14px; }
+.app-shell .account-card > header > .material-icon { border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.app-shell .account-card h2 { font-size: 16.5px; letter-spacing: -.2px; }
+.app-shell .account-card header p { font-size: 13.5px; }
+.app-shell .account-field-top { font-size: 13.5px; }
+.app-shell .account-field-top small { font-size: 12.5px; }
+.app-shell .account-input-wrap { min-height: 48px; border: 1.5px solid transparent; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--hair); }
+.app-shell .account-input-wrap:focus-within { border-color: var(--accent); background: var(--card); box-shadow: 0 0 0 4px var(--glow); }
+.app-shell .account-field > small { font-size: 12.5px; line-height: 1.4; }
+
+/* ---------- Choosing a style ---------- */
+.style-settings { display: grid; gap: 12px; }
+.style-settings .so-setting { min-height: 48px; padding: 4px 0; font-size: 15.5px; font-weight: 600; }
+.appearance-block { padding: 12px 12px 16px; gap: 14px; }
+.app-shell .settings-page .appearance-block :is(.setting-row, .select-row, .tg-row) { padding-right: 4px; padding-left: 4px; }
+.settings-label { font-size: 15.5px; font-weight: 600; }
+.app-shell .settings-page .appearance-block :is(.settings-subheading, .settings-hint) { padding-right: 4px; padding-left: 4px; }
+.style-cards, .icon-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+:is(.style-card, .icon-cards > button) { padding: 0; display: grid; gap: 8px; background: none; color: var(--ink); font: inherit; text-align: center; cursor: pointer; }
+:is(.style-card, .icon-cards > button) small { font-size: 13px; font-weight: 600; }
+:is(.style-card, .icon-cards > button)[aria-pressed="true"] small { color: var(--accent); font-weight: 700; }
+.style-mini { position: relative; height: 96px; overflow: hidden; border-radius: 20px; background: var(--app-bg); box-shadow: 0 0 0 1px var(--hair); }
+:is(.style-card, .icon-cards > button)[aria-pressed="true"] > span { box-shadow: 0 0 0 3px var(--accent); }
+.style-mini i { position: absolute; width: 58%; aspect-ratio: 1; border-radius: 50%; background: var(--accent); opacity: .8; }
+.style-mini i:nth-child(1) { top: -22%; left: -14%; }
+.style-mini i:nth-child(2) { right: -16%; bottom: -18%; background: #5f9dff; }
+.style-mini i:nth-child(3) { top: 34%; left: 34%; width: 30%; background: #ffb648; }
+.style-mini :is(b, u) { position: absolute; right: 8px; left: 8px; height: 22px; border-radius: 12px; background: var(--card); }
+.style-mini b { top: 9px; }
+.style-mini u { bottom: 9px; height: 28px; border-radius: 14px; }
+.style-mini.is-glass :is(b, u) { background: color-mix(in srgb, var(--card) 45%, transparent); -webkit-backdrop-filter: blur(6px) saturate(1.6); backdrop-filter: blur(6px) saturate(1.6); box-shadow: inset 0 .7px 0 rgba(255, 255, 255, .5); }
+.style-mini.is-liquid :is(b, u) { background: color-mix(in srgb, var(--card) 14%, transparent); -webkit-backdrop-filter: blur(2px) saturate(1.9) brightness(1.08); backdrop-filter: blur(2px) saturate(1.9) brightness(1.08); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .85), inset 0 -1px 1px rgba(255, 255, 255, .4), inset 0 0 8px rgba(255, 255, 255, .4), 0 3px 10px rgba(0, 0, 0, .14); }
+.icon-cards > button > span { height: 56px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 18px; background: var(--wash); }
+
+/* ---------- Smaller parts ---------- */
+.share-switch { min-height: 48px; }
+.share-switch input { width: 52px; height: 32px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 17%, transparent); transition: background-color .26s; }
+.share-switch input::after { width: 26px; height: 26px; box-shadow: 0 2px 6px rgba(0, 0, 0, .22); transition: translate .34s var(--spring); }
+.app-shell.app-shell .share-sheet :is(.share-field input, .share-field textarea, .share-option input, .share-search) { min-height: 48px; padding: 12px 16px; border-radius: 16px; font-size: 16px; }
+.app-shell.app-shell .share-sheet :is(.share-field input, .share-field textarea, .share-option input, .share-search):focus { outline: 0; background: var(--card); box-shadow: 0 0 0 4px var(--glow); }
+.app-shell.app-shell .share-sheet .share-search { border-radius: 999px; }
+.app-shell.app-shell .share-send { position: sticky; z-index: 3; bottom: 0; min-height: 50px; border-radius: 999px; background: var(--grad); color: var(--on-grad); font-size: 16px; font-weight: 650; }
+.app-shell.app-shell .share-send:disabled { background: color-mix(in srgb, var(--ink) 12%, var(--sheet)); color: var(--muted); opacity: 1; }
+.tg-chat-row:not(.is-swiping) > .tg-swipe-under { visibility: hidden; }
+.tg-swipe-under { inset: 0; border-radius: inherit; }
+.is-question .sheet-form { gap: 0; }
+.is-question .sheet-form > label { margin: 14px 0 0; }
+.tg-sheet .theme-bar { bottom: -14px; margin: 14px -12px -14px; padding: 12px; border: 0; border-top: 1px solid var(--hair); border-radius: 0; background: var(--sheet); box-shadow: none; }
+.theme-bar { border-radius: 999px; border-color: var(--hair); background: var(--pop-bg, var(--card)); }
+.theme-bar button { min-height: 44px; border-radius: 999px; background: var(--wash); font-weight: 650; }
+.settings-intro-card { margin: 4px 4px 10px; border-radius: 20px; background: var(--accent-soft); color: var(--ink); }
+.settings-intro-icon { border-radius: 14px; box-shadow: none; }
+.option-cards { margin: 14px 4px 4px; }
+.option-cards legend { padding: 0 8px; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.option-card { padding: 13px 14px; border: 0; border-radius: 18px; background: var(--wash); box-shadow: none; }
+.option-card.is-selected { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.option-card-icon { width: 34px; height: 34px; border-radius: 12px; background: var(--wash); }
+.option-card.is-selected .option-card-icon, .option-card-check { background: var(--accent); color: var(--on-accent); }
+.option-card-copy strong { font-size: 15px; font-weight: 600; }
+.option-card-copy small { font-size: 13px; }
+.delete-demo { margin: 14px 4px 4px; border: 1.5px dashed var(--wash-deep); border-radius: 18px; background: none; }
+.delete-demo-play { min-height: 38px; background: var(--wash); color: var(--ink); font-weight: 650; }
+.app-shell .tg-settings .settings-group { border-radius: 24px; }
+.so-profile-actions > button { min-height: 40px; border-radius: 999px; background: var(--wash); color: var(--ink); font-size: 14.5px; font-weight: 600; }
+.so-profile-actions > .so-follow:not(.is-quiet) { background: var(--accent); color: var(--on-accent); }
+.so-complete article, .so-suggestions article { border: 0; border-radius: 22px; background: var(--wash); }
+.so-complete article button { border-radius: 999px; }
+.message-row.is-selected { border-radius: 14px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.select-circle { width: 24px; height: 24px; border-color: color-mix(in srgb, var(--ink) 30%, transparent); box-sizing: border-box; }
+.is-selected .select-circle { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.hidden-words-form { padding: 8px 8px 12px; }
+.hidden-words-form input { min-height: 48px; padding: 0 16px; border: 1.5px solid transparent; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--hair); }
+.hidden-words-form button { min-height: 48px; padding: 0 22px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 650; }
+.settings-form { padding: 8px; gap: 12px; }
+.settings-form button { justify-self: stretch; }
+.settings-form label { font-size: 13.5px; }
+.app-shell .settings-page .settings-form input { background: var(--card); box-shadow: 0 0 0 1px var(--hair); }
+/* One height and one place for the title of every page that has a back arrow. */
+:is(.contacts-page .tg-head, .tg-settings .tg-head, .tg-settings .settings-screen-head, .calls-page .calls-toolbar) { min-height: 56px; margin: 0 0 4px; padding: 0 4px; display: flex; align-items: center; gap: 6px; border: 0; }
+:is(.contacts-page .tg-head, .tg-settings .tg-head, .tg-settings .settings-screen-head, .calls-page .calls-toolbar, .so-bar.is-left) h1 { margin: 0; flex: 1; font-size: 20px; font-weight: 700; letter-spacing: -.3px; text-align: left; }
+.app-shell .settings-page .appearance-block :is(.setting-row, .select-row, .tg-row, .settings-subheading, .settings-hint) { padding-right: 2px; padding-left: 2px; }
+
+/* ---------- While the phone's keyboard is open ---------- */
+@media (max-width: 767px) {
+  html.has-keyboard .app-shell.app-shell { --nav: 0px; height: calc(100dvh - var(--keyboard, 0px)); }
+  html.has-keyboard .app-shell.app-shell .so-nav { display: none; }
+  html.has-keyboard .app-shell.app-shell .composer-wrap { padding-bottom: 8px; }
+  html.has-keyboard .tg-backdrop { bottom: var(--keyboard, 0px); }
+}
+/* Phones held sideways: keep clear of the notch. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #root { padding-right: env(safe-area-inset-right); padding-left: env(safe-area-inset-left); }
+}

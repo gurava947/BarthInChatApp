@@ -1,7 +1,7 @@
-// Group chats, Saved Messages, blocking, reports and signed-in devices.
+// Group chats, Saved Messages, blocking and reports.
 // A group is stored as a placeholder row in `users`, so messages, media, reactions, replies,
 // pins and chat settings work for it without a second set of tables.
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 export const groupEmailDomain = "@groups.invalid";
 const reportReasons = ["I don't like it", "Child abuse", "Violence", "Illegal goods and services", "Illegal adult content", "Personal data", "Scam or fraud", "Copyright", "Spam", "Other"];
@@ -30,13 +30,6 @@ export function createGroups({ database }) {
       reason TEXT NOT NULL,
       details TEXT NOT NULL,
       created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS devices (
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      session_id TEXT NOT NULL,
-      agent TEXT NOT NULL,
-      last_active TEXT NOT NULL,
-      PRIMARY KEY (user_id, session_id)
     );
     CREATE INDEX IF NOT EXISTS messages_recipient_idx ON messages(recipient_id, id);
     CREATE INDEX IF NOT EXISTS messages_pair_idx ON messages(sender_id, recipient_id, id);
@@ -75,7 +68,7 @@ export function createGroups({ database }) {
   const audience = (id) => groupOf(id) ? memberRows.all(id).map((member) => member.id) : [id];
 
   const chatsOf = (userId) => database.prepare(`
-    SELECT users.id, users.email, users.name, users.created_at AS createdAt, NULL AS lastSeenAt
+    SELECT users.id, users.name, users.created_at AS createdAt, NULL AS lastSeenAt
     FROM group_members JOIN users ON users.id = group_members.group_id
     WHERE group_members.user_id = ? ORDER BY users.name COLLATE NOCASE
   `).all(userId);
@@ -85,7 +78,6 @@ export function createGroups({ database }) {
     if (!group) return { ...chat, blocked: hasBlocked(userId, chat.id), unavailable: hasBlocked(chat.id, userId) };
     return {
       ...chat,
-      email: "",
       online: false,
       presenceHidden: true,
       peerLastReadMessageId: 0,
@@ -110,26 +102,10 @@ export function createGroups({ database }) {
     else if (group?.ownerId === userId) database.prepare("UPDATE chat_groups SET owner_id = ? WHERE id = ?").run(next.id, groupId);
   };
 
-  const trackDevice = (userId, sessionId, agent) => {
-    const id = sessionId || createHash("sha1").update(agent).digest("hex").slice(0, 16);
-    database.prepare(`
-      INSERT INTO devices (user_id, session_id, agent, last_active) VALUES (?, ?, ?, ?)
-      ON CONFLICT(user_id, session_id) DO UPDATE SET agent = excluded.agent, last_active = excluded.last_active
-    `).run(userId, id, agent.slice(0, 300), new Date().toISOString());
-    return id;
-  };
-
-  const register = ({ app, authEnabled, emitUserChange, claims, hideConversation }) => {
+  const register = ({ app, authEnabled, emitUserChange, hideConversation, allows }) => {
     const actor = (request) => request.authenticatedLocalUserId
       ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
     const known = (id) => Boolean(id && database.prepare("SELECT 1 FROM users WHERE id = ?").get(id));
-    const sessionOf = (request) => claims(request.authenticatedAccessToken ?? "")?.session_id;
-
-    app.use("/api", (request, _response, next) => {
-      const userId = actor(request);
-      if (known(userId)) request.deviceId = trackDevice(userId, sessionOf(request), request.get("user-agent") ?? "Unknown device");
-      next();
-    });
 
     app.post("/api/saved", (request, response) => {
       const userId = actor(request);
@@ -148,6 +124,8 @@ export function createGroups({ database }) {
       if (!members.length || members.length > 50 || members.some((id) => typeof id !== "string" || groupOf(id) || !canTalk(userId, id))) {
         return response.status(403).json({ error: "Add 1–50 of your connections." });
       }
+      const unwilling = members.filter((id) => !allows(id, userId, "groups")).map((id) => database.prepare("SELECT name FROM users WHERE id = ?").get(id).name);
+      if (unwilling.length) return response.status(403).json({ error: `${unwilling.join(", ")} cannot be added to groups.` });
       const id = `group-${randomUUID()}`;
       createChat(id, name, userId, "group", [userId, ...members]);
       emitUserChange([userId, ...members], "connection");
@@ -204,15 +182,7 @@ export function createGroups({ database }) {
       if (!known(userId)) return response.status(400).json({ error: "A valid account is required." });
       response.json({
         blocked: database.prepare("SELECT users.id, users.name FROM blocks JOIN users ON users.id = blocks.blocked_id WHERE blocks.user_id = ? ORDER BY users.name").all(userId),
-        devices: database.prepare("SELECT session_id AS id, agent, last_active AS lastActive FROM devices WHERE user_id = ? ORDER BY last_active DESC LIMIT 10").all(userId)
-          .map((device) => ({ ...device, current: device.id === request.deviceId })),
       });
-    });
-
-    app.delete("/api/devices/others", (request, response) => {
-      const userId = actor(request);
-      database.prepare("DELETE FROM devices WHERE user_id = ? AND session_id != ?").run(userId, request.deviceId ?? "");
-      response.json({ cleared: true });
     });
   };
 

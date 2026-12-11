@@ -148,7 +148,7 @@ export function ContactsSheet({ contacts, me, onSend, onClose }: { contacts: Cha
     <form onSubmit={(event) => { event.preventDefault(); void send(() => onSend(picked)); }}>
       <input className="share-search" type="search" value={query} placeholder="Search" aria-label="Search contacts" onChange={(event) => setQuery(event.target.value)} />
       <div className="contact-pick">{people.map((person) => <button type="button" key={person.id} aria-pressed={picked.includes(person.id)} onClick={() => toggle(person.id)}>
-        <MiniFace id={person.id} initials={person.initials} bg={person.bg} fg={person.fg} /><span>{person.name}</span><i>{picked.includes(person.id) && <Icon name="check" size={15} />}</i>
+        <MiniFace id={person.id} initials={person.initials} /><span>{person.name}</span><i>{picked.includes(person.id) && <Icon name="check" size={15} />}</i>
       </button>)}{!people.length && <p className="share-empty">No one by that name.</p>}</div>
       {error && <p className="share-error" role="alert">{error}</p>}
       <SendButton busy={busy} disabled={!picked.length}>{picked.length > 1 ? `Send ${picked.length} contacts` : "Send contact"}</SendButton>

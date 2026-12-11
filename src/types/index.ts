@@ -17,7 +17,12 @@ export type IconName =
   | "noiseSuppression" | "touchUp" | "location" | "poll" | "event" | "image" | "contact" | "document" | "ai"
   | "repost" | "bookmark" | "edit" | "delete" | "share" | "link" | "pause" | "shopping"
   | "reply" | "pin" | "mute" | "archive" | "forward" | "copy"
-  | "sun" | "moon" | "group" | "folder" | "devices" | "power" | "report" | "block" | "calendar" | "clear" | "keyboard" | "backspace" | "qr" | "checkAll" | "invite" | "sort" | "contacts" | "down";
+  | "sun" | "moon" | "group" | "folder" | "devices" | "power" | "report" | "block" | "calendar" | "clear" | "keyboard" | "backspace" | "qr" | "checkAll" | "invite" | "sort" | "contacts" | "down"
+  | "eyeOff" | "mail" | "shield" | "key" | "fingerprint" | "logout" | "scan" | "phone" | "computer" | "history" | "wallpaper" | "blur" | "motion" | "shuffle" | "dropper" | "download" | "drag" | "help" | "language" | "sticker" | "cake" | "accounts" | "flash" | "chart" | "refresh" | "tune" | "at" | "public" | "timer" | "swipe" | "star" | "undo" | "draft" | "warning" | "findPerson" | "dialpad" | "gif" | "contrast";
+
+/** One place this account is signed in. */
+export type Device = { id: string; name: string; place: string; phone: boolean; linked: boolean; confirmed: boolean; calls: boolean; current: boolean; createdAt: string; seenAt: string };
+export type DeviceList = { devices: Device[]; unusedDays: number };
 
 export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string };
 export type MessageKind = "text" | "media" | "contact" | "poll" | "event" | "location" | "feed" | "notice";
@@ -50,7 +55,7 @@ export type EventPayload = {
   maybe?: Person[];
 };
 export type EventReply = "going" | "interested" | "not_going";
-export type SharedContact = { id: string; name: string; email: string };
+export type SharedContact = { id: string; name: string };
 export type EventDraft = {
   title: string; startsAt: string; endsAt?: string; place: string; description: string;
   cover?: string; coverMediaId?: string; call?: "voice" | "video"; remindMinutes?: number; guests?: boolean;
@@ -84,6 +89,7 @@ export type Message = {
   editedAt?: string | null;
   pinned?: boolean;
   forwardedFrom?: string | null;
+  forwardedId?: string | null;
   senderName?: string | null;
   senderId?: string | null;
   /** The id this device gave the message before the server saved it. */
@@ -96,7 +102,9 @@ export type Message = {
   error?: string;
   replyTo?: { id: number; authorName: string; text: string } | null;
 };
-export type PrivacySettings = { lastSeen: boolean; readReceipts: boolean; typing: boolean; privateAccount: boolean };
+export type PrivacyRule = "lastSeen" | "photo" | "bio" | "birthday" | "phone" | "forwards" | "calls" | "groups" | "messages" | "email";
+export type PrivacyChoice = "everyone" | "contacts" | "common" | "nobody";
+export type PrivacySettings = { lastSeen: boolean; readReceipts: boolean; typing: boolean; privateAccount: boolean; who: Record<PrivacyRule, { to: PrivacyChoice; always: string[]; never: string[] }> };
 export type SavedCollection = { id: string; name: string; postIds: string[] };
 /** Account-level lists, kept on the server so they follow the account to every device. */
 export type AccountExtras = {
@@ -115,7 +123,6 @@ export type StorageUsage = { photos: number; videos: number; voice: number; file
 export type Chat = {
   id: string;
   name: string;
-  email: string;
   initials: string;
   preview: string;
   time: string;
@@ -146,7 +153,6 @@ export type Chat = {
 
 export type DirectoryUser = {
   id: string;
-  email: string;
   name: string;
   initials: string;
   bg: string;
@@ -154,6 +160,8 @@ export type DirectoryUser = {
   online: boolean;
   lastSeenAt?: string | null;
   status: "available" | "outgoing" | "incoming" | "connected";
+  /** How many friends are shared with this person. */
+  mutual?: number;
   /** A private account this person cannot see posts of yet. */
   private?: boolean;
   avatarUrl?: string;
@@ -187,7 +195,7 @@ export type ConnectionRequest = {
   id: number;
   senderId: string;
   senderName: string;
-  senderEmail: string;
+  senderUsername?: string;
   createdAt: string;
 };
 export type FollowRelation = {

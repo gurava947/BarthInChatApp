@@ -1,82 +1,93 @@
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
-import type { Chat } from "../../types";
+import { useLayer } from "../../utils/layers";
+import type { Chat, IconName } from "../../types";
 
-/** Bottom sheet on phones, centred card on larger screens. Closes on Escape, backdrop press or a drag down. */
-export function Sheet({ title, onClose, children, className = "" }: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
+/** Every dialog in the app: from the bottom on phones, a card in the middle on larger screens. A question is a
+    small card on both. Closes with Escape, the Back button, a press outside or a drag down. */
+export function Sheet({ title, onClose, children, className = "", question = false }: { title: string; onClose: () => void; children: ReactNode; className?: string; question?: boolean }) {
+  const backdropRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ y: number; x: number; at: number; shift: number; on: boolean } | null>(null);
+  useLayer(onClose);
+  const pull = (shift: number) => {
+    if (sheetRef.current) sheetRef.current.style.translate = shift ? `0 ${shift}px` : "";
+    backdropRef.current?.style.setProperty("--pulled", String(Math.min(1, shift / 400)));
+  };
   const startDrag = (event: TouchEvent) => {
     drag.current = null;
     const target = event.target;
-    if (event.touches.length !== 1 || !(target instanceof Element) || target.closest("input, textarea, select, canvas")) return;
+    if (question || event.touches.length !== 1 || !(target instanceof Element) || target.closest("input, textarea, select, canvas, .no-drag")) return;
     // Inside a scrolled list the finger scrolls the list, not the sheet.
     for (let node: Element | null = target; node && sheetRef.current?.contains(node); node = node.parentElement) if (node.scrollTop > 0) return;
     drag.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, at: Date.now(), shift: 0, on: false };
   };
   const moveDrag = (event: TouchEvent) => {
     const state = drag.current;
-    const sheet = sheetRef.current;
-    if (!state || !sheet) return;
+    if (!state) return;
     const dx = event.touches[0].clientX - state.x;
     const dy = event.touches[0].clientY - state.y;
     if (!state.on) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
       if (dy <= 0 || Math.abs(dx) > dy) { drag.current = null; return; }
       state.on = true;
+      sheetRef.current?.classList.add("is-dragged");
     }
     state.shift = Math.max(0, dy);
-    sheet.style.transition = "none";
-    sheet.style.transform = `translateY(${state.shift}px)`;
+    pull(state.shift);
   };
   const endDrag = () => {
     const state = drag.current;
     const sheet = sheetRef.current;
     drag.current = null;
     if (!state?.on || !sheet) return;
-    sheet.style.transition = "transform .2s cubic-bezier(.2, .8, .2, 1)";
+    sheet.classList.remove("is-dragged");
     const fast = state.shift > 40 && state.shift / Math.max(1, Date.now() - state.at) > 0.5;
-    if (state.shift < 110 && !fast) { sheet.style.transform = ""; return; }
-    sheet.style.transform = "translateY(100%)";
-    window.setTimeout(() => closeRef.current(), 170);
+    if (state.shift < 110 && !fast) { pull(0); return; }
+    // It leaves from where the finger let go; a sheet that refuses to close goes back up.
+    onClose();
+    window.setTimeout(() => { if (sheet === sheetRef.current) pull(0); }, 260);
   };
-  // Subscribe once: re-subscribing while a key event is being dispatched (a parent re-rendering
-  // because of the same Escape press) would make the browser skip this listener.
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeRef.current(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
   // Always on top of the whole app, whichever sticky bar or scrolled list it was opened from.
-  return createPortal(<div className="tg-backdrop" onClick={(event) => { event.stopPropagation(); onClose(); }} onTouchStart={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+  return createPortal(<div ref={backdropRef} className={`tg-backdrop${question ? " is-question" : ""}`} onClick={(event) => { event.stopPropagation(); onClose(); }} onTouchStart={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
     <div ref={sheetRef} className={`tg-sheet ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()} onTouchStart={startDrag} onTouchMove={moveDrag} onTouchEnd={endDrag} onTouchCancel={endDrag}>
-      <span className="tg-sheet-grip" aria-hidden="true" />
-      <div className="tg-sheet-head"><strong>{title}</strong><button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button></div>
+      {!question && <>
+        <span className="tg-sheet-grip" aria-hidden="true" />
+        <div className="tg-sheet-head"><strong>{title}</strong><button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button></div>
+      </>}
       {children}
     </div>
   </div>, document.querySelector(".app-shell.is-authenticated") ?? document.querySelector(".app-shell") ?? document.body);
 }
 
-export function ConfirmSheet({ title, message, action, option, optionDefault = false, onConfirm, onClose }: {
+/** A question with two answers. */
+export function ConfirmSheet({ title, message, action, icon = "delete", option, optionDefault = false, danger = true, busy = false, onConfirm, onClose, onCancel }: {
   title: string;
-  message: string;
+  message: ReactNode;
   action: string;
+  icon?: IconName;
   option?: string;
   optionDefault?: boolean;
+  danger?: boolean;
+  busy?: boolean;
   onConfirm: (optionChecked: boolean) => void;
+  /** Takes the question off the page, whatever the answer was. */
   onClose: () => void;
+  /** The answer was no. */
+  onCancel?: () => void;
 }) {
   const [checked, setChecked] = useState(optionDefault);
-  return <Sheet title={title} onClose={onClose}>
-    <p className="tg-sheet-text">{message}</p>
+  const cancel = () => { onClose(); onCancel?.(); };
+  return <Sheet title={title} onClose={cancel} question>
+    <span className={`question-icon${danger ? " is-danger" : ""}`} aria-hidden="true"><Icon name={icon} size={24} /></span>
+    <strong className="question-title">{title}</strong>
+    <p className="question-text">{message}</p>
     {option && <label className="tg-check"><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} />{option}</label>}
     <div className="tg-sheet-actions">
-      <button type="button" onClick={onClose}>Cancel</button>
-      <button type="button" className="is-danger" autoFocus onClick={() => { onClose(); onConfirm(checked); }}>{action}</button>
+      <button type="button" onClick={cancel}>Cancel</button>
+      <button type="button" className={danger ? "is-danger confirm-accept" : "is-primary confirm-accept"} autoFocus aria-busy={busy} disabled={busy} onClick={() => { onClose(); onConfirm(checked); }}>{action}</button>
     </div>
   </Sheet>;
 }
@@ -110,7 +121,7 @@ export function NewGroupSheet({ contacts, onCreate, onClose }: { contacts: Chat[
   return <Sheet title="New group" onClose={onClose}>
     <input className="tg-field" autoFocus value={name} maxLength={60} placeholder="Group name" aria-label="Group name" onChange={(event) => setName(event.target.value)} />
     {contacts.map((contact) => <label className="tg-row" key={contact.id}>
-      <MiniFace id={contact.id} initials={contact.initials} bg={contact.bg} fg={contact.fg} className="tg-mini-avatar" />
+      <MiniFace id={contact.id} initials={contact.initials} className="tg-mini-avatar" />
       <span>{contact.name}</span>
       <input type="checkbox" checked={members.includes(contact.id)} onChange={() => setMembers((current) => current.includes(contact.id) ? current.filter((id) => id !== contact.id) : [...current, contact.id])} />
     </label>)}

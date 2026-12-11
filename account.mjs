@@ -100,7 +100,35 @@ export function createAccount({ database, keepAlive }) {
   const profiles = (viewerId) => new Map(profileRows.all().map((row) => [row.userId, {
     username: row.username ?? "", bio: row.bio, pronouns: row.pronouns, avatarUrl: avatarUrl(row.avatarMediaId, viewerId),
   }]));
-  const isAvatar = (mediaId) => Boolean(database.prepare("SELECT 1 FROM profiles WHERE avatar_media_id = ?").get(mediaId));
+
+  // ---------- Usernames ----------
+  const usernameOf = database.prepare("SELECT username FROM profiles WHERE user_id = ?");
+  const usernameOwner = database.prepare("SELECT user_id AS userId FROM profiles WHERE username = ?");
+  /** Gives an account a free username made from its name, so nobody has to be known by their email address. */
+  function giveUsername(userId, name) {
+    const known = usernameOf.get(userId)?.username;
+    if (known) return known;
+    const base = String(name ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}._]/gu, "").replace(/^[._]+|[._]+$/g, "").slice(0, 24) || "member";
+    for (let number = 1; number < 10_000; number += 1) {
+      const username = number === 1 ? base : `${base}${number}`;
+      if (usernameOwner.get(username)) continue;
+      try {
+        database.prepare(`
+          INSERT INTO profiles (user_id, username, updated_at) VALUES (?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET username = excluded.username
+        `).run(userId, username, now());
+        return username;
+      } catch { /* someone took it a moment ago: try the next one */ }
+    }
+    return "";
+  }
+  for (const person of database.prepare(`
+    SELECT users.id, users.name FROM users LEFT JOIN profiles ON profiles.user_id = users.id
+    WHERE profiles.username IS NULL AND users.email NOT LIKE '%@groups.invalid'
+  `).all()) giveUsername(person.id, person.name);
+
+  /** Whose profile photo this file is, if it is one. */
+  const avatarOwner = (mediaId) => database.prepare("SELECT user_id AS id FROM profiles WHERE avatar_media_id = ?").get(mediaId)?.id ?? "";
 
   // ---------- Preferences ----------
   const prefsRow = database.prepare("SELECT prefs_json AS json, updated_at AS updatedAt FROM user_prefs WHERE user_id = ?");
@@ -150,7 +178,8 @@ export function createAccount({ database, keepAlive }) {
     database.prepare("INSERT OR IGNORE INTO two_factor (user_id) VALUES (?)").run(userId);
     for (const [column, value] of Object.entries(values)) database.prepare(`UPDATE two_factor SET ${column} = ? WHERE user_id = ?`).run(value, userId);
   };
-  const sessionKey = (claims, token) => typeof claims?.session_id === "string" && claims.session_id ? claims.session_id : sha256(token ?? "").slice(0, 32);
+  /** One name per sign-in: Supabase's, or the one inside a key INChat made itself (server/devices.mjs). */
+  const sessionKey = (claims, token) => token?.startsWith("ist_") ? `link:${token.slice(4).split(".")[0]}` : typeof claims?.session_id === "string" && claims.session_id ? claims.session_id : sha256(token ?? "").slice(0, 32);
   const skippedOf = (row) => { try { return JSON.parse(row?.skippedFactors ?? "[]"); } catch { return []; } };
   const supabaseFactors = (authUser) => (authUser?.factors ?? []).filter((factor) => factor.factor_type === "totp" && factor.status === "verified").map((factor) => factor.id);
 
@@ -271,7 +300,7 @@ export function createAccount({ database, keepAlive }) {
   }
 
   // ---------- Routes ----------
-  function register({ app, authEnabled, emitUserChange, claimsOf, audienceOf, declineCall }) {
+  function register({ app, authEnabled, emitUserChange, claimsOf, audienceOf, declineCall, freshSignIn, allows }) {
     const actor = (request) => request.authenticatedLocalUserId ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
     const known = (request, response) => {
       const userId = actor(request);
@@ -285,14 +314,15 @@ export function createAccount({ database, keepAlive }) {
       if (!userId) return;
       const text = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
       const { avatarMediaId } = request.body;
-      const username = text(request.body.username, 30).toLowerCase();
-      if (username && !/^[\p{L}\p{N}._]{1,30}$/u.test(username)) return response.status(400).json({ error: "Usernames can use letters, numbers, dots and underscores.", field: "username" });
+      const name = text(request.body.name, 60);
+      if (request.body.name !== undefined && !name) return response.status(400).json({ error: "Enter your name.", field: "name" });
+      // What is not sent stays as it is.
+      const before = database.prepare("SELECT bio, pronouns FROM profiles WHERE user_id = ?").get(userId);
+      const kept = (key, limit) => request.body[key] === undefined ? before?.[key] ?? "" : text(request.body[key], limit);
+      // Left empty, the username stays as it is.
+      const username = text(request.body.username, 30).toLowerCase() || usernameOf.get(userId)?.username || "";
+      if (username && !/^[\p{L}\p{M}\p{N}._]{1,30}$/u.test(username)) return response.status(400).json({ error: "Usernames can use letters, numbers, dots and underscores.", field: "username" });
       if (username && database.prepare("SELECT 1 FROM profiles WHERE username = ? AND user_id != ?").get(username, userId)) {
-        return response.status(409).json({ error: "That username is taken. Try another one.", field: "username" });
-      }
-      // People who have not chosen a username yet are known by the start of their email.
-      if (username && database.prepare("SELECT id, email FROM users WHERE id != ? AND email LIKE ?").all(userId, `${username}@%`)
-        .some((other) => other.email.split("@")[0].toLowerCase() === username && !database.prepare("SELECT username FROM profiles WHERE user_id = ?").get(other.id)?.username)) {
         return response.status(409).json({ error: "That username is taken. Try another one.", field: "username" });
       }
       const previous = database.prepare("SELECT avatar_media_id AS mediaId FROM profiles WHERE user_id = ?").get(userId)?.mediaId ?? null;
@@ -307,10 +337,26 @@ export function createAccount({ database, keepAlive }) {
         INSERT INTO profiles (user_id, username, bio, pronouns, avatar_media_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, bio = excluded.bio, pronouns = excluded.pronouns,
           avatar_media_id = excluded.avatar_media_id, updated_at = excluded.updated_at
-      `).run(userId, username || null, text(request.body.bio, 300), text(request.body.pronouns, 30), mediaId, now());
+      `).run(userId, username || null, kept("bio", 300), kept("pronouns", 30), mediaId, now());
+      if (name) database.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, userId);
       if (previous && previous !== mediaId) request.app.locals.dropMedia?.(previous, userId);
       emitUserChange(audienceOf(userId), "profile", { profileId: userId });
       response.json({ profile: profiles(userId).get(userId) });
+    });
+
+    // Finding someone by their email address: only a whole address finds anyone, and only so many times.
+    const lookups = new Map();
+    app.get("/api/people/by-email", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      const email = String(request.query.email ?? "").trim().toLowerCase().slice(0, 254);
+      const recent = (lookups.get(userId) ?? []).filter((at) => at > Date.now() - 60_000);
+      if (recent.length >= 20) return response.status(429).json({ error: "Too many searches. Wait a minute and try again." });
+      if (lookups.size > 5000) lookups.clear();
+      lookups.set(userId, [...recent, Date.now()]);
+      const person = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith("@groups.invalid")
+        ? database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE AND id != ?").get(email, userId) : null;
+      response.json({ id: person && allows(person.id, userId, "email") ? person.id : null });
     });
 
     app.get("/api/prefs", (request, response) => {
@@ -379,9 +425,11 @@ export function createAccount({ database, keepAlive }) {
       const userId = known(request, response);
       if (userId) response.json(status(request, userId));
     });
-    app.post("/api/two-factor/setup", (request, response) => {
+    app.post("/api/two-factor/setup", async (request, response) => {
       const userId = known(request, response);
       if (!userId) return;
+      // A borrowed phone must not be able to lock its owner out.
+      if (!await freshSignIn(request)) return response.status(403).json({ error: "First confirm that it is you.", code: "confirm_identity" });
       if (secondStep(userId, request.authenticatedSupabaseUser)) return response.status(409).json({ error: "Two-factor sign-in is already on." });
       const secret = toBase32(randomBytes(20));
       setFactor(userId, { pending_secret: secret });
@@ -461,5 +509,5 @@ export function createAccount({ database, keepAlive }) {
     });
   }
 
-  return { register, profiles, isAvatar, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, setReminder, dueReminders };
+  return { register, profiles, giveUsername, avatarOwner, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
 }

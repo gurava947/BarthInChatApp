@@ -1,5 +1,5 @@
-const CACHE_NAME = "inchat-shell-v4";
-const APP_SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2", "/brand/mark.svg", "/brand/logo.svg", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
+const CACHE_NAME = "inchat-shell-v5";
+const APP_SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=115", "/brand/mark.svg", "/brand/logo.svg", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -63,6 +63,9 @@ async function notify(note) {
   const watching = (await appWindows()).some((page) => page.focused && page.visibilityState === "visible");
   if (watching && (note.kind === "messages" || note.kind === "call")) return;
   const ringing = note.kind === "call" && !note.ended;
+  // Behind a passcode, a notification says that something came but not what.
+  const lock = await caches.open("inchat-state").then((cache) => cache.match("/lock")).then((found) => found?.json()).catch(() => null);
+  if (lock?.hide && (lock.locked || !(await appWindows()).length) && note.kind !== "security") note = { ...note, title: "INChat", body: ringing ? "Incoming call" : note.kind === "call" ? "Missed call" : "New message" };
   await self.registration.showNotification(note.title || "INChat", {
     body: note.body || "",
     tag: note.tag || note.kind || "inchat",

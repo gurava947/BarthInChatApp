@@ -16,10 +16,10 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
   },
 });
 
-/** Checks a password without touching the session this page is signed in with. */
-export async function checkPassword(email: string, password: string) {
+/** Signs in a second time beside the session of this page, so that `use` can show the server who is asking. */
+export async function proveIt(email: string, password: string, use: (proof: string) => Promise<void>) {
   const check = createClient(supabaseUrl!, supabasePublishableKey!, { auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false, storageKey: "inchat-password-check" } });
-  const { error } = await check.auth.signInWithPassword({ email, password });
-  if (error) throw new Error("That password is not right.");
-  await check.auth.signOut({ scope: "local" }).catch(() => undefined);
+  const { data, error } = await check.auth.signInWithPassword({ email, password });
+  if (error) throw /invalid|credential/i.test(error.message) ? new Error("That password is not right.") : error;
+  try { await use(data.session.access_token); } finally { await check.auth.signOut({ scope: "local" }).catch(() => undefined); }
 }

@@ -6,6 +6,7 @@ import { BottomNav } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
 import { CallOverlay } from "./components/Pages/CallOverlay";
 import { LoginPage } from "./components/Pages/LoginPage";
+import { readLinkProblem, signInWith } from "./services/auth";
 import { HomePage } from "./components/Pages/HomePage";
 import { Shortcuts } from "./components/Layout/Shortcuts";
 import { SocialProvider, type CreateMode, type FollowState, type Social } from "./components/Social/context";
@@ -37,6 +38,11 @@ import { api, isSupabaseChatMode } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
+import { closeTopLayer } from "./utils/layers";
+import { ConfirmSheet } from "./components/Chats/Dialogs";
+import { LockScreen } from "./components/Security/Passcode";
+import { isLocked, keepOpenWhile, removePasscode, useLock } from "./utils/lock";
+import { LinkSheet, NewSignIn } from "./components/Pages/Devices";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
@@ -44,7 +50,7 @@ import { openOutbox, useOutbox, withOutbox } from "./utils/outbox";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { turnOffPush, turnOnPush } from "./utils/push";
-import { ApiError, secondStepEvent } from "./services/api";
+import { ApiError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import type { Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
@@ -68,6 +74,13 @@ function localProfile(userId: string) {
   try { return JSON.parse(localStorage.getItem(`inchat-profile-${userId}`) ?? "null") as Partial<ProfileFields> | null; } catch { return null; }
 }
 const loadSupabase = async () => (await import("./services/supabase")).supabase;
+/** Ends the sign-in kept on this device, also while there is no connection. */
+async function clearSession() {
+  forgetSignIn();
+  localStorage.removeItem(userStorageKey);
+  const failed = await loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(({ error }) => Boolean(error), () => true);
+  if (failed) for (const key of Object.keys(localStorage)) if (/^sb-.+-auth-token/.test(key)) localStorage.removeItem(key);
+}
 type ActiveLocationShare = { id: string; contactId: string; contactName: string; senderId: string; expiresAt: string; watchId: number | null };
 /** Somewhere the person was, so Back can return there. */
 type Place = { page: Page; profileId: string; selectedId: string; reelId: string | null; posts: PostsView | null; section: SettingsSection | null };
@@ -93,7 +106,7 @@ function locationError(error: unknown) {
 }
 
 function storedUsername(user: User) {
-  const fallback = user.email.split("@")[0];
+  const fallback = cleanUsername(user.name);
   try {
     const profile = JSON.parse(localStorage.getItem(`inchat-profile-${user.id}`) ?? "null") as { username?: string } | null;
     return cleanUsername(profile?.username ?? "") || fallback;
@@ -124,6 +137,9 @@ function withTap(feed: FeedPost[], { postId, action, on }: Pick<FeedTap, "postId
   });
 }
 
+/** Said by an emailed link, Google or Microsoft when the app was opened; read once, as reading clears it. */
+const linkProblem = readLinkProblem();
+
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [profileAvatarUrl, setProfileAvatarUrl] = useState("");
@@ -150,7 +166,7 @@ function App() {
   const [newMessageSearch, setNewMessageSearch] = useState("");
   const [toast, setToast] = useState("");
   const [deleteConfirmation, setDeleteConfirmation] = useState<{ title: string; message: string } | null>(null);
-  const [serverError, setServerError] = useState("");
+  const [serverError, setServerError] = useState(linkProblem);
   const [data, setData] = useState<Awaited<ReturnType<typeof api.bootstrap>> | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
@@ -179,6 +195,10 @@ function App() {
   /** This device is told about messages by the server even while the page is hidden. */
   const pushOn = useRef(false);
   const [secondStep, setSecondStep] = useState(false);
+  /** Which of the account's signed-in devices this one is. */
+  const deviceId = useRef("");
+  const [newDevice, setNewDevice] = useState<{ id: string; name: string; place: string } | null>(null);
+  const [linking, setLinking] = useState("");
   const groupChatIds = useRef<Set<string>>(new Set());
   const mutedChatIds = useRef<Set<string>>(new Set());
   mutedChatIds.current = new Set(data?.chats.filter((chat) => chat.muted).map((chat) => chat.id));
@@ -191,7 +211,7 @@ function App() {
   // The "IN" splash in index.html stays until we know what to show: sign-in, or the loaded app.
   useEffect(() => { if (authReady && (!user || data)) (window as Window & { __hideSplash?: () => void }).__hideSplash?.(); }, [authReady, user, data]);
   useEffect(() => {
-    if (!user || themeMode !== "system") return;
+    if (themeMode !== "system" && (user || themeMode)) return;
     const query = window.matchMedia("(prefers-color-scheme: dark)");
     const follow = () => setDarkMode(query.matches);
     follow();
@@ -200,7 +220,7 @@ function App() {
   }, [themeMode, user]);
   groupChatIds.current = new Set(data?.chats.filter((chat) => chat.group?.kind === "group").map((chat) => chat.id));
   useEffect(() => {
-    if (!user || themeMode !== "schedule") return;
+    if (themeMode !== "schedule") return;
     const follow = () => {
       const hour = new Date().getHours();
       setDarkMode(hour >= 19 || hour < 7);
@@ -210,7 +230,7 @@ function App() {
     return () => window.clearInterval(timer);
   }, [themeMode, user]);
   useEffect(() => {
-    const isDark = Boolean(user && (darkMode || page === "Reels"));
+    const isDark = darkMode || Boolean(user) && page === "Reels";
     document.documentElement.classList.toggle("theme-dark", isDark);
     document.body.classList.toggle("theme-dark", isDark);
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", page === "Reels" && user ? "#000000" : isDark ? "#0c1014" : "#ffffff");
@@ -537,7 +557,7 @@ function App() {
             load();
             const message = payload.new as { recipient_id?: unknown; body?: unknown } | null;
             if (message?.recipient_id === user.id && document.hidden && notificationsOn && !pushOn.current && "Notification" in window && Notification.permission === "granted") {
-              new Notification("New INChat message", { body: typeof message.body === "string" ? message.body : "" });
+              new Notification("New INChat message", { body: isLocked() ? "" : typeof message.body === "string" ? message.body : "" });
             }
           })
           .on("postgres_changes", { event: "*", schema: "public", table: "connections" }, load)
@@ -600,7 +620,7 @@ function App() {
       const alert = alertText[event.type ?? ""];
       if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsOn && !pushOn.current
         && "Notification" in window && Notification.permission === "granted" && alertAllowed(alert[0], acceptedFollows.current.has(event.actorId))) {
-        new Notification(`${event.actorName ?? "Someone"} ${alert[1]}`);
+        new Notification(isLocked() ? "New activity in INChat" : `${event.actorName ?? "Someone"} ${alert[1]}`);
       }
       if (event.type !== "message" || !event.senderId || event.senderId === user.id) return;
       const chatId = event.recipientId === user.id ? event.senderId : event.recipientId ?? "";
@@ -609,8 +629,17 @@ function App() {
       if (!alertAllowed("messages", acceptedFollows.current.has(event.senderId))) return;
       if (prefs.messageSound) playMessageSound();
       if (document.hidden && notificationsOn && !pushOn.current && "Notification" in window && Notification.permission === "granted") {
-        new Notification("New INChat message", { body: prefs.messagePreview ? event.body ?? "" : "" });
+        new Notification("New INChat message", { body: isLocked() ? "" : prefs.messagePreview ? event.body ?? "" : "" });
       }
+    });
+    socket.on("device:new", (device?: { id?: string; name?: string; place?: string }) => {
+      window.dispatchEvent(new Event("inchat:devices"));
+      if (device?.id && device.id !== deviceId.current) setNewDevice({ id: device.id, name: device.name ?? "A browser", place: device.place ?? "" });
+    });
+    socket.on("device:changed", () => window.dispatchEvent(new Event("inchat:devices")));
+    socket.on("device:ended", (device?: { id?: string }) => {
+      if (device?.id && device.id === deviceId.current) window.dispatchEvent(new Event(signedOutEvent));
+      else { window.dispatchEvent(new Event("inchat:devices")); setNewDevice((shown) => shown?.id === device?.id ? null : shown); }
     });
     socket.on("presence:changed", reload);
     socket.on("location:update", reload);
@@ -794,11 +823,7 @@ function App() {
     const onBack = () => {
       // Some browsers also go back on the same edge swipe the app has just handled.
       if (Date.now() - swipedBackAt.current < 700) { window.history.pushState({ inchat: true }, ""); return; }
-      const sheet = document.querySelector('[role="dialog"][aria-modal="true"]');
-      const tray = document.querySelector(".chat-tray, .voice-recorder, .chat-search-bar input");
-      if (sheet) (sheet.contains(document.activeElement) ? document.activeElement ?? sheet : sheet).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      else if (tray) tray.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      else if (!goBackRef.current()) { window.history.back(); return; }
+      if (!closeTopLayer() && !goBackRef.current()) { window.history.back(); return; }
       window.history.pushState({ inchat: true }, "");
     };
     window.addEventListener("popstate", onBack);
@@ -810,6 +835,8 @@ function App() {
   const openChat = (id: string) => {
     if (!data?.chats.some((chat) => chat.id === id)) { notify("Follow each other to start a chat."); return; }
     moveTo({ page: "Chats", selectedId: id }, []);
+    setShowNewMessage(false);
+    setNewMessageSearch("");
     setMobileChatOpen(true);
   };
   const [tabResetKey, setTabResetKey] = useState(0);
@@ -925,12 +952,8 @@ function App() {
   });
   const selectChat = (chat: Chat) => { setSelectedId(chat.id); setMobileChatOpen(true); };
   const chooseNewMessage = (chat: Chat) => { setSelectedId(chat.id); setShowNewMessage(false); setNewMessageSearch(""); setMobileChatOpen(true); };
-  const openConnection = (contactId: string) => {
-    const contact = data?.chats.find((chat) => chat.id === contactId);
-    if (contact) chooseNewMessage(contact);
-  };
-
-  const applyAuthenticatedUser = (authenticatedUser: User) => {
+  const applyAuthenticatedUser = ({ user: authenticatedUser, device }: { user: User; device?: string }) => {
+    deviceId.current = device ?? "";
     localStorage.setItem(userStorageKey, JSON.stringify(authenticatedUser));
     setNotificationsOn(localStorage.getItem(`inchat-notifications-${authenticatedUser.id}`) === "true");
     setDarkMode(localStorage.getItem(`inchat-theme-${authenticatedUser.id}`) === "dark");
@@ -952,7 +975,7 @@ function App() {
 
   const activateUser = async (name: string, email: string) => {
     try {
-      applyAuthenticatedUser((await api.login(name, email)).user);
+      applyAuthenticatedUser(await api.login(name, email));
     } catch (error) {
       // The server asks for the code; the sign-in page shows the box for it.
       if (error instanceof ApiError && error.code === "mfa_required") return;
@@ -967,8 +990,13 @@ function App() {
       setData(null);
       setAuthReady(true);
     };
+    const ended = () => void clearSession().then(() => leaveDevice("You were signed out of INChat on this device."));
     window.addEventListener(secondStepEvent, ask);
-    return () => window.removeEventListener(secondStepEvent, ask);
+    window.addEventListener(signedOutEvent, ended);
+    return () => {
+      window.removeEventListener(secondStepEvent, ask);
+      window.removeEventListener(signedOutEvent, ended);
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const startMfaChallenge = async () => {
@@ -988,7 +1016,8 @@ function App() {
     return true;
   };
 
-  const handleLogin = async (name: string, email: string, password: string, mode: "sign-in" | "sign-up"): Promise<string | void> => {
+  const handleLogin = async (name: string, email: string, password: string, mode: "sign-in" | "sign-up"): Promise<"confirm" | void> => {
+    setLinkedKey("");
     if (mode === "sign-up") {
       if (name.length < 1 || name.length > 60) throw new Error("Enter a display name between 1 and 60 characters.");
       const supabase = await loadSupabase();
@@ -1000,19 +1029,32 @@ function App() {
           emailRedirectTo: window.location.origin,
         },
       });
-      if (error) throw new Error(error.message);
-      if (!data.session) return "Check your email and confirm your address before signing in.";
+      if (error) throw error;
+      // Supabase answers like this, and sends nothing, when the address already has an account.
+      if (data.user && !data.session && data.user.identities?.length === 0) throw new Error("This email may already have an account. Sign in, or choose Forgot password.");
+      if (!data.session) return "confirm";
       await activateUser(name, email);
       return;
     }
 
     const supabase = await loadSupabase();
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(error.message);
+    if (error) throw error;
     if (!data.session) throw new Error("You could not be signed in. Try again.");
     if (await startMfaChallenge()) return;
     const metadataName = typeof data.user.user_metadata.name === "string" ? data.user.user_metadata.name.trim() : "";
     await activateUser(metadataName || email.split("@")[0], email);
+  };
+
+  /** A phone that is signed in has let this computer in. */
+  const signInByPhone = async (key: string) => {
+    setLinkedKey(key);
+    try {
+      applyAuthenticatedUser(await api.login("", ""));
+    } catch (error) {
+      setLinkedKey("");
+      throw error;
+    }
   };
 
   const verifyMfaLogin = async (code: string, trust: boolean) => {
@@ -1058,7 +1100,7 @@ function App() {
     if (password.length < 12) throw new Error("Use a password with at least 12 characters.");
     const supabase = await loadSupabase();
     const { error } = await supabase.auth.updateUser({ password });
-    if (error) throw new Error(error.message);
+    if (error) throw error;
     const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
     if (signOutError) throw new Error(`Password updated, but this session could not be cleared: ${signOutError.message}`);
     setPasswordRecovery(false);
@@ -1069,7 +1111,13 @@ function App() {
   const resetPassword = async (email: string) => {
     const supabase = await loadSupabase();
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
-    if (error) throw new Error(error.message);
+    if (error) throw error;
+  };
+
+  const resendConfirmation = async (email: string) => {
+    const supabase = await loadSupabase();
+    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: window.location.origin } });
+    if (error) throw error;
   };
 
   useEffect(() => {
@@ -1080,6 +1128,11 @@ function App() {
     let active = true;
     const restoreSession = async () => {
       try {
+        if (linkedKey()) {
+          const result = await api.login("", "");
+          if (active) applyAuthenticatedUser(result);
+          return;
+        }
         const supabase = await loadSupabase();
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
@@ -1094,9 +1147,10 @@ function App() {
           ? data.session.user.user_metadata.name.trim()
           : "";
         const result = await api.login(metadataName || email.split("@")[0], email);
-        if (active) applyAuthenticatedUser(result.user);
+        if (active) applyAuthenticatedUser(result);
       } catch (error) {
         if (!active || (error instanceof ApiError && error.code === "mfa_required")) return;
+        if (error instanceof ApiError && error.status === 401) setLinkedKey("");
         localStorage.removeItem(userStorageKey);
         setUser(null);
         setServerError(error instanceof Error ? error.message : "Could not restore the sign-in session.");
@@ -1532,11 +1586,10 @@ function App() {
   };
 
   const toggleTheme = () => {
-    if (!user) return;
     const next = !darkMode;
     setPrefs({ themeMode: next ? "dark" : "light" });
     setDarkMode(next);
-    localStorage.setItem(`inchat-theme-${user.id}`, next ? "dark" : "light");
+    if (user) localStorage.setItem(`inchat-theme-${user.id}`, next ? "dark" : "light");
   };
 
   const revealTheme = (x: number, y: number) => revealThemeChange(() => flushSync(toggleTheme), x, y);
@@ -1576,7 +1629,25 @@ function App() {
     }
   };
 
-  const leaveAccount = () => {
+  /** Back to the sign-in page, with nothing of the account left on the screen. */
+  const { locked } = useLock();
+  const onCall = useRef(false);
+  onCall.current = Boolean(callSession.activeCall);
+  useEffect(() => keepOpenWhile(() => onCall.current), []);
+  const leaveDevice = (why = "") => {
+    removePasscode();
+    localStorage.removeItem(userStorageKey);
+    deviceId.current = "";
+    pushOn.current = false;
+    setPrefsAccount("");
+    setUser(null);
+    setProfileTargetId("");
+    setProfileAvatarUrl("");
+    setData(null);
+    setSelectedId("");
+    setNewDevice(null);
+    setLinking("");
+    setServerError(why);
     setPage(startPage);
     setTrail([]);
     setCreating(null);
@@ -1592,29 +1663,15 @@ function App() {
       notify(error instanceof Error ? error.message : "The live location share could not be stopped.");
     }
     if (user && !isSupabaseChatMode) await turnOffPush(user.id).catch(() => undefined);
-    pushOn.current = false;
-    setPrefsAccount("");
     try {
       await api.logout();
     } catch (error) {
       notify(error instanceof Error ? error.message : "You could not be signed out. Check your connection.");
       return;
     }
-    try {
-      const supabase = await loadSupabase();
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
-    } catch (error) {
-      notify(error instanceof Error ? `Could not sign out securely: ${error.message}` : "Could not sign out securely.");
-      return;
-    }
-    localStorage.removeItem(userStorageKey);
-    setUser(null);
-    setProfileTargetId("");
-    setProfileAvatarUrl("");
-    setData(null);
-    setSelectedId("");
-    leaveAccount();
+    // Only this device: the others stay signed in, and Settings › Devices ends them.
+    await clearSession();
+    leaveDevice();
   };
 
   const deleteAccount = async (confirmationEmail: string) => {
@@ -1624,10 +1681,7 @@ function App() {
       return;
     }
     await api.deleteAccount(user.id, confirmationEmail);
-    const supabase = await loadSupabase();
-    const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
-    if (signOutError) throw new Error(`Account data was deleted, but this session could not be cleared: ${signOutError.message}`);
-    localStorage.removeItem(userStorageKey);
+    await clearSession();
     localStorage.removeItem(`inchat-notifications-${user.id}`);
     localStorage.removeItem(`inchat-theme-${user.id}`);
     localStorage.removeItem(`inchat-reels-autoplay-${user.id}`);
@@ -1637,12 +1691,7 @@ function App() {
     if (locationExpiryTimer.current !== null) window.clearTimeout(locationExpiryTimer.current);
     locationExpiryTimer.current = null;
     setActiveLocation(null);
-    setUser(null);
-    setProfileTargetId("");
-    setProfileAvatarUrl("");
-    setData(null);
-    setSelectedId("");
-    leaveAccount();
+    leaveDevice();
   };
 
   /** Lights the dot on the heart when something happened since the notifications were last opened. */
@@ -1666,7 +1715,7 @@ function App() {
     if (!data || linkOpened.current || isSupabaseChatMode) return;
     linkOpened.current = true;
     const asked = new URLSearchParams(window.location.search);
-    if (["chat", "call", "open"].some((name) => asked.has(name))) {
+    if (["chat", "call", "open", "link"].some((name) => asked.has(name))) {
       openLinkRef.current(window.location.search);
       window.history.replaceState(window.history.state, "", "/");
       return;
@@ -1679,8 +1728,10 @@ function App() {
       if (data.feed.find((post) => post.id === id)?.kind === "reel") openReel(id);
       else openPosts("Post", [id], id);
     } else if (name) {
-      const person = data.directory.find((item) => item.email.split("@")[0].toLowerCase() === decodeURIComponent(name).toLowerCase());
+      const wanted = cleanUsername(decodeURIComponent(name));
+      const person = [{ id: data.user.id, username: data.user.username }, ...data.directory].find((item) => item.username?.toLowerCase() === wanted);
       if (person) openProfile(person.id);
+      else notify(`There is no account called @${wanted}.`);
     }
   }, [Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1698,10 +1749,12 @@ function App() {
     const chatId = asked.get("chat");
     const target = asked.get("open");
     if (chatId) openChat(chatId);
+    else if (asked.get("link")) setLinking(asked.get("link")!);
     else if (asked.get("call") && asked.get("answer") === "1") setAnswering(asked.get("call")!);
     else if (target === "calls") openPage("Calls");
     else if (target === "messages") openPage("Chats");
     else if (target === "settings") openPage("Settings");
+    else if (target === "devices" || target === "two-step") pushPage({ page: "Settings", section: target === "devices" ? "devices" : "twoStep" });
   };
   useEffect(() => {
     const onMessage = (event: MessageEvent<{ type?: string; url?: string }>) => { if (event.data?.type === "inchat:open" && event.data.url) openLinkRef.current(event.data.url); };
@@ -1717,13 +1770,12 @@ function App() {
       return;
     }
     const photo = fields.avatarUrl.startsWith("data:") ? (await api.uploadMedia(user.id, fileFromDataUrl(fields.avatarUrl, "profile-photo.jpg"))).id : fields.avatarUrl ? undefined : null;
-    await api.saveProfile(user.id, { username: fields.username, bio: fields.bio, pronouns: fields.pronouns, ...(photo === undefined ? {} : { avatarMediaId: photo }) });
-    if (fields.name && fields.name !== user.name) {
-      const { error } = await (await loadSupabase()).auth.updateUser({ data: { name: fields.name } });
-      if (error) throw new Error(error.message);
-      const result = await api.login(fields.name, user.email);
-      localStorage.setItem(userStorageKey, JSON.stringify(result.user));
-      setUser(result.user);
+    const renamed = fields.name && fields.name !== user.name ? fields.name : undefined;
+    await api.saveProfile(user.id, { name: renamed, username: fields.username, bio: fields.bio, pronouns: fields.pronouns, ...(photo === undefined ? {} : { avatarMediaId: photo }) });
+    if (renamed) {
+      const named = { ...user, name: renamed };
+      localStorage.setItem(userStorageKey, JSON.stringify(named));
+      setUser(named);
     }
     localStorage.removeItem(`inchat-profile-${user.id}`);
     await refresh(user.id);
@@ -1735,14 +1787,39 @@ function App() {
     setProfileAvatarUrl(data.user.avatarUrl ?? "");
     // A profile made before profiles were shared moves from this device to the account once.
     const old = localProfile(user.id);
-    if (!old || data.user.avatarUrl || data.user.bio || data.user.username) return;
+    if (!old || data.user.avatarUrl || data.user.bio) return;
     localStorage.removeItem(`inchat-profile-${user.id}`);
     void saveProfile({ username: cleanUsername(old.username ?? ""), bio: old.bio ?? "", pronouns: old.pronouns ?? "", avatarUrl: old.avatarUrl ?? "" })
       .catch(() => localStorage.setItem(`inchat-profile-${user.id}`, JSON.stringify(old)));
   }, [data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">Checking your secure session…</section></div>;
-  if (!user) return <div className="app-shell"><LoginPage onLogin={handleLogin} onResetPassword={resetPassword} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} /></div>;
+  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
+  const callScreen = callSession.activeCall && <CallOverlay
+      peerOnline={Boolean(data?.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.online)}
+      call={callSession.activeCall}
+      presenceHidden={Boolean(data?.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.presenceHidden)}
+      cameraFacing={callSession.cameraFacing}
+      localStream={callSession.localStream}
+      remoteStream={callSession.remoteStream}
+      muted={callSession.muted}
+      cameraEnabled={callSession.cameraEnabled}
+      cameraSwitchSupported={callSession.cameraSwitchSupported}
+      noiseSuppression={callSession.noiseSuppression}
+      audioTouchUp={callSession.audioTouchUp}
+      audioSettingsSupport={callSession.audioSettingsSupport}
+      error={callSession.callError}
+      onAccept={callSession.acceptCall}
+      onFinish={() => callSession.finishCall()}
+      onToggleMicrophone={callSession.toggleMicrophone}
+      onToggleCamera={callSession.toggleCamera}
+      onToggleCameraFacing={callSession.toggleCameraFacing}
+      onToggleNoiseSuppression={callSession.toggleNoiseSuppression}
+      onToggleAudioTouchUp={callSession.toggleAudioTouchUp}
+      onError={notify}
+    />;
+  // While it is locked nothing else is on the page at all, so there is nothing to look behind.
+  if (locked) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LockScreen onForgot={() => void signOut()} />{callScreen}</div>;
   if (!data && !isInitialLoading) return <div className="app-shell loading-shell">
     <main className="loading-error-main">
       <section className="loading-error-card" role="alert">
@@ -1775,6 +1852,7 @@ function App() {
     user, username: data.user.username || storedUsername(user), avatarUrl: profileAvatarUrl, people, chats: data.chats, feed: data.feed, updates: data.updates, notes: data.notes, requests: data.incomingRequests,
     autoplay: reelsAutoplay, loopReels, followState,
     toggleFollow: (id) => toggleProfileFollow(id, acceptedFollows.current.has(id)),
+    connect: sendConnectionRequest,
     answerRequest: (id, accept) => accept ? acceptConnectionRequest(id, false) : declineConnectionRequest(id),
     openPage, openProfile, openPosts, openReel, openChat,
     openCreate: (mode, options) => { if (isSupabaseChatMode) notify("Sharing posts is not available in hosted Supabase chat."); else setCreating({ mode, options }); },
@@ -1795,7 +1873,7 @@ function App() {
     pronouns: profileDirectoryUser?.pronouns,
     avatarUrl: profileDirectoryUser?.avatarUrl ?? profileChat?.avatarUrl,
     name: profileDirectoryUser?.name ?? profileChat?.name ?? profilePost?.authorName ?? profileUpdate?.authorName ?? "INChat member",
-    email: profileDirectoryUser?.email ?? profileChat?.email ?? `member-${profileTargetId.slice(0, 8)}@inchat.local`,
+    email: "",
     createdAt: "",
   };
   const isOwnProfile = profileOwner.id === user.id;
@@ -1804,6 +1882,7 @@ function App() {
 
   return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
     {serverError && <div className="connection-banner" role="alert">{serverError}</div>}
+    {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
     {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
     {upload && <div className="upload-progress-pill" role="status" aria-live="polite">
       <span className="upload-progress-ring" style={{ "--upload": `${Math.round(upload.fraction * 100)}%` } as CSSProperties} />
@@ -1817,7 +1896,7 @@ function App() {
       {page === "Notifications" && <NotificationsPage load={openNotifications} onBack={goBack} deviceAlerts={notificationsOn} onToggleDeviceAlerts={() => void toggleNotifications()} />}
       {page === "Posts" && postsView && <PostsPage view={postsView} onBack={goBack} />}
       {page === "Chats" && (showNewMessage
-        ? <NewMessageModal directory={data.directory} incomingRequests={data.incomingRequests} search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onChoose={openConnection} onRequest={sendConnectionRequest} onAccept={(requestId) => acceptConnectionRequest(requestId)} onDecline={declineConnectionRequest} onOpenProfile={openProfile} />
+        ? <NewMessageModal search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onOpenProfile={openProfile} />
         : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
       {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} onBack={goBack} />}
       {page === "Explore" && <ExplorePage initialQuery={exploreQuery} />}
@@ -1842,29 +1921,7 @@ function App() {
       const at = order.findIndex((chat) => chat.id === selectedId);
       openChat(order[(at + by + order.length) % order.length].id);
     }} />
-    {callSession.activeCall && <CallOverlay
-      peerOnline={Boolean(data.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.online)}
-      call={callSession.activeCall}
-      presenceHidden={Boolean(data.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.presenceHidden)}
-      cameraFacing={callSession.cameraFacing}
-      localStream={callSession.localStream}
-      remoteStream={callSession.remoteStream}
-      muted={callSession.muted}
-      cameraEnabled={callSession.cameraEnabled}
-      cameraSwitchSupported={callSession.cameraSwitchSupported}
-      noiseSuppression={callSession.noiseSuppression}
-      audioTouchUp={callSession.audioTouchUp}
-      audioSettingsSupport={callSession.audioSettingsSupport}
-      error={callSession.callError}
-      onAccept={callSession.acceptCall}
-      onFinish={() => callSession.finishCall()}
-      onToggleMicrophone={callSession.toggleMicrophone}
-      onToggleCamera={callSession.toggleCamera}
-      onToggleCameraFacing={callSession.toggleCameraFacing}
-      onToggleNoiseSuppression={callSession.toggleNoiseSuppression}
-      onToggleAudioTouchUp={callSession.toggleAudioTouchUp}
-      onError={notify}
-    />}
+    {callScreen}
     <BottomNav page={navPage} onNavigate={openPage} supabaseChatMode={isSupabaseChatMode} unreadCount={badgeCount ? unreadMessageCount : 0} />
     {storyAuthor && <StoryViewer key={storyAuthor} authorId={storyAuthor} onClose={() => setStoryAuthor(null)} />}
     {creating && <Suspense fallback={<div className="so-create" aria-busy="true" />}><CreatePage mode={creating.mode} options={creating.options} onClose={(shared) => {
@@ -1872,19 +1929,8 @@ function App() {
       if (shared === "reel") openPage("Reels");
       else if (shared) openPage("Home");
     }} /></Suspense>}
-    {deleteConfirmation && <div className="delete-confirm-backdrop" onClick={() => resolveDeleteConfirmation(false)} onKeyDown={(event) => {
-      if (event.key === "Escape") resolveDeleteConfirmation(false);
-    }}>
-      <section className="delete-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title" aria-describedby="delete-confirm-message" onClick={(event) => event.stopPropagation()}>
-        <span className="delete-confirm-icon"><Icon name="delete" size={20} /></span>
-        <h2 id="delete-confirm-title">{deleteConfirmation.title}</h2>
-        <p id="delete-confirm-message">{deleteConfirmation.message}</p>
-        <div className="delete-confirm-actions">
-          <button type="button" className="delete-confirm-cancel" onClick={() => resolveDeleteConfirmation(false)}>Cancel</button>
-          <button type="button" className="delete-confirm-accept" onClick={() => resolveDeleteConfirmation(true)}>Delete</button>
-        </div>
-      </section>
-    </div>}
+    {linking && <LinkSheet key={linking} id={linking} onClose={() => { setLinking(""); window.dispatchEvent(new Event("inchat:devices")); }} />}
+    {deleteConfirmation && <ConfirmSheet title={deleteConfirmation.title} message={deleteConfirmation.message} action="Delete" onClose={() => setDeleteConfirmation(null)} onCancel={() => resolveDeleteConfirmation(false)} onConfirm={() => resolveDeleteConfirmation(true)} />}
     {toast && <div className="toast" role="status"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}
   </div></PostSheets></SocialProvider>;
 }

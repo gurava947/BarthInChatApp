@@ -1,5 +1,4 @@
 import type { IconName } from "../../types";
-import "./Icon.css";
 
 // The icon font in public/fonts only contains these glyphs. After adding one, run `npm run icons:font`.
 const ligatures: Record<IconName, string> = {
@@ -80,6 +79,44 @@ const ligatures: Record<IconName, string> = {
   sort: "sort_by_alpha",
   contacts: "account_circle",
   down: "keyboard_arrow_down",
+  eyeOff: "visibility_off",
+  mail: "mail",
+  shield: "verified_user",
+  key: "key",
+  fingerprint: "fingerprint",
+  logout: "logout",
+  scan: "qr_code_scanner",
+  phone: "smartphone",
+  computer: "computer",
+  history: "history",
+  wallpaper: "wallpaper",
+  blur: "blur_on",
+  motion: "animation",
+  shuffle: "shuffle",
+  dropper: "colorize",
+  download: "download",
+  drag: "drag_indicator",
+  help: "help",
+  language: "language",
+  sticker: "sticky_note_2",
+  cake: "cake",
+  accounts: "switch_account",
+  flash: "bolt",
+  chart: "data_usage",
+  refresh: "refresh",
+  tune: "tune",
+  at: "alternate_email",
+  public: "public",
+  timer: "timer",
+  swipe: "swipe",
+  star: "star",
+  undo: "undo",
+  draft: "edit_note",
+  warning: "warning",
+  findPerson: "person_search",
+  dialpad: "dialpad",
+  gif: "gif_box",
+  contrast: "contrast",
 };
 
 export function Icon({ name, size = 20, className = "" }: { name: IconName; size?: number; className?: string }) {

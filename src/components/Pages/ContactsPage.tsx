@@ -47,7 +47,7 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
     <p className="tg-caption">{byName ? "Sorted by name" : "Sorted by last seen"}</p>
     <div className="surface-card contacts-card">
       {people.map((contact) => <div className="contact-row" key={contact.id}>
-        <ProfileAvatarButton userId={contact.id} name={contact.name} initials={contact.initials} bg={contact.bg} fg={contact.fg} online={showPresenceStatus && Boolean(contact.online)} onOpenProfile={onOpenProfile} />
+        <ProfileAvatarButton userId={contact.id} name={contact.name} initials={contact.initials} online={showPresenceStatus && Boolean(contact.online)} onOpenProfile={onOpenProfile} />
         <button type="button" onClick={() => onOpenChat(contact)}><strong>{contact.name}</strong><small className={showPresenceStatus && contact.online ? "is-online" : ""}>{status(contact)}</small></button>
       </div>)}
       {!people.length && <p className="tg-empty">{needle ? "No contact matches that search." : "No contacts yet. Add someone with the button below."}</p>}
