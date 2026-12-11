@@ -2,7 +2,7 @@
 // list leaves room for the bars and whatever scrolls can pass underneath.
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
-export function useBars(host: RefObject<HTMLElement | null>, bars: Record<string, string>, onResize?: () => void) {
+export function useBars(host: RefObject<HTMLElement | null>, bars: Record<string, string>, onResize?: (grown: Record<string, number>) => void) {
   const changed = useRef(onResize);
   changed.current = onResize;
   const names = useRef(bars);
@@ -13,9 +13,16 @@ export function useBars(host: RefObject<HTMLElement | null>, bars: Record<string
       const bar = frame.querySelector<HTMLElement>(`:scope > ${selector}`);
       return bar ? [{ variable, bar }] : [];
     });
+    const heights: Record<string, number> = {};
     const measure = () => {
-      for (const { variable, bar } of found) frame.style.setProperty(variable, `${bar.offsetHeight}px`);
-      changed.current?.();
+      const grown: Record<string, number> = {};
+      for (const { variable, bar } of found) {
+        const height = bar.offsetHeight;
+        grown[variable] = height - (heights[variable] ?? height);
+        heights[variable] = height;
+        frame.style.setProperty(variable, `${height}px`);
+      }
+      changed.current?.(grown);
     };
     measure();
     const watcher = new ResizeObserver(measure);

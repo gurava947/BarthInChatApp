@@ -3,12 +3,13 @@ import QRCode from "qrcode";
 import { Icon } from "../Icon";
 import { Sheet } from "../Chats/Dialogs";
 import { api } from "../../services/api";
-import { appIcons, nameColors, setPrefs, swipeActions, usePrefs, type ChatFolder, type Prefs, quickReactions } from "../../utils/prefs";
+import { appIcons, nameColors, setPrefs, usePrefs, type Prefs, quickReactions } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
 import { StyleSettings, ThemeSettings } from "./ThemePanel";
 import { burst } from "../../utils/burst";
 import { WallpaperGallery } from "./WallpaperGallery";
-import type { Chat, IconName, User } from "../../types";
+import { SwipeWheel } from "./DataSettings";
+import type { IconName, User } from "../../types";
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
@@ -72,7 +73,6 @@ export function Choices<Value extends string | number>({ label, value, options, 
 }
 
 export const Heading = ({ children }: { children: ReactNode }) => <h2 className="settings-subheading">{children}</h2>;
-const swipeNames = { archive: "Archive", pin: "Pin", mute: "Mute", delete: "Delete", read: "Mark read", folder: "Add to folder", off: "Off" } as const;
 
 export function ChatSettings({ userId, darkMode, onThemeMode, onToggleTheme }: {
   userId: string;
@@ -115,7 +115,7 @@ export function ChatSettings({ userId, darkMode, onThemeMode, onToggleTheme }: {
     <div className="app-icon-row" role="group" aria-label="App icon">{appIcons.map((icon) => <button type="button" key={icon.id} aria-pressed={prefs.appIcon === icon.id} onClick={() => setPrefs({ appIcon: icon.id })}><i style={{ background: icon.tile }}><img src="/brand/symbol.webp" alt="" /></i><small>{icon.label}</small></button>)}</div>
     <p className="settings-hint">Changes the browser tab icon.</p>
 
-    <Choices label="Chat list swipe gesture (swipe left on touch screens)" value={prefs.swipeAction} options={swipeActions.map((action) => [action, swipeNames[action]] as const)} onChange={(swipeAction) => setPrefs({ swipeAction })} />
+    <SwipeWheel />
 
     <Heading>Motion and touch</Heading>
     <ToggleRow icon="ai" title="Animations" description="Sending, deleting, dialogs and moving themes" checked={prefs.animations} onClick={() => setPrefs({ animations: !prefs.animations })} />
@@ -134,36 +134,6 @@ export function ChatSettings({ userId, darkMode, onThemeMode, onToggleTheme }: {
     <Heading>Other</Heading>
     <ToggleRow icon="send" title="Send with Enter" description="Off: Enter adds a line, Ctrl+Enter sends" checked={prefs.sendWithEnter} onClick={() => setPrefs({ sendWithEnter: !prefs.sendWithEnter })} />
     <Choices label="Distance units" value={prefs.distanceUnit} options={[["auto", "Automatic"], ["metric", "Kilometres"], ["imperial", "Miles"]]} onChange={(distanceUnit) => setPrefs({ distanceUnit })} />
-  </div>;
-}
-
-export function FolderSettings({ chats }: { chats: Chat[] }) {
-  const { folders } = usePrefs();
-  const [name, setName] = useState("");
-  const [editingId, setEditingId] = useState("");
-  const editing = folders.find((folder) => folder.id === editingId);
-  const update = (folder: ChatFolder) => setPrefs({ folders: folders.map((item) => item.id === folder.id ? folder : item) });
-
-  return <div className="appearance-block">
-    <p className="settings-hint">Folders appear as tabs above your chat list. They are saved on this device.</p>
-    <form className="settings-form" onSubmit={(event) => {
-      event.preventDefault();
-      const folder = { id: crypto.randomUUID?.() ?? String(Date.now()), name: name.trim(), chatIds: [] };
-      setPrefs({ folders: [...folders, folder] });
-      setName("");
-      setEditingId(folder.id);
-    }}>
-      <label>New folder name<input value={name} maxLength={24} onChange={(event) => setName(event.target.value)} /></label>
-      <button className="primary-button" type="submit" disabled={!name.trim()}>Create folder</button>
-    </form>
-    {folders.map((folder) => <button type="button" className="tg-row" key={folder.id} onClick={() => setEditingId(folder.id)}><Icon name="folder" size={19} /><span>{folder.name}</span><small>{folder.chatIds.length} chats</small></button>)}
-    {editing && <Sheet title={editing.name} onClose={() => setEditingId("")}>
-      {chats.map((chat) => <label className="tg-row" key={chat.id}><span>{chat.name}</span><input type="checkbox" checked={editing.chatIds.includes(chat.id)} onChange={() => update({ ...editing, chatIds: editing.chatIds.includes(chat.id) ? editing.chatIds.filter((id) => id !== chat.id) : [...editing.chatIds, chat.id] })} /></label>)}
-      <div className="tg-sheet-actions">
-        <button type="button" className="is-danger" onClick={() => { setPrefs({ folders: folders.filter((folder) => folder.id !== editing.id) }); setEditingId(""); }}>Delete folder</button>
-        <button type="button" className="is-primary" onClick={() => setEditingId("")}>Done</button>
-      </div>
-    </Sheet>}
   </div>;
 }
 

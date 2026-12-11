@@ -3,6 +3,8 @@
 /* ---------- Appearance preferences ---------- */
 .message-row .message-bubble { border-radius: var(--bubble-radius, 18px); }
 .message-row .message-bubble p { font-size: var(--message-size, 14px); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+html.still-interface :not(.chat-wall, .chat-wall *, .message-row, .message-row *, .chat-sticker, .chat-sticker *, .wall-tile *), html.still-messages :is(.message-row, .message-row *:not(.chat-sticker, .chat-sticker *)) { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+html:is(.still-walls, .is-slow) .chat-wall *, html.still-stickers .chat-sticker * { animation: none !important; transition: none !important; }
 html.no-animations *, html.no-animations *::before, html.no-animations *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 
 /* ---------- Message extras ---------- */
@@ -33,7 +35,7 @@ html.no-animations *, html.no-animations *::before, html.no-animations *::after 
 .compose-context { display: flex; align-items: center; gap: 10px; padding: 6px 12px; color: var(--ink); animation: ui-rise .18s ease-out; }
 .composer-swap { animation: ui-pop .2s cubic-bezier(.2, .9, .3, 1.5); }
 
-.media-load-button { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border: 1px dashed currentColor; border-radius: 12px; background: transparent; color: inherit; cursor: pointer; }
+.media-load-button { margin-bottom: 26px; display: flex; align-items: center; gap: 8px; padding: 14px 16px; border: 1px dashed currentColor; border-radius: 12px; background: transparent; color: inherit; cursor: pointer; }
 .archive-row { width: 100%; border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
 
 /* ---------- Voice ---------- */
@@ -67,13 +69,6 @@ html.no-animations *, html.no-animations *::before, html.no-animations *::after 
 .settings-form label, .settings-label { display: grid; gap: 6px; font-weight: 600; }
 .settings-form input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
 .settings-status, .settings-hint { margin: 0; padding: 8px 16px 12px; color: var(--muted); font-size: 11px; }
-.usage-block { display: grid; gap: 8px; padding: 16px; }
-.usage-total { font-size: 24px; }
-.usage-block > small { color: var(--muted); font-size: 11px; }
-.usage-row { display: grid; grid-template-columns: 110px 1fr 72px; align-items: center; gap: 9px; font-size: 11px; }
-.usage-row i { height: 7px; overflow: hidden; border-radius: 7px; background: var(--green-soft); }
-.usage-row b { display: block; height: 100%; background: var(--accent); transition: width .5s cubic-bezier(.2, .8, .2, 1); }
-.usage-row em { font-style: normal; text-align: right; color: var(--muted); }
 .appearance-block { display: grid; }
 .appearance-block .setting-row { padding-right: 0; padding-left: 0; }
 .appearance-block .settings-hint { padding: 0; }
@@ -261,9 +256,18 @@ button.shared-media-image-link { padding: 0; border: 0; background: transparent;
 .app-icon-row i { display: grid; width: 52px; height: 52px; place-items: center; border-radius: 15px; color: #fff; font-style: normal; font-weight: 800; }
 
 /* ---------- Theme change and delete effects ---------- */
-.dust-canvas { width: 100vw; height: 100vh; }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-new(root) { animation: theme-reveal .45s ease-in; }
+/* The moving pictures let taps and swipes through to the page. */
+::view-transition { pointer-events: none; }
+html[data-screen]::view-transition-new(root) { animation: screen-over .34s var(--glide, ease-out); }
+html[data-screen]::view-transition-old(root) { animation: screen-under .34s var(--glide, ease-out) both; }
+html[data-screen="out"]::view-transition-old(root) { z-index: 1; animation: screen-off .3s var(--glide, ease-out) both; }
+html[data-screen="out"]::view-transition-new(root) { animation: screen-back .3s var(--glide, ease-out); }
+@keyframes screen-over { from { transform: translateX(100%); } }
+@keyframes screen-under { to { transform: translateX(-24%); filter: brightness(.82); } }
+@keyframes screen-off { to { transform: translateX(100%); } }
+@keyframes screen-back { from { transform: translateX(-24%); filter: brightness(.82); } }
 @keyframes theme-reveal { from { clip-path: circle(0 at var(--reveal-x, 100%) var(--reveal-y, 0)); } to { clip-path: circle(150vmax at var(--reveal-x, 100%) var(--reveal-y, 0)); } }
 
 /* ---------- Tablet: the bottom bar was counted twice, leaving a gap under the chat ---------- */

@@ -4,6 +4,9 @@ import { useSyncExternalStore } from "react";
 import { api, isSupabaseChatMode } from "../services/api";
 import { currentThemeId, dressApp, type ThemeId } from "../theme/themes";
 import { paintIcons } from "../theme/icons";
+import { batteryLow } from "./battery";
+import type { FolderKind, folderIcons } from "./folders";
+import { isSlow } from "./frames";
 import { setLiquid } from "./liquid";
 import type { ChatWallpaperTheme } from "../types";
 
@@ -18,7 +21,7 @@ export const appIcons = [
 ] as const;
 export const swipeActions = ["archive", "pin", "mute", "delete", "read", "folder", "off"] as const;
 export type SwipeAction = typeof swipeActions[number];
-export type ChatFolder = { id: string; name: string; chatIds: string[] };
+export type ChatFolder = { id: string; name: string; chatIds: string[]; kinds?: FolderKind[]; without?: string[]; icon?: typeof folderIcons[number]; color?: string };
 
 export type NotificationKind = "likes" | "comments" | "reposts" | "follows" | "requests" | "messages";
 export type NotificationPrefs = {
@@ -47,6 +50,9 @@ export type Prefs = {
   swipeAction: SwipeAction;
   animations: boolean;
   powerSaving: boolean;
+  /** Power saving one by one: what stays still, and the battery level (percent) that stops everything; 0 for never. */
+  stillParts: MovingPart[];
+  saveBelow: number;
   /** Little sounds for sending and deleting, and short buzzes on phones. */
   appSounds: boolean;
   vibration: boolean;
@@ -61,6 +67,7 @@ export type Prefs = {
   callSound: boolean;
   badgeCount: boolean;
   autoLoadMedia: boolean;
+  autoLoadVideos: boolean;
   folders: ChatFolder[];
   recentChats: string[];
   recentEmojis: string[];
@@ -93,6 +100,8 @@ export type Prefs = {
 };
 export const glassParts = ["bars", "menus", "box"] as const;
 export type GlassPart = typeof glassParts[number];
+export const movingParts = ["interface", "messages", "stickers", "walls", "glass"] as const;
+export type MovingPart = typeof movingParts[number];
 export type DeleteAnimation = "dust" | "slide" | "shatter" | "crumple" | "pop" | "none";
 
 const defaults: Prefs = {
@@ -111,6 +120,8 @@ const defaults: Prefs = {
   swipeAction: "archive",
   animations: true,
   powerSaving: false,
+  stillParts: [],
+  saveBelow: 15,
   appSounds: true,
   vibration: true,
   sendWithEnter: true,
@@ -124,6 +135,7 @@ const defaults: Prefs = {
   callSound: true,
   badgeCount: true,
   autoLoadMedia: true,
+  autoLoadVideos: true,
   folders: [],
   recentChats: [],
   recentEmojis: [],
@@ -173,8 +185,12 @@ function load(): Prefs {
 
 let current = load();
 
-export const animationsEnabled = () => current.animations && !current.powerSaving
+/** Power saving, switched on by hand or because the battery is low. */
+export const isSaving = () => current.powerSaving || batteryLow(current.saveBelow);
+export const animationsEnabled = () => current.animations && !isSaving()
   && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Whether one kind of thing may move. */
+export const mayMove = (part: MovingPart) => animationsEnabled() && !current.stillParts.includes(part);
 
 /** A theme being tried on in Settings; nothing is saved until Apply. */
 let tryingOn: ThemeId | null = null;
@@ -191,16 +207,20 @@ export function tryTheme(id: ThemeId | null) {
 const root = document.documentElement;
 export function applyPrefs() {
   dressApp(tryingOn ?? current.colorTheme);
-  root.classList.toggle("no-animations", !current.animations || current.powerSaving);
+  const saving = isSaving();
+  root.classList.toggle("no-animations", !current.animations || saving);
+  for (const part of movingParts) root.classList.toggle(`still-${part}`, saving || current.stillParts.includes(part));
+  // A phone that cannot keep up gets a thinner glass that does not bend.
+  const surface = saving || current.stillParts.includes("glass") ? "normal" : isSlow() && current.surface === "liquid" ? "glass" : current.surface;
   root.style.setProperty("--wallpaper-dim", String(Math.min(0.8, Math.max(0, current.wallpaperDim))));
   root.dataset.wallpaper = current.wallpaper;
-  root.dataset.surface = current.surface;
-  root.dataset.glass = current.surface === "normal" ? "" : current.glassOn.join(" ");
-  root.style.setProperty("--glass-blur", `${Math.min(40, Math.max(0, current.glassBlur))}px`);
+  root.dataset.surface = surface;
+  root.dataset.glass = surface === "normal" ? "" : current.glassOn.join(" ");
+  root.style.setProperty("--glass-blur", `${Math.min(isSlow() ? 8 : 40, Math.max(0, current.glassBlur))}px`);
   root.style.setProperty("--glass-solid", `${Math.round((1 - Math.min(0.9, Math.max(0, current.glassClear))) * 100)}%`);
   root.classList.toggle("float-bar", current.floatBar);
   root.dataset.icons = current.iconStyle;
-  setLiquid(current.surface === "liquid");
+  setLiquid(surface === "liquid");
   root.style.setProperty("--message-size", `${current.textSize}px`);
   root.style.setProperty("--bubble-radius", `${current.bubbleRadius}px`);
   root.style.setProperty("--name-color", current.nameColor);
@@ -253,7 +273,7 @@ export function setPrefs(update: Partial<Prefs>) {
 }
 
 // ---------- The same settings on every device ----------
-const deviceOnly = new Set<keyof Prefs>(["microphoneId"]);
+const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow"]);
 const unsaved = new Set<keyof Prefs>();
 /** Tells this page's own saves apart from another device's. */
 export const prefsSource = Math.random().toString(36).slice(2, 12);
@@ -297,7 +317,7 @@ export function setPrefsAccount(userId: string) {
   if (!userId || isSupabaseChatMode) { account = ""; return; }
   // Settings left behind by someone else who used this device are not this person's.
   const owner = localStorage.getItem(ownerKey);
-  if (owner && owner !== userId) show({ ...defaults, microphoneId: current.microphoneId });
+  if (owner && owner !== userId) show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow });
   localStorage.setItem(ownerKey, userId);
   void pullPrefs().catch(() => undefined);
 }
@@ -314,7 +334,7 @@ export function usePrefs() {
 /** Runs a theme change as a circular reveal from the pressed point where the browser supports it. */
 export function revealThemeChange(change: () => void, x = window.innerWidth, y = 0) {
   const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
-  if (!doc.startViewTransition || !animationsEnabled()) return change();
+  if (!doc.startViewTransition || !mayMove("interface")) return change();
   document.documentElement.style.setProperty("--reveal-x", `${x}px`);
   document.documentElement.style.setProperty("--reveal-y", `${y}px`);
   doc.startViewTransition(change);

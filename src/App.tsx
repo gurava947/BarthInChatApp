@@ -39,6 +39,7 @@ import { api, isSupabaseChatMode } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
+import { slideScreen } from "./utils/screens";
 import { closeTopLayer } from "./utils/layers";
 import { ConfirmSheet } from "./components/Chats/Dialogs";
 import { LockScreen } from "./components/Security/Passcode";
@@ -773,7 +774,7 @@ function App() {
   const pushPage = (place: Partial<Place> & { page: Page }) => {
     const key = place.page === "Profile" ? `Profile:${place.profileId}` : place.page;
     for (const saved of [...scrollMemory.current.keys()]) if (saved === key || (place.page === "Posts" && saved.startsWith(`Posts:${trail.length + 1}:`))) scrollMemory.current.delete(saved);
-    moveTo(place, [...trail, here]);
+    slideScreen("in", () => moveTo(place, [...trail, here]));
   };
   const isOpen = (next: Page) => next === page && (next !== "Profile" || profileTargetId === user?.id) && (next !== "Reels" || !reelId);
   const openPage = (next: Page) => {
@@ -806,16 +807,16 @@ function App() {
     if (profileId === user?.id) openPage("Profile");
     else if (page !== "Profile" || profileTargetId !== profileId) pushPage({ page: "Profile", profileId });
   };
+  const closeChat = () => slideScreen("out", () => { resetSwipe(false); setMobileChatOpen(false); setShowNewMessage(false); });
   /** Closes what is on top: an open chat on a phone, or the last opened page. */
   const goBack = () => {
     if (page === "Chats" && (mobileChatOpen || showNewMessage)) {
-      setMobileChatOpen(false);
-      setShowNewMessage(false);
+      closeChat();
       return true;
     }
     const last = trail[trail.length - 1];
     if (!last) return false;
-    moveTo(last, trail.slice(0, -1));
+    slideScreen("out", () => { resetSwipe(false); moveTo(last, trail.slice(0, -1)); });
     return true;
   };
   goBackRef.current = () => goBack() || (page !== startPage && (openPage(startPage), true));
@@ -837,10 +838,12 @@ function App() {
   const openReel = (id: string) => pushPage({ page: "Reels", reelId: id });
   const openChat = (id: string) => {
     if (!data?.chats.some((chat) => chat.id === id)) { notify("Follow each other to start a chat."); return; }
-    moveTo({ page: "Chats", selectedId: id }, []);
-    setShowNewMessage(false);
-    setNewMessageSearch("");
-    setMobileChatOpen(true);
+    slideScreen("in", () => {
+      moveTo({ page: "Chats", selectedId: id }, []);
+      setShowNewMessage(false);
+      setNewMessageSearch("");
+      setMobileChatOpen(true);
+    });
   };
   const [tabResetKey, setTabResetKey] = useState(0);
   const startPageSwipe = (event: TouchEvent<HTMLElement>) => {
@@ -895,8 +898,8 @@ function App() {
       return;
     }
     if (start.back) {
-      resetSwipe(deltaX < 0);
-      if (deltaX > 0) { swipedBackAt.current = Date.now(); setSlideFrom("left"); goBack(); }
+      if (deltaX < 0) resetSwipe(true);
+      else { swipedBackAt.current = Date.now(); goBack(); }
       return;
     }
     const currentIndex = swipePages.indexOf(page);
@@ -953,7 +956,7 @@ function App() {
     const needle = search.trim().toLowerCase();
     return !needle || `${chat.name} ${chat.preview} ${chat.messages.map((message) => message.text).join(" ")}`.toLowerCase().includes(needle);
   });
-  const selectChat = (chat: Chat) => { setSelectedId(chat.id); setMobileChatOpen(true); };
+  const selectChat = (chat: Chat) => slideScreen("in", () => { setSelectedId(chat.id); setMobileChatOpen(true); });
   const chooseNewMessage = (chat: Chat) => { setSelectedId(chat.id); setShowNewMessage(false); setNewMessageSearch(""); setMobileChatOpen(true); };
   const applyAuthenticatedUser = ({ user: authenticatedUser, device }: { user: User; device?: string }) => {
     deviceId.current = device ?? "";
@@ -1896,7 +1899,7 @@ function App() {
       {page === "Posts" && postsView && <PostsPage view={postsView} onBack={goBack} />}
       {page === "Chats" && (showNewMessage
         ? <NewMessageModal search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onOpenProfile={openProfile} />
-        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={() => setMobileChatOpen(false)} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
+        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={closeChat} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
       {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} onBack={goBack} />}
       {page === "Explore" && <ExplorePage initialQuery={exploreQuery} />}
       {page === "Reels" && <ReelsPage initialPostId={reelId} onBack={trail.length ? goBack : undefined} />}

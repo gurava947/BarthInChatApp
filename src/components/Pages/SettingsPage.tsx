@@ -10,7 +10,9 @@ import { useLayer } from "../../utils/layers";
 import { Logo } from "../Brand/Logo";
 import type { Chat, PrivacySettings, StorageInfo, StorageUsage, User } from "../../types";
 import { CollectionsSettings, DeleteSettings, HiddenWordsSettings, PeopleListsSettings, StoryArchiveSettings } from "./ExtraSettings";
-import { BlockedUsers, ChatSettings, FolderSettings, MyQrCode, SettingRow, ToggleRow } from "./SettingsSections";
+import { FolderSettings } from "./ChatFolders";
+import { DeviceCache, LoadSettings, PowerSettings, UsageChart } from "./DataSettings";
+import { BlockedUsers, ChatSettings, MyQrCode, SettingRow, ToggleRow } from "./SettingsSections";
 import { PrivacySection } from "./Privacy";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
@@ -194,13 +196,7 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
-function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} bytes`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked";
+export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power";
 const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
@@ -217,6 +213,7 @@ const sections: { id: Section; icon: IconName; title: string; description: strin
   { id: "twoStep", icon: "shield", title: "Two-step sign-in", description: "A code from your phone after your password", color: "#1f9d55", words: "verification authenticator backup codes security", local: true, parent: "privacy" },
   { id: "passcode", icon: "fingerprint", title: "Passcode lock", description: "Lock INChat on this device", color: "#1f9d55", words: "pin fingerprint face security", parent: "privacy" },
   { id: "blocked", icon: "block", title: "Blocked people", description: "They cannot write to you or call you", color: "#d14343", words: "block unblock", local: true, parent: "privacy" },
+  { id: "power", icon: "power", title: "Power saving options", description: "What may move, low battery", color: "#d9822b", words: "animation battery effects glass blur frames smooth", parent: "data" },
 ];
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
@@ -410,8 +407,6 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const needle = query.trim().toLowerCase();
   const listed = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${item.words}`.toLowerCase().includes(needle));
   const { username: handle } = useSocial();
-  const usageRows = usage ? [["Photos", usage.photos], ["Videos", usage.videos], ["Voice messages", usage.voice], ["Files", usage.files]] as const : [];
-  const usageTotal = usageRows.reduce((total, [, bytes]) => total + bytes, 0);
 
   return <section className={`page-section settings-page tg-settings${wide ? " is-wide" : ""}`}>
     {(!current || wide) && <div className="settings-screen is-root">
@@ -467,12 +462,11 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "passcode" && <PasscodeSettings name={user.name} />}
         {section === "blocked" && <BlockedUsers userId={user.id} onChanged={onChanged} />}
         {section === "data" && <>
-          {usage && <div className="usage-block">
-            <strong className="usage-total">{formatBytes(usageTotal)}</strong><small>media in your chats and posts</small>
-            {usageRows.map(([label, bytes]) => <div className="usage-row" key={label}><span>{label}</span><i><b style={{ width: `${usageTotal ? Math.max(bytes ? 3 : 0, bytes / usageTotal * 100) : 0}%` }} /></i><em>{formatBytes(bytes)}</em></div>)}
-          </div>}
-          {toggleRow("image", "Load photos and videos automatically", "Turn off to save data", prefs.autoLoadMedia, () => setPrefs({ autoLoadMedia: !prefs.autoLoadMedia }))}
+          {usage && <UsageChart usage={usage} />}
+          <DeviceCache />
+          <LoadSettings />
           <ToggleRow icon="power" title="Power saving" description="Turns off animations and effects" checked={prefs.powerSaving} onClick={() => setPrefs({ powerSaving: !prefs.powerSaving })} />
+          <SettingRow icon="tune" title="Power saving options" description="What may move, low battery, screen speed" onClick={() => openSub("power")} />
           {toggleRow("movie", "Reels autoplay", "Automatically play the active reel", reelsAutoplay, onToggleReelsAutoplay)}
           {toggleRow("movie", "Loop Reels", "Repeat each video when it ends", loopReels, onToggleLoopReels)}
           {toggleRow("down", "Reels auto scroll", "Move to the next reel when one ends", prefs.reelsAutoScroll, () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }))}
@@ -481,6 +475,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
             <small className="storage-preserve-note">Only your account view is cleared; other participants keep their messages.</small>
           </div>
         </>}
+        {section === "power" && <PowerSettings />}
         {section === "appearance" && <ChatSettings userId={user.id} darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
         {section === "deleting" && <DeleteSettings />}
         {section === "lists" && <PeopleListsSettings userId={user.id} chats={chats} />}

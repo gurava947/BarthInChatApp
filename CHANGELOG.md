@@ -2,6 +2,21 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.3.0 (11 December 2026)
+
+### Added
+- Delete effects drawn from the message's own picture: dust, glass, paper and bubble. They follow the screen's speed.
+- Screens slide in and out on phones, and messages glide when one arrives or leaves.
+- Power saving options: choose what may move, and start by itself on low battery.
+- A storage ring in Data and storage, a button that clears files kept on the device, and separate switches for photos and videos.
+- Send photos in HD by default.
+- A wheel to choose what swiping a chat does, with a live example.
+- Chat folders can hold all people, all groups or unread chats, keep single chats out, and have an icon and a colour.
+
+### Fixed
+- The time no longer covers the "Load photo" button.
+- Effects become lighter by themselves on a slow phone.
+
 ## 1.2.0 (11 December 2026)
 
 ### Added

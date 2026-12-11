@@ -1,13 +1,13 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { wallOf } from "../../data/wallpapers";
 import { themeById, themeVariables } from "../../theme/themes";
-import { animationsEnabled } from "../../utils/prefs";
+import { mayMove } from "../../utils/prefs";
 
 /** The picture behind the messages moves a little as the phone tilts, or as the mouse travels. */
 function useTilt(on: boolean) {
   const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!on || !animationsEnabled()) return;
+    if (!on || !mayMove("walls")) return;
     let frame = 0;
     const move = (x: number, y: number) => {
       cancelAnimationFrame(frame);

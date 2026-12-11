@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import { Logo } from "../Brand/Logo";
@@ -9,6 +9,7 @@ import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { buzz, getPrefs, setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
 import { carry } from "../../utils/carry";
+import { inFolder, putIn } from "../../utils/folders";
 import { animateRemoval } from "../../utils/animateRemoval";
 import { useLayer } from "../../utils/layers";
 import { useBars } from "../../utils/useBars";
@@ -260,7 +261,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const viewingArchive = showArchived && archived.length > 0;
   const needle = search.trim().toLowerCase();
   const place = (id: string) => { const at = prefs.pinnedOrder.indexOf(id); return at < 0 ? 999 : at; };
-  const visible = (needle ? chats : chats.filter((chat) => Boolean(chat.archived) === viewingArchive && (!folder || viewingArchive || folder.chatIds.includes(chat.id))))
+  const visible = (needle ? chats : chats.filter((chat) => Boolean(chat.archived) === viewingArchive && (!folder || viewingArchive || inFolder(folder, chat))))
     .slice().sort((first, second) => Number(Boolean(second.pinned)) - Number(Boolean(first.pinned))
       || (first.pinned && second.pinned ? place(first.id) - place(second.id) : 0)
       || (second.messages[second.messages.length - 1]?.createdAt ?? "").localeCompare(first.messages[first.messages.length - 1]?.createdAt ?? ""));
@@ -324,7 +325,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
         if (spot.startsWith("folder:")) {
           const id = spot.slice(7);
           const { folders } = getPrefs();
-          setPrefs({ folders: folders.map((item) => item.id === id ? { ...item, chatIds: [...new Set([...item.chatIds, chat.id])] } : item) });
+          setPrefs({ folders: folders.map((item) => item.id === id ? putIn(item, [chat.id]) : item) });
           setUndo({ text: `Added to ${folders.find((item) => item.id === id)?.name}.`, seconds: 5, undo: () => setPrefs({ folders }) });
         } else if (spot) {
           const to = pinnedIds.indexOf(spot.slice(5));
@@ -430,7 +431,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
 
     {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label="Chat folders">
       <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>All</button>
-      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} data-drop={`folder:${item.id}`} onPointerDown={folderPress(item.id)} onContextMenu={(event) => event.preventDefault()} onClick={() => setFolderId(item.id)}>{item.name}</button>)}
+      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} data-drop={`folder:${item.id}`} onPointerDown={folderPress(item.id)} onContextMenu={(event) => event.preventDefault()} onClick={() => setFolderId(item.id)} style={item.color ? { "--tab-tone": item.color } as CSSProperties : undefined}>{item.icon && item.icon !== "folder" && <Icon name={item.icon} size={18} />}{item.name}</button>)}
     </div>}
     {searching && <div className="tg-tabs" role="tablist" aria-label="Search categories">{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
     {error && <p className="feed-error" role="alert">{error}</p>}
@@ -503,7 +504,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       onClose={() => setDeleting(null)} onConfirm={(block) => void confirmDelete(deleting, block)} />}
     {folderChats && <Sheet title="Add to folder" onClose={() => setFolderChats(null)}>
       {prefs.folders.map((item) => <button type="button" className="tg-row" key={item.id} onClick={() => {
-        setPrefs({ folders: prefs.folders.map((other) => other.id === item.id ? { ...other, chatIds: [...new Set([...other.chatIds, ...folderChats])] } : other) });
+        setPrefs({ folders: prefs.folders.map((other) => other.id === item.id ? putIn(other, folderChats) : other) });
         setFolderChats(null);
       }}><Icon name="folder" size={17} /><span>{item.name}</span></button>)}
       {!prefs.folders.length && <p className="tg-sheet-text">Create a folder first in Settings → Chat folders.</p>}

@@ -43,7 +43,7 @@ export const themes: Theme[] = [
     night: { bg: "#0c1014", card: "#14181d", field: "#23282e", line: "#262b30", ink: "#f5f5f5", muted: "#a2aab4", accent: "#f2619f", on: "#1d0612", soft: "#2b1724", grad: turn("#c92b70", "#7431a0"), theirs: "#23282e", wall: "#0c1014" },
   },
   {
-    id: "inchat", label: "INChat", badge: "#f0861a", ring: "conic-gradient(from 200deg, #ff9933, #f5b461 18%, #1c6be0 34%, #1557c8 58%, #138808 78%, #57b847 90%, #ff9933)",
+    id: "inchat", label: "INChat", badge: "#cf5a06", ring: "conic-gradient(from 200deg, #ff9933, #f5b461 18%, #1c6be0 34%, #1557c8 58%, #138808 78%, #57b847 90%, #ff9933)",
     day: { bg: "#f7f9fd", card: "#ffffff", field: "#e9eff9", line: "#d8e1f0", ink: "#0f1f3d", muted: "#56657f", accent: "#1557c8", on: "#ffffff", soft: "#e3edfd", grad: turn("#1c6be0", "#123f9c"), theirs: "#ffffff", wall: "radial-gradient(circle at 6% 4%, rgba(255, 153, 51, .22), transparent 42%), radial-gradient(circle at 96% 98%, rgba(19, 136, 8, .18), transparent 44%), linear-gradient(160deg, #f2f6fd, #e4edfb)" },
     night: { bg: "#0a1122", card: "#111b31", field: "#1b2844", line: "#223151", ink: "#eef3ff", muted: "#97a7c6", accent: "#6aa2ff", on: "#06142e", soft: "#17284d", grad: turn("#2468d8", "#15409c"), theirs: "#1b2844", wall: "radial-gradient(circle at 6% 4%, rgba(255, 153, 51, .13), transparent 42%), radial-gradient(circle at 96% 98%, rgba(38, 150, 60, .13), transparent 44%), linear-gradient(160deg, #0d162b, #0a1122)" },
   },

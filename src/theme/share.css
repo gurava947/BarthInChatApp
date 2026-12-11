@@ -10,8 +10,7 @@
 .mini-face { overflow: hidden; }
 
 /* ---------- Tray in the keyboard's place ---------- */
-.app-shell.app-shell .chat-tray { height: min(300px, 44dvh); margin: 7px -10px calc(-8px - env(safe-area-inset-bottom)); padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--app-bg); animation: tray-up .26s cubic-bezier(.2, .85, .25, 1); }
-@keyframes tray-up { from { height: 0; opacity: 0; } }
+.app-shell.app-shell .chat-tray { height: min(300px, 44dvh); margin: 7px -10px calc(-8px - env(safe-area-inset-bottom)); padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--app-bg); }
 .attach-tray { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(0, 108px); align-content: center; justify-content: center; overflow: hidden auto; box-sizing: border-box; }
 .attach-tray > button { padding: 4px; display: grid; justify-items: center; align-content: center; gap: 7px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 550; cursor: pointer; animation: tile-pop .3s cubic-bezier(.2, .9, .3, 1.3) backwards; }
 .attach-tray > button > span { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 19px; background: color-mix(in srgb, var(--tile) 15%, var(--card)); color: var(--tile); transition: background .18s, color .18s; }

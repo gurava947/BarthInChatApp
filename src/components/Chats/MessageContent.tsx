@@ -44,12 +44,12 @@ function RoundVideo({ file }: { file: MediaFile }) {
 }
 
 function Media({ message, files }: { message: Message; files: MediaFile[] }) {
-  const { autoLoadMedia } = usePrefs();
+  const { autoLoadMedia, autoLoadVideos } = usePrefs();
   const [load, setLoad] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   const visuals = files.filter(isVisual);
   const others = files.filter((file) => !isVisual(file));
-  const held = !autoLoadMedia && !load && !message.sending;
+  const held = !load && !message.sending && visuals.some((file) => file.mimeType.startsWith("video/") ? !autoLoadVideos : !autoLoadMedia);
   return <div className="shared-media-list">
     {viewing !== null && <PhotoViewer files={visuals} start={viewing} onClose={() => setViewing(null)} />}
     {visuals.length > 0 && (held

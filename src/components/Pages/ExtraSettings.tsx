@@ -34,8 +34,8 @@ export function DeleteSettings() {
   const preview = async () => {
     if (playing) return;
     setPlaying(true);
-    const restore = await dissolve(".delete-demo .message-row");
-    window.setTimeout(() => { restore(); setPlaying(false); }, 650);
+    const restore = await dissolve(".delete-demo .message-row", undefined, true);
+    window.setTimeout(() => { restore(); setPlaying(false); }, 900);
   };
   return <>
     <div className="settings-intro-card">

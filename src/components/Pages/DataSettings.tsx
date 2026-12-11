@@ -1,0 +1,157 @@
+// Settings › Data and storage and Power saving: the storage chart, what loads by itself, and what may move.
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "../Icon";
+import { useBattery } from "../../utils/battery";
+import { useFrames } from "../../utils/frames";
+import { isSaving, setPrefs, swipeActions, usePrefs, type MovingPart, type SwipeAction } from "../../utils/prefs";
+import type { IconName, StorageUsage } from "../../types";
+import { Heading, SettingRow, ToggleRow } from "./SettingsSections";
+
+export function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${Math.round(bytes)} bytes`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
+const kinds = [["photos", "Photos", "#3a86c8"], ["videos", "Videos", "#8b6ce0"], ["voice", "Voice messages", "#2f9c86"], ["files", "Files", "#e0793c"]] as const;
+
+/** A ring with one arc for each kind of file. It draws itself when it appears; a tap shows one kind. */
+export function UsageChart({ usage }: { usage: StorageUsage }) {
+  const [drawn, setDrawn] = useState(false);
+  const [picked, setPicked] = useState<typeof kinds[number][0] | null>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => setDrawn(true)));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const total = kinds.reduce((sum, [key]) => sum + usage[key], 0);
+  const shown = kinds.find(([key]) => key === picked);
+  let start = 0;
+  return <div className="usage-block">
+    <div className="usage-ring">
+      <svg viewBox="0 0 120 120" aria-hidden="true">
+        <circle className="usage-track" cx="60" cy="60" r="50" />
+        {total > 0 && kinds.map(([key, , color]) => {
+          const share = usage[key] / total * 100;
+          const from = start;
+          start += share;
+          if (!share) return null;
+          const length = Math.max(0.6, share - (share > 99 ? 0 : 1.2));
+          return <circle key={key} cx="60" cy="60" r="50" pathLength="100" stroke={color} className={picked && picked !== key ? "is-faint" : ""} strokeDasharray={share > 99.9 && drawn ? "101 0" : `${drawn ? length : 0} 100`} strokeDashoffset={-from} />;
+        })}
+      </svg>
+      <span><strong className="usage-total">{formatBytes(shown ? usage[shown[0]] : total)}</strong><small>{shown ? shown[1] : "in all"}</small></span>
+    </div>
+    <div className="usage-list">{kinds.map(([key, label, color]) => <button type="button" className="usage-row" key={key} aria-pressed={picked === key} onClick={() => setPicked(picked === key ? null : key)}>
+      <i style={{ background: color }} /><span>{label}</span><small>{total ? Math.round(usage[key] / total * 100) : 0}%</small><em>{formatBytes(usage[key])}</em>
+    </button>)}</div>
+  </div>;
+}
+
+/** What INChat keeps in this browser, and a button that empties it. Messages live on the server and stay. */
+export function DeviceCache() {
+  const [bytes, setBytes] = useState<number | null>(null);
+  const [state, setState] = useState<"" | "busy" | "done">("");
+  const count = async () => {
+    if (!("caches" in window)) return setBytes(0);
+    let sum = 0;
+    for (const name of await caches.keys()) {
+      if (!name.startsWith("inchat-shell")) continue;
+      const store = await caches.open(name);
+      for (const request of await store.keys()) sum += (await (await store.match(request))?.clone().blob())?.size ?? 0;
+    }
+    setBytes(sum);
+  };
+  useEffect(() => { void count().catch(() => setBytes(0)); }, []);
+  const clear = async () => {
+    setState("busy");
+    try {
+      for (const name of await caches.keys()) {
+        if (!name.startsWith("inchat-shell")) continue;
+        const store = await caches.open(name);
+        // The page itself stays, so that INChat still opens without a connection.
+        for (const request of await store.keys()) if (new URL(request.url).pathname !== "/") await store.delete(request);
+      }
+      await count();
+    } catch { /* Nothing to clear then. */ }
+    setState("done");
+  };
+  return <SettingRow icon="refresh" title="Files kept on this device" description={state === "done" ? `Cleared. ${formatBytes(bytes ?? 0)} left.` : bytes === null ? "Counting…" : `${formatBytes(bytes)}. They load again when needed.`} trailing={<button type="button" className="row-button" disabled={state === "busy" || !bytes} onClick={() => void clear()}>{state === "busy" ? "Clearing…" : "Clear"}</button>} />;
+}
+
+/** The loading switches of Data and storage. */
+export function LoadSettings() {
+  const prefs = usePrefs();
+  return <>
+    <ToggleRow icon="image" title="Load photos automatically" description="Off: tap a photo to load it" checked={prefs.autoLoadMedia} onClick={() => setPrefs({ autoLoadMedia: !prefs.autoLoadMedia })} />
+    <ToggleRow icon="movie" title="Load videos automatically" description="Off: tap a video to load it" checked={prefs.autoLoadVideos} onClick={() => setPrefs({ autoLoadVideos: !prefs.autoLoadVideos })} />
+    <ToggleRow icon="camera" title="Send photos in HD" description="More detail, and more data" checked={prefs.hdPhotos} onClick={() => setPrefs({ hdPhotos: !prefs.hdPhotos })} />
+  </>;
+}
+
+const parts: { id: MovingPart; icon: IconName; title: string; description: string }[] = [
+  { id: "interface", icon: "motion", title: "Screens and dialogs", description: "Sliding, opening and closing" },
+  { id: "messages", icon: "chat", title: "Messages", description: "Sending, deleting and reactions" },
+  { id: "stickers", icon: "sticker", title: "Stickers", description: "Moving stickers in chats" },
+  { id: "walls", icon: "wallpaper", title: "Chat backgrounds", description: "Waves and moving colours" },
+  { id: "glass", icon: "blur", title: "Glass", description: "Blur behind bars, menus and dialogs" },
+];
+
+export function PowerSettings() {
+  const prefs = usePrefs();
+  const battery = useBattery();
+  const { rate, slow } = useFrames();
+  const saving = isSaving();
+  return <>
+    <ToggleRow icon="power" title="Power saving" description="Stops everything below" checked={prefs.powerSaving} onClick={() => setPrefs({ powerSaving: !prefs.powerSaving })} />
+    <label className="settings-label power-slider">Start by itself · {prefs.saveBelow ? `battery below ${prefs.saveBelow}%` : "never"}<input type="range" min={0} max={50} step={5} value={prefs.saveBelow} onChange={(event) => setPrefs({ saveBelow: Number(event.target.value) })} /></label>
+    <p className="settings-hint">{battery === null ? "This browser does not share the battery level, so power saving starts only by hand." : `Battery now: ${battery}%.`} {saving ? "Power saving is on." : ""}</p>
+    <Heading>What may move</Heading>
+    <div className={`power-parts${saving ? " is-resting" : ""}`}>{parts.map(({ id, icon, title, description }) => <ToggleRow key={id} icon={icon} title={title} description={description} checked={!prefs.stillParts.includes(id)} onClick={() => setPrefs({ stillParts: prefs.stillParts.includes(id) ? prefs.stillParts.filter((part) => part !== id) : [...prefs.stillParts, id] })} />)}</div>
+    <SettingRow icon="flash" title="This screen" description={slow ? `${rate} frames a second. Effects are lighter because this device fell behind.` : `${rate} frames a second. Animations follow it.`} trailing={<span />} />
+  </>;
+}
+
+const swipes: Record<SwipeAction, { label: string; icon: IconName }> = {
+  archive: { label: "Archive", icon: "archive" },
+  pin: { label: "Pin", icon: "pin" },
+  mute: { label: "Mute", icon: "mute" },
+  delete: { label: "Delete", icon: "delete" },
+  read: { label: "Mark read", icon: "checkAll" },
+  folder: { label: "Add to folder", icon: "folder" },
+  off: { label: "Off", icon: "close" },
+};
+const tall = 44;
+
+/** A wheel to choose what swiping a chat left does, next to a chat that shows it. */
+export function SwipeWheel() {
+  const { swipeAction } = usePrefs();
+  const wheel = useRef<HTMLDivElement>(null);
+  const rest = useRef(0);
+  const place = swipeActions.indexOf(swipeAction);
+  useEffect(() => {
+    const box = wheel.current;
+    if (box && Math.round(box.scrollTop / tall) !== place) box.scrollTo({ top: place * tall });
+  }, [place]);
+  useEffect(() => () => window.clearTimeout(rest.current), []);
+  const settled = () => {
+    window.clearTimeout(rest.current);
+    rest.current = window.setTimeout(() => {
+      const next = wheel.current && swipeActions[Math.round(wheel.current.scrollTop / tall)];
+      if (next && next !== swipeAction) setPrefs({ swipeAction: next });
+    }, 140);
+  };
+  const { icon, label } = swipes[swipeAction];
+  return <div className="swipe-picker">
+    <span className="settings-label">Swipe a chat left</span>
+    <div className="swipe-picker-row">
+      <div className={`swipe-demo is-${swipeAction}`} aria-hidden="true">
+        <span className={`swipe-demo-under is-${swipeAction}`}><Icon name={icon} size={20} /><small key={label}>{label}</small></span>
+        <span className="swipe-demo-chat"><i /><b><u /><u /></b></span>
+      </div>
+      <div className="swipe-wheel" ref={wheel} role="listbox" aria-label="Swipe a chat left" onScroll={settled}>
+        {swipeActions.map((action, index) => <button type="button" role="option" aria-selected={action === swipeAction} key={action} onClick={() => { setPrefs({ swipeAction: action }); wheel.current?.scrollTo({ top: index * tall, behavior: "smooth" }); }}>{swipes[action].label}</button>)}
+      </div>
+    </div>
+  </div>;
+}

@@ -1,12 +1,12 @@
 // Dialogs leave as smoothly as they came: when one is taken off the page it plays its way out first.
-import { animationsEnabled } from "./prefs";
+import { mayMove } from "./prefs";
 
 const backdrops = ".tg-backdrop, .tg-menu, .chat-more-menu, .message-menu, .select-menu";
 
 export function watchDialogs() {
   new MutationObserver((records) => {
     for (const record of records) for (const node of record.removedNodes) {
-      if (!(node instanceof HTMLElement) || !node.matches(backdrops) || node.dataset.leaving || !animationsEnabled()) continue;
+      if (!(node instanceof HTMLElement) || !node.matches(backdrops) || node.dataset.leaving || !mayMove("interface")) continue;
       const host = record.target;
       if (!(host instanceof HTMLElement) || !host.isConnected) continue;
       node.dataset.leaving = "1";

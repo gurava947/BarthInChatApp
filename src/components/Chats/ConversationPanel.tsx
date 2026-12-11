@@ -14,8 +14,10 @@ import { ChatWall } from "./ChatWall";
 import { formatLastActive } from "../../utils/presence";
 import { dissolve } from "../../utils/dust";
 import { useLayer } from "../../utils/layers";
+import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
-import { getPrefs, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { inFolder, putIn, takeOut } from "../../utils/folders";
+import { getPrefs, mayMove, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
 import { burst } from "../../utils/burst";
 import { useMessageDrag } from "./useMessageDrag";
 import { discardMessage, justSent, retryMessage, sendFiles, sendText } from "../../utils/outbox";
@@ -173,11 +175,21 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const refreshTouchStart = useRef<{ x: number; y: number } | null>(null);
   const previousChatId = useRef(chat.id);
   const followLatestMessage = useRef(true);
+  /** The newest message and where it stood, so the list can glide when another one comes. */
+  const lastRow = useRef<{ row: Element; top: number } | null>(null);
   const pendingHistoryScroll = useRef<{ height: number; top: number; firstMessageId: number } | null>(null);
   // The header and the writing box float over the messages; the newest message stays in sight when they grow.
-  useBars(panelRef, { "--chat-top": ".chat-top", "--chat-bottom": ".composer-wrap" }, () => {
+  useBars(panelRef, { "--chat-top": ".chat-top", "--chat-bottom": ".composer-wrap" }, (grown) => {
     const area = messageAreaRef.current;
-    if (area && followLatestMessage.current && !pendingHistoryScroll.current) area.scrollTop = area.scrollHeight;
+    if (!area || !followLatestMessage.current || pendingHistoryScroll.current) return;
+    const was = lastRow.current;
+    area.scrollTop = area.scrollHeight;
+    // The emoji or attach panel opened or closed: the writing box and the messages glide up or down with it.
+    const by = grown["--chat-bottom"] ?? 0;
+    if (Math.abs(by) < 90 || !mayMove("interface")) return;
+    const moved = was?.row.isConnected ? was.top - was.row.getBoundingClientRect().top : 0;
+    glideFrom(panelRef.current?.querySelectorAll(":scope > .composer-wrap") ?? [], 0, by);
+    if (moved) glideFrom(area.children, 0, moved);
   });
   /** The part of the screen where messages can be seen: between the header and the writing box. */
   const messageBounds = () => {
@@ -590,6 +602,16 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     } else if (messageArea && !historyScroll && followLatestMessage.current) {
       messageArea.scrollTop = messageArea.scrollHeight;
     }
+    const rows = messageArea?.querySelectorAll(":scope > .message-row");
+    const newest = rows?.[rows.length - 1] ?? null;
+    const before = lastRow.current;
+    const top = newest?.getBoundingClientRect().top ?? 0;
+    if (messageArea && before && before.row !== newest && before.row.isConnected && followLatestMessage.current && mayMove("messages")) {
+      const by = before.top - before.row.getBoundingClientRect().top;
+      const older = [...messageArea.children];
+      if (by > 2 && by < 480) glideFrom(older.slice(0, older.indexOf(before.row) + 1), 0, by);
+    }
+    lastRow.current = newest && { row: newest, top };
   });
 
   // On a computer: Ctrl+F searches this chat, and typing anywhere goes into the writing box.
@@ -1029,8 +1051,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     {sharing === "event" && <EventSheet group={isGroup} onClose={() => setSharing("")} onSend={onCreateEvent} />}
     {listOpen && <Sheet title="Add to list" onClose={() => setListOpen(false)}>
       {folders.map((folder) => {
-        const on = folder.chatIds.includes(chat.id);
-        return <button type="button" className="tg-row" key={folder.id} aria-pressed={on} onClick={() => setPrefs({ folders: getPrefs().folders.map((item) => item.id === folder.id ? { ...item, chatIds: on ? item.chatIds.filter((id) => id !== chat.id) : [...item.chatIds, chat.id] } : item) })}><Icon name="folder" size={18} /><span>{folder.name}</span>{on && <Icon name="check" size={18} />}</button>;
+        const on = inFolder(folder, chat);
+        return <button type="button" className="tg-row" key={folder.id} aria-pressed={on} onClick={() => setPrefs({ folders: getPrefs().folders.map((item) => item.id === folder.id ? on ? takeOut(item, chat.id) : putIn(item, [chat.id]) : item) })}><Icon name="folder" size={18} /><span>{folder.name}</span>{on && <Icon name="check" size={18} />}</button>;
       })}
       <form className="new-list" onSubmit={(event) => {
         event.preventDefault();

@@ -1,5 +1,5 @@
 // Carrying things with a finger or the mouse, and putting them down on something else.
-import { animationsEnabled, buzz } from "./prefs";
+import { buzz, mayMove } from "./prefs";
 
 export type Carry = {
   /** The little card that follows the finger. */
@@ -83,7 +83,7 @@ export function carry(x: number, y: number, { label, count = 1, accepts, onDrop,
     const drop = dropped ? over?.dataset.drop ?? "" : "";
     over?.classList.remove("is-drop-target");
     carrying = false;
-    if (animationsEnabled()) void card.animate([{ opacity: 1 }, { opacity: 0, scale: drop ? 0.3 : 0.9 }], { duration: 160, easing: "ease-in", fill: "forwards" }).finished.finally(() => card.remove());
+    if (mayMove("messages")) void card.animate([{ opacity: 1 }, { opacity: 0, scale: drop ? 0.3 : 0.9 }], { duration: 160, easing: "ease-in", fill: "forwards" }).finished.finally(() => card.remove());
     else card.remove();
     onDrop(drop);
   };

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../Icon";
 import { useLayer } from "../../../utils/layers";
+import { getPrefs, setPrefs } from "../../../utils/prefs";
 import { PhotoEditor } from "./PhotoEditor";
 
 export const mostFiles = 10;
@@ -57,7 +58,7 @@ export function MediaReview({ files: first, to, asDocument = false, onSend, onCl
   const [files, setFiles] = useState(() => first.slice(0, mostFiles));
   const [index, setIndex] = useState(0);
   const [caption, setCaption] = useState("");
-  const [hd, setHd] = useState(() => localStorage.getItem("inchat-send-hd") === "1");
+  const [hd, setHd] = useState(() => getPrefs().hdPhotos);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
@@ -98,7 +99,7 @@ export function MediaReview({ files: first, to, asDocument = false, onSend, onCl
       <header>
         <button type="button" className="round-button" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
         <span className="media-review-count">{files.length > 1 ? `${at + 1} of ${files.length}` : ""}</span>
-        {!asDocument && files.some(isPhoto) && <button type="button" className="hd-button" aria-pressed={hd} title={hd ? "Photos go in full quality" : "Photos go in normal quality"} onClick={() => { setHd(!hd); localStorage.setItem("inchat-send-hd", hd ? "0" : "1"); }}>HD</button>}
+        {!asDocument && files.some(isPhoto) && <button type="button" className="hd-button" aria-pressed={hd} title={hd ? "Photos go in full quality" : "Photos go in normal quality"} onClick={() => { setHd(!hd); setPrefs({ hdPhotos: !hd }); }}>HD</button>}
         {!asDocument && isPhoto(file) && <button type="button" className="round-button" aria-label="Edit photo" onClick={() => setEditing(true)}><Icon name="edit" /></button>}
         <button type="button" className="round-button" aria-label="Remove" onClick={() => remove(at)}><Icon name="delete" /></button>
       </header>

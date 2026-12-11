@@ -4,6 +4,8 @@ import App from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./styles.css";
 import { applyPrefs } from "./utils/prefs";
+import { watchBattery } from "./utils/battery";
+import { watchFrames } from "./utils/frames";
 import { watchDialogs } from "./utils/ghosts";
 import { watchKeyboard, watchTabKey } from "./utils/keyboard";
 
@@ -11,6 +13,8 @@ applyPrefs();
 watchDialogs();
 watchKeyboard();
 watchTabKey();
+watchFrames(applyPrefs);
+watchBattery(applyPrefs);
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
