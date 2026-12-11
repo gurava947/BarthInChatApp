@@ -2,6 +2,12 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.4.0 (11 December 2026)
+
+### Added
+- Voice and video calls wear the chat's theme and wallpaper, and the Normal, Glass or Liquid Glass style chosen in Settings.
+- Soft rings in the theme's colour while a call is dialing.
+
 ## 1.3.0 (11 December 2026)
 
 ### Added

@@ -1798,6 +1798,9 @@ function App() {
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">Checking your secure session…</section></div>;
   if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
   const callScreen = callSession.activeCall && <CallOverlay
+      theme={data?.chatPreferences.find((preference) => preference.contactId === callSession.activeCall?.peerId)?.theme ?? defaultChatTheme}
+      darkMode={darkMode}
+      viewerId={user.id}
       peerOnline={Boolean(data?.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.online)}
       call={callSession.activeCall}
       presenceHidden={Boolean(data?.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.presenceHidden)}

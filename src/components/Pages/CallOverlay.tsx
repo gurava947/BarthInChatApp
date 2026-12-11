@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useFloating } from "../../hooks/useFloating";
 import { useFace } from "../../utils/faces";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
-import { Sheet } from "../Chats/Dialogs";
+import { ChatWall } from "../Chats/ChatWall";
+import { Sheet, Skin } from "../Chats/Dialogs";
+import { followsApp, themeIdOf } from "../../data/chatThemes";
+import { themeById, themeVariables } from "../../theme/themes";
+import { usePrefs } from "../../utils/prefs";
+import type { ChatTheme } from "../../types";
 import { useLayer } from "../../utils/layers";
 
 type CallOverlayProps = {
   peerOnline: boolean;
+  /** What the chat with this person looks like; the call looks the same. */
+  theme: ChatTheme;
+  darkMode: boolean;
+  viewerId: string;
   call: {
     peerId: string;
     peerName: string;
@@ -77,6 +86,9 @@ function AudioSetting({ title, description, checked, supported, disabled, icon, 
 
 export function CallOverlay({
   peerOnline,
+  theme,
+  darkMode,
+  viewerId,
   call,
   localStream,
   remoteStream,
@@ -112,6 +124,12 @@ export function CallOverlay({
   const ringing = call.status === "incoming" && !opened;
   const small = minimized && call.status !== "incoming";
   const withPicture = call.kind === "video" && Boolean(remoteStream);
+  const prefs = usePrefs();
+  const themeId = themeIdOf(theme, prefs.colorTheme);
+  // Over a moving picture the glass is dark, so that white words can be read on it.
+  const night = darkMode || withPicture;
+  const skin = useMemo(() => themeVariables(themeById(themeId), night) as CSSProperties, [themeId, night]);
+  const ownWall = theme.wallpaper !== "none" || !followsApp(theme);
   const floating = useFloating(small, withPicture ? 1.36 : 0.5, withPicture ? { start: 148, least: 112, most: 380 } : { start: 196, least: 176, most: 300 });
   const full = !small && !ringing;
   const popOut = () => {
@@ -169,7 +187,8 @@ export function CallOverlay({
         ? formatDuration(call.elapsedSeconds)
         : "Contacting…";
 
-  return <div ref={floating.box} className={`call-overlay${call.kind === "video" ? " video-call-overlay" : ""}${small ? ` is-small call-mini-bar${withPicture ? " has-picture" : ""}${floating.moving ? " is-moving" : ""}` : ""}${ringing ? " is-ringing" : ""}`} style={floating.style} {...floating.drag} onDoubleClick={small ? () => setMinimized(false) : undefined}>
+  const dialing = call.status === "outgoing" || call.status === "connecting";
+  return <Skin.Provider value={skin}><div ref={floating.box} className={`call-overlay skin${night ? " theme-dark" : ""}${dialing ? " is-dialing" : ""}${call.kind === "video" ? " video-call-overlay" : ""}${small ? ` is-small call-mini-bar${withPicture ? " has-picture" : ""}${floating.moving ? " is-moving" : ""}` : ""}${ringing ? " is-ringing" : ""}`} style={{ ...skin, ...floating.style }} {...floating.drag} onDoubleClick={small ? () => setMinimized(false) : undefined}>
     <section className={`call-window${call.kind === "video" ? " immersive-video-call" : " immersive-audio-call"}`} role={full ? "dialog" : "group"} aria-modal={full ? true : undefined} aria-label={`${call.kind} call with ${call.peerName}`}>
       {full && <header className="call-topbar">
         <button className="call-top-icon" type="button" aria-label="Minimize call" onClick={() => { if (call.status === "incoming") setOpened(false); else setMinimized(true); }}><Icon name="minimize" size={24} /></button>
@@ -187,7 +206,7 @@ export function CallOverlay({
       <div onClick={ringing ? () => setOpened(true) : undefined} className={`call-stage${call.kind === "video" ? " video-stage" : " audio-stage"}${remoteStream ? " has-remote-media" : ""}`}>
         {call.kind === "video" && remoteStream
           ? <video ref={remoteVideo} className="remote-video" autoPlay playsInline aria-label={`${call.peerName} video`} />
-          : <div className="call-backdrop" aria-hidden="true" />}
+          : full && <ChatWall id={ownWall ? theme.wallpaper : prefs.wallpaper} themeId={themeId} night={night} viewerId={viewerId} blur={ownWall ? theme.blur : theme.blur || prefs.wallpaperBlur} motion={theme.motion || !ownWall && prefs.wallpaperMotion} step={Math.floor(call.elapsedSeconds / 6)} />}
         {!(call.kind === "video" && remoteStream) && <div className="call-peer-placeholder">
           <Avatar id={call.peerId} initials={initials(call.peerName)} imageUrl={peerPhoto} className="call-peer-avatar" />
           <strong>{call.peerName}</strong>
@@ -225,5 +244,5 @@ export function CallOverlay({
         <AudioSetting title="Audio touch-up" description="Adjust microphone level automatically" checked={audioTouchUp} supported={audioSettingsSupport.audioTouchUp} disabled={!localStream} icon="touchUp" onClick={() => runSetting(onToggleAudioTouchUp)} />
       </Sheet>}
     </section>
-  </div>;
+  </div></Skin.Provider>;
 }
