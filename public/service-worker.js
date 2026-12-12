@@ -1,4 +1,5 @@
-const CACHE_NAME = "inchat-shell-v6";
+const CACHE_NAME = "inchat-shell-v7";
+const MEDIA_CACHE = "inchat-media";
 const APP_SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=115", "/brand/mark.svg", "/brand/logo.svg", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", (event) => {
@@ -36,9 +37,50 @@ async function takeShare(request) {
   return Response.redirect("/?share=1", 303);
 }
 
+// Photos and voice messages seen once are kept on the device up to the size chosen in Settings › Data and storage.
+async function mediaLimit() {
+  const saved = await caches.open("inchat-state").then((cache) => cache.match("/media-limit")).catch(() => null);
+  return saved ? Number(await saved.text()) || 0 : 0;
+}
+async function trimMedia(limit) {
+  const cache = await caches.open(MEDIA_CACHE);
+  const keys = await cache.keys();
+  const sizes = await Promise.all(keys.map(async (key) => Number((await cache.match(key))?.headers.get("x-inchat-size") || 0)));
+  let total = sizes.reduce((sum, size) => sum + size, 0);
+  // The oldest go first.
+  for (let index = 0; index < keys.length && total > limit; index += 1) {
+    await cache.delete(keys[index]);
+    total -= sizes[index];
+  }
+}
+async function mediaFromCache(request) {
+  const limit = await mediaLimit();
+  if (!limit) return fetch(request);
+  const cache = await caches.open(MEDIA_CACHE);
+  const kept = await cache.match(request);
+  if (kept) return kept;
+  const answer = await fetch(request);
+  const type = answer.headers.get("content-type") || "";
+  if (answer.status === 200 && answer.type === "basic" && /^(image|audio)\//.test(type)) {
+    const body = await answer.clone().blob();
+    if (body.size < limit / 4) {
+      const headers = new Headers(answer.headers);
+      headers.set("x-inchat-size", String(body.size));
+      await cache.put(request, new Response(body, { status: 200, headers }));
+      await trimMedia(limit);
+    }
+  }
+  return answer;
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
+  if (request.method === "GET" && url.origin === self.location.origin && url.pathname.startsWith("/api/media/")
+    && !request.headers.has("range") && url.searchParams.get("download") !== "1") {
+    event.respondWith(mediaFromCache(request).catch(() => fetch(request)));
+    return;
+  }
   if (request.method === "POST" && url.origin === self.location.origin && url.pathname === "/share-target") {
     event.respondWith(takeShare(request).catch(() => Response.redirect("/?share=0", 303)));
     return;

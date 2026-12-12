@@ -1,11 +1,12 @@
 // Settings › Data and storage and Power saving: the storage chart, what loads by itself, and what may move.
+import { applyMediaLimit, mediaCacheName, mediaCacheUse, mediaLimits } from "../../utils/mediaCache";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { useBattery } from "../../utils/battery";
 import { useFrames } from "../../utils/frames";
 import { isSaving, setPrefs, swipeActions, usePrefs, type MovingPart, type SwipeAction } from "../../utils/prefs";
 import type { IconName, StorageUsage } from "../../types";
-import { Heading, SettingRow, ToggleRow } from "./SettingsSections";
+import { Choices, Heading, SettingRow, ToggleRow } from "./SettingsSections";
 
 export function formatBytes(bytes: number) {
   if (bytes < 1024) return `${Math.round(bytes)} bytes`;
@@ -50,22 +51,26 @@ export function UsageChart({ usage }: { usage: StorageUsage }) {
 
 /** What INChat keeps in this browser, and a button that empties it. Messages live on the server and stay. */
 export function DeviceCache() {
-  const [bytes, setBytes] = useState<number | null>(null);
+  const prefs = usePrefs();
+  const [shell, setShell] = useState<number | null>(null);
+  const [media, setMedia] = useState({ bytes: 0, files: 0 });
   const [state, setState] = useState<"" | "busy" | "done">("");
   const count = async () => {
-    if (!("caches" in window)) return setBytes(0);
+    setMedia(await mediaCacheUse().catch(() => ({ bytes: 0, files: 0 })));
+    if (!("caches" in window)) return setShell(0);
     let sum = 0;
     for (const name of await caches.keys()) {
       if (!name.startsWith("inchat-shell")) continue;
       const store = await caches.open(name);
       for (const request of await store.keys()) sum += (await (await store.match(request))?.clone().blob())?.size ?? 0;
     }
-    setBytes(sum);
+    setShell(sum);
   };
-  useEffect(() => { void count().catch(() => setBytes(0)); }, []);
+  useEffect(() => { void count().catch(() => setShell(0)); }, []);
   const clear = async () => {
     setState("busy");
     try {
+      await caches.delete(mediaCacheName);
       for (const name of await caches.keys()) {
         if (!name.startsWith("inchat-shell")) continue;
         const store = await caches.open(name);
@@ -76,7 +81,13 @@ export function DeviceCache() {
     } catch { /* Nothing to clear then. */ }
     setState("done");
   };
-  return <SettingRow icon="refresh" title="Files kept on this device" description={state === "done" ? `Cleared. ${formatBytes(bytes ?? 0)} left.` : bytes === null ? "Counting…" : `${formatBytes(bytes)}. They load again when needed.`} trailing={<button type="button" className="row-button" disabled={state === "busy" || !bytes} onClick={() => void clear()}>{state === "busy" ? "Clearing…" : "Clear"}</button>} />;
+  const bytes = shell === null ? null : shell + media.bytes;
+  const limit = prefs.mediaCacheMB;
+  return <>
+    <SettingRow icon="refresh" title="Files kept on this device" description={state === "done" ? `Cleared. ${formatBytes(bytes ?? 0)} left.` : bytes === null ? "Counting…" : `${formatBytes(bytes)}: ${media.files} photo${media.files === 1 ? "" : "s"} and voice messages, and the app. They load again when needed.`} trailing={<button type="button" className="row-button" disabled={state === "busy" || !bytes} onClick={() => void clear()}>{state === "busy" ? "Clearing…" : "Clear"}</button>} />
+    <Choices label="Keep photos and voice messages" value={limit} options={mediaLimits.map((size) => [size, size === 0 ? "Do not keep" : size >= 1000 ? `Up to ${size / 1000} GB` : `Up to ${size} MB`] as const)} onChange={(mediaCacheMB) => { setPrefs({ mediaCacheMB }); void applyMediaLimit(mediaCacheMB).then(count); }} />
+    {limit > 0 && <div className="cache-meter" role="meter" aria-label="Kept photos and voice messages" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.round(media.bytes / 1048576)}><i style={{ width: `${Math.min(100, media.bytes / (limit * 1048576) * 100)}%` }} /><small>{formatBytes(media.bytes)} of {limit >= 1000 ? `${limit / 1000} GB` : `${limit} MB`}. The oldest go first when it is full.</small></div>}
+  </>;
 }
 
 /** The loading switches of Data and storage. */

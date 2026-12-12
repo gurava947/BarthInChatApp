@@ -1,4 +1,4 @@
-import type { AccountExtras, ArchivedStory, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 
 const apiBase = "/api";
@@ -442,6 +442,10 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ followerId, followeeId }),
   }),
+  makeFolderLink: (folder: { name: string; icon?: string; color?: string; groupIds: string[] }) => request<{ code: string; groups: number }>("/folder-links", { method: "POST", body: JSON.stringify(folder) }),
+  folderLink: (code: string) => request<FolderInvite>(`/folder-links/${encodeURIComponent(code)}`),
+  joinFolderLink: (code: string, groupIds: string[]) => request<{ joined: string[]; groupIds: string[] }>(`/folder-links/${encodeURIComponent(code)}/join`, { method: "POST", body: JSON.stringify({ groupIds }) }),
+  deleteFolderLink: (code: string) => request<{ deleted: boolean }>(`/folder-links/${encodeURIComponent(code)}`, { method: "DELETE" }),
   saveProfile: (userId: string, fields: { name?: string; username?: string; bio?: string; pronouns?: string; avatarMediaId?: string | null; nameColor?: string; coverColor?: string; replyIcon?: string; birthday?: string; phone?: string }) => request<{ profile: ProfileFields & ProfileLook }>("/profile", { method: "PUT", body: JSON.stringify({ userId, ...fields }) }),
   findByEmail: (email: string) => request<{ id: string | null }>(`/people/by-email?email=${encodeURIComponent(email)}`),
   getPrefs: (userId: string) => request<{ prefs: Record<string, unknown>; updatedAt: string | null }>(`/prefs?userId=${encodeURIComponent(userId)}`),

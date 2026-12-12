@@ -5,6 +5,7 @@ import { Sheet } from "../Chats/Dialogs";
 import { folderIcons, folderKinds, inFolder, putIn, takeOut } from "../../utils/folders";
 import { nameColors, setPrefs, usePrefs, type ChatFolder } from "../../utils/prefs";
 import type { Chat } from "../../types";
+import { FolderLinkSection } from "./FolderLink";
 
 export function FolderSettings({ chats }: { chats: Chat[] }) {
   const { folders } = usePrefs();
@@ -44,6 +45,7 @@ export function FolderSettings({ chats }: { chats: Chat[] }) {
         const on = inFolder(editing, chat);
         return <label className="tg-row" key={chat.id}><span>{chat.name}{editing.without?.includes(chat.id) && <small className="folder-out"> Kept out</small>}</span><input type="checkbox" checked={on} onChange={() => update(on ? takeOut(editing, chat.id) : putIn(editing, [chat.id]))} /></label>;
       })}
+      <FolderLinkSection folder={editing} chats={chats} onChange={update} />
       <div className="tg-sheet-actions">
         <button type="button" className="is-danger" onClick={() => { setPrefs({ folders: folders.filter((folder) => folder.id !== editing.id) }); setEditingId(""); }}>Delete folder</button>
         <button type="button" className="is-primary" onClick={() => setEditingId("")}>Done</button>

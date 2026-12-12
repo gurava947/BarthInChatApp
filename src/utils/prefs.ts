@@ -21,7 +21,7 @@ export const appIcons = [
 ] as const;
 export const swipeActions = ["archive", "pin", "mute", "delete", "read", "folder", "off"] as const;
 export type SwipeAction = typeof swipeActions[number];
-export type ChatFolder = { id: string; name: string; chatIds: string[]; kinds?: FolderKind[]; without?: string[]; icon?: typeof folderIcons[number]; color?: string };
+export type ChatFolder = { id: string; name: string; chatIds: string[]; kinds?: FolderKind[]; without?: string[]; icon?: typeof folderIcons[number]; color?: string; /** Code of its invite link, when shared. */ link?: string };
 
 export type NotificationKind = "likes" | "comments" | "reposts" | "follows" | "requests" | "messages";
 export type NotificationPrefs = {
@@ -104,6 +104,8 @@ export type Prefs = {
   callData: "never" | "mobile" | "always";
   /** A message of one to three emoji is shown large. */
   bigEmoji: boolean;
+  /** Megabytes of photos and voice messages kept on this device; 0 keeps none. Kept per device. */
+  mediaCacheMB: number;
   /** Voice messages are written down while recorded, where the browser can. */
   voiceText: boolean;
   /** The language of INChat's own words. */
@@ -174,6 +176,7 @@ const defaults: Prefs = {
   bigEmoji: true,
   language: "en",
   voiceText: true,
+  mediaCacheMB: 500,
 };
 const storageKey = "inchat-prefs";
 const ownerKey = "inchat-prefs-owner";
@@ -290,7 +293,7 @@ export function setPrefs(update: Partial<Prefs>) {
 }
 
 // ---------- The same settings on every device ----------
-const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow"]);
+const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow", "mediaCacheMB"]);
 const unsaved = new Set<keyof Prefs>();
 /** Tells this page's own saves apart from another device's. */
 export const prefsSource = Math.random().toString(36).slice(2, 12);
@@ -334,7 +337,7 @@ export function setPrefsAccount(userId: string) {
   if (!userId || isSupabaseChatMode) { account = ""; return; }
   // Settings left behind by someone else who used this device are not this person's.
   const owner = localStorage.getItem(ownerKey);
-  if (owner && owner !== userId) show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow });
+  if (owner && owner !== userId) show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow, mediaCacheMB: current.mediaCacheMB });
   localStorage.setItem(ownerKey, userId);
   void pullPrefs().catch(() => undefined);
 }

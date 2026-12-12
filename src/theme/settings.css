@@ -107,3 +107,16 @@
 .help-item p { margin: 0; padding: 0 16px 14px; color: var(--muted); line-height: 1.5; }
 .language-list .setting-row { justify-content: space-between; }
 :root:lang(te) body { line-height: 1.5; }
+.cache-meter { display: grid; gap: 6px; padding: 4px 16px 12px; }
+.cache-meter i { display: block; height: 6px; border-radius: 3px; background: var(--accent, #2f8fe0); min-width: 2px; transition: width .4s ease; }
+.cache-meter::before { content: ""; grid-area: 1 / 1; height: 6px; border-radius: 3px; background: rgba(127, 127, 127, .2); }
+.cache-meter i { grid-area: 1 / 1; }
+.cache-meter small { color: var(--muted); font-size: 12px; }
+.folder-link { display: grid; gap: 8px; padding: 4px 0 6px; }
+.folder-link code { padding: 8px 10px; border-radius: 10px; background: rgba(127, 127, 127, .14); font-size: 12.5px; word-break: break-all; user-select: all; }
+.folder-link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.folder-link-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 0; border-radius: 999px; background: rgba(127, 127, 127, .14); color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.folder-link-actions .is-danger { color: var(--danger, #d14343); }
+.folder-link-make { gap: 10px; }
+.folder-invite-head { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
+.folder-invite .tg-row small { color: var(--muted); }

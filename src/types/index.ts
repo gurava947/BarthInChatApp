@@ -170,6 +170,8 @@ export type DirectoryUser = {
   bio?: string;
   pronouns?: string;
 } & ProfileLook;
+/** A shared chat folder: its groups, which the person opening the link may join. */
+export type FolderInvite = { code: string; name: string; icon: string; color: string; mine: boolean; from: string; groups: { id: string; name: string; members: number; joined: boolean }[] };
 /** What each person chose for how they look to others; birthday and phone only when their privacy rules allow. */
 export type ProfileLook = { nameColor?: string; coverColor?: string; replyIcon?: string; birthday?: string; phone?: string };
 export type NotificationItem = {

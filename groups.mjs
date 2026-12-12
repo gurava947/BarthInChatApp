@@ -18,6 +18,15 @@ export function createGroups({ database }) {
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       PRIMARY KEY (group_id, user_id)
     );
+    CREATE TABLE IF NOT EXISTS folder_links (
+      code TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '',
+      color TEXT NOT NULL DEFAULT '',
+      group_ids TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS blocks (
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -106,6 +115,69 @@ export function createGroups({ database }) {
     const actor = (request) => request.authenticatedLocalUserId
       ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
     const known = (id) => Boolean(id && database.prepare("SELECT 1 FROM users WHERE id = ?").get(id));
+
+    // ---------- Folder invite links: a folder's groups, which anyone with the link may join ----------
+    const linkRow = database.prepare("SELECT code, owner_id AS ownerId, name, icon, color, group_ids AS groupIds FROM folder_links WHERE code = ?");
+    const groupName = database.prepare("SELECT name FROM users WHERE id = ?");
+    /** The groups of a link that still exist and that its maker still belongs to. */
+    const linkGroups = (link) => {
+      let ids = [];
+      try { ids = JSON.parse(link.groupIds); } catch { /* none */ }
+      return ids.filter((id) => groupOf(id)?.kind === "group" && isMember(id, link.ownerId));
+    };
+    app.post("/api/folder-links", (request, response) => {
+      const userId = actor(request);
+      if (!known(userId)) return response.status(400).json({ error: "A valid account is required." });
+      const name = typeof request.body.name === "string" ? request.body.name.trim().slice(0, 40) : "";
+      const ids = Array.isArray(request.body.groupIds) ? [...new Set(request.body.groupIds.filter((id) => typeof id === "string"))].slice(0, 100) : [];
+      const groupIds = ids.filter((id) => groupOf(id)?.kind === "group" && isMember(id, userId));
+      if (!name) return response.status(400).json({ error: "Give the folder a name first." });
+      if (!groupIds.length) return response.status(400).json({ error: "Put at least one group in this folder to share it. Single chats are not shared." });
+      if (database.prepare("SELECT COUNT(*) AS count FROM folder_links WHERE owner_id = ?").get(userId).count >= 20) return response.status(429).json({ error: "You have 20 folder links. Delete one first." });
+      const code = randomUUID().replaceAll("-", "").slice(0, 16);
+      const icon = typeof request.body.icon === "string" ? request.body.icon.slice(0, 20) : "";
+      const color = /^#[0-9a-f]{6}$/i.test(request.body.color ?? "") ? request.body.color : "";
+      database.prepare("INSERT INTO folder_links (code, owner_id, name, icon, color, group_ids, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(code, userId, name, icon, color, JSON.stringify(groupIds), new Date().toISOString());
+      response.status(201).json({ code, groups: groupIds.length });
+    });
+    app.get("/api/folder-links/:code", (request, response) => {
+      const userId = actor(request);
+      const link = known(userId) ? linkRow.get(String(request.params.code)) : null;
+      if (!link || hasBlocked(link.ownerId, userId)) return response.status(404).json({ error: "This folder link does not work any more." });
+      response.json({
+        code: link.code, name: link.name, icon: link.icon, color: link.color, mine: link.ownerId === userId,
+        from: groupName.get(link.ownerId)?.name ?? "",
+        groups: linkGroups(link).map((id) => ({ id, name: groupName.get(id)?.name ?? "Group", members: memberRows.all(id).length, joined: isMember(id, userId) })),
+      });
+    });
+    app.post("/api/folder-links/:code/join", (request, response) => {
+      const userId = actor(request);
+      const link = known(userId) ? linkRow.get(String(request.params.code)) : null;
+      if (!link || hasBlocked(link.ownerId, userId)) return response.status(404).json({ error: "This folder link does not work any more." });
+      const offered = linkGroups(link);
+      const wanted = Array.isArray(request.body.groupIds) ? request.body.groupIds.filter((id) => offered.includes(id)) : offered;
+      const joined = [];
+      for (const id of wanted) {
+        if (isMember(id, userId)) continue;
+        database.prepare("INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)").run(id, userId);
+        joined.push(id);
+        emitUserChange(memberRows.all(id).map((member) => member.id), "connection");
+      }
+      response.json({ joined, groupIds: wanted });
+    });
+    app.get("/api/folder-links", (request, response) => {
+      const userId = actor(request);
+      if (!known(userId)) return response.status(400).json({ error: "A valid account is required." });
+      response.json({ links: database.prepare("SELECT code, name, group_ids AS groupIds, created_at AS createdAt FROM folder_links WHERE owner_id = ? ORDER BY created_at DESC").all(userId)
+        .map((link) => ({ code: link.code, name: link.name, createdAt: link.createdAt, groups: linkGroups({ ...link, ownerId: userId }).length })) });
+    });
+    app.delete("/api/folder-links/:code", (request, response) => {
+      const userId = actor(request);
+      const done = database.prepare("DELETE FROM folder_links WHERE code = ? AND owner_id = ?").run(String(request.params.code), userId);
+      if (!done.changes) return response.status(404).json({ error: "That link is already gone." });
+      response.json({ deleted: true });
+    });
 
     app.post("/api/saved", (request, response) => {
       const userId = actor(request);

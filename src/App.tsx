@@ -52,6 +52,7 @@ import { isThemeId, type ThemeId } from "./theme/themes";
 import { ThemeOffer } from "./components/Pages/ThemePanel";
 import { openOutbox, sendFiles, useOutbox, withOutbox } from "./utils/outbox";
 import { ShareIntoSheet, takeShared, type Shared } from "./components/Chats/ShareInto";
+import { FolderInviteSheet } from "./components/Pages/FolderLink";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { turnOffPush, turnOnPush } from "./utils/push";
@@ -59,6 +60,7 @@ import { ApiError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signe
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
 import { markLanguage } from "./i18n";
+import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount, useDraft } from "./utils/drafts";
 import type { Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
@@ -86,6 +88,7 @@ const loadSupabase = async () => (await import("./services/supabase")).supabase;
 /** Ends the sign-in kept on this device, also while there is no connection. */
 async function clearSession() {
   forgetSignIn();
+  void forgetMedia();
   localStorage.removeItem(userStorageKey);
   const failed = await loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(({ error }) => Boolean(error), () => true);
   if (failed) for (const key of Object.keys(localStorage)) if (/^sb-.+-auth-token/.test(key)) localStorage.removeItem(key);
@@ -163,6 +166,7 @@ function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [storyAuthor, setStoryAuthor] = useState<string | null>(null);
   const [shared, setShared] = useState<Shared | null>(null);
+  const [folderCode, setFolderCode] = useState("");
   const [creating, setCreating] = useState<{ mode: CreateMode; options?: CreateOptions } | null>(null);
   const [hasNews, setHasNews] = useState(false);
   const scrollMemory = useRef(new Map<string, number>());
@@ -203,6 +207,8 @@ function App() {
   const lastLocationUpdate = useRef(0);
   const { themeMode, badgeCount, callSound, reelsAutoplay, loopReels, showPresence: showPresenceStatus, language } = usePrefs();
   useEffect(() => markLanguage(language), [language]);
+  const { mediaCacheMB } = usePrefs();
+  useEffect(() => { void applyMediaLimit(mediaCacheMB).catch(() => undefined); }, [mediaCacheMB]);
   useEffect(() => { if (themeMode === "dark" || themeMode === "light") setDarkMode(themeMode === "dark"); }, [themeMode, user?.id]);
   /** This device is told about messages by the server even while the page is hidden. */
   const pushOn = useRef(false);
@@ -1735,6 +1741,11 @@ function App() {
       void takeShared().then((found) => found ? setShared(found) : notify("Nothing came through from the other app. Try sharing again."), () => notify("What was shared could not be read."));
       return;
     }
+    if (asked.get("folder")) {
+      setFolderCode(asked.get("folder")!.slice(0, 40));
+      window.history.replaceState(window.history.state, "", "/");
+      return;
+    }
     if (["chat", "call", "open", "link"].some((name) => asked.has(name))) {
       openLinkRef.current(window.location.search);
       window.history.replaceState(window.history.state, "", "/");
@@ -1962,6 +1973,7 @@ function App() {
     }} /></Suspense>}
     {linking && <LinkSheet key={linking} id={linking} onClose={() => { setLinking(""); window.dispatchEvent(new Event("inchat:devices")); }} />}
     {themeOffer && <ThemeOffer id={themeOffer} night={darkMode} onClose={() => setThemeOffer("")} />}
+    {folderCode && <FolderInviteSheet code={folderCode} onClose={() => setFolderCode("")} onJoined={(message) => { setFolderCode(""); notify(message, 5000); if (user) void refresh(user.id).catch(() => undefined); openPage("Chats"); }} />}
     {shared && <ShareIntoSheet shared={shared} chats={shownChats} onClose={() => setShared(null)} onPick={(chat) => {
       if (shared.files.length) sendFiles(chat.id, shared.files, shared.text);
       else setDraft((current) => current ? `${current} ${shared.text}` : shared.text, chat.id);
