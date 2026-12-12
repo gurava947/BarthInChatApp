@@ -1,3 +1,4 @@
+import { listen } from "../../utils/speech";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { getPrefs } from "../../utils/prefs";
@@ -13,7 +14,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 export function VoiceRecorder({ onSend, onClose, onError, hold }: {
   /** Where the finger went down, when recording began by holding the button. */
   hold?: { x: number; y: number } | null;
-  onSend: (file: File) => void;
+  onSend: (file: File, transcript?: string) => void;
   onClose: () => void;
   onError: (message: string) => void;
 }) {
@@ -24,6 +25,7 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
   const [pull, setPull] = useState({ x: 0, y: 0 });
   const [draft, setDraft] = useState<string | null>(null);
   const pausedRef = useRef(false);
+  const wordsRef = useRef<ReturnType<typeof listen>>(null);
   const readyRef = useRef(false);
   const parts = useRef<Blob[]>([]);
   const every = useRef<number[]>([]);
@@ -70,14 +72,22 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
       const recorder = new MediaRecorder(stream, { mimeType });
       recorderRef.current = recorder;
       recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      // Voice to text: the words are written down while recording and go with the voice message.
+      const { voiceText, language } = getPrefs();
+      const words = voiceText ? listen(language === "te" ? "te-IN" : navigator.language || "en-IN") : null;
+      wordsRef.current = words;
       recorder.onstop = () => {
         release();
-        if (cancelled) return;
+        if (cancelled) { words?.cancel(); return; }
         if (sendOnStop.current && chunks.length) {
           const type = mimeType.split(";")[0];
           const extension = type === "audio/ogg" ? "ogg" : type === "audio/mp4" ? "m4a" : "webm";
-          callbacks.current.onSend(new File(chunks, `voice-message-${Date.now()}.${extension}`, { type }));
+          const file = new File(chunks, `voice-message-${Date.now()}.${extension}`, { type });
+          if (words) void words.finish().then((text) => { callbacks.current.onSend(file, text || undefined); callbacks.current.onClose(); });
+          else { callbacks.current.onSend(file); callbacks.current.onClose(); }
+          return;
         }
+        words?.cancel();
         callbacks.current.onClose();
       };
       recorder.start(250);
@@ -131,11 +141,13 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
     if (recorder.state === "paused") {
       pausedRef.current = false;
       setDraft(null);
+      wordsRef.current?.resume();
       recorder.resume();
       return;
     }
     pausedRef.current = true;
     recorder.addEventListener("dataavailable", () => setDraft(URL.createObjectURL(new Blob(parts.current, { type: recorder.mimeType }))), { once: true });
+    wordsRef.current?.pause();
     recorder.pause();
     recorder.requestData();
   };

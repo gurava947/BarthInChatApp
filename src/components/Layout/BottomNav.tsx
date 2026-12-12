@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import type { Page } from "../../types";
 import { Face, useSocial } from "../Social/context";
 import { Glyph, type GlyphName } from "../Social/Glyph";
@@ -15,7 +16,7 @@ export function BottomNav({ page, onNavigate, supabaseChatMode = false, unreadCo
   const { user } = useSocial();
   return <nav className="bottom-nav so-nav" aria-label="Main navigation">{(supabaseChatMode ? chatOnly : items).map((item) => {
     const active = page === item.id;
-    return <button key={item.id} type="button" className={`nav-item${active ? " active" : ""}`} onClick={() => onNavigate(item.id)} aria-label={item.label} title={item.label} aria-current={active ? "page" : undefined}>
+    return <button key={item.id} type="button" className={`nav-item${active ? " active" : ""}`} onClick={() => onNavigate(item.id)} aria-label={item.label} title={t(item.label)} aria-current={active ? "page" : undefined}>
       <span className="nav-icon-wrap">{item.id === "Profile" ? <Face id={user.id} name={user.name} size={28} /> : <Glyph name={item.glyph} size={27} filled={active} />}
         {item.id === "Chats" && unreadCount > 0 && <b className="nav-badge">{unreadCount > 99 ? "99+" : unreadCount}</b>}</span>
     </button>;

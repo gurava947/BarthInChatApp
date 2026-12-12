@@ -104,6 +104,8 @@ export type Prefs = {
   callData: "never" | "mobile" | "always";
   /** A message of one to three emoji is shown large. */
   bigEmoji: boolean;
+  /** Voice messages are written down while recorded, where the browser can. */
+  voiceText: boolean;
   /** The language of INChat's own words. */
   language: "en" | "te";
 };
@@ -171,6 +173,7 @@ const defaults: Prefs = {
   callData: "mobile",
   bigEmoji: true,
   language: "en",
+  voiceText: true,
 };
 const storageKey = "inchat-prefs";
 const ownerKey = "inchat-prefs-owner";

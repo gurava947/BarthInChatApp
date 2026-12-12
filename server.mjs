@@ -800,6 +800,7 @@ function messagePayload(message, userId) {
     return {
       kind: "media",
       files: (payload.mediaIds ?? []).map((mediaId) => mediaById(mediaId, userId)).filter(Boolean),
+      ...(typeof payload.transcript === "string" && payload.transcript ? { transcript: payload.transcript } : {}),
     };
   }
   if (message.kind === "feed") {
@@ -2184,7 +2185,9 @@ app.post("/api/messages", (request, response) => {
     }
     const files = mediaIds.map((id) => database.prepare("SELECT id FROM media_files WHERE id = ? AND owner_id = ? AND recipient_id IS NULL").get(id, senderId));
     if (files.some((file) => !file)) return response.status(404).json({ error: "Every mediaId must be an unshared upload owned by senderId." });
-    payload = { mediaIds: [...new Set(mediaIds)] };
+    // A voice message can carry the words written down while it was recorded.
+    const transcript = typeof payload.transcript === "string" ? payload.transcript.replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, 4000) : "";
+    payload = { mediaIds: [...new Set(mediaIds)], ...(transcript ? { transcript } : {}) };
     if (payload.mediaIds.length !== mediaIds.length) return response.status(400).json({ error: "Duplicate mediaIds are not allowed." });
   } else if (kind === "feed") {
     const postId = typeof payload.postId === "string" ? payload.postId : "";

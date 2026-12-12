@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Avatar } from "../Avatar/Avatar";
@@ -18,6 +19,7 @@ import { PrivacySection } from "./Privacy";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
 import { ProfileLookCard } from "./ProfileLook";
+import { HelpSettings, LanguageSettings } from "./HelpPage";
 import { addAccount, maxAccounts, switchAccount, useAccounts } from "../../services/accounts";
 import { CallSettings, DraftsSettings, StickerSettings } from "./MoreSettings";
 import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
@@ -204,11 +206,11 @@ function AccountsGroup({ user, avatarUrl }: { user: User; avatarUrl: string }) {
   const waiting = list.filter((item) => item.id !== user.id && item.keep);
   const go = (id: string, action: () => Promise<void>) => { setBusy(id); setProblem(""); void action().catch((cause: unknown) => { setBusy(""); setProblem(errorText(cause, "That did not work.")); }); };
   return <div className="settings-group surface-card accounts-group" aria-label="Accounts">
-    <div className="setting-row account-row is-current"><Avatar id={user.id} initials={initials(user.name)} imageUrl={avatarUrl} /><span className="setting-copy"><strong>{user.name}</strong><small>In use</small></span><Icon name="check" size={18} /></div>
+    <div className="setting-row account-row is-current"><Avatar id={user.id} initials={initials(user.name)} imageUrl={avatarUrl} /><span className="setting-copy"><strong>{user.name}</strong><small>{t("In use")}</small></span><Icon name="check" size={18} /></div>
     {waiting.map((item) => <button type="button" className="setting-row setting-row-action account-row" key={item.id} disabled={Boolean(busy)} aria-busy={busy === item.id} onClick={() => go(item.id, () => switchAccount(user.id, item.id))}>
-      <Avatar id={item.id} initials={initials(item.name)} imageUrl={item.avatarUrl} /><span className="setting-copy"><strong>{item.name}</strong><small>{busy === item.id ? "Switching…" : `@${item.username || "account"} · Switch`}</small></span><Icon name="accounts" size={18} />
+      <Avatar id={item.id} initials={initials(item.name)} imageUrl={item.avatarUrl} /><span className="setting-copy"><strong>{item.name}</strong><small>{busy === item.id ? t("Switching…") : `@${item.username || "account"} · ${t("Switch")}`}</small></span><Icon name="accounts" size={18} />
     </button>)}
-    {list.length < maxAccounts && <button type="button" className="setting-row setting-row-action account-row" disabled={Boolean(busy)} onClick={() => go("add", () => addAccount(user.id))}><span className="setting-icon is-tinted" style={{ background: "#2f8fe0" }}><Icon name="plus" size={18} /></span><span className="setting-copy"><strong>Add account</strong><small>Up to {maxAccounts} on this device; switch with one tap</small></span></button>}
+    {list.length < maxAccounts && <button type="button" className="setting-row setting-row-action account-row" disabled={Boolean(busy)} onClick={() => go("add", () => addAccount(user.id))}><span className="setting-icon is-tinted" style={{ background: "#2f8fe0" }}><Icon name="plus" size={18} /></span><span className="setting-copy"><strong>{t("Add account")}</strong><small>{t("Up to {count} on this device; switch with one tap", { count: maxAccounts })}</small></span></button>}
     {problem && <p className="feed-error" role="alert">{problem}</p>}
   </div>;
 }
@@ -217,7 +219,7 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
-export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "calls" | "drafts" | "stickers";
+export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "calls" | "drafts" | "stickers" | "language" | "help";
 const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
@@ -231,6 +233,8 @@ const sections: { id: Section; icon: IconName; title: string; description: strin
   { id: "calls", icon: "call", title: "Calls", description: "Less data, which devices ring", color: "#1f9d55", words: "data saver mobile bitrate quality ring device" },
   { id: "stickers", icon: "sticker", title: "Stickers and emoji", description: "Large emoji, moving stickers, recent", color: "#e8913a", words: "emoji sticker reaction big" },
   { id: "drafts", icon: "draft", title: "Drafts", description: "Unsent text in your chats", color: "#6e6e73", words: "draft unsent typed delete" },
+  { id: "language", icon: "language", title: "Language", description: "English or Telugu", color: "#7a5af8", words: "telugu english bhasha భాష voice text speech transcript" },
+  { id: "help", icon: "help", title: "Help", description: "Questions and answers, report a problem", color: "#3aa0d8", words: "faq question support problem sahayam సహాయం" },
   { id: "data", icon: "storage", title: "Data and storage", description: "Storage used, media loading, reels", color: "#17935f", words: "autoplay loop clear history power saving battery" },
   { id: "folders", icon: "folder", title: "Chat folders", description: "Group chats into tabs", color: "#3aa0d8", words: "tabs", local: true },
   { id: "devices", icon: "devices", title: "Devices", description: "Signed-in browsers", color: "#7a5af8", words: "sessions qr link sign in phone computer", local: true },
@@ -432,17 +436,17 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     <ToggleRow icon={icon} title={title} description={description} checked={checked} onClick={onClick} />;
   const current = sections.find((item) => item.id === section);
   const needle = query.trim().toLowerCase();
-  const listed = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${item.words}`.toLowerCase().includes(needle));
+  const listed = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
   const { username: handle } = useSocial();
 
   return <section className={`page-section settings-page tg-settings${wide ? " is-wide" : ""}`}>
     {(!current || wide) && <div className="settings-screen is-root">
       <div className="tg-head">
         {onBack && <button type="button" className="icon-button" aria-label="Back" onClick={onBack}><Icon name="back" /></button>}
-        <h1>Settings</h1>
+        <h1>{t("Settings")}</h1>
         <button type="button" className="icon-button" aria-label="My QR code" onClick={() => setShowQr(true)}><Icon name="qr" /></button>
       </div>
-      <label className="search-box"><Icon name="search" size={19} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search settings" aria-label="Search settings" /></label>
+      <label className="search-box"><Icon name="search" size={19} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search settings")} aria-label={t("Search settings")} /></label>
       {!needle && <div className="settings-hero">
         <span className="settings-hero-avatar">
           <ProfileAvatarButton userId={user.id} name={user.name} initials={initials(user.name)} imageUrl={avatarUrl} className="settings-hero-avatar-link" avatarClassName="profile-avatar" onOpenProfile={onOpenProfile} />
@@ -454,22 +458,22 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       <div className="settings-group surface-card">
         {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} aria-current={wide && (section === item.id || current?.parent === item.id) ? "true" : undefined} onClick={() => { setCameFrom(null); setSection(item.id); }}>
           <span className="setting-icon is-tinted" style={{ background: item.color }}><Icon name={item.icon} size={18} /></span>
-          <span className="setting-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
+          <span className="setting-copy"><strong>{t(item.title)}</strong><small>{t(item.description)}</small></span>
           <Icon name="chevron" size={18} className="setting-chevron" />
         </button>)}
-        {!listed.length && <p className="tg-empty">No setting matches that.</p>}
+        {!listed.length && <p className="tg-empty">{t("No setting matches that.")}</p>}
       </div>
       {!needle && !isSupabaseChatMode && <AccountsGroup user={user} avatarUrl={avatarUrl} />}
       <div className="settings-group surface-card">
-        <SettingRow icon="user" title="Sign out" description="You can sign in again at any time" onClick={onSignOut} />
-        <div className="settings-build"><Logo height={44} /><span><strong>INChat</strong><small>Messages, stories and reels</small></span><small className="build-version">Version {import.meta.env.VITE_APP_VERSION}</small></div>
+        <SettingRow icon="user" title={t("Sign out")} description={t("You can sign in again at any time")} onClick={onSignOut} />
+        <div className="settings-build"><Logo height={44} /><span><strong>INChat</strong><small>{t("Messages, stories and reels")}</small></span><small className="build-version">{t("Version {version}", { version: import.meta.env.VITE_APP_VERSION })}</small></div>
       </div>
     </div>}
-    {wide && !current && <div className="settings-empty"><Logo height={84} /><p>Choose a setting</p></div>}
+    {wide && !current && <div className="settings-empty"><Logo height={84} /><p>{t("Choose a setting")}</p></div>}
     {current && <div className="settings-screen" key={current.id}>
       <div className="settings-screen-head">
-        <button type="button" className="icon-button" aria-label="Back to settings" onClick={() => startSection && section === startSection && onBack ? onBack() : goUp()}><Icon name="back" /></button>
-        <h1>{current.title}</h1>
+        <button type="button" className="icon-button" aria-label={t("Back to settings")} onClick={() => startSection && section === startSection && onBack ? onBack() : goUp()}><Icon name="back" /></button>
+        <h1>{t(current.title)}</h1>
       </div>
       <div className="settings-group surface-card">
         {section === "account" && <>
@@ -515,6 +519,8 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "calls" && <CallSettings onDevices={() => openSub("devices")} />}
         {section === "drafts" && <DraftsSettings chats={chats} onOpen={(chatId) => onOpenChat?.(chatId)} />}
         {section === "stickers" && <StickerSettings />}
+        {section === "language" && <LanguageSettings />}
+        {section === "help" && <HelpSettings />}
         {isSupabaseChatMode && (section === "privacy" || section === "data") && <p className="settings-hint">Some of these settings are not available here yet.</p>}
         {loadError && <p className="feed-error" role="alert">{loadError}</p>}
       </div>

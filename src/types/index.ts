@@ -63,7 +63,7 @@ export type EventDraft = {
 };
 export type MessagePayload =
   | { kind: "text" }
-  | { kind: "media"; files: MediaFile[] }
+  | { kind: "media"; files: MediaFile[]; transcript?: string }
   | { kind: "contact"; contact: SharedContact | null; contacts?: SharedContact[] }
   | { kind: "feed"; post: { id: string; kind: "post" | "reel"; authorName: string; caption: string; media: MediaFile | null } | null }
   | { kind: "poll"; poll: PollPayload }

@@ -1,4 +1,5 @@
 // Search: a photo and video grid, and people or posts once something is typed.
+import { t } from "../../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "../Social/Glyph";
 import { compact, useSocial } from "../Social/context";
@@ -81,7 +82,7 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
       {searching && <button type="button" className="so-icon" aria-label="Close search" onClick={leave}><Glyph name="back" /></button>}
       <form className="so-field" role="search" onSubmit={(event) => { event.preventDefault(); record(); input.current?.blur(); }}>
         <Glyph name="search" size={18} />
-        <input ref={input} value={query} enterKeyHint="search" placeholder="People, posts and reels" aria-label="Search people, posts and topics" onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setQuery(event.target.value); }} />
+        <input ref={input} value={query} enterKeyHint="search" placeholder={t("People, posts and reels")} aria-label="Search people, posts and topics" onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setQuery(event.target.value); }} />
         {!query && <button type="button" aria-label="Scan a profile code" onClick={() => setScanning(true)}><Icon name="scan" size={20} /></button>}
         {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); input.current?.focus(); }}><Glyph name="close" size={15} /></button>}
       </form>

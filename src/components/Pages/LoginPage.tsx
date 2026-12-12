@@ -4,6 +4,8 @@ import { ThemeToggle } from "../Layout/ThemeToggle";
 import { CodeInput } from "../Form/CodeInput";
 import { Field, PasswordField } from "../Form/Field";
 import { Icon } from "../Icon";
+import { languages, setLanguage, t } from "../../i18n";
+import { usePrefs } from "../../utils/prefs";
 import { isUnconfirmed, providers, signInProblem, type Provider } from "../../services/auth";
 
 const LinkSignIn = lazy(() => import("./LinkSignIn").then((module) => ({ default: module.LinkSignIn })));
@@ -38,6 +40,7 @@ export function LoginPage({ onLogin, onProvider, onPhone, onResetPassword, onRes
   darkMode: boolean;
   onToggleTheme: (x: number, y: number) => void;
 }) {
+  const { language } = usePrefs();
   const [view, setView] = useState<View>("sign-in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -139,54 +142,55 @@ export function LoginPage({ onLogin, onProvider, onPhone, onResetPassword, onRes
 
   return <main className="login-screen">
     <div className="login-lamp"><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /></div>
+    <div className="login-language" role="group" aria-label="Language">{languages.map((item) => <button type="button" key={item.id} aria-pressed={language === item.id} onClick={() => setLanguage(item.id)}>{item.name}</button>)}</div>
     <form className="login-card" onSubmit={submit} noValidate aria-busy={Boolean(busy)}>
       {shown === "sent" || shown === "code"
         ? <span className={`login-art is-${shown}`} aria-hidden="true"><i /><Icon name={shown === "sent" ? "mail" : "shield"} size={38} /></span>
         : <Logo height={shown === "sign-in" ? 112 : 84} full className="login-logo" />}
       <div className="login-view" key={shown}>
-        <h1>{heading}</h1>
-        {lead && <p>{lead}</p>}
+        <h1>{t(heading)}</h1>
+        {lead && <p>{t(lead)}</p>}
 
         {(shown === "sign-in" || shown === "sign-up") && <>
-          <div className="login-providers">{providers.map(({ id, name: label }) => <button key={id} type="button" disabled={Boolean(busy)} aria-busy={busy === id} onClick={() => void withProvider(id)}>{busy === id ? <i className="spin" /> : marks[id]}<span>Continue with {label}</span></button>)}
-            {shown === "sign-in" && roomy && <button type="button" disabled={Boolean(busy)} onClick={() => go("phone")}><Icon name="qr" size={21} /><span>Sign in with your phone</span></button>}</div>
-          <div className="login-or"><span>or</span></div>
+          <div className="login-providers">{providers.map(({ id, name: label }) => <button key={id} type="button" disabled={Boolean(busy)} aria-busy={busy === id} onClick={() => void withProvider(id)}>{busy === id ? <i className="spin" /> : marks[id]}<span>{t("Continue with {name}", { name: label })}</span></button>)}
+            {shown === "sign-in" && roomy && <button type="button" disabled={Boolean(busy)} onClick={() => go("phone")}><Icon name="qr" size={21} /><span>{t("Sign in with your phone")}</span></button>}</div>
+          <div className="login-or"><span>{t("or")}</span></div>
         </>}
-        {shown === "sign-up" && <Field label="Your name" value={name} autoComplete="name" maxLength={60} problem={checked && !name.trim() ? "Enter your name." : ""} onChange={(event) => setName(event.target.value)} />}
-        {(shown === "sign-in" || shown === "sign-up" || shown === "forgot") && <Field label="Email" type="email" inputMode="email" autoCapitalize="none" spellCheck={false} autoComplete={shown === "sign-up" ? "email" : "username"} value={email} problem={emailProblem} onChange={(event) => setEmail(event.target.value)} />}
+        {shown === "sign-up" && <Field label={t("Your name")} value={name} autoComplete="name" maxLength={60} problem={checked && !name.trim() ? "Enter your name." : ""} onChange={(event) => setName(event.target.value)} />}
+        {(shown === "sign-in" || shown === "sign-up" || shown === "forgot") && <Field label={t("Email")} type="email" inputMode="email" autoCapitalize="none" spellCheck={false} autoComplete={shown === "sign-up" ? "email" : "username"} value={email} problem={emailProblem} onChange={(event) => setEmail(event.target.value)} />}
         {shown === "sign-in" && <>
-          <PasswordField label="Password" autoComplete="current-password" value={password} problem={checked && !emailProblem && !password ? "Enter your password." : ""} onChange={(event) => setPassword(event.target.value)} />
-          <button className="login-link is-end" type="button" onClick={() => go("forgot")}>Forgot password?</button>
+          <PasswordField label={t("Password")} autoComplete="current-password" value={password} problem={checked && !emailProblem && !password ? "Enter your password." : ""} onChange={(event) => setPassword(event.target.value)} />
+          <button className="login-link is-end" type="button" onClick={() => go("forgot")}>{t("Forgot password?")}</button>
         </>}
-        {(shown === "sign-up" || shown === "recovery") && <PasswordField label={shown === "recovery" ? "New password" : "Password"} isNew autoComplete="new-password" value={password} problem={checked && password.length < 12 ? "Use at least 12 letters or numbers." : ""} onChange={(event) => setPassword(event.target.value)} />}
+        {(shown === "sign-up" || shown === "recovery") && <PasswordField label={t(shown === "recovery" ? "New password" : "Password")} isNew autoComplete="new-password" value={password} problem={checked && password.length < 12 ? "Use at least 12 letters or numbers." : ""} onChange={(event) => setPassword(event.target.value)} />}
 
         {shown === "code" && <>
           {useBackup
             ? <Field label="Backup code" key="backup" autoFocus autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} value={code} maxLength={12} onChange={(event) => { setCode(event.target.value); setProblem(""); }} />
             : <CodeInput label="Authenticator code" autoFocus value={code} wrong={Boolean(problem)} busy={busy === "form"} onChange={(digits) => { setCode(digits); if (digits) setProblem(""); }} onDone={(digits) => void verify(digits)} />}
-          {mfaByApp && <label className="login-trust"><span>Trust this device for 30 days</span><input type="checkbox" role="switch" checked={trust} onChange={(event) => setTrust(event.target.checked)} /></label>}
+          {mfaByApp && <label className="login-trust"><span>{t("Trust this device for 30 days")}</span><input type="checkbox" role="switch" checked={trust} onChange={(event) => setTrust(event.target.checked)} /></label>}
         </>}
 
         {shown === "sent" && sent && <>
           <p>We sent a link to <b>{sent.to}</b>. {sent.kind === "confirm" ? "Open it to finish making your account." : "Open it to choose a new password."}</p>
-          <p className="login-quiet">Nothing there? Look in Spam too.</p>
+          <p className="login-quiet">{t("Nothing there? Look in Spam too.")}</p>
         </>}
 
         {shown === "phone" && <Suspense fallback={<i className="spin" />}><LinkSignIn onSignedIn={onPhone} /></Suspense>}
 
         {told}
-        {action && <button className="login-submit" type="submit" aria-busy={busy === "form"} disabled={Boolean(busy)}>{busy === "form" ? <i className="spin" /> : action}</button>}
-        {shown === "sent" && <button className="login-submit is-soft" type="button" disabled={wait > 0 || Boolean(busy)} onClick={() => void sendAgain()}>{wait > 0 ? `Send again in ${wait} s` : "Send again"}</button>}
+        {action && <button className="login-submit" type="submit" aria-busy={busy === "form"} disabled={Boolean(busy)}>{busy === "form" ? <i className="spin" /> : t(action)}</button>}
+        {shown === "sent" && <button className="login-submit is-soft" type="button" disabled={wait > 0 || Boolean(busy)} onClick={() => void sendAgain()}>{wait > 0 ? t("Send again in {seconds} s", { seconds: wait }) : t("Send again")}</button>}
 
         {shown === "code" && mfaByApp && (lost
           ? <div className="login-lost"><p>No phone and no backup codes? INChat can turn two-step sign-in off after three days. Your signed-in devices are told and can stop it.</p><div><button type="button" className="login-link" onClick={() => setLost(false)}>Not now</button><button type="button" className="login-link" disabled={Boolean(busy)} onClick={() => void askRecovery()}>Start the three days</button></div></div>
-          : <div className="login-pair"><button className="login-link" type="button" onClick={() => { setUseBackup((on) => !on); setCode(""); setProblem(""); }}>{useBackup ? "Use the app code" : "Use a backup code"}</button><button className="login-link" type="button" onClick={() => setLost(true)}>I lost my phone</button></div>)}
+          : <div className="login-pair"><button className="login-link" type="button" onClick={() => { setUseBackup((on) => !on); setCode(""); setProblem(""); }}>{t(useBackup ? "Use the app code" : "Use a backup code")}</button><button className="login-link" type="button" onClick={() => setLost(true)}>{t("I lost my phone")}</button></div>)}
 
         <p className="login-foot">
-          {shown === "sign-in" && <>New here? <button type="button" onClick={() => go("sign-up")}>Create account</button></>}
-          {shown === "sign-up" && <>Have an account? <button type="button" onClick={() => go("sign-in")}>Sign in</button></>}
-          {(shown === "forgot" || shown === "sent" || shown === "phone") && <button type="button" onClick={() => go("sign-in")}>Back to sign in</button>}
-          {(shown === "code" || shown === "recovery") && <button type="button" onClick={() => { setCode(""); setProblem(""); setUseBackup(false); setLost(false); onCancelMfa(); }}>Cancel</button>}
+          {shown === "sign-in" && <>{t("New here? ")}<button type="button" onClick={() => go("sign-up")}>{t("Create account")}</button></>}
+          {shown === "sign-up" && <>{t("Have an account? ")}<button type="button" onClick={() => go("sign-in")}>{t("Sign in")}</button></>}
+          {(shown === "forgot" || shown === "sent" || shown === "phone") && <button type="button" onClick={() => go("sign-in")}>{t("Back to sign in")}</button>}
+          {(shown === "code" || shown === "recovery") && <button type="button" onClick={() => { setCode(""); setProblem(""); setUseBackup(false); setLost(false); onCancelMfa(); }}>{t("Cancel")}</button>}
         </p>
       </div>
     </form>

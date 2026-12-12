@@ -7,7 +7,7 @@ import type { Chat, MediaFile, Message } from "../types";
 type Quote = NonNullable<Message["replyTo"]>;
 type Waiting = { id: number; clientId: string; chatId: string; text: string; createdAt: string; replyTo?: Quote; state: "sending" | "queued" | "failed" | "sent"; error?: string; files?: MediaFile[]; progress?: number };
 /** The files themselves stay in memory: they cannot be kept after the app is closed. */
-const loads = new Map<string, { files: File[]; uploaded: string[]; stop: AbortController; running: boolean }>();
+const loads = new Map<string, { files: File[]; uploaded: string[]; stop: AbortController; running: boolean; transcript?: string }>();
 
 let account = "";
 let items: Waiting[] = [];
@@ -86,7 +86,7 @@ async function runFiles(clientId: string) {
     }
     if (load.stop.signal.aborted) throw new Error("Cancelled");
     patch(clientId, { progress: 0.99 });
-    await api.sendMessage(owner, item.chatId, item.text, "media", { mediaIds: load.uploaded }, { clientId, ...(item.replyTo ? { replyToId: item.replyTo.id } : {}) });
+    await api.sendMessage(owner, item.chatId, item.text, "media", { mediaIds: load.uploaded, ...(load.transcript ? { transcript: load.transcript } : {}) }, { clientId, ...(item.replyTo ? { replyToId: item.replyTo.id } : {}) });
     if (owner !== account) return;
     patch(clientId, { state: "sent" });
     void afterSend().catch(() => undefined).then(() => forget(clientId));
@@ -131,12 +131,12 @@ export function sendText(chatId: string, text: string, replyTo?: Quote) {
   void run();
 }
 /** Photos, videos, sounds and documents: they show at once and upload behind the scenes. */
-export function sendFiles(chatId: string, files: File[], caption = "", replyTo?: Quote) {
+export function sendFiles(chatId: string, files: File[], caption = "", replyTo?: Quote, transcript?: string) {
   lastId = Math.max(lastId + 1, Date.now());
   playSound("send");
   const clientId = crypto.randomUUID?.() ?? `f-${lastId}-${Math.random().toString(36).slice(2)}`;
   leftAt.set(clientId, Date.now());
-  loads.set(clientId, { files, uploaded: [], stop: new AbortController(), running: false });
+  loads.set(clientId, { files, uploaded: [], stop: new AbortController(), running: false, transcript });
   change([...items, {
     id: -lastId, clientId, chatId, text: caption, createdAt: new Date().toISOString(), replyTo, state: "queued", progress: 0,
     files: files.map((file, place) => ({ id: `${clientId}-${place}`, name: file.name, mimeType: file.type.split(";")[0] || "application/octet-stream", sizeBytes: file.size, url: URL.createObjectURL(file) })),

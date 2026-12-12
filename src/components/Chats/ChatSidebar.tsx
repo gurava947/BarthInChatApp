@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
@@ -162,7 +163,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
           </span>
         </span>
         <span className="tg-line">
-          <span className={`tg-preview${typing ? " is-typing" : ""}`}>{typing ? "typing…" : draftText ? <><b className="tg-draft">Draft: </b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{chat.preview}</>}</span>
+          <span className={`tg-preview${typing ? " is-typing" : ""}`}>{typing ? t("typing…") : draftText ? <><b className="tg-draft">{t("Draft: ")}</b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{chat.preview}</>}</span>
           {chat.pinned && !chat.unread && <Icon name="pin" size={13} />}
           {chat.unread > 0 && <span className={`tg-unread${chat.muted ? " is-muted" : ""}`} key={chat.unread}>{chat.unread}</span>}
         </span>

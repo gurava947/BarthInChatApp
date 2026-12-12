@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { VoicePlayer } from "./Voice";
 import { usePrefs } from "../../utils/prefs";
@@ -68,10 +69,19 @@ function Media({ message, files }: { message: Message; files: MediaFile[] }) {
       : file.name.startsWith("videonote-")
         ? <div key={file.id} className="round-video-wrap"><RoundVideo file={file} /><Going message={message} /></div>
         : file.mimeType.startsWith("audio/")
-          ? <div key={file.id} className="going-wrap"><VoicePlayer url={file.url} name={file.name} /><Going message={message} /></div>
+          ? <div key={file.id} className="going-wrap"><VoicePlayer url={file.url} name={file.name} /><Going message={message} />{message.payload?.kind === "media" && message.payload.transcript && <Transcript text={message.payload.transcript} />}</div>
           : <a className="shared-media-document" href={file.url} download={file.name} key={file.id} target="_blank" rel="noreferrer">
             <FileBadge name={file.name} /><span><strong>{file.name}</strong><small>{fileSize(file.sizeBytes)}</small></span>{message.sending ? <Going message={message} /> : <Icon name="down" size={20} />}
           </a>)}
+  </div>;
+}
+
+/** Words written down while a voice message was recorded, shown on request. */
+function Transcript({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return <div className={`voice-transcript${open ? " is-open" : ""}`}>
+    <button type="button" className="voice-transcript-toggle" aria-expanded={open} onClick={(event) => { event.stopPropagation(); setOpen(!open); }}><Icon name="language" size={15} />{t(open ? "Hide text" : "Show text")}</button>
+    {open && <p>{text}</p>}
   </div>;
 }
 

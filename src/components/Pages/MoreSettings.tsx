@@ -1,5 +1,6 @@
 // Settings › Calls, Drafts, and Stickers and emoji.
 import { useState } from "react";
+import { t } from "../../i18n";
 import { Icon } from "../Icon";
 import { Choices, Heading, SettingRow, ToggleRow } from "./SettingsSections";
 import { ConfirmSheet } from "../Chats/Dialogs";
@@ -14,11 +15,11 @@ export function CallSettings({ onDevices }: { onDevices: () => void }) {
   const prefs = usePrefs();
   const now = savingCallData();
   return <>
-    <Heading>Use less data for calls</Heading>
-    <Choices label="Use less data" value={prefs.callData} options={[["never", "Never"], ["mobile", "On mobile data"], ["always", "Always"]]} onChange={(callData) => setPrefs({ callData })} />
-    <p className="settings-hint" role="status">{now ? "Calls on this connection now send and ask for less: smaller video at 15 frames a second, about 300 kbit/s, and 24 kbit/s sound." : "Calls on this connection use full quality."}</p>
-    <Heading>Ringing</Heading>
-    <SettingRow icon="devices" title="Ring for calls on each device" description="Choose in Devices which phones and computers ring" onClick={onDevices} />
+    <Heading>{t("Use less data for calls")}</Heading>
+    <Choices label={t("Use less data")} value={prefs.callData} options={[["never", t("Never")], ["mobile", t("On mobile data")], ["always", t("Always")]]} onChange={(callData) => setPrefs({ callData })} />
+    <p className="settings-hint" role="status">{now ? t("Calls on this connection now send and ask for less: smaller video at 15 frames a second, about 300 kbit/s, and 24 kbit/s sound.") : t("Calls on this connection use full quality.")}</p>
+    <Heading>{t("Ringing")}</Heading>
+    <SettingRow icon="devices" title={t("Ring for calls on each device")} description={t("Choose in Devices which phones and computers ring")} onClick={onDevices} />
   </>;
 }
 
@@ -30,17 +31,17 @@ export function DraftsSettings({ chats, onOpen }: { chats: Chat[]; onOpen: (chat
   const [asking, setAsking] = useState(false);
   const list = Object.entries(drafts).sort(([, a], [, b]) => b.at.localeCompare(a.at));
   return <>
-    {!list.length && <p className="tg-empty">No drafts. Text you type in a chat and leave stays here until you send or delete it.</p>}
+    {!list.length && <p className="tg-empty">{t("No drafts. Text you type in a chat and leave stays here until you send or delete it.")}</p>}
     {list.map(([chatId, draft]) => <div className="setting-row draft-row" key={chatId}>
       <button type="button" className="draft-open" onClick={() => onOpen(chatId)}>
         <span className="setting-icon"><Icon name="draft" size={19} /></span>
         <span className="setting-copy"><strong>{chats.find((chat) => chat.id === chatId)?.name ?? "Chat"}</strong><small>{draft.text.replace(/\s+/g, " ")}</small><small className="draft-time">{when(draft.at)}</small></span>
       </button>
-      <button type="button" className="icon-button" aria-label="Delete draft" onClick={() => deleteDraft(chatId)}><Icon name="delete" size={19} /></button>
+      <button type="button" className="icon-button" aria-label={t("Delete draft")} onClick={() => deleteDraft(chatId)}><Icon name="delete" size={19} /></button>
     </div>)}
-    {list.length > 1 && <div className="storage-summary"><button className="danger-button" type="button" onClick={() => setAsking(true)}>Delete all {list.length} drafts</button></div>}
-    <p className="settings-hint">Drafts are kept on this device only.</p>
-    {asking && <ConfirmSheet title="Delete all drafts?" message="The unsent text in every chat goes away." action="Delete" onConfirm={() => { deleteAllDrafts(); setAsking(false); }} onClose={() => setAsking(false)} />}
+    {list.length > 1 && <div className="storage-summary"><button className="danger-button" type="button" onClick={() => setAsking(true)}>{t("Delete all {count} drafts", { count: list.length })}</button></div>}
+    <p className="settings-hint">{t("Drafts are kept on this device only.")}</p>
+    {asking && <ConfirmSheet title={t("Delete all drafts?")} message={t("The unsent text in every chat goes away.")} action={t("Delete")} onConfirm={() => { deleteAllDrafts(); setAsking(false); }} onClose={() => setAsking(false)} />}
   </>;
 }
 
@@ -55,16 +56,16 @@ export function StickerSettings() {
     setMine(next);
   };
   return <>
-    <ToggleRow icon="sticker" title="Large emoji" description="A message of one to three emoji is shown big, without a bubble" checked={prefs.bigEmoji} onClick={() => setPrefs({ bigEmoji: !prefs.bigEmoji })} />
-    <ToggleRow icon="motion" title="Moving stickers" description="Stickers and emoji move in chats" checked={!still} onClick={() => setPrefs({ stillParts: still ? prefs.stillParts.filter((part) => part !== "stickers") : [...prefs.stillParts, "stickers"] })} />
-    <Heading>Double tap reaction</Heading>
+    <ToggleRow icon="sticker" title={t("Large emoji")} description={t("A message of one to three emoji is shown big, without a bubble")} checked={prefs.bigEmoji} onClick={() => setPrefs({ bigEmoji: !prefs.bigEmoji })} />
+    <ToggleRow icon="motion" title={t("Moving stickers")} description={t("Stickers and emoji move in chats")} checked={!still} onClick={() => setPrefs({ stillParts: still ? prefs.stillParts.filter((part) => part !== "stickers") : [...prefs.stillParts, "stickers"] })} />
+    <Heading>{t("Double tap reaction")}</Heading>
     <div className="quick-reactions" role="group" aria-label="Double tap reaction">{[...quickReactions, ""].map((emoji) => <button type="button" key={emoji} aria-label={emoji ? `React with ${emoji}` : "No reaction"} aria-pressed={prefs.quickReaction === emoji} onClick={() => setPrefs({ quickReaction: emoji })}>{emoji || "Off"}</button>)}</div>
-    <Heading>Recently used emoji</Heading>
+    <Heading>{t("Recently used emoji")}</Heading>
     {prefs.recentEmojis.length ? <>
       <div className="sticker-recent" aria-label="Recently used emoji">{prefs.recentEmojis.map((emoji) => <span key={emoji}>{emoji}</span>)}</div>
-      <SettingRow icon="history" title="Clear recent emoji" description={`${prefs.recentEmojis.length} emoji on every device`} trailing={<span />} onClick={() => setPrefs({ recentEmojis: [] })} />
-    </> : <p className="tg-empty">None yet.</p>}
-    <Heading>My stickers</Heading>
+      <SettingRow icon="history" title={t("Clear recent emoji")} description={`${prefs.recentEmojis.length} emoji on every device`} trailing={<span />} onClick={() => setPrefs({ recentEmojis: [] })} />
+    </> : <p className="tg-empty">{t("None yet.")}</p>}
+    <Heading>{t("My stickers")}</Heading>
     {mine.length ? <>
       <div className="sticker-mine-list">{mine.map((image, place) => <button type="button" key={place} aria-label={`Remove sticker ${place + 1}`} onClick={() => removeMine(mine.filter((_, index) => index !== place))}><img src={image} alt="" /><i><Icon name="close" size={13} /></i></button>)}</div>
       <p className="settings-hint">Tap a sticker to remove it. Make new ones from a photo in the chat sticker panel.</p>

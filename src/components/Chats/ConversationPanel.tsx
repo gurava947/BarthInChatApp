@@ -275,9 +275,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   };
   const nameStyle = (id?: string | null) => ({ "--name-color": lookOf(id).color || undefined }) as CSSProperties;
   const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, authorId: message.author === "me" ? user.id : message.senderId ?? chat.id, text: snippet(message) });
-  const send = (files: File[], caption = "") => {
+  const send = (files: File[], caption = "", transcript?: string) => {
     followLatestMessage.current = true;
-    sendFiles(chat.id, files, caption, replyingTo ? quoteOf(replyingTo) : undefined);
+    sendFiles(chat.id, files, caption, replyingTo ? quoteOf(replyingTo) : undefined, transcript);
     setReplyingTo(null);
   };
   const canShareFiles = !isSupabaseChatMode && !chat.blocked && !chat.unavailable;
@@ -975,7 +975,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
           ? <button type="button" onClick={() => void runAction(() => api.setBlocked(user.id, chat.id, false))}>Unblock {chat.name}</button>
           : <span>You can’t send messages to this person.</span>}</div>
         : <form className={`composer${isRecordingVoice ? " is-recording" : ""}`} onSubmit={submitMessage}>
-          {isRecordingVoice && <VoiceRecorder key={chat.id} hold={voiceHold.current} onSend={(file) => send([file])} onClose={() => setIsRecordingVoice(false)} onError={setVoiceError} />}
+          {isRecordingVoice && <VoiceRecorder key={chat.id} hold={voiceHold.current} onSend={(file, transcript) => send([file], "", transcript)} onClose={() => setIsRecordingVoice(false)} onError={setVoiceError} />}
           <button ref={emojiButtonRef} type="button" className="composer-tool emoji-tool" aria-label="Choose an emoji" aria-haspopup="true" aria-expanded={emojiOpen} onClick={() => {
             setToolsOpen(false);
             if (emojiOpen) composerInputRef.current?.focus();

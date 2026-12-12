@@ -58,6 +58,7 @@ import { turnOffPush, turnOnPush } from "./utils/push";
 import { ApiError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
+import { markLanguage } from "./i18n";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount, useDraft } from "./utils/drafts";
 import type { Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
@@ -200,7 +201,8 @@ function App() {
   const liveLocationRef = useRef<ActiveLocationShare | null>(null);
   const locationExpiryTimer = useRef<number | null>(null);
   const lastLocationUpdate = useRef(0);
-  const { themeMode, badgeCount, callSound, reelsAutoplay, loopReels, showPresence: showPresenceStatus } = usePrefs();
+  const { themeMode, badgeCount, callSound, reelsAutoplay, loopReels, showPresence: showPresenceStatus, language } = usePrefs();
+  useEffect(() => markLanguage(language), [language]);
   useEffect(() => { if (themeMode === "dark" || themeMode === "light") setDarkMode(themeMode === "dark"); }, [themeMode, user?.id]);
   /** This device is told about messages by the server even while the page is hidden. */
   const pushOn = useRef(false);

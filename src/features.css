@@ -663,3 +663,6 @@ html[data-screen="out"]::view-transition-new(root) { animation: screen-back .3s 
 .tg-preview b.tg-draft { color: #e5484d; }
 .reply-quote { position: relative; overflow: hidden; }
 .reply-quote .reply-icon { position: absolute; right: 6px; top: 50%; transform: translateY(-50%) rotate(-12deg); font-style: normal; font-size: 22px; opacity: .28; pointer-events: none; }
+.voice-transcript { margin-top: 4px; font-size: 13px; }
+.voice-transcript-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 0; border-radius: 999px; background: rgba(127, 127, 127, .16); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.voice-transcript p { margin: 6px 2px 0; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
