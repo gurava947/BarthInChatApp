@@ -103,7 +103,7 @@ export function ChatSettings({ userId, darkMode, onThemeMode, onToggleTheme }: {
     <p className="settings-hint">A single chat can use its own wallpaper from its ⋮ menu → Chat theme.</p>
 
     <span className="settings-label">Name colour</span>
-    <div className="accent-row" role="group" aria-label="Name colour">{nameColors.map((color, index) => <button type="button" key={color} aria-label={`Name colour ${index + 1}`} aria-pressed={prefs.nameColor === color} style={{ background: color }} onClick={() => setPrefs({ nameColor: color })} />)}</div>
+    <div className="accent-row" role="group" aria-label="Name colour">{nameColors.map((color, index) => <button type="button" key={color} aria-label={`Name colour ${index + 1}`} aria-pressed={prefs.nameColor === color} style={{ background: color }} onClick={() => { setPrefs({ nameColor: color }); void api.saveProfile(userId, { nameColor: color }).catch(() => undefined); }} />)}</div>
 
     <button type="button" className="tg-row" onClick={(event) => onToggleTheme(event.clientX, event.clientY)}><Icon name={darkMode ? "sun" : "moon"} size={19} /><span>Switch to {darkMode ? "day" : "night"} mode</span></button>
 

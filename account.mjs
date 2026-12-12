@@ -94,12 +94,25 @@ export function createAccount({ database, keepAlive }) {
   const push = createPush({ database, keepAlive });
 
   // ---------- Profiles ----------
-  const profileRows = database.prepare("SELECT user_id AS userId, username, bio, pronouns, avatar_media_id AS avatarMediaId FROM profiles");
+  // Colours, reply icon, birthday and phone number came later.
+  const profileColumns = new Set(database.prepare("PRAGMA table_info(profiles)").all().map((column) => column.name));
+  for (const column of ["name_color", "cover_color", "reply_icon", "birthday", "phone"]) {
+    if (!profileColumns.has(column)) database.exec(`ALTER TABLE profiles ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+  }
+  const profileRows = database.prepare("SELECT user_id AS userId, username, bio, pronouns, avatar_media_id AS avatarMediaId, name_color AS nameColor, cover_color AS coverColor, reply_icon AS replyIcon, birthday, phone FROM profiles");
+  /** Set by register: whether a privacy rule lets one person see something of another. */
+  let allowed = (_ownerId, _viewerId, _rule) => false;
   const avatarUrl = (mediaId, viewerId) => mediaId ? `/api/media/${encodeURIComponent(mediaId)}?userId=${encodeURIComponent(viewerId)}` : "";
   /** Everyone's username, bio and photo, by account. */
-  const profiles = (viewerId) => new Map(profileRows.all().map((row) => [row.userId, {
-    username: row.username ?? "", bio: row.bio, pronouns: row.pronouns, avatarUrl: avatarUrl(row.avatarMediaId, viewerId),
-  }]));
+  const profiles = (viewerId) => new Map(profileRows.all().map((row) => {
+    const sees = (rule) => row.userId === viewerId || allowed(row.userId, viewerId, rule);
+    return [row.userId, {
+      username: row.username ?? "", bio: row.bio, pronouns: row.pronouns, avatarUrl: avatarUrl(row.avatarMediaId, viewerId),
+      nameColor: row.nameColor ?? "", coverColor: row.coverColor ?? "", replyIcon: row.replyIcon ?? "",
+      birthday: row.birthday && sees("birthday") ? row.birthday : "",
+      phone: row.phone && sees("phone") ? row.phone : "",
+    }];
+  }));
 
   // ---------- Usernames ----------
   const usernameOf = database.prepare("SELECT username FROM profiles WHERE user_id = ?");
@@ -307,6 +320,7 @@ export function createAccount({ database, keepAlive }) {
 
   // ---------- Routes ----------
   function register({ app, authEnabled, emitUserChange, claimsOf, audienceOf, declineCall, freshSignIn, allows }) {
+    if (allows) allowed = allows;
     const actor = (request) => request.authenticatedLocalUserId ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
     const known = (request, response) => {
       const userId = actor(request);
@@ -345,6 +359,19 @@ export function createAccount({ database, keepAlive }) {
           avatar_media_id = excluded.avatar_media_id, updated_at = excluded.updated_at
       `).run(userId, username || null, kept("bio", 300), kept("pronouns", 30), mediaId, now());
       if (name) database.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, userId);
+      // Colours, reply icon, birthday and phone: what is not sent stays; "" clears.
+      const extra = {};
+      const color = (value) => /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : "";
+      if (typeof request.body.nameColor === "string") extra.name_color = color(request.body.nameColor);
+      if (typeof request.body.coverColor === "string") extra.cover_color = color(request.body.coverColor);
+      if (typeof request.body.replyIcon === "string") extra.reply_icon = [...request.body.replyIcon.replace(/[\p{L}\p{N}\p{P}\p{S}\s]/gu, (part) => /\p{Extended_Pictographic}/u.test(part) ? part : "")].slice(0, 4).join("");
+      if (typeof request.body.birthday === "string") extra.birthday = /^(\d{4}-|--)(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(request.body.birthday) && (request.body.birthday.startsWith("--") || Date.parse(request.body.birthday) < Date.now()) ? request.body.birthday : "";
+      if (typeof request.body.phone === "string") {
+        const phone = request.body.phone.replace(/[^\d+ ()-]/g, "").replace(/\s+/g, " ").trim().slice(0, 24);
+        if (phone && (phone.replace(/\D/g, "").length < 6 || /\+/.test(phone.slice(1)))) return response.status(400).json({ error: "That phone number does not look right.", field: "phone" });
+        extra.phone = phone;
+      }
+      for (const [column, value] of Object.entries(extra)) database.prepare(`UPDATE profiles SET ${column} = ? WHERE user_id = ?`).run(value, userId);
       if (previous && previous !== mediaId) request.app.locals.dropMedia?.(previous, userId);
       emitUserChange(audienceOf(userId), "profile", { profileId: userId });
       response.json({ profile: profiles(userId).get(userId) });

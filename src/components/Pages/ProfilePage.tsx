@@ -1,3 +1,4 @@
+import { birthdayText } from "./ProfileLook";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from "react";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
@@ -83,6 +84,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const reels = myPosts.filter((post) => post.kind === "reel");
   const state = followState(user.id);
   const locked = !isOwnProfile && (people.get(user.id)?.private ?? false);
+  const look = { ...user, ...(isOwnProfile ? {} : people.get(user.id) ?? {}) };
   const reposts = (info?.repostedIds ?? feed.filter((post) => isOwnProfile && post.reposted).map((post) => post.id)).flatMap((id) => feed.filter((post) => post.id === id));
   const stories = groupStories(updates, viewer.id).find((group) => group.authorId === user.id);
   const note = notes.find((item) => item.authorId === user.id);
@@ -252,7 +254,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
         : <>{scrolled && state !== "following" && <FollowButton id={user.id} name={fields.name} className="is-small" />}<ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} username={fields.username} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} /></>}
     </header>
     <PullToRefresh onRefresh={async () => { await Promise.all([refresh(), loadInfo()]); }} />
-    <div className="so-profile-top">
+    <div className={`so-profile-top${look.coverColor ? " has-cover" : ""}`} style={look.coverColor ? { background: `linear-gradient(180deg, ${look.coverColor}cc 0%, ${look.coverColor}33 70%, transparent 100%)` } : undefined}>
       <div className="so-profile-photo">
         {note && <button type="button" className="so-note-bubble" aria-label="Read the note" onClick={() => setNoteShown(true)}>{note.text}</button>}
         <button type="button" className={`so-ring${stories ? stories.items.every((item) => item.viewed) && !isOwnProfile ? " is-seen" : "" : " is-empty"}`} aria-label={stories ? "View story" : isOwnProfile ? "Edit profile photo" : `${fields.name}'s photo`} onClick={() => { if (stories) openStory(user.id); else if (isOwnProfile) setModal("edit"); }}>{photo(80)}</button>
@@ -268,6 +270,10 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       </div>
     </div>
     {fields.bio && <p className="so-bio">{fields.bio}</p>}
+    {(look.birthday || look.phone) && <p className="profile-facts so-bio">
+      {look.birthday && <span><Icon name="cake" size={15} />{birthdayText(look.birthday)}</span>}
+      {look.phone && <a href={`tel:${look.phone.replace(/[^\d+]/g, "")}`}><span><Icon name="phone" size={15} />{look.phone}</span></a>}
+    </p>}
     <div className="so-profile-actions">
       {isOwnProfile
         ? <><button type="button" onClick={() => setModal("edit")}>Edit profile</button><button type="button" onClick={() => setModal("share")}>Share profile</button></>

@@ -56,7 +56,7 @@ import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { turnOffPush, turnOnPush } from "./utils/push";
 import { ApiError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
-import { prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
+import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
 import { getDraft, setDraftText, setDraftsAccount, useDraft } from "./utils/drafts";
 import type { Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
@@ -1803,6 +1803,9 @@ function App() {
     if (!data || !user || isSupabaseChatMode) return;
     setFaces([...data.directory, ...data.chats, { id: user.id, avatarUrl: data.user.avatarUrl }]);
     setProfileAvatarUrl(data.user.avatarUrl ?? "");
+    // A name colour chosen before others could see it goes to the profile once.
+    const chosen = getPrefs().nameColor;
+    if (!data.user.nameColor && chosen !== nameColors[0]) void api.saveProfile(user.id, { nameColor: chosen }).catch(() => undefined);
     // A profile made before profiles were shared moves from this device to the account once.
     const old = localProfile(user.id);
     if (!old || data.user.avatarUrl || data.user.bio) return;
@@ -1862,7 +1865,7 @@ function App() {
     <nav className="bottom-nav so-nav" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <span className="nav-item" key={index}><span className="skeleton-block" /></span>)}</nav>
   </div>;
 
-  const account: User = { ...user, username: data.user.username, bio: data.user.bio, pronouns: data.user.pronouns, avatarUrl: data.user.avatarUrl };
+  const account: User = { ...user, username: data.user.username, bio: data.user.bio, pronouns: data.user.pronouns, avatarUrl: data.user.avatarUrl, nameColor: data.user.nameColor, coverColor: data.user.coverColor, replyIcon: data.user.replyIcon, birthday: data.user.birthday, phone: data.user.phone };
   const people = new Map(data.directory.map((person) => [person.id, person]));
   acceptedFollows.current = new Set(data.following.filter((relation) => relation.status === "accepted").map((relation) => relation.followeeId));
   const followState = (id: string): FollowState => id === user.id ? "self"

@@ -17,6 +17,7 @@ import { BlockedUsers, ChatSettings, SettingRow, ToggleRow } from "./SettingsSec
 import { PrivacySection } from "./Privacy";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
+import { ProfileLookCard } from "./ProfileLook";
 import { CallSettings, DraftsSettings, StickerSettings } from "./MoreSettings";
 import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
 import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
@@ -223,7 +224,7 @@ const sections: { id: Section; icon: IconName; title: string; description: strin
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
-function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl: string; onRenamed: (user: User) => void }) {
+function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; avatarUrl: string; onRenamed: (user: User) => void; onSaved: () => void }) {
   const [name, setName] = useState(user.name);
   const [password, setPassword] = useState("");
   const [current, setCurrent] = useState("");
@@ -312,6 +313,8 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
         <button className="account-save is-wide" type="submit">Save profile details</button>
       </form>
     </section>
+
+    <ProfileLookCard user={user} onSaved={onSaved} />
 
     {!linkedKey() && <section className="account-card">
       <header><Icon name="lock" /><div><h2>Password</h2><p>{hasPassword ? "Changing it signs out your other devices." : "You sign in with Google or Microsoft. Add a password to sign in with your email too."}</p></div></header>
@@ -451,7 +454,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       </div>
       <div className="settings-group surface-card">
         {section === "account" && <>
-          <AccountSection user={user} avatarUrl={avatarUrl} onRenamed={onRenamed} />
+          <AccountSection user={user} avatarUrl={avatarUrl} onRenamed={onRenamed} onSaved={onChanged} />
           <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete my account</button><small>Your chats, posts and media are removed for good. Your email stays registered for signing in.</small></div>
         </>}
         {section === "notifications" && <>

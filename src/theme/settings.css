@@ -86,3 +86,11 @@
 .share-into-list { display: grid; max-height: 50vh; overflow-y: auto; margin-top: 8px; }
 .share-into-list .tg-row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .share-into-list .avatar { width: 40px; height: 40px; }
+.look-preview { position: relative; display: flex; align-items: flex-end; height: 74px; padding: 10px 14px; border-radius: 14px; background: linear-gradient(135deg, var(--surface-2, #eef0f3), var(--surface-3, #dfe3e8)); overflow: hidden; }
+.look-preview .look-name { font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.look-preview i { position: absolute; right: 14px; top: 10px; font-style: normal; font-size: 30px; opacity: .55; }
+.profile-look .accent-row .is-none { display: grid; place-items: center; background: var(--surface-2, #eef0f3); color: var(--muted); }
+.look-check { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); }
+.so-profile.has-cover .so-profile-cover { position: absolute; inset: 0 0 auto; height: 150px; z-index: 0; border-radius: 0 0 22px 22px; opacity: .9; }
+.profile-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.profile-facts span { display: inline-flex; align-items: center; gap: 4px; }

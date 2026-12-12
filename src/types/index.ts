@@ -101,7 +101,7 @@ export type Message = {
   progress?: number;
   /** Why it could not be sent. */
   error?: string;
-  replyTo?: { id: number; authorName: string; text: string } | null;
+  replyTo?: { id: number; authorName: string; authorId?: string; text: string } | null;
 };
 export type PrivacyRule = "lastSeen" | "photo" | "bio" | "birthday" | "phone" | "forwards" | "calls" | "groups" | "messages" | "email";
 export type PrivacyChoice = "everyone" | "contacts" | "common" | "nobody";
@@ -169,7 +169,9 @@ export type DirectoryUser = {
   username?: string;
   bio?: string;
   pronouns?: string;
-};
+} & ProfileLook;
+/** What each person chose for how they look to others; birthday and phone only when their privacy rules allow. */
+export type ProfileLook = { nameColor?: string; coverColor?: string; replyIcon?: string; birthday?: string; phone?: string };
 export type NotificationItem = {
   id: string;
   type: "like" | "repost" | "comment" | "reply" | "follow" | "accepted";
@@ -204,7 +206,7 @@ export type FollowRelation = {
   status: "pending" | "accepted" | "declined";
   createdAt: string;
 };
-export type User = { id: string; email: string; name: string; createdAt: string; username?: string; bio?: string; pronouns?: string; avatarUrl?: string };
+export type User = { id: string; email: string; name: string; createdAt: string; username?: string; bio?: string; pronouns?: string; avatarUrl?: string } & ProfileLook;
 export type ProfileFields = { username: string; bio: string; pronouns: string; avatarUrl: string };
 export type TwoFactorStatus = {
   method: "app" | "supabase" | null;

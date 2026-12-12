@@ -17,7 +17,8 @@ import { useLayer } from "../../utils/layers";
 import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
-import { getPrefs, mayMove, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { getPrefs, mayMove, nameColors, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { useSocial } from "../Social/context";
 import { burst } from "../../utils/burst";
 import { useMessageDrag } from "./useMessageDrag";
 import { discardMessage, justSent, retryMessage, sendFiles, sendText } from "../../utils/outbox";
@@ -262,7 +263,18 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setIsRecordingVoice(false);
     setVoiceError("");
   }, [chat.id]);
-  const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, text: snippet(message) });
+  // Everyone's name shows in the colour they chose, with their reply icon behind quotes of their messages.
+  const { people } = useSocial();
+  const ownLook = usePrefs();
+  const lookOf = (id?: string | null) => {
+    if (!id) return { color: "", icon: "" };
+    if (id === user.id) return { color: ownLook.nameColor, icon: user.replyIcon ?? "" };
+    const person = people.get(id);
+    const fallback = nameColors[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % nameColors.length];
+    return { color: person?.nameColor || fallback, icon: person?.replyIcon ?? "" };
+  };
+  const nameStyle = (id?: string | null) => ({ "--name-color": lookOf(id).color || undefined }) as CSSProperties;
+  const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, authorId: message.author === "me" ? user.id : message.senderId ?? chat.id, text: snippet(message) });
   const send = (files: File[], caption = "") => {
     followLatestMessage.current = true;
     sendFiles(chat.id, files, caption, replyingTo ? quoteOf(replyingTo) : undefined);
@@ -880,11 +892,11 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             onPointerUp={cancelLongPress}
             onPointerCancel={cancelLongPress}
           >
-            {isGroup && item.message.author === "them" && startsRun(index) && <strong className="sender-name">{item.message.senderName}</strong>}
+            {isGroup && item.message.author === "them" && startsRun(index) && <strong className="sender-name" style={nameStyle(item.message.senderId)}>{item.message.senderName}</strong>}
             {item.message.forwardedFrom && (item.message.forwardedId
               ? <button type="button" className="forwarded-label" onClick={() => onOpenProfile(item.message.forwardedId!)}>Forwarded from {item.message.forwardedFrom}</button>
               : <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>)}
-            {item.message.replyTo && <button type="button" className="reply-quote" onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span></button>}
+            {item.message.replyTo && <button type="button" className="reply-quote" style={nameStyle(item.message.replyTo.authorId)} onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span>{lookOf(item.message.replyTo.authorId).icon && <i className="reply-icon" aria-hidden="true">{lookOf(item.message.replyTo.authorId).icon}</i>}</button>}
             {item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)
               ? <button type="button" className="hidden-word-message" onClick={() => setRevealedIds((ids) => new Set([...ids, item.message.id]))}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
               : <>

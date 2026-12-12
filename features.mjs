@@ -57,7 +57,7 @@ export function createFeatures({ database, mediaStore }) {
   const privacyRow = database.prepare("SELECT privacy_json AS json FROM user_settings WHERE user_id = ?");
   const groupSenderRow = database.prepare("SELECT messages.sender_id AS id, users.name FROM messages JOIN chat_groups ON chat_groups.id = messages.recipient_id JOIN users ON users.id = messages.sender_id WHERE messages.id = ?");
   const replyRow = database.prepare(`
-    SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName
+    SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName, users.id AS authorId
     FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id = ?
   `);
   const reactionRows = database.prepare("SELECT user_id AS userId, emoji FROM message_reactions WHERE message_id = ?");
@@ -108,7 +108,7 @@ export function createFeatures({ database, mediaStore }) {
       blockedBy: new Set(database.prepare("SELECT user_id AS id FROM blocks WHERE blocked_id = ?").all(viewerId).map((row) => row.id)),
       meta: keyed(meta, "messageId"),
       reactions,
-      replies: keyed(collect("SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)", [...new Set(meta.map((row) => row.replyToId).filter(Boolean))]), "id"),
+      replies: keyed(collect("SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName, users.id AS authorId FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)", [...new Set(meta.map((row) => row.replyToId).filter(Boolean))]), "id"),
       senders: keyed(collect("SELECT messages.id AS messageId, messages.sender_id AS id, users.name FROM messages JOIN chat_groups ON chat_groups.id = messages.recipient_id JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)", messageIds), "messageId"),
       settings: keyed(database.prepare("SELECT user_id AS userId, privacy_json AS privacy, extras_json AS extras FROM user_settings").all(), "userId"),
       flags: keyed(database.prepare("SELECT peer_id AS peerId, muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ?").all(viewerId), "peerId"),
@@ -213,7 +213,7 @@ export function createFeatures({ database, mediaStore }) {
       // Only someone who lets their forwarded messages lead back to them can be opened from one.
       forwardedId: meta?.forwardedId && allows(meta.forwardedId, viewerId, "forwards") ? meta.forwardedId : null,
       replyTo: meta?.replyToId
-        ? { id: meta.replyToId, authorName: reply?.authorName ?? "", text: reply ? reply.body || (reply.kind === "media" ? "Attachment" : reply.kind) : "Deleted message" }
+        ? { id: meta.replyToId, authorName: reply?.authorName ?? "", authorId: reply?.authorId ?? "", text: reply ? reply.body || (reply.kind === "media" ? "Attachment" : reply.kind) : "Deleted message" }
         : null,
     };
   };
