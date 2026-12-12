@@ -2,6 +2,18 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.5.0 (12 December 2026)
+
+### Added
+- Each chat keeps its own unsent text. The chat list shows it as a Draft, and Settings › Drafts deletes one or all.
+- Settings › Calls › Use less data: never, on mobile data, or always. Calls then send smaller video and ask the other side to send less.
+- Ring for calls in Settings › Devices now works: a device switched off does not ring and gets no call notification.
+- Settings › Stickers and emoji: large emoji, moving stickers, double tap reaction, recent emoji and your own stickers.
+- INChat shows in the phone's Share menu once installed. Shared photos, files and text go to the chat you choose.
+- Four app icon shortcuts: New message, Search people, New post and Calls.
+- Your name colour is seen by others, in group chats and in quotes of your messages.
+- My account › Profile look: profile background colour, a reply icon behind quotes of your messages, birthday and phone number. Birthday and phone follow your privacy rules.
+
 ## 1.4.1 (11 December 2026)
 
 - Call buttons show only icons. The name of a button still shows when the mouse rests on it, and screen readers still read it.
