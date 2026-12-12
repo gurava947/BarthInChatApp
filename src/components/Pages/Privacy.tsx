@@ -21,6 +21,7 @@ const rules: { id: PrivacyRule; icon: IconName; title: string; ask: string; hint
   { id: "messages", icon: "chat", title: "New chats", ask: "Who can ask to chat with me?", hint: "People you are already connected with can always write.", choices: ["everyone", "common", "nobody"] },
   { id: "groups", icon: "group", title: "Groups", ask: "Who can add me to groups?", hint: "People can only add those they are connected with.", choices: ["contacts", "nobody"] },
   { id: "email", icon: "at", title: "Find me by email", ask: "Who can find me by typing my whole email?", hint: "Your email itself is never shown.", choices: ["everyone", "nobody"] },
+  { id: "findByPhone", icon: "phone", title: "Find me by phone number", ask: "Who can find me from the contacts on their phone?", hint: "Your number itself is never shown. It is only used if you add it to your profile.", choices: ["everyone", "nobody"] },
 ];
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 

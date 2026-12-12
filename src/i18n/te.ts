@@ -170,4 +170,9 @@ export const te: Record<string, string> = {
   "While you record, your words are written down and sent with the voice message.": "మీరు రికార్డ్ చేస్తుండగా మీ మాటలు రాతగా రాసి వాయిస్ మెసేజ్‌తో పంపబడతాయి.",
   "This browser cannot write down speech. Chrome and Edge can.": "ఈ బ్రౌజర్ మాటలను రాతగా రాయలేదు. Chrome, Edge రాయగలవు.",
   "Speech language": "మాట్లాడే భాష",
+  "Find people from my contacts": "నా కాంటాక్ట్స్ నుండి వ్యక్తులను వెతకండి",
+  "Looking…": "వెతుకుతోంది…",
+  "Choose contacts on this phone. Only their email or number is checked.": "ఈ ఫోన్‌లోని కాంటాక్ట్స్ ఎంచుకోండి. వారి email లేదా నంబర్ మాత్రమే చూస్తాం.",
+  "None of the contacts you chose can be found on INChat yet.": "మీరు ఎంచుకున్న కాంటాక్ట్స్ ఎవరూ ఇంకా INChat లో దొరకలేదు.",
+  "From your contacts": "మీ కాంటాక్ట్స్ నుండి",
 };

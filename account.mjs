@@ -392,6 +392,36 @@ export function createAccount({ database, keepAlive }) {
       response.json({ id: person && allows(person.id, userId, "email") ? person.id : null });
     });
 
+    // Finding people from the contacts on a phone. Each person decides whether their email or number may find them.
+    const contactLookups = new Map();
+    const digitsOf = (value) => String(value ?? "").replace(/\D/g, "");
+    const samePhone = (a, b) => a === b || (a.length >= 10 && b.length >= 10 && a.slice(-10) === b.slice(-10));
+    app.post("/api/people/from-contacts", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      const list = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string").slice(0, 300) : [];
+      const emails = [...new Set(list(request.body?.emails).map((email) => email.trim().toLowerCase().slice(0, 254)).filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith("@groups.invalid")))];
+      const phones = [...new Set(list(request.body?.phones).map(digitsOf).filter((digits) => digits.length >= 6 && digits.length <= 15))];
+      if (!emails.length && !phones.length) return response.json({ ids: [] });
+      const recent = (contactLookups.get(userId) ?? []).filter((at) => at > Date.now() - 3_600_000);
+      if (recent.length >= 10) return response.status(429).json({ error: "Too many searches. Wait an hour and try again." });
+      if (contactLookups.size > 5000) contactLookups.clear();
+      contactLookups.set(userId, [...recent, Date.now()]);
+      const ids = new Set();
+      const byEmail = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE AND id != ?");
+      for (const email of emails) {
+        const person = byEmail.get(email, userId);
+        if (person && allows(person.id, userId, "email")) ids.add(person.id);
+      }
+      if (phones.length) {
+        for (const row of database.prepare("SELECT user_id AS id, phone FROM profiles WHERE phone != '' AND user_id != ?").all(userId)) {
+          const digits = digitsOf(row.phone);
+          if (digits.length >= 6 && phones.some((phone) => samePhone(phone, digits)) && allows(row.id, userId, "findByPhone")) ids.add(row.id);
+        }
+      }
+      response.json({ ids: [...ids] });
+    });
+
     app.get("/api/prefs", (request, response) => {
       const userId = known(request, response);
       if (!userId) return;

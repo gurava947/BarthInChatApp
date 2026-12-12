@@ -447,6 +447,7 @@ export const api = {
   joinFolderLink: (code: string, groupIds: string[]) => request<{ joined: string[]; groupIds: string[] }>(`/folder-links/${encodeURIComponent(code)}/join`, { method: "POST", body: JSON.stringify({ groupIds }) }),
   deleteFolderLink: (code: string) => request<{ deleted: boolean }>(`/folder-links/${encodeURIComponent(code)}`, { method: "DELETE" }),
   saveProfile: (userId: string, fields: { name?: string; username?: string; bio?: string; pronouns?: string; avatarMediaId?: string | null; nameColor?: string; coverColor?: string; replyIcon?: string; birthday?: string; phone?: string }) => request<{ profile: ProfileFields & ProfileLook }>("/profile", { method: "PUT", body: JSON.stringify({ userId, ...fields }) }),
+  fromContacts: (emails: string[], phones: string[]) => request<{ ids: string[] }>("/people/from-contacts", { method: "POST", body: JSON.stringify({ emails, phones }) }),
   findByEmail: (email: string) => request<{ id: string | null }>(`/people/by-email?email=${encodeURIComponent(email)}`),
   getPrefs: (userId: string) => request<{ prefs: Record<string, unknown>; updatedAt: string | null }>(`/prefs?userId=${encodeURIComponent(userId)}`),
   savePrefs: (userId: string, prefs: Record<string, unknown>, source: string) => request<{ updatedAt: string }>("/prefs", { method: "PUT", body: JSON.stringify({ userId, prefs, source }) }),

@@ -103,7 +103,7 @@ export type Message = {
   error?: string;
   replyTo?: { id: number; authorName: string; authorId?: string; text: string } | null;
 };
-export type PrivacyRule = "lastSeen" | "photo" | "bio" | "birthday" | "phone" | "forwards" | "calls" | "groups" | "messages" | "email";
+export type PrivacyRule = "lastSeen" | "photo" | "bio" | "birthday" | "phone" | "forwards" | "calls" | "groups" | "messages" | "email" | "findByPhone";
 export type PrivacyChoice = "everyone" | "contacts" | "common" | "nobody";
 export type PrivacySettings = { lastSeen: boolean; readReceipts: boolean; typing: boolean; privateAccount: boolean; who: Record<PrivacyRule, { to: PrivacyChoice; always: string[]; never: string[] }> };
 export type SavedCollection = { id: string; name: string; postIds: string[] };

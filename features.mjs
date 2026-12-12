@@ -17,9 +17,10 @@ export const privacyRules = {
   groups: ["contacts", "nobody"],
   messages: ["everyone", "common", "nobody"],
   email: ["everyone", "nobody"],
+  findByPhone: ["everyone", "nobody"],
 };
 /** Someone who was blocked sees none of these, whatever the rule says. */
-const hiddenFromBlocked = new Set(["lastSeen", "photo", "bio", "birthday", "phone", "messages", "calls", "email"]);
+const hiddenFromBlocked = new Set(["lastSeen", "photo", "bio", "birthday", "phone", "messages", "calls", "email", "findByPhone"]);
 const idList = (value) => [...new Set(Array.isArray(value) ? value.filter((id) => typeof id === "string" && id.length < 80) : [])].slice(0, 500);
 // Account-level lists that follow the account to every device.
 const extraLists = ["closeFriends", "hideStoryFrom", "hiddenWords", "restricted", "favorites", "notInterested", "interested"];

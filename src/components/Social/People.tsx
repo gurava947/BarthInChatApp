@@ -7,6 +7,7 @@ import { api, isSupabaseChatMode } from "../../services/api";
 import { handle } from "../../utils/username";
 import { usernameIn } from "../../utils/scan";
 import type { DirectoryUser } from "../../types";
+import { t } from "../../i18n";
 
 /** Connect, Requested, Accept or Message: the next step with this person. The pill grows or shrinks as it changes. */
 export function ConnectButton({ person }: { person: DirectoryUser }) {
@@ -84,4 +85,40 @@ export function ScanPerson({ onOpen, onClose }: { onOpen: (id: string) => void; 
     onClose();
     onOpen(person.id);
   }} />;
+}
+
+type ContactPicker = { select: (fields: string[], options: { multiple: boolean }) => Promise<{ email?: string[]; tel?: string[] }[]> };
+const contactPicker = () => typeof window !== "undefined" && "ContactsManager" in window ? (navigator as Navigator & { contacts?: ContactPicker }).contacts : undefined;
+
+/** Android phones can share chosen contacts; the server finds those who let their email or number find them. */
+export function PhoneContacts({ onOpen }: { onOpen: (id: string) => void }) {
+  const { people } = useSocial();
+  const [found, setFound] = useState<string[] | null>(null);
+  const [state, setState] = useState<"idle" | "busy" | "error">("idle");
+  const [error, setError] = useState("");
+  const picker = contactPicker();
+  if (!picker || isSupabaseChatMode) return null;
+  const choose = async () => {
+    try {
+      const chosen = await picker.select(["email", "tel"], { multiple: true });
+      if (!chosen.length) return;
+      setState("busy");
+      const { ids } = await api.fromContacts(chosen.flatMap((contact) => contact.email ?? []), chosen.flatMap((contact) => contact.tel ?? []));
+      setFound(ids);
+      setState("idle");
+    } catch (reason) {
+      setError(reason instanceof Error && reason.message ? reason.message : "Your contacts could not be read.");
+      setState("error");
+    }
+  };
+  const list = (found ?? []).map((id) => people.get(id)).filter((person): person is DirectoryUser => Boolean(person));
+  return <div className="phone-contacts">
+    <button type="button" className="so-row-main phone-contacts-open" onClick={() => void choose()} disabled={state === "busy"}>
+      <span className="so-round"><Icon name="contacts" size={20} /></span>
+      <span><strong>{t("Find people from my contacts")}</strong><small>{state === "busy" ? t("Looking…") : t("Choose contacts on this phone. Only their email or number is checked.")}</small></span>
+    </button>
+    {state === "error" && <p className="phone-contacts-note" role="alert">{error}</p>}
+    {found && !list.length && <p className="phone-contacts-note">{t("None of the contacts you chose can be found on INChat yet.")}</p>}
+    {list.length > 0 && <><div className="so-section-head"><strong>{t("From your contacts")}</strong></div>{list.map((person) => <PersonCard key={person.id} person={person} onOpen={onOpen} />)}</>}
+  </div>;
 }

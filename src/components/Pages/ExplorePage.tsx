@@ -7,7 +7,7 @@ import { PullToRefresh } from "../Social/usePull";
 import { useExtras } from "../../services/extras";
 import { useLayer } from "../../utils/layers";
 import { Icon } from "../Icon";
-import { PeopleSkeleton, PersonCard, ScanPerson, usePeopleSearch } from "../Social/People";
+import { PeopleSkeleton, PersonCard, PhoneContacts, ScanPerson, usePeopleSearch } from "../Social/People";
 import type { FeedPost } from "../../types";
 
 function readRecent(userId: string): string[] {
@@ -96,6 +96,7 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
     </>}
     {searching && <div className="tg-tabs search-tabs" role="tablist" aria-label="What to search">{(["All", "People", "Posts", "Reels"] as const).map((name) => <button type="button" role="tab" key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}</div>}
     {searching && <div className="so-search-panel" key={tab}>
+      {!needle && (tab === "All" || tab === "People") && <PhoneContacts onOpen={visit} />}
       {!needle && tab === "All" && recent.length > 0 && <>
         <div className="so-section-head"><strong>Recent</strong><button type="button" onClick={() => allRecent || recent.length <= 5 ? keep([]) : setAllRecent(true)}>{allRecent || recent.length <= 5 ? "Clear all" : "See all"}</button></div>
         {recent.slice(0, allRecent ? 12 : 5).map((term) => <div className="so-row" key={term}>
