@@ -41,6 +41,7 @@
   "shortcuts": [
     {
       "name": "New message",
+      "short_name": "Message",
       "url": "/?open=messages",
       "icons": [
         {
@@ -50,7 +51,30 @@
       ]
     },
     {
+      "name": "Search people",
+      "short_name": "Search",
+      "url": "/?open=search",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "New post",
+      "short_name": "Post",
+      "url": "/?open=create",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
       "name": "Calls",
+      "short_name": "Calls",
       "url": "/?open=calls",
       "icons": [
         {
@@ -59,5 +83,39 @@
         }
       ]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "application/pdf",
+            ".pdf",
+            ".doc",
+            ".docx",
+            ".xls",
+            ".xlsx",
+            ".ppt",
+            ".pptx",
+            ".txt",
+            ".csv",
+            ".zip",
+            "text/plain",
+            "text/csv",
+            "application/zip"
+          ]
+        }
+      ]
+    }
+  }
 }

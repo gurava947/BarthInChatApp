@@ -2,6 +2,46 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openLive, type LiveConnection } from "../services/live";
 import { isSupabaseChatMode } from "../services/chatBackend";
 import type { User } from "../types";
+import { ringsHere } from "../utils/ringHere";
+import { getPrefs } from "../utils/prefs";
+
+/** Settings › Calls › Use less data: always, or on mobile data and slow or data-saving connections. */
+export function savingCallData() {
+  const choice = getPrefs().callData;
+  if (choice !== "mobile") return choice === "always";
+  const link = (navigator as Navigator & { connection?: { saveData?: boolean; type?: string; effectiveType?: string } }).connection;
+  return Boolean(link && (link.saveData || link.type === "cellular" || /(^|-)(2g|3g)$/.test(link.effectiveType ?? "")));
+}
+const lowVideo: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { max: 15 } };
+const lowBits = { video: 300_000, audio: 24_000 };
+/** Caps what this device sends. */
+async function limitSending(connection: RTCPeerConnection) {
+  if (!savingCallData()) return;
+  await Promise.all(connection.getSenders().map(async (sender) => {
+    const kind = sender.track?.kind as "audio" | "video" | undefined;
+    if (!kind) return;
+    try {
+      const parameters = sender.getParameters();
+      if (!parameters.encodings?.length) return;
+      parameters.encodings = parameters.encodings.map((encoding) => ({ ...encoding, maxBitrate: lowBits[kind] }));
+      await sender.setParameters(parameters);
+    } catch { /* this browser keeps its own rate */ }
+  }));
+}
+/** Asks the other side to send less, in the description sent to it. */
+export function askForLess(description: RTCSessionDescriptionInit | undefined) {
+  if (!description?.sdp || !savingCallData()) return description;
+  const sections = description.sdp.split(/(?=\r?\nm=)/);
+  const sdp = sections.map((section) => {
+    if (/^\r?\nm=video/.test(section) && !/\r?\nb=AS:/.test(section)) return section.replace(/(\r?\nc=[^\r\n]*)/, `$1\r\nb=AS:${lowBits.video / 1000}`);
+    if (/^\r?\nm=audio/.test(section)) {
+      const opus = /a=rtpmap:(\d+) opus\//i.exec(section)?.[1];
+      if (opus) return section.replace(new RegExp(`(a=fmtp:${opus} [^\\r\\n]*)`), (line) => /maxaveragebitrate/.test(line) ? line : `${line};maxaveragebitrate=${lowBits.audio}`);
+    }
+    return section;
+  }).join("");
+  return { ...description, sdp };
+}
 
 // STUN lets two browsers on different networks find a direct path to each other. Strict mobile or office
 // networks also need a TURN relay, which can be set with VITE_TURN_URL / _USERNAME / _CREDENTIAL.
@@ -148,7 +188,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       reject(new Error("The call dropped because the connection was lost."));
       return;
     }
-    socket.emit("call:signal", { callId, toUserId, ...signal }, (response: { error?: string }) => {
+    socket.emit("call:signal", { callId, toUserId, ...signal, description: askForLess(signal.description) }, (response: { error?: string }) => {
       if (response?.error) reject(new Error(response.error));
       else resolve();
     });
@@ -180,6 +220,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         if (connectionTimerRef.current !== null) window.clearTimeout(connectionTimerRef.current);
         connectionTimerRef.current = null;
         if (connectedAtRef.current === null) connectedAtRef.current = Date.now();
+        void limitSending(connection);
         updateCall({ status: "connected" });
       } else if (connection.connectionState === "disconnected") {
         updateCall({ status: "connecting" });
@@ -222,6 +263,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     socket.on("call:incoming", (event: { callId: string; callerId: string; callerName: string; kind: CallKind }) => {
       // A page that starts listening again is sent the ringing call again; it is already showing it.
       if (activeCallRef.current?.id === event.callId) return;
+      // This device was told not to ring; the person's other devices still do.
+      if (!ringsHere()) return;
       if (activeCallRef.current) {
         socket.emit("call:decline", { callId: event.callId });
         return;
@@ -347,7 +390,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone and camera access is unavailable in this browser.");
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport),
-        video: kind === "video",
+        video: kind === "video" && (savingCallData() ? lowVideo : true),
       });
       localStreamRef.current = stream;
       setLocalStream(stream);
@@ -387,7 +430,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone and camera access is unavailable in this browser.");
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport),
-        video: call.kind === "video",
+        video: call.kind === "video" && (savingCallData() ? lowVideo : true),
       });
       localStreamRef.current = stream;
       setLocalStream(stream);

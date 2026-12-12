@@ -660,3 +660,4 @@ html[data-screen="out"]::view-transition-new(root) { animation: screen-back .3s 
 @media (min-width: 721px) and (max-width: 767px) { .app-shell.is-chats-page .chats-dial-menu { bottom: 86px; } }
 .app-shell.is-chats-page .new-chat-button.is-dial-open { z-index: 19; background: var(--grad); color: #fff; box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 40%, transparent); }
 .app-shell .new-chat-button.is-dial-open .material-icon { color: #fff; }
+.tg-preview b.tg-draft { color: #e5484d; }

@@ -50,12 +50,15 @@ import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
 import { isThemeId, type ThemeId } from "./theme/themes";
 import { ThemeOffer } from "./components/Pages/ThemePanel";
-import { openOutbox, useOutbox, withOutbox } from "./utils/outbox";
+import { openOutbox, sendFiles, useOutbox, withOutbox } from "./utils/outbox";
+import { ShareIntoSheet, takeShared, type Shared } from "./components/Chats/ShareInto";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { turnOffPush, turnOnPush } from "./utils/push";
 import { ApiError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
+import { checkRing } from "./utils/ringHere";
+import { getDraft, setDraftText, setDraftsAccount, useDraft } from "./utils/drafts";
 import type { Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
 
@@ -157,6 +160,7 @@ function App() {
   const [postsView, setPostsView] = useState<PostsView | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [storyAuthor, setStoryAuthor] = useState<string | null>(null);
+  const [shared, setShared] = useState<Shared | null>(null);
   const [creating, setCreating] = useState<{ mode: CreateMode; options?: CreateOptions } | null>(null);
   const [hasNews, setHasNews] = useState(false);
   const scrollMemory = useRef(new Map<string, number>());
@@ -175,7 +179,8 @@ function App() {
   const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
-  const [draft, setDraft] = useState("");
+  const draft = useDraft(selectedId);
+  const setDraft = (value: string | ((current: string) => string), chatId = selectedId) => setDraftText(chatId, typeof value === "function" ? value(getDraft(chatId)) : value);
   const [notificationsOn, setNotificationsOn] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
@@ -964,7 +969,9 @@ function App() {
     setNotificationsOn(localStorage.getItem(`inchat-notifications-${authenticatedUser.id}`) === "true");
     setDarkMode(localStorage.getItem(`inchat-theme-${authenticatedUser.id}`) === "dark");
     if (getPrefs().themeMode === "dark") setDarkMode(true);
+    setDraftsAccount(authenticatedUser.id);
     if (!isSupabaseChatMode) {
+      void checkRing();
       setPrefsAccount(authenticatedUser.id);
       adoptOldSettings(authenticatedUser.id);
       if (localStorage.getItem(`inchat-notifications-${authenticatedUser.id}`) === "true" && "Notification" in window && Notification.permission === "granted") void turnOnPush(authenticatedUser.id).then((on) => { pushOn.current = on; }).catch(() => undefined);
@@ -1165,12 +1172,13 @@ function App() {
     event.preventDefault();
     const text = draft.trim();
     if (!user || !selectedChat || !text) return;
+    const chatId = selectedChat.id;
     // Clear at once so the next message can be typed; put the text back if sending fails.
-    setDraft("");
+    setDraft("", chatId);
     try {
-      await api.sendMessage(user.id, selectedChat.id, text);
+      await api.sendMessage(user.id, chatId, text);
     } catch (error) {
-      setDraft((current) => current || text);
+      setDraft((current) => current || text, chatId);
       notify(error instanceof Error ? error.message : "Could not send this message.");
       return;
     }
@@ -1639,6 +1647,7 @@ function App() {
     deviceId.current = "";
     pushOn.current = false;
     setPrefsAccount("");
+    setDraftsAccount("");
     setUser(null);
     setProfileTargetId("");
     setProfileAvatarUrl("");
@@ -1715,6 +1724,11 @@ function App() {
     if (!data || linkOpened.current || isSupabaseChatMode) return;
     linkOpened.current = true;
     const asked = new URLSearchParams(window.location.search);
+    if (asked.has("share")) {
+      window.history.replaceState(window.history.state, "", "/");
+      void takeShared().then((found) => found ? setShared(found) : notify("Nothing came through from the other app. Try sharing again."), () => notify("What was shared could not be read."));
+      return;
+    }
     if (["chat", "call", "open", "link"].some((name) => asked.has(name))) {
       openLinkRef.current(window.location.search);
       window.history.replaceState(window.history.state, "", "/");
@@ -1756,6 +1770,8 @@ function App() {
     else if (target === "calls") openPage("Calls");
     else if (target === "messages") openPage("Chats");
     else if (target === "settings") openPage("Settings");
+    else if (target === "search") openPage("Explore");
+    else if (target === "create") setCreating({ mode: "post" });
     else if (target === "devices" || target === "two-step") pushPage({ page: "Settings", section: target === "devices" ? "devices" : "twoStep" });
   };
   useEffect(() => {
@@ -1917,7 +1933,7 @@ function App() {
         if (mode === "system" || mode === "schedule") return;
         setDarkMode(mode === "dark");
         localStorage.setItem(`inchat-theme-${user.id}`, mode);
-      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
+      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} onOpenChat={openChat} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
       </Suspense>
     </main>
     <Shortcuts onPage={openPage} onNewMessage={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} onStep={(by) => {
@@ -1936,6 +1952,13 @@ function App() {
     }} /></Suspense>}
     {linking && <LinkSheet key={linking} id={linking} onClose={() => { setLinking(""); window.dispatchEvent(new Event("inchat:devices")); }} />}
     {themeOffer && <ThemeOffer id={themeOffer} night={darkMode} onClose={() => setThemeOffer("")} />}
+    {shared && <ShareIntoSheet shared={shared} chats={shownChats} onClose={() => setShared(null)} onPick={(chat) => {
+      if (shared.files.length) sendFiles(chat.id, shared.files, shared.text);
+      else setDraft((current) => current ? `${current} ${shared.text}` : shared.text, chat.id);
+      setShared(null);
+      openChat(chat.id);
+      if (shared.files.length) notify(`Sending ${shared.files.length === 1 ? "1 file" : `${shared.files.length} files`} to ${chat.name}.`);
+    }} />}
     {deleteConfirmation && <ConfirmSheet title={deleteConfirmation.title} message={deleteConfirmation.message} action="Delete" onClose={() => setDeleteConfirmation(null)} onCancel={() => resolveDeleteConfirmation(false)} onConfirm={() => resolveDeleteConfirmation(true)} />}
     {toast && <div className="toast" role="status"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}
   </div></PostSheets></SocialProvider>;

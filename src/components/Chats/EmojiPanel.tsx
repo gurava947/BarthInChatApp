@@ -34,8 +34,8 @@ const stickers = [
   ["🤔", "HMM…", "#757f9a", "#b5bccf", "think", "wave"],
 ] as const;
 type Sticker = (typeof stickers)[number];
-const mineKey = "inchat-my-stickers";
-const readMine = (): string[] => { try { return JSON.parse(localStorage.getItem(mineKey) ?? "[]") as string[]; } catch { return []; } };
+export const mineKey = "inchat-my-stickers";
+export const readMine = (): string[] => { try { return JSON.parse(localStorage.getItem(mineKey) ?? "[]") as string[]; } catch { return []; } };
 
 /** Cuts a photo into a sticker with a white edge. */
 async function makeSticker(file: File): Promise<string> {

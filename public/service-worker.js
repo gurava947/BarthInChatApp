@@ -1,4 +1,4 @@
-const CACHE_NAME = "inchat-shell-v5";
+const CACHE_NAME = "inchat-shell-v6";
 const APP_SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=115", "/brand/mark.svg", "/brand/logo.svg", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", (event) => {
@@ -19,9 +19,30 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Sharing from another app: the files and words wait in a cache until INChat opens and asks who to send them to.
+async function takeShare(request) {
+  const form = await request.formData();
+  const cache = await caches.open("inchat-share");
+  for (const key of await cache.keys()) await cache.delete(key);
+  const files = form.getAll("media").filter((item) => typeof item !== "string" && item.size > 0).slice(0, 10);
+  const names = [];
+  for (const [index, file] of files.entries()) {
+    const path = `/shared/${index}`;
+    names.push({ path, name: file.name || `shared-${index}`, type: file.type });
+    await cache.put(path, new Response(file, { headers: { "Content-Type": file.type || "application/octet-stream" } }));
+  }
+  const words = ["title", "text", "url"].map((key) => String(form.get(key) || "").trim()).filter(Boolean);
+  await cache.put("/shared/note", new Response(JSON.stringify({ text: [...new Set(words)].join("\n"), files: names, at: Date.now() }), { headers: { "Content-Type": "application/json" } }));
+  return Response.redirect("/?share=1", 303);
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
+  if (request.method === "POST" && url.origin === self.location.origin && url.pathname === "/share-target") {
+    event.respondWith(takeShare(request).catch(() => Response.redirect("/?share=0", 303)));
+    return;
+  }
   if (request.method !== "GET" || url.origin !== self.location.origin
     || url.pathname.startsWith("/api/") || url.pathname.startsWith("/socket.io/")) return;
 

@@ -1,3 +1,4 @@
+import { usePrefs } from "../../utils/prefs";
 import { Fragment, useState } from "react";
 import { Icon } from "../Icon";
 import { Sheet } from "./Dialogs";
@@ -10,10 +11,11 @@ export const isBigEmoji = (text: string) => emojiOnly.test(text) && [...text.mat
 
 export function MessageText({ text }: { text: string }) {
   const [phone, setPhone] = useState("");
+  const { bigEmoji } = usePrefs();
   const parts = text.split(pattern);
   const dial = phone.replace(/[ -]/g, "");
   return <>
-    <p className={isBigEmoji(text) ? "is-big-emoji" : undefined}>{parts.map((part, index) => index % 2 === 0
+    <p className={bigEmoji && isBigEmoji(text) ? "is-big-emoji" : undefined}>{parts.map((part, index) => index % 2 === 0
       ? <Fragment key={index}>{part}</Fragment>
       : part.startsWith("http")
         ? <a key={index} href={part} target="_blank" rel="noreferrer noopener">{part}</a>

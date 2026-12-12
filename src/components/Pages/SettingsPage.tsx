@@ -17,6 +17,7 @@ import { BlockedUsers, ChatSettings, SettingRow, ToggleRow } from "./SettingsSec
 import { PrivacySection } from "./Privacy";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
+import { CallSettings, DraftsSettings, StickerSettings } from "./MoreSettings";
 import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
 import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
@@ -197,7 +198,7 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
-export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power";
+export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "calls" | "drafts" | "stickers";
 const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
@@ -208,6 +209,9 @@ const sections: { id: Section; icon: IconName; title: string; description: strin
   { id: "archive", icon: "calendar", title: "Stories archive", description: "Every story you shared", color: "#c2410c", words: "story stories archive history" },
   { id: "collections", icon: "bookmark", title: "Saved collections", description: "Group your saved posts", color: "#0e7490", words: "saved bookmark collection" },
   { id: "notifications", icon: "bell", title: "Notifications", description: "Sounds, calls, badges", color: "#e5484d", words: "preview alerts ringtone" },
+  { id: "calls", icon: "call", title: "Calls", description: "Less data, which devices ring", color: "#1f9d55", words: "data saver mobile bitrate quality ring device" },
+  { id: "stickers", icon: "sticker", title: "Stickers and emoji", description: "Large emoji, moving stickers, recent", color: "#e8913a", words: "emoji sticker reaction big" },
+  { id: "drafts", icon: "draft", title: "Drafts", description: "Unsent text in your chats", color: "#6e6e73", words: "draft unsent typed delete" },
   { id: "data", icon: "storage", title: "Data and storage", description: "Storage used, media loading, reels", color: "#17935f", words: "autoplay loop clear history power saving battery" },
   { id: "folders", icon: "folder", title: "Chat folders", description: "Group chats into tabs", color: "#3aa0d8", words: "tabs", local: true },
   { id: "devices", icon: "devices", title: "Devices", description: "Signed-in browsers", color: "#7a5af8", words: "sessions qr link sign in phone computer", local: true },
@@ -323,7 +327,7 @@ function AccountSection({ user, avatarUrl, onRenamed }: { user: User; avatarUrl:
   </div>;
 }
 
-export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged, startSection = null, onBack }: {
+export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged, startSection = null, onBack, onOpenChat }: {
   user: User;
   avatarUrl?: string;
   storage: StorageInfo;
@@ -347,6 +351,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   onChanged: () => void;
   startSection?: Section | null;
   onBack?: () => void;
+  onOpenChat?: (chatId: string) => void;
 }) {
   const prefs = usePrefs();
   const [section, setSection] = useState<Section | null>(startSection);
@@ -485,6 +490,9 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "collections" && <CollectionsSettings userId={user.id} />}
         {section === "folders" && <FolderSettings chats={chats} />}
         {section === "devices" && <DeviceSettings />}
+        {section === "calls" && <CallSettings onDevices={() => openSub("devices")} />}
+        {section === "drafts" && <DraftsSettings chats={chats} onOpen={(chatId) => onOpenChat?.(chatId)} />}
+        {section === "stickers" && <StickerSettings />}
         {isSupabaseChatMode && (section === "privacy" || section === "data") && <p className="settings-hint">Some of these settings are not available here yet.</p>}
         {loadError && <p className="feed-error" role="alert">{loadError}</p>}
       </div>

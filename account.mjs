@@ -157,9 +157,15 @@ export function createAccount({ database, keepAlive }) {
     if (Array.isArray(notifications.off) && notifications.off.includes(kind)) return;
     if (notifications.messagesOnly && !["messages", "requests", "call", "security", "events"].includes(kind)) return;
     const body = kind === "messages" && messagePreview === false ? "New message" : payload.body;
+    // Settings › Devices › Ring for calls: a device switched off there gets no call alerts.
+    let quiet = new Set();
+    if (kind === "call") {
+      try { quiet = new Set(database.prepare("SELECT id FROM sign_ins WHERE user_id = ? AND calls = 0").all(userId).map((row) => row.id)); } catch { /* no device list yet */ }
+    }
     push.send(userId, { ...payload, kind, body: String(body ?? "").slice(0, 180) }, {
       ...options,
       allow: (target) => {
+        if (target.deviceId && quiet.has(target.deviceId)) return false;
         try { return important || !quietNow(notifications.sleep, target.timeZone); } catch { return true; }
       },
     });
@@ -384,7 +390,7 @@ export function createAccount({ database, keepAlive }) {
       if (!userId) return;
       let timeZone = "UTC";
       try { timeZone = new Intl.DateTimeFormat("en", { timeZone: String(request.body.timeZone) }).resolvedOptions().timeZone; } catch { /* keep UTC */ }
-      if (!push.subscribe(userId, request.body.subscription, timeZone)) return response.status(400).json({ error: "This browser's notification service is not supported." });
+      if (!push.subscribe(userId, request.body.subscription, timeZone, request.deviceId)) return response.status(400).json({ error: "This browser's notification service is not supported." });
       response.status(201).json({ subscribed: true });
     });
     app.post("/api/push/unsubscribe", (request, response) => {

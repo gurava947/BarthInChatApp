@@ -100,6 +100,12 @@ export type Prefs = {
   /** The bottom bar hangs free as a pill. */
   floatBar: boolean;
   iconStyle: "outline" | "bold" | "filled";
+  /** Calls send and ask for less video and sound: never, on mobile data or slow networks, or always. */
+  callData: "never" | "mobile" | "always";
+  /** A message of one to three emoji is shown large. */
+  bigEmoji: boolean;
+  /** The language of INChat's own words. */
+  language: "en" | "te";
 };
 export const glassParts = ["bars", "menus", "box"] as const;
 export type GlassPart = typeof glassParts[number];
@@ -162,6 +168,9 @@ const defaults: Prefs = {
   glassOn: [...glassParts],
   floatBar: false,
   iconStyle: "outline",
+  callData: "mobile",
+  bigEmoji: true,
+  language: "en",
 };
 const storageKey = "inchat-prefs";
 const ownerKey = "inchat-prefs-owner";

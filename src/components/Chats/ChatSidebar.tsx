@@ -9,6 +9,7 @@ import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { buzz, getPrefs, setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
 import { carry } from "../../utils/carry";
+import { useDraft } from "../../utils/drafts";
 import { inFolder, putIn } from "../../utils/folders";
 import { animateRemoval } from "../../utils/animateRemoval";
 import { useLayer } from "../../utils/layers";
@@ -57,6 +58,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
   onOpenProfile: (userId: string) => void;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
+  const draftText = useDraft(chat.id);
   const gesture = useRef<{ x: number; y: number; timer: number; swiping: boolean; held: boolean } | null>(null);
   const suppressClick = useRef(false);
   const end = () => {
@@ -160,7 +162,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
           </span>
         </span>
         <span className="tg-line">
-          <span className={`tg-preview${typing ? " is-typing" : ""}`}>{typing ? "typing…" : <>{sender && <b>{sender}: </b>}{chat.preview}</>}</span>
+          <span className={`tg-preview${typing ? " is-typing" : ""}`}>{typing ? "typing…" : draftText ? <><b className="tg-draft">Draft: </b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{chat.preview}</>}</span>
           {chat.pinned && !chat.unread && <Icon name="pin" size={13} />}
           {chat.unread > 0 && <span className={`tg-unread${chat.muted ? " is-muted" : ""}`} key={chat.unread}>{chat.unread}</span>}
         </span>

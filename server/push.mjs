@@ -50,6 +50,9 @@ export function createPush({ database, keepAlive }) {
     );
     CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions(user_id);
   `);
+  // Which signed-in device a subscription belongs to, so a device that does not ring for calls gets no call alerts.
+  const columns = new Set(database.prepare("PRAGMA table_info(push_subscriptions)").all().map((column) => column.name));
+  if (!columns.has("device_id")) database.exec("ALTER TABLE push_subscriptions ADD COLUMN device_id TEXT");
 
   let keys = null;
   /** The pair that identifies this server to the push services; made once and kept in the database. */
@@ -102,7 +105,7 @@ export function createPush({ database, keepAlive }) {
   function send(userId, payload, { ttl = 86_400, urgent = false, allow = () => true } = {}) {
     let targets;
     try {
-      targets = database.prepare("SELECT endpoint, keys_json AS keysJson, time_zone AS timeZone FROM push_subscriptions WHERE user_id = ?").all(userId).filter((target) => allow(target));
+      targets = database.prepare("SELECT endpoint, keys_json AS keysJson, time_zone AS timeZone, device_id AS deviceId FROM push_subscriptions WHERE user_id = ?").all(userId).filter((target) => allow(target));
     } catch (error) {
       console.error("Could not look up notification devices:", error);
       return;
@@ -112,15 +115,15 @@ export function createPush({ database, keepAlive }) {
       .catch((error) => console.warn("Could not send a notification:", error.message)))));
   }
 
-  function subscribe(userId, subscription, timeZone) {
+  function subscribe(userId, subscription, timeZone, deviceId = null) {
     const { endpoint, keys: browserKeys } = subscription ?? {};
     const keyBytes = (value) => typeof value === "string" ? Buffer.from(value, "base64url").length : 0;
     if (typeof endpoint !== "string" || endpoint.length > 1000 || !validEndpoint(endpoint)
       || keyBytes(browserKeys?.p256dh) !== 65 || keyBytes(browserKeys?.auth) !== 16) return false;
     database.prepare(`
-      INSERT INTO push_subscriptions (endpoint, user_id, keys_json, time_zone, created_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, keys_json = excluded.keys_json, time_zone = excluded.time_zone
-    `).run(endpoint, userId, JSON.stringify({ p256dh: browserKeys.p256dh, auth: browserKeys.auth }), timeZone, new Date().toISOString());
+      INSERT INTO push_subscriptions (endpoint, user_id, keys_json, time_zone, created_at, device_id) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, keys_json = excluded.keys_json, time_zone = excluded.time_zone, device_id = excluded.device_id
+    `).run(endpoint, userId, JSON.stringify({ p256dh: browserKeys.p256dh, auth: browserKeys.auth }), timeZone, new Date().toISOString(), typeof deviceId === "string" ? deviceId.slice(0, 80) : null);
     return true;
   }
 
