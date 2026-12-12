@@ -58,6 +58,7 @@ import { turnOffPush, turnOnPush } from "./utils/push";
 import { ApiError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
+import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount, useDraft } from "./utils/drafts";
 import type { Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
@@ -970,6 +971,7 @@ function App() {
     setDarkMode(localStorage.getItem(`inchat-theme-${authenticatedUser.id}`) === "dark");
     if (getPrefs().themeMode === "dark") setDarkMode(true);
     setDraftsAccount(authenticatedUser.id);
+    rememberAccount(authenticatedUser);
     if (!isSupabaseChatMode) {
       void checkRing();
       setPrefsAccount(authenticatedUser.id);
@@ -1642,6 +1644,8 @@ function App() {
   onCall.current = Boolean(callSession.activeCall);
   useEffect(() => keepOpenWhile(() => onCall.current), []);
   const leaveDevice = (why = "") => {
+    // Another account waiting on this device comes in instead.
+    if (user && afterSignOut(user.id)) return;
     removePasscode();
     localStorage.removeItem(userStorageKey);
     deviceId.current = "";
@@ -1803,6 +1807,7 @@ function App() {
     if (!data || !user || isSupabaseChatMode) return;
     setFaces([...data.directory, ...data.chats, { id: user.id, avatarUrl: data.user.avatarUrl }]);
     setProfileAvatarUrl(data.user.avatarUrl ?? "");
+    rememberAccount({ ...user, username: data.user.username, avatarUrl: data.user.avatarUrl });
     // A name colour chosen before others could see it goes to the profile once.
     const chosen = getPrefs().nameColor;
     if (!data.user.nameColor && chosen !== nameColors[0]) void api.saveProfile(user.id, { nameColor: chosen }).catch(() => undefined);
@@ -1815,7 +1820,7 @@ function App() {
   }, [data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">Checking your secure session…</section></div>;
-  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
+  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
   const callScreen = callSession.activeCall && <CallOverlay
       theme={data?.chatPreferences.find((preference) => preference.contactId === callSession.activeCall?.peerId)?.theme ?? defaultChatTheme}
       darkMode={darkMode}

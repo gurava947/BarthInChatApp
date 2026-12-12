@@ -94,3 +94,7 @@
 .so-profile.has-cover .so-profile-cover { position: absolute; inset: 0 0 auto; height: 150px; z-index: 0; border-radius: 0 0 22px 22px; opacity: .9; }
 .profile-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0; font-size: 13px; color: var(--muted); }
 .profile-facts span { display: inline-flex; align-items: center; gap: 4px; }
+.accounts-group .account-row { gap: 12px; }
+.accounts-group .account-row .avatar { width: 38px; height: 38px; flex: none; font-size: 14px; }
+.accounts-group .account-row.is-current > svg, .accounts-group .account-row.is-current > .icon { color: var(--accent); }
+.login-back-account { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; z-index: 30; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 999px; background: var(--surface-2, rgba(127,127,127,.16)); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }

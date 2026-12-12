@@ -18,6 +18,7 @@ import { PrivacySection } from "./Privacy";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
 import { ProfileLookCard } from "./ProfileLook";
+import { addAccount, maxAccounts, switchAccount, useAccounts } from "../../services/accounts";
 import { CallSettings, DraftsSettings, StickerSettings } from "./MoreSettings";
 import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
 import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
@@ -193,6 +194,23 @@ function PushHint({ userId, on }: { userId: string; on: boolean }) {
   if (on && state === "off") return <p className="settings-hint" role="status">Setting up this device…</p>;
   if (state !== "on" || !on) return null;
   return <p className="settings-hint">This device gets notifications. <button type="button" className="hint-link" onClick={() => void api.testPush(userId).then(() => setSent("Sent. It arrives in a few seconds."), (cause: unknown) => setSent(cause instanceof Error ? cause.message : "Could not send it."))}>Send a test</button> {sent}</p>;
+}
+
+/** Accounts on this device: the one in use, the ones waiting, and Add account. */
+function AccountsGroup({ user, avatarUrl }: { user: User; avatarUrl: string }) {
+  const list = useAccounts();
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState("");
+  const waiting = list.filter((item) => item.id !== user.id && item.keep);
+  const go = (id: string, action: () => Promise<void>) => { setBusy(id); setProblem(""); void action().catch((cause: unknown) => { setBusy(""); setProblem(errorText(cause, "That did not work.")); }); };
+  return <div className="settings-group surface-card accounts-group" aria-label="Accounts">
+    <div className="setting-row account-row is-current"><Avatar id={user.id} initials={initials(user.name)} imageUrl={avatarUrl} /><span className="setting-copy"><strong>{user.name}</strong><small>In use</small></span><Icon name="check" size={18} /></div>
+    {waiting.map((item) => <button type="button" className="setting-row setting-row-action account-row" key={item.id} disabled={Boolean(busy)} aria-busy={busy === item.id} onClick={() => go(item.id, () => switchAccount(user.id, item.id))}>
+      <Avatar id={item.id} initials={initials(item.name)} imageUrl={item.avatarUrl} /><span className="setting-copy"><strong>{item.name}</strong><small>{busy === item.id ? "Switching…" : `@${item.username || "account"} · Switch`}</small></span><Icon name="accounts" size={18} />
+    </button>)}
+    {list.length < maxAccounts && <button type="button" className="setting-row setting-row-action account-row" disabled={Boolean(busy)} onClick={() => go("add", () => addAccount(user.id))}><span className="setting-icon is-tinted" style={{ background: "#2f8fe0" }}><Icon name="plus" size={18} /></span><span className="setting-copy"><strong>Add account</strong><small>Up to {maxAccounts} on this device; switch with one tap</small></span></button>}
+    {problem && <p className="feed-error" role="alert">{problem}</p>}
+  </div>;
 }
 
 function initials(name: string) {
@@ -441,6 +459,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         </button>)}
         {!listed.length && <p className="tg-empty">No setting matches that.</p>}
       </div>
+      {!needle && !isSupabaseChatMode && <AccountsGroup user={user} avatarUrl={avatarUrl} />}
       <div className="settings-group surface-card">
         <SettingRow icon="user" title="Sign out" description="You can sign in again at any time" onClick={onSignOut} />
         <div className="settings-build"><Logo height={44} /><span><strong>INChat</strong><small>Messages, stories and reels</small></span><small className="build-version">Version {import.meta.env.VITE_APP_VERSION}</small></div>
