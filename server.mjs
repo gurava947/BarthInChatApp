@@ -9,6 +9,7 @@ import { Server } from "socket.io";
 import { createAccount } from "./account.mjs";
 import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
+import { createGifs } from "./server/gifs.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore } from "./server/media-store.mjs";
@@ -322,6 +323,7 @@ const mediaStore = hosted && process.env.INCHAT_MEDIA !== "disk"
 database.exec("INSERT OR IGNORE INTO poll_choices (message_id, user_id, option_index) SELECT message_id, user_id, option_index FROM poll_votes");
 const groups = createGroups({ database });
 const features = createFeatures({ database, mediaStore });
+const gifs = createGifs();
 const account = createAccount({ database, keepAlive });
 const devices = createDevices({ database });
 const app = express();
@@ -523,6 +525,7 @@ account.register({
 app.locals.dropMedia = (mediaId, ownerId) => cleanupMediaIfUnreferenced(mediaId, ownerId);
 app.locals.pushMessage = (message) => pushMessage(message);
 groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args), hideConversation, allows: features.allows });
+gifs.register({ app, authEnabled: Boolean(supabaseAuth) });
 devices.register({
   app,
   emit: (userId, event, data) => io.to(`user:${userId}`).emit(event, data),
@@ -969,8 +972,10 @@ function deliverIncomingCall(call) {
 app.get("/api/health", async (request, response) => {
   const uploads = mediaStore.kind === "blob" ? "direct" : "server";
   const maxUploadBytes = mediaStore.kind === "blob" ? maximumDirectUploadBytes : maximumUploadBytes;
-  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes });
-  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
+  // "gifs" only says whether GIF search is set up (GIPHY_KEY); the key itself never leaves the server.
+  const gifSearch = gifs.enabled();
+  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch });
+  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
   // Deploy check: with the right token, also write and read a file and send a live update.
   const expected = Buffer.from(process.env.INCHAT_HEALTH_TOKEN ?? "");
   const given = Buffer.from(request.get("x-health-token") ?? "");

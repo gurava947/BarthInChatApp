@@ -17,7 +17,7 @@ import { useLayer } from "../../utils/layers";
 import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
-import { getPrefs, mayMove, nameColors, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { buzz, getPrefs, mayMove, nameColors, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
 import { useSocial } from "../Social/context";
 import { burst } from "../../utils/burst";
 import { useMessageDrag } from "./useMessageDrag";
@@ -344,7 +344,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       if (pull > 46 !== swipe.ready) {
         swipe.ready = pull > 46;
         swipe.row.classList.toggle("is-pull-ready", swipe.ready);
-        if (swipe.ready) navigator.vibrate?.(12);
+        if (swipe.ready) buzz(12);
       }
     };
     area.addEventListener("touchstart", start, { passive: true });
@@ -889,7 +889,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               longPress.current = { x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
                 tap.current.held = true;
                 openMenu(messageId, anchor);
-                navigator.vibrate?.(15);
+                buzz(15);
               }, 430) };
             }}
             onPointerMove={(event) => {

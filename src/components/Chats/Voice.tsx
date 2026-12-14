@@ -1,7 +1,7 @@
 import { listen } from "../../utils/speech";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
-import { getPrefs } from "../../utils/prefs";
+import { buzz, getPrefs } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
 import { ShareIcon } from "./share/ShareIcons";
 
@@ -93,7 +93,7 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
       recorder.start(250);
       readyRef.current = true;
       setReady(true);
-      navigator.vibrate?.(12);
+      buzz(12);
 
       context = new AudioContext();
       const analyser = context.createAnalyser();
@@ -161,7 +161,7 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
     const move = (event: PointerEvent) => {
       const x = Math.min(0, event.clientX - hold.x);
       const y = Math.min(0, event.clientY - hold.y);
-      if (y < -78) { navigator.vibrate?.(18); setPull({ x: 0, y: 0 }); setLocked(true); return; }
+      if (y < -78) { buzz(18); setPull({ x: 0, y: 0 }); setLocked(true); return; }
       if (x < -110) return finishRef.current(false);
       setPull(Math.abs(x) > Math.abs(y) ? { x, y: 0 } : { x: 0, y });
     };

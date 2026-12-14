@@ -37,8 +37,8 @@ const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: Ic
   pin: { label: "Pin", icon: "pin" },
   mute: { label: "Mute", icon: "mute" },
   delete: { label: "Delete", icon: "delete" },
-  read: { label: "Read", icon: "checkAll" },
-  folder: { label: "Folder", icon: "folder" },
+  read: { label: "Mark read", icon: "checkAll" },
+  folder: { label: "Add to folder", icon: "folder" },
 };
 
 function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, swipeAction, onOpen, onToggle, onSwipe, onPeek, onDrag, onOpenProfile }: {

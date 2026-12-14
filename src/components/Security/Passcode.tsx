@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { buzz } from "../../utils/prefs";
 import { createPortal } from "react-dom";
 import { Logo } from "../Brand/Logo";
 import { ConfirmSheet } from "../Chats/Dialogs";
@@ -20,14 +21,14 @@ export function PasscodePad({ title, note = "", length, stopped = false, corner,
     now.current = { code: next, state: "" };
     setCode(next);
     setState("");
-    navigator.vibrate?.(8);
+    buzz(8);
     if (next.length < length) return;
     now.current.state = "busy";
     setState("busy");
     // A moment for the last dot to fill in.
     window.setTimeout(() => void Promise.resolve(onFull(next)).then((ok) => {
       if (ok) { setCode(""); setState(""); return; }
-      navigator.vibrate?.([40, 60, 40]);
+      buzz([40, 60, 40]);
       setState("wrong");
       window.setTimeout(() => { if (now.current.state === "wrong") { setCode(""); setState(""); } }, 520);
     }), 130);

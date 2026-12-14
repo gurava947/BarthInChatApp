@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { buzz } from "../../utils/prefs";
 import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
 import { useLayer } from "../../utils/layers";
@@ -44,7 +45,7 @@ export function Scanner({ title, hint, onFound, onClose }: { title: string; hint
     const wrong = found.current(text);
     if (wrong) { setProblem(wrong); return false; }
     setHit(true);
-    navigator.vibrate?.(25);
+    buzz(25);
     return true;
   };
   useEffect(() => {

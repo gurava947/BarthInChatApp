@@ -8,7 +8,7 @@ import { usePostSheets } from "../Social/PostSheets";
 import { useFeedMuted } from "../Social/PostCard";
 import type { FeedPost } from "../../types";
 import { useExtras } from "../../services/extras";
-import { usePrefs } from "../../utils/prefs";
+import { buzz, usePrefs } from "../../utils/prefs";
 
 /** Where the person was, so coming back from a profile or another tab continues there. */
 let lastReelId = "";
@@ -125,7 +125,7 @@ function ReelCard({ post, isActive, autoplayReels, loopReels, onEnded }: { post:
         holding.current = "pause";
         setHold("pause");
       }
-      navigator.vibrate?.(12);
+      buzz(12);
     }, 380);
   };
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {

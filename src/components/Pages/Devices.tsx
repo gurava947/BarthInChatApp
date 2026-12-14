@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { buzz } from "../../utils/prefs";
 import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { Scanner } from "../Form/Scanner";
 import { Icon } from "../Icon";
@@ -99,7 +100,7 @@ export function LinkSheet({ id, onClose }: { id: string; onClose: () => void }) 
     try {
       await api.approveLink(id, number);
       setDone(true);
-      navigator.vibrate?.(25);
+      buzz(25);
     } catch (cause) {
       setError(reason(cause));
       setAbout(null);

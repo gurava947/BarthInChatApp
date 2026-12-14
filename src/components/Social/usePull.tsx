@@ -1,5 +1,6 @@
 // Pull down at the top of a page to reload it, with a spinner that follows the finger.
 import { useEffect, useRef, useState } from "react";
+import { buzz } from "../../utils/prefs";
 
 const threshold = 64;
 
@@ -46,7 +47,7 @@ export function PullToRefresh({ onRefresh }: { onRefresh: () => Promise<void> })
       running = true;
       setBusy(true);
       show(threshold, true);
-      navigator.vibrate?.(8);
+      buzz(8);
       void Promise.all([refresh.current().catch(() => undefined), new Promise((resolve) => window.setTimeout(resolve, 450))]).then(() => {
         running = false;
         setBusy(false);

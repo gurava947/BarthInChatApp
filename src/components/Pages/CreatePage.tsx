@@ -1,5 +1,6 @@
 // Create: post, story and reel in one full-screen place, with a camera, effects and templates.
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
+import { buzz } from "../../utils/prefs";
 import { Glyph, type GlyphName } from "../Social/Glyph";
 import { Face, compact, errorText, useSocial, type CreateMode } from "../Social/context";
 import { PostComposer } from "../Social/PostComposer";
@@ -121,7 +122,7 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
     media.start(250);
     recorder.current = media;
     setRecording(true);
-    navigator.vibrate?.(15);
+    buzz(15);
   };
   const takePhoto = () => {
     const video = view.current;

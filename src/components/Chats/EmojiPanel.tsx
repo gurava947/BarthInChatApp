@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShareIcon } from "./share/ShareIcons";
 import { Icon } from "../Icon";
-import { getPrefs, setPrefs, usePrefs } from "../../utils/prefs";
+import { api, serverInfo, type GifResult } from "../../services/api";
+import { getPrefs, mayMove, setPrefs, usePrefs } from "../../utils/prefs";
 
 // Each entry is [emoji, search words].
 const categories: { id: string; icon: string; emojis: [string, string][] }[] = [
@@ -103,6 +104,14 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
   const [removing, setRemoving] = useState(false);
   const [problem, setProblem] = useState("");
   const gifInput = useRef<HTMLInputElement>(null);
+  // Online GIFs, when the server has GIF search set up. Without it the GIF tab holds only this device's GIFs.
+  const [online, setOnline] = useState(false);
+  const [web, setWeb] = useState<{ list: GifResult[]; next: number | null; state: "loading" | "done" | "error"; note: string }>({ list: [], next: null, state: "loading", note: "" });
+  useEffect(() => {
+    let live = true;
+    void serverInfo().then((info) => { if (live) setOnline(info.gifs); }, () => undefined);
+    return () => { live = false; };
+  }, []);
   const photoInput = useRef<HTMLInputElement>(null);
   const needle = query.trim().toLowerCase();
   const pick = (emoji: string) => {
@@ -118,9 +127,30 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
     : category === "Recent" ? recentEmojis : (categories.find((item) => item.id === category) ?? categories[0]).emojis.map(([emoji]) => emoji);
   const found = stickers.filter(([, word, , , words]) => !needle || `${word.toLowerCase()} ${words}`.includes(needle));
   const foundGifs = gifs.filter((gif) => !needle || gif.name.toLowerCase().includes(needle));
+  const webWords = tab === "GIF" && online ? needle : null;
+  useEffect(() => {
+    if (webWords === null) return;
+    let live = true;
+    setWeb((now) => ({ ...now, state: "loading", note: "" }));
+    // Nothing typed shows what is popular right away; typing waits for a pause.
+    const timer = window.setTimeout(() => {
+      api.searchGifs(webWords).then((page) => { if (live) setWeb({ list: page.gifs, next: page.next, state: "done", note: "" }); })
+        .catch((cause: unknown) => { if (live) setWeb({ list: [], next: null, state: "error", note: cause instanceof Error ? cause.message : "GIFs could not be loaded." }); });
+    }, webWords ? 350 : 0);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [webWords]);
+  const moreGifs = () => {
+    if (web.next === null) return;
+    const words = needle;
+    setWeb((now) => ({ ...now, state: "loading" }));
+    api.searchGifs(words, web.next).then((page) => setWeb((now) => ({ list: [...now.list, ...page.gifs.filter((gif) => !now.list.some((old) => old.id === gif.id))], next: page.next, state: "done", note: "" })))
+      .catch((cause: unknown) => setWeb((now) => ({ ...now, state: "error", note: cause instanceof Error ? cause.message : "GIFs could not be loaded." })));
+  };
+  // Where moving things are switched off, the pictures stand still until one is sent.
+  const moving = mayMove("stickers");
 
   return <div className="chat-tray emoji-panel" role="group" aria-label="Emoji, GIFs and stickers">
-    <input className="emoji-search" type="search" value={query} placeholder={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? "Search your GIFs" : "Search stickers"} aria-label={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? "Search GIFs" : "Search stickers"} onChange={(event) => setQuery(event.target.value)} />
+    <input className="emoji-search" type="search" value={query} placeholder={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? (online ? "Search GIFs" : "Search your GIFs") : "Search stickers"} aria-label={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? "Search GIFs" : "Search stickers"} onChange={(event) => setQuery(event.target.value)} />
     {tab === "Emoji" && <>
       {!needle && <div className="emoji-categories" role="tablist" aria-label="Emoji categories">
         {recentEmojis.length > 0 && <button type="button" role="tab" aria-label="Recent" aria-selected={category === "Recent"} onClick={() => setCategory("Recent")}>🕘</button>}
@@ -134,7 +164,13 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
     {tab === "GIF" && onSticker && <div className="gif-grid">
       <button type="button" className="gif-add" onClick={() => gifInput.current?.click()}><Icon name="plus" size={26} />From this device</button>
       {foundGifs.map((gif) => <button type="button" key={gif.url} aria-label={`Send ${gif.name}`} onClick={() => void fileFrom(gif.url, gif.name).then(onSticker).catch(() => setProblem("That GIF could not be opened."))}><img src={gif.url} alt="" loading="lazy" /></button>)}
+      {online && web.list.map((gif) => <button type="button" key={gif.id} className="gif-web" aria-label={`Send GIF: ${gif.title || "GIF"}`} onClick={() => void fileFrom(gif.file, `giphy-${gif.id}.gif`).then(onSticker).catch(() => setProblem("That GIF could not be opened."))}><img src={moving ? gif.preview : gif.still} alt="" loading="lazy" width={gif.width} height={gif.height} /></button>)}
+      {online && web.next !== null && web.state !== "loading" && <button type="button" className="gif-more" onClick={moreGifs}>More GIFs</button>}
+      {online && web.state === "loading" && <p className="tg-empty" role="status">Looking for GIFs…</p>}
+      {online && web.state === "error" && <p className="tg-empty" role="alert">{web.note}</p>}
+      {online && web.state === "done" && !web.list.length && <p className="tg-empty">{needle ? "No GIFs found." : "No GIFs to show."}</p>}
     </div>}
+    {tab === "GIF" && onSticker && online && <small className="gif-credit">Powered by GIPHY</small>}
     {tab === "Stickers" && onSticker && <div className="sticker-grid">
       {!needle && <button type="button" className="sticker-add" aria-label="Make a sticker from a photo" onClick={() => photoInput.current?.click()}><ShareIcon name="sticker" size={26} /><small>Make one</small></button>}
       {!needle && mine.map((image, place) => <button type="button" key={place} className="sticker-mine" aria-label={removing ? "Remove this sticker" : "Send your sticker"} onClick={() => removing ? saveMine(mine.filter((_, index) => index !== place)) : void fileFrom(image, `sticker-bounce-${Date.now()}.webp`).then(onSticker)}><img src={image} alt="" />{removing && <i><Icon name="close" size={14} /></i>}</button>)}

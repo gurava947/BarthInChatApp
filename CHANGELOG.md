@@ -2,6 +2,15 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.7.0 (14 December 2026)
+
+### Added
+- GIF search in the emoji and sticker panel, with trending GIFs, a More button and a "Powered by GIPHY" credit. The server needs a GIPHY_KEY. The key stays on the server and never reaches the browser. Without a key the online GIF part is hidden and your own GIFs stay as they were.
+
+### Fixed
+- Chat settings › Vibration now covers every buzz in the app. Eleven buzzes (swipe to reply, voice recording, Reels, the code scanner, the passcode pad, pull to refresh and others) ignored it.
+- The swipe buttons on the chat list say "Mark read" and "Add to folder", as the sample in Settings does.
+
 ## 1.6.0 (14 December 2026)
 
 ### Added

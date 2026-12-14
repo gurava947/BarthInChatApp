@@ -29,6 +29,7 @@ DATABASE_URL, DATABASE_URL_UNPOOLED    added by connecting the Neon database (th
 BLOB_STORE_ID, BLOB_WEBHOOK_PUBLIC_KEY added by connecting the private Blob store (the function signs in with Vercel OIDC)
 INCHAT_REALTIME_SECRET                 random secret; each account's private broadcast topic is derived from it
 INCHAT_HEALTH_TOKEN                    random secret; /api/health with header x-health-token also tests Blob and Realtime
+GIPHY_KEY                              optional; a GIPHY API key turns on GIF search in the chat's GIF tab. It stays on the server (/api/gifs); without it the GIF tab holds only GIFs from the device
 ```
 
 `vite.config.ts` also accepts the `VITE_` and plain `SUPABASE_` names, passes only the URL and key to the browser, and stops the build if the key is a secret (service_role) key. `vercel.json` sets the build, the `sin1` region (next to the database and Blob store), the `/api` rewrite and caching. `.vercelignore` limits a CLI upload to the files the build and the function need, so `data/` and `.env` files are never uploaded.

@@ -421,8 +421,8 @@ export function playSound(kind: "send" | "dust" | "glass" | "paper" | "pop" | "l
 }
 
 /** A short buzz on phones. Off in Settings › Look and feel › Vibration. */
-export function buzz(milliseconds = 12) {
-  if (current.vibration) navigator.vibrate?.(milliseconds);
+export function buzz(pattern: number | number[] = 12) {
+  if (current.vibration) navigator.vibrate?.(pattern);
 }
 
 /** The theme being tried on in Settings, if any. */
