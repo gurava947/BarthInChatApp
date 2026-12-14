@@ -257,11 +257,13 @@ function EditSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
       setBusy(false);
     }
   };
+  // While it saves, only the ring shows. A failed save brings the sheet back with the caption as it was typed.
+  if (busy) return null;
   return <Sheet title="Edit caption" onClose={onClose} className="so-sheet so-edit">
     <form onSubmit={(event) => void submit(event)}>
       <textarea className="tg-field" autoFocus rows={5} maxLength={2000} value={caption} aria-label="Caption" placeholder="Write a caption…" onChange={(event) => setCaption(event.target.value)} />
       <small className="so-hint">{caption.length}/2000</small>
-      <button type="submit" className="so-primary" aria-busy={busy} disabled={busy || (!post.media && !caption.trim())}>{busy ? "Saving…" : "Save changes"}</button>
+      <button type="submit" className="so-primary" disabled={!post.media && !caption.trim()}>Save changes</button>
     </form>
   </Sheet>;
 }

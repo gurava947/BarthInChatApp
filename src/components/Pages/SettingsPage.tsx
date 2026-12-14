@@ -8,6 +8,7 @@ import { Icon } from "../Icon";
 import { Sheet } from "../Chats/Dialogs";
 import { useSocial } from "../Social/context";
 import { useLayer } from "../../utils/layers";
+import { withRing } from "../../utils/progress";
 import { Logo } from "../Brand/Logo";
 import type { Chat, PrivacySettings, StorageInfo, StorageUsage, User } from "../../types";
 import { CollectionsSettings, DeleteSettings, HiddenWordsSettings, PeopleListsSettings, StoryArchiveSettings } from "./ExtraSettings";
@@ -426,7 +427,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     setDeleting(true);
     setDeleteError("");
     try {
-      await onDeleteAccount(confirmationEmail.trim());
+      await withRing("Deleting your account", onDeleteAccount(confirmationEmail.trim()));
     } catch (cause) {
       setDeleteError(errorText(cause, "Could not delete this account. Try again."));
       setDeleting(false);
@@ -526,14 +527,14 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       </div>
     </div>}
     {showQr && <MyQrCode onClose={() => setShowQr(false)} />}
-    {deleteDialogOpen && <Sheet title="Delete your account?" onClose={closeDeleteDialog} question>
+    {deleteDialogOpen && !deleting && <Sheet title="Delete your account?" onClose={closeDeleteDialog} question>
       <form className="sheet-form" onSubmit={submitDelete}>
         <span className="question-icon is-danger" aria-hidden="true"><Icon name="delete" size={24} /></span>
         <strong className="question-title">Delete your account?</strong>
         <p className="question-text">Everything in <b>{user.email}</b> goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files. Your email and password stay, so you can sign in again and start fresh.</p>
         <label>Type your account email to continue<input type="email" value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={user.email} autoComplete="off" autoFocus /></label>
         {deleteError && <p className="feed-error" role="alert">{deleteError}</p>}
-        <div className="tg-sheet-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep it</button><button className="is-danger" type="submit" aria-busy={deleting} disabled={!emailMatches || deleting}>{deleting ? "Deleting…" : "Delete"}</button></div>
+        <div className="tg-sheet-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep it</button><button className="is-danger" type="submit" disabled={!emailMatches || deleting}>Delete</button></div>
       </form>
     </Sheet>}
   </section>;

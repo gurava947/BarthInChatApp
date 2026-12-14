@@ -17,7 +17,7 @@ On Vercel the same Express server (`server.mjs`) runs as one function, `api/inde
 | Local server | On Vercel |
 | --- | --- |
 | SQLite file in `data/` | Postgres (Neon), schema `inchat` (`inchat_preview` for Preview deployments). `server/pg.mjs` translates the SQLite queries. |
-| Uploads in `data/uploads` | Private Vercel Blob store. Files over 4 MB go from the browser straight to Blob and are checked by `/api/media/complete`; downloads over 4 MB use a signed link that expires within the hour. |
+| Uploads in `data/uploads` | Private Vercel Blob store. Files over 4 MB go from the browser straight to Blob and are checked by `/api/media/complete`; files can be up to 100 MB; downloads over 4 MB use a signed link that expires within the hour. |
 | Socket.IO | The server publishes through Supabase Realtime broadcast, on a secret topic per account. The page sends typing and call events to `/api/realtime/events` and reports in every 20 seconds. Calls and online state are stored in the database. |
 
 Environment variables for the Vercel project (Production and Preview):

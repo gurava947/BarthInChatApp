@@ -24,7 +24,7 @@ export function ThemeBar({ changed, normal, busy = false, onCancel, onNormal, on
   return <div className={`theme-bar${changed ? " is-changed" : ""}`}>
     <button type="button" disabled={!changed || busy} onClick={onCancel}>Cancel</button>
     <button type="button" disabled={normal || busy} onClick={onNormal}>Normal</button>
-    <button type="button" className="is-main" aria-busy={busy} disabled={!changed || busy} onClick={onApply}>{busy ? "Saving…" : "Apply"}</button>
+    <button type="button" className="is-main" disabled={!changed || busy} onClick={onApply}>{busy ? "Saving…" : "Apply"}</button>
   </div>;
 }
 

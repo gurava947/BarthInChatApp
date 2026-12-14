@@ -31,7 +31,7 @@
 .tg-backdrop > .tg-sheet { background: var(--card-bg); -webkit-backdrop-filter: var(--pop-fx); backdrop-filter: var(--pop-fx); box-shadow: var(--lift-3), var(--pop-edge); }
 .tg-sheet .tg-sheet-head { background: var(--head-bg, var(--sheet)); }
 .tg-sheet .tg-menu, .tg-sheet .select-menu { background: var(--sheet); }
-.app-shell :is(.upload-progress-pill, .fab-dial-label) { background: var(--pop-bg); -webkit-backdrop-filter: var(--pop-fx); backdrop-filter: var(--pop-fx); box-shadow: var(--lift-2), var(--pop-edge); }
+.app-shell :is(.progress-ring, .fab-dial-label) { background: var(--pop-bg); -webkit-backdrop-filter: var(--pop-fx); backdrop-filter: var(--pop-fx); box-shadow: var(--lift-2), var(--pop-edge); }
 
 /* ---------- Bottom bar: a soft pill slides under the chosen icon ---------- */
 .app-shell.app-shell .so-nav { --count: 5; border: 0; }
@@ -73,7 +73,7 @@ html[data-glass~="bars"] :is(.app-shell, .theme-dark, .skin) { --bar-bg: color-m
 html[data-glass~="menus"] :is(.app-shell, .theme-dark, .skin) { --pop-bg: color-mix(in srgb, var(--sheet) calc(var(--glass-solid, 55%) + 22%), transparent); --card-bg: color-mix(in srgb, var(--sheet) calc(var(--glass-solid, 55%) + 28%), transparent); --pop-fx: var(--frost-deep); --pop-edge: inset 0 .7px 0 var(--shine), inset 0 0 0 .7px var(--rim), 0 0 0 .5px color-mix(in srgb, var(--ink) 8%, transparent); --head-bg: transparent; --veil: rgba(6, 8, 14, .3); }
 html[data-glass~="box"] :is(.app-shell, .theme-dark, .skin) { --box-bg: color-mix(in srgb, var(--sheet) var(--glass-solid, 55%), transparent); --box-fx: var(--frost); --box-edge: var(--lift-1), inset 0 .7px 0 var(--shine), inset 0 0 0 .7px var(--rim); }
 
-html[data-surface="liquid"] .app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu, .toast) { box-shadow: var(--lift-2), inset 1px 1px 1px -.3px var(--shine), inset -1px -1px 1px -.3px var(--rim), inset 0 0 16px -2px var(--rim); }
+html[data-surface="liquid"] .app-shell :is(.tg-menu, .chat-more-menu, .message-menu, .select-menu, .toast, .progress-ring) { box-shadow: var(--lift-2), inset 1px 1px 1px -.3px var(--shine), inset -1px -1px 1px -.3px var(--rim), inset 0 0 16px -2px var(--rim); }
 html[data-surface="liquid"][data-glass~="box"] .app-shell.app-shell :is(.composer, .chat-tray) { box-shadow: var(--lift-1), inset 1px 1px 1px -.3px var(--shine), inset -1px -1px 1px -.3px var(--rim), inset 0 0 12px -2px var(--rim); }
 html.float-bar[data-surface="liquid"][data-glass~="bars"] .app-shell .so-nav::after { box-shadow: var(--lift-2), inset 1px 1px 1px -.3px var(--shine), inset -1px -1px 1px -.3px var(--rim), inset 0 0 14px -2px var(--rim); }
 

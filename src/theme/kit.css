@@ -220,7 +220,6 @@ input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob)
 .app-shell :is(.tg-undo, .undo-delete-bar) { min-height: 50px; padding: 6px 8px 6px 14px; border-radius: 18px; background: color-mix(in srgb, var(--ink) 92%, transparent); color: var(--app-bg); font-size: 14.5px; box-shadow: var(--lift-2); box-sizing: border-box; }
 .app-shell :is(.tg-undo, .undo-delete-bar) button { min-height: 38px; padding: 0 14px; border-radius: 999px; background: color-mix(in srgb, var(--app-bg) 16%, transparent); color: inherit; font: inherit; font-weight: 700; }
 .app-shell .undo-delete-bar small { color: inherit; opacity: .7; }
-.app-shell .upload-progress-pill { border: 0; border-radius: 22px; background: var(--sheet); box-shadow: var(--lift-2), 0 0 0 .5px var(--hair); }
 .app-shell .connection-banner { padding: 8px 18px; background: color-mix(in srgb, var(--danger) 12%, var(--app-bg)); color: color-mix(in srgb, var(--danger) 78%, var(--ink)); font-size: 13px; }
 @keyframes kit-toast { from { opacity: 0; transform: translate(-50%, 22px) scale(.9); } }
 

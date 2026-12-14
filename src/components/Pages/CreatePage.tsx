@@ -6,6 +6,7 @@ import { PostComposer } from "../Social/PostComposer";
 import { filterCss, filters, recorderType, renderPhoto, renderVideo, videoFile, type FilterId } from "../Social/renderVideo";
 import { Sheet } from "../Chats/Dialogs";
 import { useLayer } from "../../utils/layers";
+import { withRing } from "../../utils/progress";
 import type { FeedPost } from "../../types";
 
 export type CreateOptions = { seconds?: number; audioUrl?: string; audioName?: string };
@@ -192,7 +193,10 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
         const { blob, video } = captured;
         let file: File;
         if (!video) file = filter === "normal" && blob instanceof File ? blob : filter === "normal" ? new File([blob], `inchat-${Date.now()}.jpg`, { type: "image/jpeg" }) : await renderPhoto(blob, filter);
-        else if (filter !== "normal" || speed !== 1 || track) file = await renderVideo(blob, { filter, speed, audioUrl: track?.url }, (fraction) => setBusy(`Preparing ${Math.round(fraction * 100)}%`));
+        else if (filter !== "normal" || speed !== 1 || track) {
+          setBusy("Preparing…");
+          file = await withRing("Preparing", (ring) => renderVideo(blob, { filter, speed, audioUrl: track?.url }, (fraction) => ring.set(fraction)), { auto: false, target: ".so-create .so-review video" });
+        }
         else file = blob instanceof File ? blob : videoFile(blob);
         setBusy("Sharing…");
         if (mode === "reel") await createPost("reel", file, caption.trim());

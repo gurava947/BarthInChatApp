@@ -6,6 +6,7 @@ import { askForTilt, ChatWall } from "../Chats/ChatWall";
 import { readyPhoto } from "../Chats/share/MediaReview";
 import { ColorPicker } from "../Form/ColorPicker";
 import { Icon } from "../Icon";
+import { withRing } from "../../utils/progress";
 import type { ChatWallpaperTheme } from "../../types";
 
 export type Backdrop = { id: ChatWallpaperTheme; blur: boolean; motion: boolean };
@@ -40,7 +41,8 @@ export function WallpaperGallery({ value, plainId, plainLabel, themeId, night, v
     setBusy(true);
     setError("");
     try {
-      const media = await api.uploadMedia(viewerId, await readyPhoto(file, false));
+      const ready = await readyPhoto(file, false);
+      const media = await withRing("Uploading", (ring) => api.uploadMedia(viewerId, ready, (fraction) => ring.set(fraction)), { auto: false });
       pick(`photo-${media.id}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The photo could not be used.");
@@ -53,7 +55,7 @@ export function WallpaperGallery({ value, plainId, plainLabel, themeId, night, v
   return <div className="wall-gallery">
     <div className="wall-row" role="group" aria-label="Wallpaper">
       {tile(plainId, plainLabel, { background: "var(--wall)" })}
-      {!isSupabaseChatMode && <button type="button" className="wall-tile" aria-pressed={photo} disabled={busy} aria-busy={busy} onClick={() => input.current?.click()}><i style={photo ? { background: `url("/api/media/${encodeURIComponent(value.id.slice(6))}?userId=${encodeURIComponent(viewerId)}") center / cover` } : undefined}>{!photo && <Icon name="image" size={24} />}</i><small>{busy ? "Uploading…" : "Your photo"}</small></button>}
+      {!isSupabaseChatMode && <button type="button" className="wall-tile" aria-pressed={photo} disabled={busy} onClick={() => input.current?.click()}><i style={photo ? { background: `url("/api/media/${encodeURIComponent(value.id.slice(6))}?userId=${encodeURIComponent(viewerId)}") center / cover` } : undefined}>{!photo && <Icon name="image" size={24} />}</i><small>{busy ? "Uploading…" : "Your photo"}</small></button>}
       <button type="button" className="wall-tile" aria-pressed={value.id.startsWith("hex-")} aria-expanded={colouring} onClick={() => { setColouring(!colouring); if (!colouring) onChange({ ...value, id: `hex-${colour.slice(1)}` }); }}><i className={value.id.startsWith("hex-") ? "" : "is-rainbow"} style={value.id.startsWith("hex-") ? { background: colour } : undefined}><Icon name="dropper" size={22} /></i><small>Your colour</small></button>
     </div>
     <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void upload(file); }} />

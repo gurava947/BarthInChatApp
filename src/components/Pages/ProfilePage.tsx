@@ -6,6 +6,7 @@ import type { DirectoryUser, FeedPost, ProfileInfo, User } from "../../types";
 import { getImageCropGeometry } from "../../utils/cropImage";
 import type { ImageCropSettings } from "../../utils/cropImage";
 import { cleanUsername, handle } from "../../utils/username";
+import { withRing } from "../../utils/progress";
 import { ProfileOptions } from "./ProfileOptions";
 import { GradientQr } from "./SettingsSections";
 import { ThemeToggle } from "../Layout/ThemeToggle";
@@ -133,7 +134,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       const avatarUrl = photoDraft ? await cropPhoto(photoDraft, cropZoom, cropOffset.x, cropOffset.y) : fields.avatarUrl;
       const next = { ...fields, name: fields.name.trim() || user.name, username: cleanUsername(fields.username) || cleanUsername(user.name), avatarUrl };
       setSavingProfile(true);
-      await onSaveProfile(next);
+      await withRing("Saving", onSaveProfile(next));
       setFields(next);
       setPhotoDraft("");
       setModal(null);
@@ -320,7 +321,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       {!directory.length && <p className="so-hint">More people will appear here when they join INChat.</p>}
     </Sheet>}
 
-    {modal === "edit" && <Sheet title="Edit profile" onClose={() => setModal(null)} className="edit-profile-sheet">
+    {modal === "edit" && !savingProfile && <Sheet title="Edit profile" onClose={() => setModal(null)} className="edit-profile-sheet">
       <form className="sheet-form" onSubmit={(event) => { event.preventDefault(); void saveProfile(); }}>
         <label className="profile-photo-picker"><span className="edit-photo-preview"><Avatar id={user.id} initials={initials(fields.name)} imageUrl={photoDraft || fields.avatarUrl} className="profile-page-avatar" /><strong>{photoDraft ? "Crop selected photo" : "Add profile photo"}</strong><small>JPG, PNG or WebP · up to 8 MB</small></span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { selectPhoto(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /></label>
         {photoDraft && <div className="profile-crop-editor no-drag">
@@ -337,7 +338,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
         <label>Username<input value={fields.username} aria-invalid={Boolean(usernameError)} onChange={(event) => { setUsernameError(""); setFields({ ...fields, username: event.target.value }); }} maxLength={30} />{usernameError && <small className="field-error" role="alert">{usernameError}</small>}</label>
         <label>Pronouns<input value={fields.pronouns} onChange={(event) => setFields({ ...fields, pronouns: event.target.value })} maxLength={30} placeholder="Add your pronouns" /></label>
         <label>Bio<textarea value={fields.bio} onChange={(event) => setFields({ ...fields, bio: event.target.value })} maxLength={150} rows={3} placeholder="Tell people a little about you" /></label>
-        <div className="tg-sheet-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="is-primary" type="submit" aria-busy={savingProfile} disabled={savingProfile}>Save</button></div>
+        <div className="tg-sheet-actions"><button type="button" onClick={() => setModal(null)}>Cancel</button><button className="is-primary" type="submit" disabled={savingProfile}>Save</button></div>
       </form>
     </Sheet>}
     {modal === "share" && <Sheet title="Share profile" onClose={() => setModal(null)} className="share-profile-sheet">

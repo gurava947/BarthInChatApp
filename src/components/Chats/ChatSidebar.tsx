@@ -13,6 +13,7 @@ import { carry } from "../../utils/carry";
 import { useDraft } from "../../utils/drafts";
 import { inFolder, putIn } from "../../utils/folders";
 import { animateRemoval } from "../../utils/animateRemoval";
+import { withRing } from "../../utils/progress";
 import { useLayer } from "../../utils/layers";
 import { useBars } from "../../utils/useBars";
 import { Glyph } from "../Social/Glyph";
@@ -300,10 +301,15 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       text: `${targets.length > 1 ? `${targets.length} chats` : "Chat"} deleted.`,
       seconds: 5,
       undo: reveal,
-      commit: () => void run(Promise.all(targets.map(async (chat) => {
-        if (block && !chat.group) await api.setBlocked(userId, chat.id, true);
-        await api.deleteChat(userId, chat.id);
-      }))).then(reveal),
+      // One chat: the ring climbs by itself. Several: it counts the chats that are gone.
+      commit: () => void run(withRing("Deleting", (ring) => {
+        let finished = 0;
+        return Promise.all(targets.map(async (chat) => {
+          if (block && !chat.group) await api.setBlocked(userId, chat.id, true);
+          await api.deleteChat(userId, chat.id);
+          ring.step(++finished, targets.length);
+        }));
+      }, { auto: targets.length < 2 })).then(reveal),
     });
   };
   const swipe = (chat: Chat) => {

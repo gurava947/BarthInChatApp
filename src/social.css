@@ -331,7 +331,6 @@ button.so-setting { cursor: pointer; }
 /* ---------- Sheets ---------- */
 .app-shell .tg-backdrop { z-index: 900; background: rgba(0, 0, 0, .55); }
 .app-shell .tg-sheet { background: var(--sheet); border-color: transparent; }
-.app-shell .upload-progress-pill { z-index: 1150; }
 .app-shell .undo-delete-bar.is-floating { z-index: 1150; }
 .so-sheet .so-glyph { color: inherit; }
 .so-sheet .tg-row { min-height: 50px; gap: 14px; font-size: 15px; }

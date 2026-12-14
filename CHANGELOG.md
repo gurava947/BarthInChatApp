@@ -2,6 +2,22 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.6.0 (14 December 2026)
+
+### Added
+- Up to three accounts on one device. Settings lists them with Add account, and one tap switches without a password.
+- Telugu for INChat's own words (Settings › Language), and a Help page (Settings › Help) with questions in both languages and a button that copies the app details.
+- Voice messages are written down as text while you record, in Chrome and Edge. The words travel with the voice message.
+- Settings › Data and storage › Keep photos and voice messages: none, 100 MB, 500 MB, 1 GB or 5 GB on this device. The oldest go first when it is full.
+- Chat folders can be shared by a link. People who open it choose which of its groups to join. Single chats are never shared.
+- Search › Find people from my contacts, on phones that let a page pick contacts. Privacy › Find me by phone number sets who can be found this way.
+- Files up to 100 MB can be sent.
+
+### Changed
+- The card with a spinner that showed while something uploaded, deleted or saved is gone. A small ring with its percentage takes its place. It sits in the middle of the screen, or in the middle of the video the wait is about.
+- The ring shows the bytes that arrived for an upload and counts "2 of 5" when several chats or messages are deleted. Other waits climb to 90% and jump to 100% when they finish.
+- The ring wears the theme colour and the Glass style. It stays still when Power saving is on or Screens and dialogs is switched off.
+
 ## 1.5.0 (12 December 2026)
 
 ### Added

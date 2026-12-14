@@ -697,8 +697,8 @@ const allowedMediaTypes = new Map([
 const inlineMedia = /^(image|video|audio)\/|^application\/pdf$/;
 const maximumUploadBytes = 25 * 1024 * 1024;
 // Direct browser-to-storage uploads skip the server body limit, so they can be bigger.
-// They go up in parts that retry on their own. MAX_UPLOAD_MB can raise or lower it (up to 2 GB).
-const maximumDirectUploadBytes = Math.min(2048, Math.max(25, Number(process.env.MAX_UPLOAD_MB) || 500)) * 1024 * 1024;
+// They go up in parts that retry on their own. 100 MB is the most; MAX_UPLOAD_MB can only lower it, to 25 MB at the least.
+const maximumDirectUploadBytes = Math.min(100, Math.max(25, Number(process.env.MAX_UPLOAD_MB) || 100)) * 1024 * 1024;
 // Above this size, hosted uploads and downloads go straight between the browser and Blob storage.
 const largeFileBytes = 4 * 1024 * 1024;
 

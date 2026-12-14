@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, FormEvent, TouchEvent } from "react";
+import type { FormEvent, TouchEvent } from "react";
 import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { BottomNav } from "./components/Layout";
@@ -39,6 +39,8 @@ import { api, isSupabaseChatMode } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
+import { withRing } from "./utils/progress";
+import { ProgressHost } from "./components/ProgressRing";
 import { slideScreen } from "./utils/screens";
 import { closeTopLayer } from "./utils/layers";
 import { ConfirmSheet } from "./components/Chats/Dialogs";
@@ -1218,15 +1220,12 @@ function App() {
     throw cause;
   };
 
-  const [upload, setUpload] = useState<{ name: string; index: number; total: number; fraction: number } | null>(null);
-  const uploadWithProgress = async (accountId: string, file: File, index = 0, total = 1) => {
-    setUpload({ name: file.name, index, total, fraction: 0 });
-    try {
-      return await api.uploadMedia(accountId, file, (fraction) => setUpload({ name: file.name, index, total, fraction }));
-    } finally {
-      setUpload(null);
-    }
-  };
+  /** Shows the ring while a file goes up, with the share of its bytes that has arrived. A video that is on the screen carries the ring. */
+  const uploadWithProgress = (accountId: string, file: File, index = 0, total = 1) => withRing(
+    total > 1 ? `Sending ${index + 1} of ${total}` : "Uploading",
+    (ring) => api.uploadMedia(accountId, file, (fraction) => ring.set((index + fraction) / total)),
+    { auto: false, target: file.type.startsWith("video/") ? ".so-create .so-review video" : undefined },
+  );
   const createPoll = async (question: string, options: string[], multiple: boolean) => {
     await sendTypedMessage("poll", { question, options, ...(multiple ? { multiple } : {}) });
   };
@@ -1478,8 +1477,10 @@ function App() {
     if (!(await confirmDelete("This update and its saved media will be permanently deleted."))) return false;
     const { go, restore } = await removeWithUndo(`[data-update-id="${updateId}"]`, "Update deleted");
     if (!go) return false;
-    await api.deleteUpdate(updateId, user.id).catch((error: unknown) => { restore(); throw error; });
-    await refresh(user.id);
+    await withRing("Deleting", async () => {
+      await api.deleteUpdate(updateId, user.id).catch((error: unknown) => { restore(); throw error; });
+      await refresh(user.id);
+    });
     notify("Update deleted.");
     return true;
   };
@@ -1495,8 +1496,10 @@ function App() {
     const { go, restore: undoRemoval } = await removeWithUndo(`[data-note-id="${noteId}"]`, "Note deleted");
     if (!go) return;
     try {
-      await api.deleteNote(noteId, user.id);
-      await refresh(user.id);
+      await withRing("Deleting", async () => {
+        await api.deleteNote(noteId, user.id);
+        await refresh(user.id);
+      });
     } catch (error) {
       undoRemoval();
       throw error;
@@ -1565,8 +1568,10 @@ function App() {
     const { go, restore } = await removeWithUndo(`[data-post-id="${postId}"]`, "Post deleted");
     if (!go) return;
     try {
-      await api.deleteFeedPost(postId, user.id).catch((error: unknown) => { restore(); throw error; });
-      await refresh(user.id);
+      await withRing("Deleting", async () => {
+        await api.deleteFeedPost(postId, user.id).catch((error: unknown) => { restore(); throw error; });
+        await refresh(user.id);
+      }, { target: `[data-post-id="${postId}"] video` });
       notify("Post deleted.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not delete this post.");
@@ -1575,8 +1580,10 @@ function App() {
 
   const updateFeedPost = async (postId: string, caption: string) => {
     if (!user) throw new Error("Sign in before editing a post.");
-    await api.updateFeedPost(postId, user.id, caption);
-    await refresh(user.id);
+    await withRing("Saving", async () => {
+      await api.updateFeedPost(postId, user.id, caption);
+      await refresh(user.id);
+    }, { target: `[data-post-id="${postId}"] video` });
   };
 
   const toggleNotifications = async () => {
@@ -1926,11 +1933,7 @@ function App() {
     {serverError && <div className="connection-banner" role="alert">{serverError}</div>}
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
     {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
-    {upload && <div className="upload-progress-pill" role="status" aria-live="polite">
-      <span className="upload-progress-ring" style={{ "--upload": `${Math.round(upload.fraction * 100)}%` } as CSSProperties} />
-      <span className="upload-progress-copy"><strong>{upload.total > 1 ? `Sending ${upload.index + 1} of ${upload.total}` : "Uploading"}</strong><small>{upload.name}</small></span>
-      <b>{Math.round(upload.fraction * 100)}%</b>
-    </div>}
+    <ProgressHost />
     {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>} until {new Date(liveLocation.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}
     <main ref={mainRef} key={screenKey} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>
       <Suspense fallback={<div className="page-skeleton" aria-busy="true" aria-label="Loading"><span /><span /><span /><span /></div>}>

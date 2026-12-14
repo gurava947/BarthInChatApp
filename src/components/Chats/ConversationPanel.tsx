@@ -29,6 +29,7 @@ import { EmojiPanel } from "./EmojiPanel";
 import { MessageText } from "./MessageText";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
+import { withRing } from "../../utils/progress";
 import type { CallEntry, Chat, ChatTheme, EventDraft, Message, User } from "../../types";
 
 const reactionEmojis = quickReactions;
@@ -512,12 +513,17 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }
     try {
       const everyone = targets.filter((message) => message.author === "me" && (forEveryone || isSaved || isSupabaseChatMode)).map((message) => message.id);
-      for (const id of everyone) await onDeleteMessage(id);
       const mineOnly = ids.filter((id) => !everyone.includes(id));
-      if (mineOnly.length && !isSupabaseChatMode) {
-        await api.hideMessages(user.id, mineOnly);
-        await onRefreshChat();
-      }
+      // One message: the ring climbs by itself. Several: it counts the messages that are gone.
+      await withRing("Deleting", async (ring) => {
+        let finished = 0;
+        for (const id of everyone) { await onDeleteMessage(id); ring.step(++finished, ids.length); }
+        if (mineOnly.length && !isSupabaseChatMode) {
+          await api.hideMessages(user.id, mineOnly);
+          await onRefreshChat();
+          ring.step(finished += mineOnly.length, ids.length);
+        }
+      }, { auto: ids.length < 2 });
     } catch (error) {
       undoRemoval();
       setActionError(error instanceof Error ? error.message : "Could not delete the message.");
