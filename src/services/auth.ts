@@ -75,6 +75,7 @@ export function signInProblem(cause: unknown, otherwise = "That did not work. Tr
   if (sentences[code]) return sentences[code];
   // Supabase answers a text it could not send with a 500, which the client library reports as a lost connection.
   if (/error sending .{0,30}(otp|sms)|unable to get sms provider/i.test(message)) return sentences.sms_send_failed;
+  if (/database error (saving|granting|checking)|unexpected_failure|violates not-null|23502/i.test(message + " " + code)) return "Your account could not be made right now. Try again in a few minutes.";
   if (name === "AuthRetryableFetchError" || /failed to fetch|network ?error|load failed/i.test(message)) return "No internet connection. Check it and try again.";
   if (/invalid login credentials/i.test(message)) return sentences.invalid_credentials;
   if (/email not confirmed/i.test(message)) return sentences.email_not_confirmed;

@@ -2,6 +2,11 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.8.2 (2026-12-15)
+
+- Phone sign-up works: phone accounts get a profile row without an email.
+- A server failure during sign-up shows "Your account could not be made right now" in place of "No internet connection".
+
 ## 1.8.1 (15 December 2026)
 
 ### Added
