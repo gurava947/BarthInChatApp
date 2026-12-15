@@ -148,6 +148,15 @@ export const te: Record<string, string> = {
   "New here? ": "కొత్తవారా? ",
   "Have an account? ": "ఖాతా ఉందా? ",
   "Back to sign in": "సైన్ ఇన్‌కు తిరిగి",
+  "Phone": "ఫోన్",
+  "Sign in with": "ఇలా సైన్ ఇన్ చేయండి",
+  "Country code": "దేశం కోడ్",
+  "Phone number": "ఫోన్ నంబర్",
+  "Send code": "కోడ్ పంపండి",
+  "Enter the code": "కోడ్ ఇవ్వండి",
+  "We texted a six-digit code to": "ఈ నంబర్‌కు ఆరు అంకెల కోడ్ SMS పంపాం:",
+  "Code from the text message": "SMS లో వచ్చిన కోడ్",
+  "Use another number": "వేరే నంబర్ వాడండి",
 
   // Help
   "Questions and answers": "ప్రశ్నలు మరియు జవాబులు",

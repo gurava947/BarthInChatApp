@@ -38,6 +38,10 @@ export function totpCode(secret, step) {
 
 const sameText = (first, second) => first.length === second.length && timingSafeEqual(Buffer.from(first), Buffer.from(second));
 
+/** A person who signs in with a phone number has no email. Their account is kept under the number written like an
+    address that can never get mail (919876543210@phone.invalid). It is not shown and no search finds it. */
+export const phoneEmailDomain = "@phone.invalid";
+
 export function createAccount({ database, keepAlive }) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS profiles (
@@ -139,6 +143,12 @@ export function createAccount({ database, keepAlive }) {
     SELECT users.id, users.name FROM users LEFT JOIN profiles ON profiles.user_id = users.id
     WHERE profiles.username IS NULL AND users.email NOT LIKE '%@groups.invalid'
   `).all()) giveUsername(person.id, person.name);
+
+  /** The number a person signed up with goes on their profile, unless it already holds one. Who sees it, and whether
+      contacts find them by it, is still up to their privacy settings. */
+  function givePhone(userId, phone) {
+    database.prepare("UPDATE profiles SET phone = ? WHERE user_id = ? AND phone = ''").run(phone, userId);
+  }
 
   /** Whose profile photo this file is, if it is one. */
   const avatarOwner = (mediaId) => database.prepare("SELECT user_id AS id FROM profiles WHERE avatar_media_id = ?").get(mediaId)?.id ?? "";
@@ -387,7 +397,7 @@ export function createAccount({ database, keepAlive }) {
       if (recent.length >= 20) return response.status(429).json({ error: "Too many searches. Wait a minute and try again." });
       if (lookups.size > 5000) lookups.clear();
       lookups.set(userId, [...recent, Date.now()]);
-      const person = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith("@groups.invalid")
+      const person = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith("@groups.invalid") && !email.endsWith(phoneEmailDomain)
         ? database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE AND id != ?").get(email, userId) : null;
       response.json({ id: person && allows(person.id, userId, "email") ? person.id : null });
     });
@@ -400,7 +410,7 @@ export function createAccount({ database, keepAlive }) {
       const userId = known(request, response);
       if (!userId) return;
       const list = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string").slice(0, 300) : [];
-      const emails = [...new Set(list(request.body?.emails).map((email) => email.trim().toLowerCase().slice(0, 254)).filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith("@groups.invalid")))];
+      const emails = [...new Set(list(request.body?.emails).map((email) => email.trim().toLowerCase().slice(0, 254)).filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith("@groups.invalid") && !email.endsWith(phoneEmailDomain)))];
       const phones = [...new Set(list(request.body?.phones).map(digitsOf).filter((digits) => digits.length >= 6 && digits.length <= 15))];
       if (!emails.length && !phones.length) return response.json({ ids: [] });
       const recent = (contactLookups.get(userId) ?? []).filter((at) => at > Date.now() - 3_600_000);
@@ -572,5 +582,5 @@ export function createAccount({ database, keepAlive }) {
     });
   }
 
-  return { register, profiles, giveUsername, avatarOwner, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
+  return { register, profiles, giveUsername, givePhone, avatarOwner, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
 }

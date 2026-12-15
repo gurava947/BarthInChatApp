@@ -7,7 +7,7 @@ import { ChatsPage, NewMessageModal } from "./components/Chats";
 import { CallOverlay } from "./components/Pages/CallOverlay";
 import { LoginPage } from "./components/Pages/LoginPage";
 import { saveNewPassword } from "./services/password";
-import { nameFrom, readLinkProblem, signInWith } from "./services/auth";
+import { nameFrom, readLinkProblem, sendPhoneCode, signInWith, verifyPhoneCode } from "./services/auth";
 import { HomePage } from "./components/Pages/HomePage";
 import { Shortcuts } from "./components/Layout/Shortcuts";
 import { SocialProvider, type CreateMode, type FollowState, type Social } from "./components/Social/context";
@@ -1070,6 +1070,14 @@ function App() {
     await activateUser(nameFrom(data.user), email);
   };
 
+  /** The six digits that were texted to a number: signs in, and makes the account the first time. */
+  const verifyPhone = async (phone: string, code: string, name: string) => {
+    setLinkedKey("");
+    const person = await verifyPhoneCode(phone, code);
+    if (await startMfaChallenge()) return;
+    await activateUser(name || nameFrom(person), "");
+  };
+
   /** A phone that is signed in has let this computer in. */
   const signInByPhone = async (key: string) => {
     setLinkedKey(key);
@@ -1086,8 +1094,8 @@ function App() {
       const result = await api.verifySecondStep(code.trim(), trust);
       const { data } = await (await loadSupabase()).auth.getSession();
       const person = data.session?.user;
-      if (!person?.email) throw new Error("Your sign-in has ended. Sign in again.");
-      await activateUser(nameFrom(person), person.email);
+      if (!person || (!person.email && !person.phone)) throw new Error("Your sign-in has ended. Sign in again.");
+      await activateUser(nameFrom(person), person.email ?? "");
       if (result.usedBackupCode) notify(result.codesLeft ? `Backup code used. ${result.codesLeft} left.` : "That was your last backup code. Make new ones in Settings.", 6000);
       return;
     }
@@ -1099,9 +1107,9 @@ function App() {
     const { data, error: sessionError } = await supabase.auth.getSession();
     if (sessionError) throw new Error(sessionError.message);
     const session = data.session;
-    if (!session?.user.email) throw new Error("The verified session does not include an email address.");
+    if (!session || (!session.user.email && !session.user.phone)) throw new Error("The verified session does not include an email address.");
     setMfaChallenge(null);
-    await activateUser(nameFrom(session.user), session.user.email);
+    await activateUser(nameFrom(session.user), session.user.email ?? "");
   };
 
   const cancelMfaLogin = () => {
@@ -1159,12 +1167,12 @@ function App() {
           return;
         }
         const person = data.session.user;
-        if (!person.email) {
+        if (!person.email && !person.phone) {
           await clearSession();
           throw new Error("That account did not share an email address. Use another one.");
         }
         if (await startMfaChallenge()) return;
-        const result = await api.login(nameFrom(person), person.email);
+        const result = await api.login(nameFrom(person), person.email ?? "");
         if (active) applyAuthenticatedUser(result);
       } catch (error) {
         if (!active || (error instanceof ApiError && error.code === "mfa_required")) return;
@@ -1840,7 +1848,7 @@ function App() {
   }, [data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">Checking your secure session…</section></div>;
-  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
+  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
   const callScreen = callSession.activeCall && <CallOverlay
       theme={data?.chatPreferences.find((preference) => preference.contactId === callSession.activeCall?.peerId)?.theme ?? defaultChatTheme}
       darkMode={darkMode}

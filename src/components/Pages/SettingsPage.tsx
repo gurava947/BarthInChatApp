@@ -27,6 +27,7 @@ import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
 import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
 import { saveNewPassword } from "../../services/password";
+import { addressOf, isPhoneAccount } from "../../services/auth";
 import { pushState, type PushState } from "../../utils/push";
 import { TwoFactorSettings } from "./TwoFactor";
 import type { IconName } from "../../types";
@@ -310,7 +311,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
       <div className="account-hero-text">
         <strong>{user.name}</strong>
         <span>@{username}</span>
-        <small>{user.email}</small>
+        <small>{addressOf(user.email)}</small>
       </div>
     </div>
 
@@ -339,7 +340,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
 
     <ProfileLookCard user={user} onSaved={onSaved} />
 
-    {!linkedKey() && <section className="account-card">
+    {!linkedKey() && !isPhoneAccount(user.email) && <section className="account-card">
       <header><Icon name="lock" /><div><h2>Password</h2><p>{hasPassword ? "Changing it signs out your other devices." : "You sign in with Google or Microsoft. Add a password to sign in with your email too."}</p></div></header>
       <form className="account-stack-form" onSubmit={savePassword}>
         <input type="text" autoComplete="username" value={user.email} readOnly hidden />
@@ -403,7 +404,10 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const [confirmationEmail, setConfirmationEmail] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const emailMatches = confirmationEmail.trim().toLowerCase() === user.email.toLowerCase();
+  // A phone account is confirmed with its number. Digits only, with or without the country code: +91 98765 43210 and 9876543210 both count.
+  const phoneAccount = isPhoneAccount(user.email);
+  const typedDigits = confirmationEmail.replace(/\D/g, "");
+  const emailMatches = phoneAccount ? typedDigits.length >= 7 && user.email.split("@")[0].endsWith(typedDigits) : confirmationEmail.trim().toLowerCase() === user.email.toLowerCase();
   useEffect(() => {
     if (isSupabaseChatMode || (section !== "privacy" && section !== "data")) return;
     let active = true;
@@ -427,7 +431,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     setDeleting(true);
     setDeleteError("");
     try {
-      await withRing("Deleting your account", onDeleteAccount(confirmationEmail.trim()));
+      await withRing("Deleting your account", onDeleteAccount(phoneAccount ? user.email : confirmationEmail.trim()));
     } catch (cause) {
       setDeleteError(errorText(cause, "Could not delete this account. Try again."));
       setDeleting(false);
@@ -454,7 +458,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           <button type="button" className="settings-hero-camera" aria-label="Change profile photo" onClick={onOpenProfile}><Icon name="camera" size={16} /></button>
         </span>
         <strong className="settings-hero-name" title={user.name}>{user.name}</strong>
-        <span className="settings-hero-meta"><small title={user.email}>{user.email}</small><small>@{handle}</small></span>
+        <span className="settings-hero-meta"><small title={addressOf(user.email)}>{addressOf(user.email)}</small><small>@{handle}</small></span>
       </div>}
       <div className="settings-group surface-card">
         {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} aria-current={wide && (section === item.id || current?.parent === item.id) ? "true" : undefined} onClick={() => { setCameFrom(null); setSection(item.id); }}>
@@ -491,7 +495,8 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           <p className="settings-hint">Mute a single chat from its ⋮ menu.</p>
         </>}
         {section === "privacy" && (isSupabaseChatMode ? <OlderTwoFactor /> : <PrivacySection userId={user.id} privacy={privacy} showPresence={showPresenceStatus} onPresence={onTogglePresenceStatus} onPrivacy={setPrivacy} onError={setLoadError} onOpen={openSub} />)}
-        {section === "twoStep" && <TwoFactorSettings user={user} older={linkedKey() ? <p className="settings-hint">This account uses an earlier kind of two-step sign-in. Change it on a device where you signed in with your password.</p> : <OlderTwoFactor />} />}
+        {section === "twoStep" && isPhoneAccount(user.email) && <p className="settings-hint">Two-step sign-in is not ready for accounts that sign in with a phone number. The text message code is the lock for now.</p>}
+        {section === "twoStep" && !isPhoneAccount(user.email) && <TwoFactorSettings user={user} older={linkedKey() ? <p className="settings-hint">This account uses an earlier kind of two-step sign-in. Change it on a device where you signed in with your password.</p> : <OlderTwoFactor />} />}
         {section === "passcode" && <PasscodeSettings name={user.name} />}
         {section === "blocked" && <BlockedUsers userId={user.id} onChanged={onChanged} />}
         {section === "data" && <>
@@ -531,8 +536,8 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       <form className="sheet-form" onSubmit={submitDelete}>
         <span className="question-icon is-danger" aria-hidden="true"><Icon name="delete" size={24} /></span>
         <strong className="question-title">Delete your account?</strong>
-        <p className="question-text">Everything in <b>{user.email}</b> goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files. Your email and password stay, so you can sign in again and start fresh.</p>
-        <label>Type your account email to continue<input type="email" value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={user.email} autoComplete="off" autoFocus /></label>
+        <p className="question-text">Everything in <b>{addressOf(user.email)}</b> goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files. {phoneAccount ? "Your number stays" : "Your email and password stay"}, so you can sign in again and start fresh.</p>
+        <label>{phoneAccount ? "Type your phone number to continue" : "Type your account email to continue"}<input type={phoneAccount ? "tel" : "email"} value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={addressOf(user.email)} autoComplete="off" autoFocus /></label>
         {deleteError && <p className="feed-error" role="alert">{deleteError}</p>}
         <div className="tg-sheet-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep it</button><button className="is-danger" type="submit" disabled={!emailMatches || deleting}>Delete</button></div>
       </form>

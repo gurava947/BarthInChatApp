@@ -6,7 +6,7 @@ import { pipeline } from "node:stream/promises";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import { Server } from "socket.io";
-import { createAccount } from "./account.mjs";
+import { createAccount, phoneEmailDomain } from "./account.mjs";
 import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
 import { createGifs } from "./server/gifs.mjs";
@@ -422,6 +422,17 @@ function tokenClaims(token) {
   }
 }
 
+/** Who a Supabase sign-in is for, or null when it does not count: an email must be confirmed. A person with only a
+    confirmed phone number is kept under that number written as an address (see phoneEmailDomain), so that one account
+    key, the email, serves both. The address of a real email can never end like that. */
+function signedInPerson(person) {
+  if (!person) return null;
+  if (person.email) return person.email_confirmed_at && !person.email.toLowerCase().endsWith(phoneEmailDomain) ? person : null;
+  const digits = String(person.phone ?? "").replace(/\D/g, "");
+  if (!person.phone_confirmed_at || digits.length < 8 || digits.length > 15) return null;
+  return { ...person, email: `${digits}${phoneEmailDomain}`, email_confirmed_at: person.phone_confirmed_at, viaPhone: true };
+}
+
 // Asking Supabase about the same sign-in again for every request is slow, so an answer is kept for a moment.
 const checkedTokens = new Map();
 const tokenCacheMs = 20_000;
@@ -431,7 +442,7 @@ async function supabaseUser(token) {
   const known = checkedTokens.get(key);
   if (known && known.until > Date.now()) return known.user;
   const { data, error } = await supabaseAuth.auth.getUser(token);
-  const user = error || !data.user?.email || !data.user.email_confirmed_at ? null : data.user;
+  const user = error ? null : signedInPerson(data.user);
   if (checkedTokens.size > 500) checkedTokens.clear();
   if (user) checkedTokens.set(key, { user, until: Date.now() + tokenCacheMs });
   else checkedTokens.delete(key);
@@ -445,7 +456,7 @@ function signedInAt(claims) {
   return times.length ? Math.max(...times) * 1000 : 0;
 }
 /** True when this sign-in began with a link sent to the person's own email address. */
-const cameByEmail = (claims) => (Array.isArray(claims?.amr) ? claims.amr : []).some((step) => ["otp", "recovery", "magiclink"].includes(step?.method));
+const cameByEmail = (claims, authUser) => !authUser?.viaPhone && (Array.isArray(claims?.amr) ? claims.amr : []).some((step) => ["otp", "recovery", "magiclink"].includes(step?.method));
 /** True when they proved it in the last ten minutes: with this sign-in, or with another one sent along as proof. */
 async function freshSignIn(request) {
   const isFresh = (token) => Date.now() - signedInAt(tokenClaims(token)) < 10 * 60_000;
@@ -478,7 +489,7 @@ app.use("/api", async (request, response, next) => {
   const localUser = accountByEmail.get(authUser.email);
   const assured = account.assured({ userId: localUser?.id, authUser, claims: tokenClaims(token), token, cookieHeader: request.get("cookie") });
   // A new password can be chosen with an emailed link, before any second step and without becoming a device.
-  if (localUser && request.method === "POST" && request.path === "/devices/password" && (assured || cameByEmail(tokenClaims(token)))) {
+  if (localUser && request.method === "POST" && request.path === "/devices/password" && (assured || cameByEmail(tokenClaims(token), authUser))) {
     const sessionId = account.sessionKey(tokenClaims(token), token);
     if (devices.isEnded(localUser.id, sessionId)) return response.status(401).json({ error: "You were signed out on this device.", code: "signed_out" });
     request.newPassword = { userId: localUser.id, sessionId };
@@ -1092,12 +1103,14 @@ app.post("/api/login", (request, response) => {
   // A device that was let in by scanning has an account already.
   if (request.authenticatedSupabaseUser?.linked) return response.json({ user: userById.get(request.authenticatedSupabaseUser.id), device: request.deviceId });
   const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
-  const email = typeof request.body.email === "string" ? request.body.email.trim().toLowerCase() : "";
-  if (name.length < 1 || name.length > 60 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  // A phone sign-in names the account itself, so no address is taken from the request.
+  const viaPhone = Boolean(request.authenticatedSupabaseUser?.viaPhone);
+  const email = viaPhone ? request.authenticatedSupabaseUser.email.toLowerCase() : typeof request.body.email === "string" ? request.body.email.trim().toLowerCase() : "";
+  if ((!viaPhone && name.length < 1) || name.length > 60 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return response.status(400).json({ error: "Enter your name and a valid email address." });
   }
 
-  if (email.endsWith(groupEmailDomain)) return response.status(400).json({ error: "This email address is reserved." });
+  if (email.endsWith(groupEmailDomain) || (!viaPhone && email.endsWith(phoneEmailDomain))) return response.status(400).json({ error: "This email address is reserved." });
 
   const authUser = request.authenticatedSupabaseUser;
   if (supabaseAuth && (!authUser || authUser.email?.toLowerCase() !== email)) {
@@ -1105,10 +1118,13 @@ app.post("/api/login", (request, response) => {
   }
 
   const existingUser = database.prepare("SELECT id FROM users WHERE email = ?").get(email);
+  if (viaPhone && !existingUser && !name) return response.status(400).json({ error: "Enter your name to finish making your account.", code: "name_needed" });
   const id = existingUser?.id ?? authUser?.id ?? randomUUID();
   if (!existingUser) database.prepare("INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)").run(id, email, name, new Date().toISOString());
   // The name of an account that exists is changed in its profile only, so Google cannot change it back.
   account.giveUsername(id, name);
+  // The number they signed up with goes on their profile the first time only: after that it is theirs to change or clear.
+  if (viaPhone && !existingUser) account.givePhone(id, `+${email.split("@")[0]}`);
   const user = userById.get(id);
   const token = request.authenticatedAccessToken;
   if (token) {

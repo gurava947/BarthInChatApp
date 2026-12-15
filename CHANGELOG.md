@@ -2,6 +2,16 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.8.1 (15 December 2026)
+
+### Added
+- Sign up and sign in with a phone number. The sign-in page has a Phone choice beside Email, with the country code (+91 first). INChat texts a six-digit code, typed into the same six boxes used for two-step codes, and Send again waits 30 seconds. The Supabase project needs the Phone provider and an SMS provider switched on. Until then the page says phone sign-in is not ready and email, Google and Microsoft keep working.
+
+### Changed
+- The phone number goes on the profile when the account is made. The privacy rules for the number stay as they were: Find me by phone number and who sees the number.
+- A phone account is kept under an internal address ending in phone.invalid. People never see it, and search by email never finds it. Settings shows the number, and leaves out the password card and two-step sign-in for these accounts.
+- A text that the SMS provider could not send is reported as that, not as a lost connection.
+
 ## 1.8.0 (15 December 2026)
 
 ### Added
