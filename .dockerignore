@@ -2,8 +2,14 @@ node_modules
 dist
 data
 .git
+.github
+.vercel
+.vscode
 .env
 .env.*
 !.env.example
+!.env.aws.example
 mobile
 design-concepts
+docs
+supabase

@@ -62,6 +62,8 @@ export interface ServerInfo {
   maxUploadBytes: number;
   /** GIF search is set up on the server. */
   gifs: boolean;
+  /** Where files too big for the server itself go: an S3 bucket, or Vercel Blob. */
+  directTo: "s3" | "blob";
 }
 /** One online GIF: a small moving picture to look at, a still of it, and the file to send. */
 export type GifResult = { id: string; title: string; preview: string; still: string; file: string; width: number; height: number };
@@ -69,8 +71,8 @@ export type UploadProgress = (fraction: number) => void;
 let serverInfoRequest: Promise<ServerInfo> | null = null;
 export function serverInfo(): Promise<ServerInfo> {
   serverInfoRequest ??= fetch(`${apiBase}/health`)
-    .then((response): Promise<Partial<ServerInfo>> | Partial<ServerInfo> => response.ok ? response.json() : {})
-    .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024, gifs: info.gifs === true } as const))
+    .then((response): Promise<Partial<ServerInfo> & { media?: string }> | Partial<ServerInfo> => response.ok ? response.json() : {})
+    .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024, gifs: info.gifs === true, directTo: "media" in info && info.media === "s3" ? "s3" : "blob" } as const))
     .catch((error: unknown) => {
       serverInfoRequest = null;
       throw new OfflineError("You are offline. Check your connection and try again.");
@@ -111,21 +113,54 @@ function readyFile(file: File): File {
   return name === file.name && type === file.type ? file : new File([file], name, { type, lastModified: file.lastModified });
 }
 
-async function uploadToStorage(userId: string, file: File, onProgress?: UploadProgress, signal?: AbortSignal): Promise<MediaFile> {
+/** One PUT of the whole file to an S3 bucket, with a link the server made for exactly this file, type and size. */
+async function putToBucket(pathname: string, file: File, onProgress?: UploadProgress, signal?: AbortSignal) {
+  const link = await request<{ url: string; headers: Record<string, string> }>("/media/upload-url", {
+    method: "POST",
+    body: JSON.stringify({ pathname, contentType: file.type, size: file.size }),
+  });
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) return reject(new DOMException("Cancelled.", "AbortError"));
+        // XMLHttpRequest, because fetch cannot report upload progress.
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", link.url);
+        for (const [name, value] of Object.entries(link.headers)) xhr.setRequestHeader(name, value);
+        xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress?.(Math.min(0.99, event.loaded / event.total)); };
+        xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(Object.assign(new Error(`The storage answered ${xhr.status}.`), { retry: xhr.status >= 500 }));
+        xhr.onerror = () => reject(Object.assign(new Error("The connection dropped."), { retry: true }));
+        xhr.ontimeout = xhr.onerror;
+        xhr.onabort = () => reject(new DOMException("Cancelled.", "AbortError"));
+        signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+        xhr.send(file);
+      });
+      return;
+    } catch (error) {
+      // A dropped connection or a busy storage is tried again; a refusal is not.
+      if (signal?.aborted || attempt >= 3 || !(error as { retry?: boolean }).retry) throw error;
+    }
+  }
+}
+
+async function uploadToStorage(userId: string, file: File, directTo: ServerInfo["directTo"], onProgress?: UploadProgress, signal?: AbortSignal): Promise<MediaFile> {
   const mimeType = file.type;
   const pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[mimeType]}`;
-  const { uploadPresigned } = await import("@vercel/blob/client");
   try {
-    await uploadPresigned(pathname, file, {
-      access: "private",
-      contentType: mimeType,
-      abortSignal: signal,
-      handleUploadUrl: `${apiBase}/media/upload-url`,
-      // Big files go up in parallel parts that retry on their own.
-      multipart: file.size > 12 * 1024 * 1024,
-      onUploadProgress: onProgress ? ({ percentage }) => onProgress(Math.min(0.99, percentage / 100)) : undefined,
-      headers: Object.fromEntries(await authorizationHeaders()),
-    });
+    if (directTo === "s3") await putToBucket(pathname, file, onProgress, signal);
+    else {
+      const { uploadPresigned } = await import("@vercel/blob/client");
+      await uploadPresigned(pathname, file, {
+        access: "private",
+        contentType: mimeType,
+        abortSignal: signal,
+        handleUploadUrl: `${apiBase}/media/upload-url`,
+        // Big files go up in parallel parts that retry on their own.
+        multipart: file.size > 12 * 1024 * 1024,
+        onUploadProgress: onProgress ? ({ percentage }) => onProgress(Math.min(0.99, percentage / 100)) : undefined,
+        headers: Object.fromEntries(await authorizationHeaders()),
+      });
+    }
   } catch (error) {
     if (signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
     throw new OfflineError(error instanceof Error && error.message ? `Upload failed: ${error.message}` : "The file could not be uploaded. Try again.");
@@ -238,7 +273,7 @@ export const api = {
     // Say so before sending anything, instead of failing after a long upload.
     if (file.size > limit) throw new Error(`"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB. Files can be up to ${Math.round(limit / 1048576)} MB.`);
     if (file.size === 0) throw new Error(`"${file.name}" is empty.`);
-    if (file.size > largeFileBytes && info?.uploads === "direct") return uploadToStorage(userId, file, onProgress, signal);
+    if (file.size > largeFileBytes && info?.uploads === "direct") return uploadToStorage(userId, file, info.directTo, onProgress, signal);
     const headers = await authorizationHeaders();
     headers.set("Content-Type", file.type);
     headers.set("X-User-Id", userId);
@@ -317,6 +352,8 @@ export const api = {
   report: (userId: string, targetId: string, reason: string, details: string) => request<{ reported: boolean }>("/reports", { method: "POST", body: JSON.stringify({ userId, targetId, reason, details }) }),
   clearChatHistory: (userId: string, contactId: string) => request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId }) }),
   hideMessages: (userId: string, messageIds: number[]) => request<{ hidden: number }>("/messages/hide", { method: "POST", body: JSON.stringify({ userId, messageIds }) }),
+  /** A relay for calls with a password that expires, when this server runs one (TURN_HOST and TURN_SECRET). */
+  turn: () => request<{ iceServers: RTCIceServer[]; ttl: number }>("/turn"),
   accountOverview: (userId: string) => request<{ blocked: { id: string; name: string }[]; }>(`/account/overview?userId=${encodeURIComponent(userId)}`),
   devices: () => request<DeviceList>("/devices"),
   /** Signs one device out, or every other one. */

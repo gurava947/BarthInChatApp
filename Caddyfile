@@ -1,0 +1,11 @@
+# HTTPS for INChat. SITE_ADDRESS is your domain, or <ip>.sslip.io (dashes, like 13-233-10-20.sslip.io) when you
+# have no domain. Caddy gets and renews the certificate by itself; ports 80 and 443 must be open.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy app:3005
+	# One JSON line per request, in `docker compose logs caddy`.
+	log {
+		output stdout
+		format json
+	}
+}

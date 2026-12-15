@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, extname, resolve } from "node:path";
@@ -12,7 +12,7 @@ import { createGroups, groupEmailDomain } from "./groups.mjs";
 import { createGifs } from "./server/gifs.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
-import { createBlobStore, createDiskStore } from "./server/media-store.mjs";
+import { createBlobStore, createDiskStore, createS3Store } from "./server/media-store.mjs";
 import { createPostgresDatabase } from "./server/pg.mjs";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
@@ -316,9 +316,24 @@ if (!database.prepare("PRAGMA table_info(stories)").all().some((column) => colum
   database.exec("ALTER TABLE stories ADD COLUMN audience TEXT NOT NULL DEFAULT 'all'");
 }
 
-const mediaStore = hosted && process.env.INCHAT_MEDIA !== "disk"
-  ? await createBlobStore({ keepAlive })
+// Files go to a private S3 bucket when S3_BUCKET, S3_REGION (or S3_ENDPOINT), S3_ACCESS_KEY_ID and
+// S3_SECRET_ACCESS_KEY are all set; S3_ENDPOINT points at another S3-compatible service such as Cloudflare R2.
+// Otherwise they go where they always went: Vercel Blob when hosted, a folder when not.
+// A file that is not in the bucket is looked for in that older store, so earlier uploads keep working.
+const s3 = {
+  bucket: firstEnv("S3_BUCKET"),
+  region: firstEnv("S3_REGION"),
+  accessKeyId: firstEnv("S3_ACCESS_KEY_ID"),
+  secretAccessKey: firstEnv("S3_SECRET_ACCESS_KEY"),
+  endpoint: firstEnv("S3_ENDPOINT"),
+};
+const s3Missing = [["S3_BUCKET", s3.bucket], ["S3_REGION or S3_ENDPOINT", s3.region || s3.endpoint], ["S3_ACCESS_KEY_ID", s3.accessKeyId], ["S3_SECRET_ACCESS_KEY", s3.secretAccessKey]].filter(([, value]) => !value).map(([name]) => name);
+if (s3Missing.length && s3Missing.length < 4) console.warn(`S3 media is off: ${s3Missing.join(", ")} not set.`);
+const forceDisk = process.env.INCHAT_MEDIA === "disk";
+const oldMediaStore = hosted && !forceDisk
+  ? (!s3Missing.length && !(process.env.VERCEL || process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) ? null : await createBlobStore({ keepAlive }))
   : createDiskStore(uploadsDirectory);
+const mediaStore = !s3Missing.length && !forceDisk ? await createS3Store({ ...s3, keepAlive, fallback: oldMediaStore }) : oldMediaStore;
 // Polls answered before several answers were possible.
 database.exec("INSERT OR IGNORE INTO poll_choices (message_id, user_id, option_index) SELECT message_id, user_id, option_index FROM poll_votes");
 const groups = createGroups({ database });
@@ -327,6 +342,8 @@ const gifs = createGifs();
 const account = createAccount({ database, keepAlive });
 const devices = createDevices({ database });
 const app = express();
+// Behind Caddy (docker-compose.yml) the real address of a visitor is in X-Forwarded-For.
+if (process.env.INCHAT_TRUST_PROXY) app.set("trust proxy", 1);
 const httpServer = createServer(app);
 const lanHost = process.env.INCHAT_LAN_HOST?.trim();
 if (lanHost) {
@@ -970,12 +987,14 @@ function deliverIncomingCall(call) {
 
 // "live" tells the page how to receive live updates: a Socket.IO connection, or Supabase broadcast.
 app.get("/api/health", async (request, response) => {
-  const uploads = mediaStore.kind === "blob" ? "direct" : "server";
-  const maxUploadBytes = mediaStore.kind === "blob" ? maximumDirectUploadBytes : maximumUploadBytes;
+  const uploads = typeof mediaStore.signUpload === "function" ? "direct" : "server";
+  const maxUploadBytes = uploads === "direct" ? maximumDirectUploadBytes : maximumUploadBytes;
   // "gifs" only says whether GIF search is set up (GIPHY_KEY); the key itself never leaves the server.
   const gifSearch = gifs.enabled();
-  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch });
-  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
+  // "media" names the store only when it is a bucket; no key or setting value is ever shown.
+  const store = mediaStore.kind === "s3" ? { media: "s3" } : {};
+  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch, ...store });
+  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, ...store, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
   // Deploy check: with the right token, also write and read a file and send a live update.
   const expected = Buffer.from(process.env.INCHAT_HEALTH_TOKEN ?? "");
   const given = Buffer.from(request.get("x-health-token") ?? "");
@@ -986,9 +1005,30 @@ app.get("/api/health", async (request, response) => {
     const bytes = Buffer.isBuffer(file.body) ? file.body : Buffer.concat(await file.body.toArray());
     mediaStore.remove(name);
     await realtime.broadcast([{ topic: realtime.topicOf("health-check"), event: "inchat", payload: {}, private: false }]);
-    Object.assign(checks, { media: bytes.toString() === "ok", mediaStore: mediaStore.kind, realtime: true });
+    const stored = bytes.toString() === "ok";
+    Object.assign(checks, { media: store.media && stored ? store.media : stored, mediaStore: mediaStore.kind, realtime: true });
   }
   response.json(checks);
+});
+// Calls ask for a relay (coturn, see docker-compose.yml) with a password that expires: the user name is the expiry
+// time and the password is its HMAC, which coturn checks with the same secret (use-auth-secret).
+// Without TURN_HOST and TURN_SECRET the list is empty and calls keep the built-in servers.
+const turnHost = firstEnv("TURN_HOST");
+const turnSecret = firstEnv("TURN_SECRET");
+const turnSeconds = 4 * 60 * 60;
+app.get("/api/turn", (request, response) => {
+  response.setHeader("Cache-Control", "private, no-store");
+  if (!turnHost || !turnSecret) return response.json({ iceServers: [], ttl: 0 });
+  const username = `${Math.floor(Date.now() / 1000) + turnSeconds}:${request.authenticatedLocalUserId ?? "guest"}`;
+  const credential = createHmac("sha1", turnSecret).update(username).digest("base64");
+  const host = /:\d+$/.test(turnHost) ? turnHost : `${turnHost}:3478`;
+  response.json({
+    iceServers: [
+      { urls: [`stun:${host}`] },
+      { urls: [`turn:${host}?transport=udp`, `turn:${host}?transport=tcp`], username, credential },
+    ],
+    ttl: turnSeconds,
+  });
 });
 app.post("/api/logout", (request, response) => {
   if (request.deviceId) devices.end(request.deviceId);
@@ -1633,9 +1673,9 @@ app.post("/api/media", express.raw({ type: () => true, limit: maximumUploadBytes
   response.status(201).json({ media: mediaById(id) });
 });
 
-// Files too big for one function request are uploaded by the browser straight to Blob, into its own folder,
-// and then checked here like any other upload before they can be shared.
-if (mediaStore.kind === "blob") {
+// Files too big for one function request are uploaded by the browser straight to Blob or to the S3 bucket,
+// into its own folder, and then checked here like any other upload before they can be shared.
+if (typeof mediaStore.signUpload === "function") {
   const uploadPath = (request, pathname) => {
     const match = typeof pathname === "string" ? pathname.match(/^media\/([\w-]+)\/[0-9a-f-]{36}(\.[a-z0-9]{2,5})$/) : null;
     return match && match[1] === request.authenticatedLocalUserId ? { storageName: pathname.slice("media/".length), extension: match[2] } : null;
@@ -1700,10 +1740,13 @@ app.get("/api/media/:mediaId", async (request, response) => {
     isPublicPostMedia || isConnectedStoryMedia || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId)));
   if (!mayRead) return response.status(403).json({ error: "This file is not shared with this account." });
   // A function response is limited to about 4.5 MB, so big files are fetched by the browser from
-  // the store itself, through a link that is signed for this file and expires within the hour.
-  if (mediaStore.kind === "blob" && media.byte_size > largeFileBytes) {
-    response.setHeader("Cache-Control", "private, no-store");
-    return response.redirect(302, await mediaStore.urlFor(media.storage_name));
+  // the store itself, through a link that is signed for this file and expires within the hour or two.
+  if (typeof mediaStore.urlFor === "function" && media.byte_size > largeFileBytes) {
+    const link = await mediaStore.urlFor(media.storage_name);
+    if (link) {
+      response.setHeader("Cache-Control", "private, no-store");
+      return response.redirect(302, link);
+    }
   }
   const file = await mediaStore.open(media.storage_name, request.headers.range);
   if (!file) return response.status(404).json({ error: "This file is no longer available." });

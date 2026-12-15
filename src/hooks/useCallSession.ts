@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openLive, type LiveConnection } from "../services/live";
+import { api } from "../services/api";
 import { isSupabaseChatMode } from "../services/chatBackend";
 import type { User } from "../types";
 import { ringsHere } from "../utils/ringHere";
@@ -50,6 +51,19 @@ const turnUrls = import.meta.env.VITE_TURN_URL?.split(",").map((url) => url.trim
 if (turnUrls.length) {
   iceServers.push({ urls: turnUrls, username: import.meta.env.VITE_TURN_USERNAME, credential: import.meta.env.VITE_TURN_CREDENTIAL });
 }
+
+// A relay run by this server (TURN, with passwords that expire) is asked for before a call. Without one, or when it
+// cannot be reached, the list above is all there is.
+let serverIce = { servers: [] as RTCIceServer[], until: 0 };
+let serverIceRequest: Promise<void> | null = null;
+function loadServerIce() {
+  if (serverIce.until - Date.now() > 30 * 60_000) return;
+  serverIceRequest ??= api.turn()
+    .then(({ iceServers: servers, ttl }) => { serverIce = { servers, until: Date.now() + (ttl > 0 ? ttl * 1000 : 60 * 60_000) }; })
+    .catch(() => { /* the built-in servers stay */ })
+    .finally(() => { serverIceRequest = null; });
+}
+const iceServersNow = () => (serverIce.until > Date.now() ? [...iceServers, ...serverIce.servers] : iceServers);
 
 /** Tells this page apart from this account's other devices. */
 const thisDevice = Math.random().toString(36).slice(2);
@@ -195,7 +209,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   }), []);
 
   const createPeer = useCallback((callId: string, peerId: string, stream: MediaStream) => {
-    const connection = new RTCPeerConnection({ iceServers });
+    const connection = new RTCPeerConnection({ iceServers: iceServersNow() });
     peerRef.current = connection;
     stream.getTracks().forEach((track) => connection.addTrack(track, stream));
     connection.onicecandidate = (event) => {
@@ -257,6 +271,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
 
   useEffect(() => {
     if (!user || isSupabaseChatMode) return;
+    loadServerIce();
     const socket = openLive(user.id);
     socketRef.current = socket;
 
@@ -382,6 +397,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     if (activeCallRef.current || startingRef.current) throw new Error("Finish the current call before starting another.");
     startingRef.current = true;
     let callId: string | null = null;
+    loadServerIce();
     try {
       await waitForSocket();
       setCallError("");
@@ -426,6 +442,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     }
     acceptingRef.current = true;
     setCallError("");
+    loadServerIce();
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone and camera access is unavailable in this browser.");
       const stream = await navigator.mediaDevices.getUserMedia({

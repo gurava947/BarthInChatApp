@@ -1,7 +1,7 @@
 {
   "name": "inchat-react-app",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "packageManager": "npm@10.9.9",
   "scripts": {
@@ -19,6 +19,7 @@
     "@supabase/supabase-js": "^2.120.0",
     "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.12.2",
+    "aws4fetch": "^1.0.20",
     "express": "^5.3.0",
     "jsqr": "^1.4.0",
     "pg": "^8.23.1",

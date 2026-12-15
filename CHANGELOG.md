@@ -2,6 +2,17 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.8.0 (15 December 2026)
+
+### Added
+- Files can live in a private S3 bucket (AWS S3, or Cloudflare R2 and other S3 services) instead of Vercel Blob. Set S3_BUCKET, S3_REGION (or S3_ENDPOINT), S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY. Files that are only in Vercel Blob keep opening. Without these settings nothing changes.
+- A kit to run INChat on one AWS server: Dockerfile, docker-compose.yml (the app, Postgres, Valkey, coturn and Caddy for HTTPS), a GitHub Actions deploy that starts by hand, a nightly backup script, and two guides in docs/ (DEPLOY-AWS.md in Telugu, ARCHITECTURE-AWS.md).
+- Calls can use a relay of your own: GET /api/turn gives passwords that expire when TURN_HOST and TURN_SECRET are set. Without them calls use the same servers as before.
+- server/queue.mjs, a message queue with one in-process version, for Redis Streams or Kafka later. No route uses it yet.
+
+### Changed
+- /api/health says "media":"s3" when files are in a bucket.
+
 ## 1.7.0 (14 December 2026)
 
 ### Added

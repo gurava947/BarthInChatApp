@@ -70,6 +70,30 @@ The deployment secret names shown in the provided screenshot are not currently c
 
 To start only one part, use `npm run dev`, `npm run dev:secondary`, or `npm run dev:server`. The SQLite database is created empty on the first run. Desktop notifications require browser permission. Public deployment still requires a persistent production data backend and provider configuration. Node.js 22.5 or newer is required for the built-in SQLite module.
 
+## Files in an S3 bucket
+
+By default files go to a folder (local) or Vercel Blob (hosted). Set these names, on the server only, and new files go to a private S3 bucket instead. Files that are only in the old store keep opening, and deleting a file removes it from both.
+
+- `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`
+- `S3_REGION` for AWS S3, such as `ap-south-1`
+- `S3_ENDPOINT` only for another S3 service, such as Cloudflare R2 (`https://<account>.r2.cloudflarestorage.com`). With it, `S3_REGION` can stay empty.
+
+The bucket stays private. Browsers upload big files straight to it with a link that lasts 15 minutes, and read them through links that expire, so the bucket needs this CORS rule (AWS: bucket > Permissions > Cross-origin resource sharing; Cloudflare: bucket > Settings > CORS policy). Add your own address to `AllowedOrigins`, and `http://localhost:3001` to try it on this computer:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://barth-in-chat-app.vercel.app", "http://localhost:5173"],
+    "AllowedMethods": ["GET", "PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "ExposeHeaders": [],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+
+`/api/health` shows `"media":"s3"` when the bucket is in use. To run all of INChat on one AWS server, see `docs/DEPLOY-AWS.md` (Telugu) and `docs/ARCHITECTURE-AWS.md`.
+
 ## Recently added local-demo flows
 
 - After sign-in, open the top-right **More options → Search & Explore** to search the people and latest posts currently returned by the local bootstrap response. Topic chips are derived from loaded captions; recent searches stay in that browser's local storage. This is not a full ranked or paginated Explore service.

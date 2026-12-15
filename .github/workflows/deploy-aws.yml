@@ -1,0 +1,58 @@
+# Deploys INChat to the AWS server (docs/DEPLOY-AWS.md). It runs only when you start it by hand:
+# GitHub > Actions > Deploy to AWS > Run workflow. Because nothing else starts it, it never fails for lack of secrets.
+# It needs three repository secrets (Settings > Secrets and variables > Actions):
+#   EC2_HOST     the Elastic IP of the server
+#   EC2_USER     ubuntu
+#   EC2_SSH_KEY  the text of the private key (.pem file) of the server
+name: Deploy to AWS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build (type check, then Vite)
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://example.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
+      - name: Server files parse
+        run: for file in server.mjs account.mjs features.mjs groups.mjs server/*.mjs; do node --check "$file"; done
+      - name: Server starts and answers its health check
+        run: |
+          INCHAT_PORT=3999 HOST=127.0.0.1 INCHAT_DB_PATH="$RUNNER_TEMP/ci.sqlite" INCHAT_UPLOAD_DIR="$RUNNER_TEMP/uploads" node server.mjs &
+          server=$!
+          for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:3999/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:3999/api/health | grep -q '"status":"ok"'
+          kill "$server"
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update the server over SSH
+        env:
+          HOST: ${{ secrets.EC2_HOST }}
+          LOGIN: ${{ secrets.EC2_USER }}
+          KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key "$LOGIN@$HOST" 'cd ~/inchat && git pull --ff-only && docker compose up -d --build && docker image prune -f && docker compose ps'
