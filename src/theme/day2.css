@@ -119,3 +119,18 @@ html.still-spoiler .adult-cover::after { animation: none; opacity: 0; }
 .album-adult { left: 8px; }
 .album-gif { right: 8px; }
 .appearance-block .tg-row:has(> .folder-mark) > span:not(.folder-mark) { flex: 1; text-align: left; }
+
+/* Storage usage and Data usage (Settings › Data and storage). */
+.seg-tabs { margin: 8px 12px 6px; padding: 4px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; border-radius: 999px; background: var(--wash); }
+.seg-tabs button { min-height: 36px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .2s, color .2s; }
+.seg-tabs button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: var(--lift-1); }
+.storage-summary .clear-cache { width: 100%; display: inline-flex; gap: 10px; align-items: center; justify-content: center; }
+.storage-summary .clear-cache b { font-weight: 700; opacity: .85; }
+.storage-rows { display: grid; }
+.storage-row .storage-face { width: 40px; height: 40px; flex: 0 0 auto; font-size: 14px; }
+.app-shell .settings-page .storage-row .setting-icon { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%; }
+.settings-page .show-all { margin: 6px auto 4px; display: flex; }
+.usage-sums { margin: 0 14px 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.usage-sums span { padding: 12px 14px; display: grid; gap: 2px; border-radius: 16px; background: var(--wash); }
+.usage-sums small { color: var(--muted); font-size: 12px; }
+.usage-sums b { font-size: 17px; font-weight: 700; }

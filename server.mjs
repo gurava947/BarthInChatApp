@@ -11,6 +11,7 @@ import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
 import { createGifs } from "./server/gifs.mjs";
 import { createLinkCheck } from "./server/linkcheck.mjs";
+import { createPlaces } from "./server/places.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store } from "./server/media-store.mjs";
@@ -557,6 +558,7 @@ app.locals.pushMessage = (message) => pushMessage(message);
 groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args), hideConversation, allows: features.allows });
 gifs.register({ app, authEnabled: Boolean(supabaseAuth) });
 createLinkCheck().register({ app, authEnabled: Boolean(supabaseAuth) });
+createPlaces({ database, avatarOwner: account.avatarOwner, isMember: groups.isMember }).register({ app, authEnabled: Boolean(supabaseAuth) });
 devices.register({
   app,
   emit: (userId, event, data) => io.to(`user:${userId}`).emit(event, data),

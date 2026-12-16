@@ -3,7 +3,9 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./styles.css";
-import { applyPrefs } from "./utils/prefs";
+import { applyPrefs, prefsAccount } from "./utils/prefs";
+import { watchDataUsage } from "./utils/dataUsage";
+import { sweepOldFiles } from "./utils/deviceStorage";
 import { watchBattery } from "./utils/battery";
 import { watchFrames } from "./utils/frames";
 import { watchDialogs } from "./utils/ghosts";
@@ -15,6 +17,14 @@ watchKeyboard();
 watchTabKey();
 watchFrames(applyPrefs);
 watchBattery(applyPrefs);
+watchDataUsage();
+// Old files leave the cache by the rules of Settings › Storage usage, a few seconds after INChat opens and someone is signed in.
+const sweepSoon = (tries = 0) => window.setTimeout(() => {
+  const userId = prefsAccount();
+  if (userId) void sweepOldFiles(userId).catch(() => undefined);
+  else if (tries < 5) sweepSoon(tries + 1);
+}, 4000);
+sweepSoon();
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {

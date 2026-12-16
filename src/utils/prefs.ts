@@ -19,6 +19,9 @@ export const appIcons = [
   { id: "aqua", label: "Sky", tile: "#d6e9ff" },
   { id: "night", label: "Night", tile: "#0f1b33" },
 ] as const;
+/** Days that photos, voice messages and files stay in this device's cache, by kind of place; 0 keeps them for ever (Settings › Storage usage). */
+export type AutoRemove = { private: number; group: number; story: number };
+export const autoRemoveDefaults: AutoRemove = { private: 0, group: 30, story: 2 };
 export const swipeActions = ["archive", "pin", "mute", "delete", "read", "folder", "off"] as const;
 export type SwipeAction = typeof swipeActions[number];
 export type ChatFolder = { id: string; name: string; /** One emoji shown before the name, on the tab and on the tag. */ emoji?: string; chatIds: string[]; kinds?: FolderKind[]; without?: string[]; icon?: typeof folderIcons[number]; color?: string; /** Code of its invite link, when shared. */ link?: string };
@@ -106,6 +109,10 @@ export type Prefs = {
   bigEmoji: boolean;
   /** Megabytes of photos and voice messages kept on this device; 0 keeps none. Kept per device. */
   mediaCacheMB: number;
+  /** When kept files leave the cache, by kind of place. Kept per device. */
+  autoRemove: AutoRemove;
+  /** The person says this device is roaming, so its data is counted under Roaming. Kept per device. */
+  roaming: boolean;
   /** Voice messages are written down while recorded, where the browser can. */
   voiceText: boolean;
   /** Links in messages open in a window inside INChat when the site allows it. */
@@ -193,6 +200,8 @@ const defaults: Prefs = {
   folderTags: false,
   showAdult: false,
   mediaCacheMB: 500,
+  autoRemove: { ...autoRemoveDefaults },
+  roaming: false,
   hiddenTips: [],
   emojiTones: {},
 };
@@ -326,7 +335,7 @@ export function setPrefs(update: Partial<Prefs>) {
 }
 
 // ---------- The same settings on every device ----------
-const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow", "mediaCacheMB"]);
+const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow", "mediaCacheMB", "autoRemove", "roaming"]);
 /** Changes that have not reached the account yet, and when each was made here. They are also written to this device, so closing or reloading the page inside the half second before the save does not lose them. */
 const unsaved = new Map<keyof Prefs, number>();
 const unsavedKey = "inchat-prefs-unsaved";
@@ -349,6 +358,8 @@ const markSynced = (updatedAt: string | null | undefined) => { try { localStorag
 /** Tells this page's own saves apart from another device's. */
 export const prefsSource = Math.random().toString(36).slice(2, 12);
 let account = "";
+/** The person signed in now, or "" when nobody is. */
+export const prefsAccount = () => account;
 let saveTimer = 0;
 
 async function savePrefs() {
@@ -406,7 +417,7 @@ export function setPrefsAccount(userId: string) {
   // Settings left behind by someone else who used this device are not this person's.
   const owner = localStorage.getItem(ownerKey);
   if (owner && owner !== userId) {
-    show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow, mediaCacheMB: current.mediaCacheMB });
+    show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow, mediaCacheMB: current.mediaCacheMB, autoRemove: current.autoRemove, roaming: current.roaming });
     markSynced("");
     rememberUnsaved();
   } else recallUnsaved();

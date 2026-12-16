@@ -1,5 +1,6 @@
 // Settings › Data and storage and Power saving: the storage chart, what loads by itself, and what may move.
-import { applyMediaLimit, mediaCacheName, mediaCacheUse, mediaLimits } from "../../utils/mediaCache";
+import { applyMediaLimit, mediaCacheUse, mediaLimits } from "../../utils/mediaCache";
+import { appFilesBytes, clearDeviceFiles } from "../../utils/deviceStorage";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { useBattery } from "../../utils/battery";
@@ -57,26 +58,13 @@ export function DeviceCache() {
   const [state, setState] = useState<"" | "busy" | "done">("");
   const count = async () => {
     setMedia(await mediaCacheUse().catch(() => ({ bytes: 0, files: 0 })));
-    if (!("caches" in window)) return setShell(0);
-    let sum = 0;
-    for (const name of await caches.keys()) {
-      if (!name.startsWith("inchat-shell")) continue;
-      const store = await caches.open(name);
-      for (const request of await store.keys()) sum += (await (await store.match(request))?.clone().blob())?.size ?? 0;
-    }
-    setShell(sum);
+    setShell(await appFilesBytes());
   };
   useEffect(() => { void count().catch(() => setShell(0)); }, []);
   const clear = async () => {
     setState("busy");
     try {
-      await caches.delete(mediaCacheName);
-      for (const name of await caches.keys()) {
-        if (!name.startsWith("inchat-shell")) continue;
-        const store = await caches.open(name);
-        // The page itself stays, so that INChat still opens without a connection.
-        for (const request of await store.keys()) if (new URL(request.url).pathname !== "/") await store.delete(request);
-      }
+      await clearDeviceFiles();
       await count();
     } catch { /* Nothing to clear then. */ }
     setState("done");

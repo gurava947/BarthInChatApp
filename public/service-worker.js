@@ -53,16 +53,28 @@ async function trimMedia(limit) {
     total -= sizes[index];
   }
 }
-async function mediaFromCache(request) {
+// Tells the page that asked how much came from the network (Settings › Data usage); the page cannot time what this worker fetches.
+async function reportBytes(clientId, request, bytes) {
+  if (!clientId || !(bytes > 0)) return;
+  const client = await self.clients.get(clientId).catch(() => null);
+  if (client) client.postMessage({ type: "data-used", url: new URL(request.url).pathname, initiator: request.destination === "image" ? "img" : request.destination, bytes });
+}
+async function mediaFromCache(request, clientId) {
   const limit = await mediaLimit();
-  if (!limit) return fetch(request);
+  if (!limit) {
+    const direct = await fetch(request);
+    void reportBytes(clientId, request, Number(direct.headers.get("content-length")) || 0);
+    return direct;
+  }
   const cache = await caches.open(MEDIA_CACHE);
   const kept = await cache.match(request);
   if (kept) return kept;
   const answer = await fetch(request);
   const type = answer.headers.get("content-type") || "";
+  let bytes = Number(answer.headers.get("content-length")) || 0;
   if (answer.status === 200 && answer.type === "basic" && /^(image|audio)\//.test(type)) {
     const body = await answer.clone().blob();
+    bytes = body.size;
     if (body.size < limit / 4) {
       const headers = new Headers(answer.headers);
       headers.set("x-inchat-size", String(body.size));
@@ -70,6 +82,7 @@ async function mediaFromCache(request) {
       await trimMedia(limit);
     }
   }
+  void reportBytes(clientId, request, bytes);
   return answer;
 }
 
@@ -78,7 +91,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method === "GET" && url.origin === self.location.origin && url.pathname.startsWith("/api/media/")
     && !request.headers.has("range") && url.searchParams.get("download") !== "1") {
-    event.respondWith(mediaFromCache(request).catch(() => fetch(request)));
+    event.respondWith(mediaFromCache(request, event.clientId).catch(() => fetch(request)));
     return;
   }
   if (request.method === "POST" && url.origin === self.location.origin && url.pathname === "/share-target") {
