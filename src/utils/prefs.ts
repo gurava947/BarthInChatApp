@@ -87,9 +87,9 @@ export type Prefs = {
   showPresence: boolean;
   /** Photos go out in full quality. */
   hdPhotos: boolean;
-  /** My QR code: its colour (a place in the list) and the emoji that flies behind it. */
+  /** My QR code: its colour (a place in the list) and up to six emoji that fly behind it. */
   qrColor: number;
-  qrEmoji: string;
+  qrEmojis: string[];
   wallpaperDim: number;
   /** How bars, menus and dialogs are made: solid, frosted glass, or glass that also bends what is behind it. */
   surface: "normal" | "glass" | "liquid";
@@ -171,7 +171,7 @@ const defaults: Prefs = {
   showPresence: true,
   hdPhotos: false,
   qrColor: 0,
-  qrEmoji: "❤️",
+  qrEmojis: ["❤️"],
   wallpaperDim: 0,
   surface: "normal",
   glassBlur: 20,
@@ -198,6 +198,10 @@ function tidy(saved: Record<string, unknown>): Partial<Prefs> {
   const wallpaper = String(saved.wallpaper ?? "");
   if (wallpaper === "plain") next.wallpaper = "none";
   else if (["doodle", "dots", "waves"].includes(wallpaper)) next.wallpaper = `pattern-${wallpaper}`;
+  // One flying emoji of earlier versions is the first of up to six now.
+  const single = (saved as { qrEmoji?: unknown }).qrEmoji;
+  if (typeof single === "string" && !Array.isArray(next.qrEmojis)) next.qrEmojis = single ? [single] : [];
+  delete (next as { qrEmoji?: unknown }).qrEmoji;
   if (next.reduceMotion) next.animations = false;
   delete next.reduceMotion;
   return next;
@@ -295,15 +299,35 @@ function show(next: Prefs) {
 export function setPrefs(update: Partial<Prefs>) {
   show({ ...current, ...update });
   if (!account) return;
-  for (const key of Object.keys(update) as (keyof Prefs)[]) if (!deviceOnly.has(key)) unsaved.add(key);
+  const at = Date.now();
+  for (const key of Object.keys(update) as (keyof Prefs)[]) if (!deviceOnly.has(key)) unsaved.set(key, at);
   if (!unsaved.size) return;
+  rememberUnsaved();
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => void savePrefs(), 500);
 }
 
 // ---------- The same settings on every device ----------
 const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow", "mediaCacheMB"]);
-const unsaved = new Set<keyof Prefs>();
+/** Changes that have not reached the account yet, and when each was made here. They are also written to this device, so closing or reloading the page inside the half second before the save does not lose them. */
+const unsaved = new Map<keyof Prefs, number>();
+const unsavedKey = "inchat-prefs-unsaved";
+const syncedKey = "inchat-prefs-synced";
+function rememberUnsaved() {
+  try {
+    if (unsaved.size) localStorage.setItem(unsavedKey, JSON.stringify(Object.fromEntries(unsaved)));
+    else localStorage.removeItem(unsavedKey);
+  } catch { /* No room: the change is still saved from memory. */ }
+}
+function recallUnsaved() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(unsavedKey) ?? "{}") as Record<string, unknown>;
+    for (const [key, at] of Object.entries(kept)) if (key in defaults && !deviceOnly.has(key as keyof Prefs) && typeof at === "number") unsaved.set(key as keyof Prefs, at);
+  } catch { /* Nothing kept. */ }
+}
+/** The time the account's settings had when this device last saw them (the server's clock). */
+const syncedAt = () => { try { return localStorage.getItem(syncedKey) ?? ""; } catch { return ""; } };
+const markSynced = (updatedAt: string | null | undefined) => { try { localStorage.setItem(syncedKey, updatedAt ?? ""); } catch { /* Not kept. */ } };
 /** Tells this page's own saves apart from another device's. */
 export const prefsSource = Math.random().toString(36).slice(2, 12);
 let account = "";
@@ -312,29 +336,46 @@ let saveTimer = 0;
 async function savePrefs() {
   window.clearTimeout(saveTimer);
   if (!account || !unsaved.size) return;
-  const keys = [...unsaved];
+  const sent = new Map(unsaved);
   unsaved.clear();
   try {
-    await api.savePrefs(account, Object.fromEntries(keys.map((key) => [key, current[key]])), prefsSource);
+    const { updatedAt } = await api.savePrefs(account, Object.fromEntries([...sent.keys()].map((key) => [key, current[key]])), prefsSource);
+    markSynced(updatedAt);
+    rememberUnsaved();
   } catch {
-    // Kept on this device for now; tried again with the next change or when the connection is back.
-    for (const key of keys) unsaved.add(key);
+    // Kept on this device for now; tried again with the next change, when the connection is back, or when INChat opens again.
+    for (const [key, at] of sent) if (!unsaved.has(key)) unsaved.set(key, at);
   }
+}
+
+/** The page is closing or going to the background: send what waits right now, in a request that outlives the page. */
+function saveNow() {
+  window.clearTimeout(saveTimer);
+  if (!account || !unsaved.size) return;
+  rememberUnsaved();
+  api.savePrefsNow(account, Object.fromEntries([...unsaved.keys()].map((key) => [key, current[key]])), prefsSource);
 }
 
 /** Reads the account's settings, for example after another device changed one. */
 export async function pullPrefs() {
   if (!account) return;
   const owner = account;
-  const { prefs } = await api.getPrefs(owner);
+  const { prefs, updatedAt } = await api.getPrefs(owner);
   if (account !== owner) return;
+  // A change made here that the account has not seen stays, unless the account was changed after it (by another device).
+  const untouched = (updatedAt ?? "") === syncedAt();
+  const served = Date.parse(updatedAt ?? "") || 0;
+  if (!untouched) for (const [key, at] of [...unsaved]) if (at <= served) unsaved.delete(key);
+  rememberUnsaved();
   const incoming = Object.fromEntries(Object.entries(tidy(prefs)).filter(([key]) => key in defaults && !deviceOnly.has(key as keyof Prefs) && !unsaved.has(key as keyof Prefs)));
   if (Object.keys(incoming).length) show({ ...current, ...incoming });
   // The first device to sign in brings the settings it already has.
   else if (!Object.keys(prefs).length) {
-    for (const key of Object.keys(current) as (keyof Prefs)[]) if (!deviceOnly.has(key) && current[key] !== defaults[key]) unsaved.add(key);
-    void savePrefs();
+    const now = Date.now();
+    for (const key of Object.keys(current) as (keyof Prefs)[]) if (!deviceOnly.has(key) && current[key] !== defaults[key]) unsaved.set(key, now);
   }
+  markSynced(updatedAt);
+  if (unsaved.size) void savePrefs();
 }
 
 /** Call when someone signs in (their id) or out (""). */
@@ -346,12 +387,17 @@ export function setPrefsAccount(userId: string) {
   if (!userId || isSupabaseChatMode) { account = ""; return; }
   // Settings left behind by someone else who used this device are not this person's.
   const owner = localStorage.getItem(ownerKey);
-  if (owner && owner !== userId) show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow, mediaCacheMB: current.mediaCacheMB });
+  if (owner && owner !== userId) {
+    show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow, mediaCacheMB: current.mediaCacheMB });
+    markSynced("");
+    rememberUnsaved();
+  } else recallUnsaved();
   localStorage.setItem(ownerKey, userId);
   void pullPrefs().catch(() => undefined);
 }
 window.addEventListener("online", () => void savePrefs());
-window.addEventListener("pagehide", () => void savePrefs());
+window.addEventListener("pagehide", saveNow);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow(); });
 
 export function usePrefs() {
   return useSyncExternalStore((listener) => {

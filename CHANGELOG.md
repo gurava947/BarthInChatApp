@@ -2,6 +2,13 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.9.0 (2026-12-16)
+
+- My QR code has 42 colours in a palette (Colour button). The pick tints the whole page, with a fade of a quarter of a second, and the code is drawn in a darker shade of it so every camera can read it on the white card. Pastel picks get dark writing.
+- Up to six emoji can fly behind the QR page (Emoji button): choose from 20 ready ones or search by name, see them in a tray, tap one to remove it. They fall behind the card across the whole page. A single emoji saved by an earlier version is kept as the first. Moving stickers switched off in Power saving still stops them.
+- Saving or sharing the QR picture shows a toast ("Saved. The QR picture is in your downloads.").
+- Settings no longer lose a change when INChat is closed or reloaded within half a second of it. The change is also kept on the device until the account has it, it goes out the moment the page is hidden or closed, and a settings copy from the server that is older than the change made here no longer replaces it.
+
 ## 1.8.5 (2026-12-16)
 
 - Microsoft and phone-number sign-in are hidden on the sign-in and create-account pages. Their code stays. To show one again, change `false` to `true` for `showMicrosoftLogin` or `showPhoneLogin` in `src/services/auth.ts`, or build with `VITE_SHOW_MICROSOFT_LOGIN=1` or `VITE_SHOW_PHONE_LOGIN=1`. Google, email and the QR sign-in from a phone are unchanged.

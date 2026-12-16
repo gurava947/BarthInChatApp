@@ -40,11 +40,15 @@ function refusal(status: number, body: { error?: string; code?: string; field?: 
   return error;
 }
 
+/** The last sign-in token used, so one request can go out at once while the page is closing. */
+let lastAuthorization = "";
+
 export async function authorizationHeaders(headers?: HeadersInit): Promise<Headers> {
   const result = new Headers(headers);
   const linked = linkedKey();
   if (linked) {
     result.set("Authorization", `Bearer ${linked}`);
+    lastAuthorization = `Bearer ${linked}`;
     return result;
   }
   const { supabase } = await import("./supabase");
@@ -52,6 +56,7 @@ export async function authorizationHeaders(headers?: HeadersInit): Promise<Heade
   if (error) throw new OfflineError(`Could not read the sign-in session: ${error.message}`);
   if (!data.session?.access_token) throw new Error("Your session has expired. Sign in again.");
   result.set("Authorization", `Bearer ${data.session.access_token}`);
+  lastAuthorization = `Bearer ${data.session.access_token}`;
   return result;
 }
 
@@ -493,6 +498,12 @@ export const api = {
   findByEmail: (email: string) => request<{ id: string | null }>(`/people/by-email?email=${encodeURIComponent(email)}`),
   getPrefs: (userId: string) => request<{ prefs: Record<string, unknown>; updatedAt: string | null }>(`/prefs?userId=${encodeURIComponent(userId)}`),
   savePrefs: (userId: string, prefs: Record<string, unknown>, source: string) => request<{ updatedAt: string }>("/prefs", { method: "PUT", body: JSON.stringify({ userId, prefs, source }) }),
+  /** The same save for a page that is closing: no waiting for a sign-in check, and the browser finishes the request after the page is gone. */
+  savePrefsNow: (userId: string, prefs: Record<string, unknown>, source: string) => {
+    if (isSupabaseChatMode || !lastAuthorization) return false;
+    void fetch(`${apiBase}/prefs`, { method: "PUT", keepalive: true, headers: { Authorization: lastAuthorization, "Content-Type": "application/json" }, body: JSON.stringify({ userId, prefs, source }) }).catch(() => undefined);
+    return true;
+  },
   pushKey: () => request<{ key: string }>("/push/key"),
   subscribePush: (userId: string, subscription: PushSubscriptionJSON, timeZone: string) => request<{ subscribed: boolean }>("/push/subscribe", { method: "POST", body: JSON.stringify({ userId, subscription, timeZone }) }),
   unsubscribePush: (userId: string, endpoint: string) => request<{ subscribed: boolean }>("/push/unsubscribe", { method: "POST", body: JSON.stringify({ userId, endpoint }) }),
