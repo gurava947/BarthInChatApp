@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 // Signing in with Google, Microsoft, an email address or a phone number, and plain words for anything that goes wrong.
 
 export type Provider = "google" | "azure";
@@ -177,10 +178,10 @@ export function readLinkProblem() {
 /** 0 (too short) to 4 (strong), and a word for it. */
 export function passwordStrength(password: string): { score: number; word: string } {
   const missing = 12 - password.length;
-  if (missing > 0) return { score: password.length >= 8 ? 1 : 0, word: `${missing} more letter${missing === 1 ? "" : "s"} or numbers` };
+  if (missing > 0) return { score: password.length >= 8 ? 1 : 0, word: t(missing === 1 ? "1 more letter or numbers" : "{missing} more letters or numbers", { missing }) };
   const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((kind) => kind.test(password)).length;
   const different = new Set(password).size;
-  if (different < 6 || /^(.+?)\1+$/.test(password) || /^(password|qwerty|12345|inchat)/i.test(password)) return { score: 1, word: "Easy to guess" };
+  if (different < 6 || /^(.+?)\1+$/.test(password) || /^(password|qwerty|12345|inchat)/i.test(password)) return { score: 1, word: t("Easy to guess") };
   const score = Math.min(4, 2 + (kinds >= 3 ? 1 : 0) + (password.length >= 16 || (kinds >= 3 && password.length >= 14) ? 1 : 0));
-  return { score, word: ["", "", "Good", "Strong", "Very strong"][score] };
+  return { score, word: t(["", "", "Good", "Strong", "Very strong"][score]) };
 }

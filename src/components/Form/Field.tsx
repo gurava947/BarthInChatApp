@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { passwordStrength } from "../../services/auth";
 import { Icon } from "../Icon";
@@ -25,8 +26,8 @@ export function PasswordField({ isNew = false, ...field }: FieldProps & { isNew?
   const strength = passwordStrength(text);
   return <div className="field-password">
     <Field {...field} type={shown ? "text" : "password"} onKeyUp={(event) => setCaps(event.getModifierState("CapsLock"))} onBlur={(event) => { setCaps(false); field.onBlur?.(event); }}
-      after={<button type="button" className="field-eye" aria-label={shown ? "Hide password" : "Show password"} aria-pressed={shown} onClick={() => setShown((on) => !on)}><Icon name={shown ? "eyeOff" : "eye"} size={20} /></button>} />
-    {caps && <small className="field-note">Caps Lock is on</small>}
+      after={<button type="button" className="field-eye" aria-label={shown ? t("Hide password") : t("Show password")} aria-pressed={shown} onClick={() => setShown((on) => !on)}><Icon name={shown ? "eyeOff" : "eye"} size={20} /></button>} />
+    {caps && <small className="field-note">{t("Caps Lock is on")}</small>}
     {isNew && text && <div className="strength" data-score={strength.score}><span aria-hidden="true"><i /><i /><i /><i /></span><small aria-live="polite">{strength.word}</small></div>}
   </div>;
 }

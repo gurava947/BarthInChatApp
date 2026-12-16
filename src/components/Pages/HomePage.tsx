@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 // Home: stories on top, then everyone's posts and reels.
 import { Logo } from "../Brand/Logo";
 import { useEffect, useRef, useState } from "react";
@@ -33,19 +34,19 @@ export function HomePage({ hasNews }: { hasNews: boolean }) {
     return () => page.removeEventListener("scroll", onScroll);
   }, []);
 
-  return <section className="so-page so-home" aria-label="Home">
+  return <section className="so-page so-home" aria-label={t("Home")}>
     <header className="so-bar so-home-bar" ref={header}>
-      <button type="button" className="so-icon" aria-label="Create" onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
+      <button type="button" className="so-icon" aria-label={t("Create")} onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
       <h1 className="so-wordmark"><Logo height={30} />INChat</h1>
-      <button type="button" className="so-icon" aria-label={hasNews ? "Notifications, new" : "Notifications"} onClick={() => openPage("Notifications")}><Glyph name="heart" size={26} />{hasNews && <i className="so-dot" />}</button>
+      <button type="button" className="so-icon" aria-label={hasNews ? t("Notifications, new") : t("Notifications")} onClick={() => openPage("Notifications")}><Glyph name="heart" size={26} />{hasNews && <i className="so-dot" />}</button>
     </header>
     <PullToRefresh onRefresh={refresh} />
     <StoriesRow />
-    <div className="so-feed" aria-label="Posts">
+    <div className="so-feed" aria-label={t("Posts")}>
       {posts.map((post) => <PostCard key={post.id} post={post} askInterest={post.id === askId} onAnswered={() => setAnswered(true)} />)}
       {posts.length
-        ? <div className="so-feed-end"><span><Glyph name="check" size={30} /></span><strong>You're all caught up</strong><p>You have seen every post for now.</p></div>
-        : <div className="so-empty"><span><Glyph name="gallery" size={34} /></span><strong>No posts yet</strong><p>Share a photo or a thought to start your feed.</p><button type="button" className="so-primary" onClick={() => openCreate("post")}>Create your first post</button></div>}
+        ? <div className="so-feed-end"><span><Glyph name="check" size={30} /></span><strong>{t("You're all caught up")}</strong><p>{t("You have seen every post for now.")}</p></div>
+        : <div className="so-empty"><span><Glyph name="gallery" size={34} /></span><strong>{t("No posts yet")}</strong><p>{t("Share a photo or a thought to start your feed.")}</p><button type="button" className="so-primary" onClick={() => openCreate("post")}>{t("Create your first post")}</button></div>}
     </div>
   </section>;
 }
