@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { ChatSidebar, type ChatListActions } from "./ChatSidebar";
 import { ConversationPanel } from "./ConversationPanel";
 import type { CallEntry, Chat, ChatTheme, EventDraft, User } from "../../types";
@@ -38,7 +39,7 @@ export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search
   onSearchExplore: (query: string) => void;
   onOpenProfile: (userId: string) => void;
 }) {
-  return <section className={`chat-workspace${mobileOpen ? " mobile-chat-open" : ""}`} aria-label="Chats">
+  return <section className={`chat-workspace${mobileOpen ? " mobile-chat-open" : ""}`} aria-label={t("Chats")}>
     <ChatSidebar covered={mobileOpen && window.matchMedia("(max-width: 767px)").matches} userId={user.id} actions={listActions} allChats={allChats} onChanged={onRefreshChat} chats={chats} selectedId={selectedId} search={search} setSearch={setSearch} pendingRequestCount={pendingRequestCount} typingUserIds={typingUserIds} showPresenceStatus={showPresenceStatus} onSelect={onSelect} onNewMessage={onNewMessage} onSearchExplore={onSearchExplore} onOpenProfile={onOpenProfile} />
     {selectedChat
       ? <ConversationPanel user={user} chat={selectedChat} chats={allChats} calls={calls.filter((call) => call.contactId === selectedChat.id)} theme={chatTheme} darkMode={listActions.darkMode} showPresenceStatus={showPresenceStatus} draft={draft} setDraft={setDraft} isTyping={typingUserIds.has(selectedChat.id)} onTypingChange={onTypingChange} onCall={onCall} onSend={onSend} onBack={onBack} onDeleteMessage={onDeleteMessage} onLoadOlderMessages={onLoadOlderMessages} onRefreshChat={onRefreshChat} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onShareLocation={onShareLocation} onCreatePoll={onCreatePoll} onCreateEvent={onCreateEvent} onShareContact={onShareContact} onThemeChange={onThemeChange} onOpenProfile={onOpenProfile} />

@@ -1,0 +1,81 @@
+// More of INChat's own words in Telugu, added in the night pass. te.ts wins when both files have the same sentence.
+// ‌ is the joiner-breaker that keeps an English word and its Telugu ending apart, as in te.ts.
+export const teMore: Record<string, string> = {
+  // Home
+  "Create": "సృష్టించండి",
+  "Notifications, new": "నోటిఫికేషన్లు, కొత్తవి ఉన్నాయి",
+  "Posts": "పోస్ట్‌లు",
+  "You're all caught up": "మీరు అన్నీ చూసేశారు",
+  "You have seen every post for now.": "ప్రస్తుతానికి అన్ని పోస్ట్‌లూ మీరు చూశారు.",
+  "No posts yet": "ఇంకా పోస్ట్‌లు లేవు",
+  "Share a photo or a thought to start your feed.": "మీ ఫీడ్ మొదలుపెట్టడానికి ఒక ఫోటో లేదా ఆలోచన పంచుకోండి.",
+  "Create your first post": "మీ మొదటి పోస్ట్ సృష్టించండి",
+
+  // Search page
+  "Open {kind} by {author}: {caption}": "{author} రాసిన {kind} తెరవండి: {caption}",
+  "No caption": "క్యాప్షన్ లేదు",
+  "post": "పోస్ట్",
+  "reel": "రీల్",
+  "Close search": "వెతకడం మూసివేయండి",
+  "Search people, posts and topics": "వ్యక్తులు, పోస్ట్‌లు, అంశాలను వెతకండి",
+  "Scan a profile code": "ప్రొఫైల్ కోడ్ స్కాన్ చేయండి",
+  "Clear search": "వెతికినది తుడిచివేయండి",
+  "Saved posts": "సేవ్ చేసిన పోస్ట్‌లు",
+  "Nothing to explore yet": "చూడటానికి ఇంకా ఏమీ లేదు",
+  "Photos and reels people share will show here.": "ప్రజలు పంచుకునే ఫోటోలు, రీల్స్ ఇక్కడ కనిపిస్తాయి.",
+  "What to search": "ఏమి వెతకాలి",
+  "All": "అన్నీ",
+  "People": "వ్యక్తులు",
+  "Recent": "ఇటీవలివి",
+  "Clear all": "అన్నీ తుడిచివేయండి",
+  "See all": "అన్నీ చూడండి",
+  "Remove {term}": "{term} తీసివేయండి",
+  "Topics": "అంశాలు",
+  "Suggested for you": "మీకు సూచించినవి",
+  "Posts and reels": "పోస్ట్‌లు, రీల్స్",
+  "No results": "ఫలితాలు లేవు",
+  "Nothing here yet": "ఇక్కడ ఇంకా ఏమీ లేదు",
+  "Nothing matches “{query}”.": "“{query}” కు సరిపోయేది ఏదీ లేదు.",
+
+  // Day and night switch
+  "Switch to day mode": "డే మోడ్‌కు మారండి",
+  "Switch to night mode": "నైట్ మోడ్‌కు మారండి",
+  "Day mode": "డే మోడ్",
+  "Night mode": "నైట్ మోడ్",
+
+  // Error screen
+  "This screen could not be displayed": "ఈ స్క్రీన్ చూపించలేకపోయాం",
+  "Your saved account and messages are unchanged. Reload INChat to try again.": "మీ ఖాతా, మెసేజ్‌లు అలాగే ఉన్నాయి. మళ్లీ ప్రయత్నించడానికి INChat రీలోడ్ చేయండి.",
+  "Reload INChat": "INChat రీలోడ్ చేయండి",
+
+  // Calls page
+  "Incoming": "వచ్చినది",
+  "Outgoing": "చేసినది",
+  "voice": "వాయిస్",
+  "video": "వీడియో",
+  "ringing": "రింగ్ అవుతోంది",
+  "active": "కొనసాగుతోంది",
+  "completed": "పూర్తయింది",
+  "missed": "మిస్ అయింది",
+  "declined": "తిరస్కరించారు",
+  "cancelled": "రద్దయింది",
+  "failed": "విఫలమైంది",
+  "Redial {kind} call with {name}": "{name} కు {kind} కాల్ మళ్లీ చేయండి",
+  "Start audio call with {name}": "{name} కు ఆడియో కాల్ చేయండి",
+  "Start video call with {name}": "{name} కు వీడియో కాల్ చేయండి",
+  "Delete {kind} call history with {name}": "{name} తో {kind} కాల్ చరిత్ర తొలగించండి",
+  "Recent calls": "ఇటీవలి కాల్స్",
+  "No recent calls": "ఇటీవలి కాల్స్ లేవు",
+  "Your call history will appear here.": "మీ కాల్ చరిత్ర ఇక్కడ కనిపిస్తుంది.",
+
+  // Password field
+  "Hide password": "పాస్‌వర్డ్ దాచండి",
+  "Show password": "పాస్‌వర్డ్ చూపించండి",
+  "Caps Lock is on": "Caps Lock ఆన్‌లో ఉంది",
+  "1 more letter or numbers": "ఇంకా 1 అక్షరం లేదా అంకె కావాలి",
+  "{missing} more letters or numbers": "ఇంకా {missing} అక్షరాలు లేదా అంకెలు కావాలి",
+  "Easy to guess": "సులభంగా ఊహించవచ్చు",
+  "Good": "బాగుంది",
+  "Strong": "బలమైనది",
+  "Very strong": "చాలా బలమైనది",
+};

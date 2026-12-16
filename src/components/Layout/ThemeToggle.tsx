@@ -1,6 +1,7 @@
+import { t } from "../../i18n";
 /** The sun and moon switch between day and night mode. */
 export function ThemeToggle({ darkMode, onToggle }: { darkMode: boolean; onToggle: (x: number, y: number) => void }) {
-  return <button className={`theme-toggle${darkMode ? " is-night" : " is-day"}`} type="button" aria-pressed={darkMode} aria-label={darkMode ? "Switch to day mode" : "Switch to night mode"} title={darkMode ? "Day mode" : "Night mode"} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); onToggle(box.left + box.width / 2, box.top + box.height / 2); }}>
+  return <button className={`theme-toggle${darkMode ? " is-night" : " is-day"}`} type="button" aria-pressed={darkMode} aria-label={darkMode ? t("Switch to day mode") : t("Switch to night mode")} title={darkMode ? t("Day mode") : t("Night mode")} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); onToggle(box.left + box.width / 2, box.top + box.height / 2); }}>
   <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
     <mask id="theme-toggle-cut"><rect width="24" height="24" fill="#fff" /><circle className="theme-toggle-cut" cx="24" cy="3" r="7" fill="#000" /></mask>
     <circle className="theme-toggle-body" cx="12" cy="12" r="8" fill="currentColor" mask="url(#theme-toggle-cut)" />
