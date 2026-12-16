@@ -322,6 +322,10 @@ button.so-setting { cursor: pointer; }
 .so-complete article p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .so-complete article button { min-height: 36px; margin-top: 8px; padding: 0 18px; border: 0; background: var(--blue); color: #fff; font-size: 13.5px; font-weight: 650; cursor: pointer; }
 .so-complete article button.is-done { background: var(--field); color: var(--ink); }
+/* The cross that closes a card, and the green tick on one that is finished. */
+.so-complete article { position: relative; }
+.so-complete article > .so-icon { position: absolute; top: 4px; right: 4px; width: 34px; min-width: 34px; height: 34px; min-height: 0; margin: 0; padding: 0; background: transparent; color: var(--muted); }
+.so-complete article.is-done > span { border-color: #17935f; background: color-mix(in srgb, #17935f 14%, transparent); color: #17935f; }
 @media (min-width: 721px) {
   .so-profile-top { gap: 40px; padding: 26px 24px 10px; }
   .so-profile-actions { max-width: 520px; }

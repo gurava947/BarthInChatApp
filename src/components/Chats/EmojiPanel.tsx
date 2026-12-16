@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { ShareIcon } from "./share/ShareIcons";
 import { Icon } from "../Icon";
 import { api, serverInfo, type GifResult } from "../../services/api";
-import { getPrefs, mayMove, setPrefs, usePrefs } from "../../utils/prefs";
+import { buzz, getPrefs, mayMove, setPrefs, usePrefs } from "../../utils/prefs";
+import { useLayer } from "../../utils/layers";
+import { skinTones, takesTone, toneNames, withTone, withoutTone } from "../../utils/skin";
+import { t } from "../../i18n";
 
 // Each entry is [emoji, search words].
 const categories: { id: string; icon: string; emojis: [string, string][] }[] = [
@@ -96,7 +100,7 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
   /** GIFs already seen in chats, ready to send again. */
   gifs?: { url: string; name: string }[];
 }) {
-  const { recentEmojis } = usePrefs();
+  const { recentEmojis, emojiTones } = usePrefs();
   const [tab, setTab] = useState<"Emoji" | "GIF" | "Stickers">("Emoji");
   const [category, setCategory] = useState("Smileys");
   const [query, setQuery] = useState("");
@@ -118,6 +122,55 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
     setPrefs({ recentEmojis: [emoji, ...getPrefs().recentEmojis.filter((item) => item !== emoji)].slice(0, 24) });
     onPick(emoji);
   };
+
+  // Skin tones: a long press (or a right click) on a hand or a person opens the six choices above it.
+  const [toneMenu, setToneMenu] = useState<{ base: string; left: number; top: number } | null>(null);
+  const press = useRef({ timer: 0, x: 0, y: 0, opened: false });
+  const openTones = (emoji: string, button: HTMLElement) => {
+    const base = withoutTone(emoji);
+    if (!takesTone(base)) return;
+    const box = button.getBoundingClientRect();
+    const width = 6 * 42 + 16;
+    const above = box.top >= 62;
+    setToneMenu({ base, left: Math.round(Math.min(Math.max(8, box.left + box.width / 2 - width / 2), window.innerWidth - width - 8)), top: Math.round(above ? box.top - 56 : box.bottom + 6) });
+    buzz(10);
+  };
+  const startPress = (emoji: string, event: ReactPointerEvent<HTMLButtonElement>) => {
+    window.clearTimeout(press.current.timer);
+    press.current.opened = false;
+    if (!takesTone(emoji) || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const button = event.currentTarget;
+    press.current.x = event.clientX;
+    press.current.y = event.clientY;
+    press.current.timer = window.setTimeout(() => {
+      press.current.opened = true;
+      openTones(emoji, button);
+      // The click that comes with letting go must not also send the emoji; the mark is cleared soon after.
+      window.addEventListener("pointerup", () => window.setTimeout(() => { press.current.opened = false; }, 350), { once: true });
+    }, 450);
+  };
+  const movePress = (event: ReactPointerEvent) => {
+    if (Math.hypot(event.clientX - press.current.x, event.clientY - press.current.y) > 10) window.clearTimeout(press.current.timer);
+  };
+  const endPress = () => window.clearTimeout(press.current.timer);
+  const chooseTone = (base: string, tone: string) => {
+    const next = { ...getPrefs().emojiTones };
+    if (tone) next[base] = tone; else delete next[base];
+    setPrefs({ emojiTones: next });
+    setToneMenu(null);
+    pick(withTone(base, tone));
+  };
+  useLayer(() => setToneMenu(null), toneMenu !== null);
+  useEffect(() => {
+    if (!toneMenu) return;
+    const away = (event: Event) => { if (!(event.target instanceof Element && event.target.closest(".tone-menu"))) setToneMenu(null); };
+    const close = () => setToneMenu(null);
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
+  }, [toneMenu]);
+  useEffect(() => () => window.clearTimeout(press.current.timer), []);
   const saveMine = (next: string[]) => {
     try { localStorage.setItem(mineKey, JSON.stringify(next)); setMine(next); setProblem(""); }
     catch { setProblem("There is no room for more stickers. Remove one first."); }
@@ -157,9 +210,20 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
         {categories.map((item) => <button type="button" role="tab" key={item.id} aria-label={item.id} aria-selected={category === item.id} onClick={() => setCategory(item.id)}>{item.icon}</button>)}
       </div>}
       <div className="emoji-grid">
-        {shown.map((emoji) => <button type="button" key={emoji} aria-label={`Insert ${emoji}`} onClick={() => pick(emoji)}>{emoji}</button>)}
+        {shown.map((emoji) => {
+          // The tone chosen for this emoji before; what is in Recent is shown as it was sent.
+          const out = category === "Recent" && !needle ? emoji : withTone(emoji, emojiTones[withoutTone(emoji)] ?? "");
+          const toned = takesTone(out);
+          return <button type="button" key={emoji} aria-label={`Insert ${out}`} aria-haspopup={toned ? "menu" : undefined}
+            onPointerDown={(event) => startPress(out, event)} onPointerMove={movePress} onPointerUp={endPress} onPointerLeave={endPress} onPointerCancel={endPress}
+            onContextMenu={(event) => { if (!toned) return; event.preventDefault(); endPress(); openTones(out, event.currentTarget); }}
+            onClick={() => { if (press.current.opened) { press.current.opened = false; return; } pick(out); }}>{out}</button>;
+        })}
         {!shown.length && <p className="tg-empty">No emoji found.</p>}
       </div>
+      {toneMenu && createPortal(<div className="tone-menu" role="menu" aria-label={t("Skin tone")} style={{ left: toneMenu.left, top: toneMenu.top }} onClick={(event) => event.stopPropagation()}>
+        {["", ...skinTones].map((tone) => <button type="button" role="menuitemradio" key={tone || "plain"} aria-checked={(emojiTones[toneMenu.base] ?? "") === tone} aria-label={t(toneNames[tone])} onClick={() => chooseTone(toneMenu.base, tone)}>{withTone(toneMenu.base, tone)}</button>)}
+      </div>, document.querySelector(".app-shell") ?? document.body)}
     </>}
     {tab === "GIF" && onSticker && <div className="gif-grid">
       <button type="button" className="gif-add" onClick={() => gifInput.current?.click()}><Icon name="plus" size={26} />From this device</button>

@@ -2,6 +2,14 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.8.5 (2026-12-16)
+
+- Microsoft and phone-number sign-in are hidden on the sign-in and create-account pages. Their code stays. To show one again, change `false` to `true` for `showMicrosoftLogin` or `showPhoneLogin` in `src/services/auth.ts`, or build with `VITE_SHOW_MICROSOFT_LOGIN=1` or `VITE_SHOW_PHONE_LOGIN=1`. Google, email and the QR sign-in from a phone are unchanged.
+- The cards under "Complete your profile" have a cross. It closes that card, and the whole box goes when every card is closed or finished. A finished card shows a green tick. Settings › My account › Show setup tips brings the closed cards back.
+- The language switch on the sign-in page can be read at night. The chosen button was white on white; the other one is also darker by day now.
+- A message you drag stays at its place, faded, until you drop it or cancel the drag.
+- Hold an emoji that shows a hand or a person (right-click on a computer) to choose one of six skin tones. INChat remembers the tone for that emoji. The tone names are in Telugu, and Help has two new answers.
+
 ## 1.8.4 (2026-12-16)
 
 - A photo, reel or video no longer fails now and then with "INChat could not do that right now" when the storage had closed a connection the server was about to reuse. The server now repeats that one request on a new connection. Seen on the AWS server while it waited for the database.

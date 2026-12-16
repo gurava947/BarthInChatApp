@@ -110,5 +110,7 @@
 @keyframes login-mail { 0%, 60%, 100% { transform: none; } 72% { transform: translateY(-6px) rotate(-6deg); } 84% { transform: translateY(0) rotate(4deg); } }
 @media (max-height: 700px) { .login-screen { place-items: start center; } .login-card .login-logo { height: 76px !important; } .login-view { gap: 11px; } }
 .login-language { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 64px; z-index: 2; display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(127, 127, 127, .14); }
-.login-language button { padding: 5px 11px; border: 0; border-radius: 999px; background: none; color: var(--muted, #6b7280); font: inherit; font-size: 13px; cursor: pointer; }
-.login-language button[aria-pressed="true"] { background: var(--surface, #fff); color: var(--ink, #111); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.login-language button { padding: 5px 11px; border: 0; border-radius: 999px; background: none; color: color-mix(in srgb, var(--ink) 78%, transparent); font: inherit; font-size: 13px; cursor: pointer; }
+/* The chosen language sits on the card colour, as the Email and Phone choice does; --surface does not exist, so at night it was white with white text. */
+.login-language button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.theme-dark .login-language button[aria-pressed="true"] { background: var(--wash-deep); }

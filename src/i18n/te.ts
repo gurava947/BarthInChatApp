@@ -158,6 +158,20 @@ export const te: Record<string, string> = {
   "Code from the text message": "SMS లో వచ్చిన కోడ్",
   "Use another number": "వేరే నంబర్ వాడండి",
 
+  // Setup tips on the profile
+  "Show setup tips": "సెటప్ సూచనలు చూపించు",
+  "The cards on your profile that help you finish setting it up. Turn on to bring back the ones you closed.": "ప్రొఫైల్‌ను పూర్తి చేయడానికి సహాయపడే కార్డులు. మూసినవి తిరిగి రావాలంటే ఆన్ చేయండి.",
+  "Hide “{title}”": "“{title}” దాచండి",
+
+  // Skin tones in the emoji panel
+  "Skin tone": "చర్మ ఛాయ",
+  "Default skin tone": "సాధారణ చర్మ ఛాయ",
+  "Light skin tone": "లేత చర్మ ఛాయ",
+  "Medium-light skin tone": "మధ్యస్థ-లేత చర్మ ఛాయ",
+  "Medium skin tone": "మధ్యస్థ చర్మ ఛాయ",
+  "Medium-dark skin tone": "మధ్యస్థ-ముదురు చర్మ ఛాయ",
+  "Dark skin tone": "ముదురు చర్మ ఛాయ",
+
   // Help
   "Questions and answers": "ప్రశ్నలు మరియు జవాబులు",
   "Search help": "సహాయంలో వెతకండి",

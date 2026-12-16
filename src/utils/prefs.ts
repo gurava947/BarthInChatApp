@@ -110,7 +110,14 @@ export type Prefs = {
   voiceText: boolean;
   /** The language of INChat's own words. */
   language: "en" | "te";
+  /** Setup tips on one's own profile that were closed with their cross (see setupTips). */
+  hiddenTips: SetupTip[];
+  /** The skin tone chosen for an emoji (by long press in the emoji panel): the plain emoji, and the tone mark that goes with it. */
+  emojiTones: Record<string, string>;
 };
+/** The cards under "Complete your profile". */
+export const setupTips = ["bio", "find", "photo", "post"] as const;
+export type SetupTip = typeof setupTips[number];
 export const glassParts = ["bars", "menus", "box"] as const;
 export type GlassPart = typeof glassParts[number];
 export const movingParts = ["interface", "messages", "stickers", "walls", "glass"] as const;
@@ -177,6 +184,8 @@ const defaults: Prefs = {
   language: "en",
   voiceText: true,
   mediaCacheMB: 500,
+  hiddenTips: [],
+  emojiTones: {},
 };
 const storageKey = "inchat-prefs";
 const ownerKey = "inchat-prefs-owner";

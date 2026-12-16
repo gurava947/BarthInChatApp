@@ -24,10 +24,10 @@ import { HelpSettings, LanguageSettings } from "./HelpPage";
 import { addAccount, maxAccounts, switchAccount, useAccounts } from "../../services/accounts";
 import { CallSettings, DraftsSettings, StickerSettings } from "./MoreSettings";
 import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
-import { setPrefs, usePrefs, type Prefs } from "../../utils/prefs";
+import { setPrefs, setupTips, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
 import { saveNewPassword } from "../../services/password";
-import { addressOf, isPhoneAccount } from "../../services/auth";
+import { addressOf, isPhoneAccount, loginProviders, providers } from "../../services/auth";
 import { pushState, type PushState } from "../../utils/push";
 import { TwoFactorSettings } from "./TwoFactor";
 import type { IconName } from "../../types";
@@ -253,6 +253,8 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
   const [password, setPassword] = useState("");
   const [current, setCurrent] = useState("");
   const [hasPassword, setHasPassword] = useState(true);
+  /** The accounts (Google, Microsoft) this person came in with; empty until known. */
+  const [cameWith, setCameWith] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -300,6 +302,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     void loadSupabase().then((supabase) => supabase.auth.getUser()).then(({ data }) => {
       const ways = data.user?.identities?.map((way) => way.provider) ?? [];
       setHasPassword(!ways.length || ways.includes("email"));
+      setCameWith(providers.filter(({ id }) => ways.includes(id)).map(({ name: label }) => label));
     }).catch(() => undefined);
   }, []);
 
@@ -341,7 +344,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     <ProfileLookCard user={user} onSaved={onSaved} />
 
     {!linkedKey() && !isPhoneAccount(user.email) && <section className="account-card">
-      <header><Icon name="lock" /><div><h2>Password</h2><p>{hasPassword ? "Changing it signs out your other devices." : "You sign in with Google or Microsoft. Add a password to sign in with your email too."}</p></div></header>
+      <header><Icon name="lock" /><div><h2>Password</h2><p>{hasPassword ? "Changing it signs out your other devices." : `You sign in with ${(cameWith.length ? cameWith : loginProviders.map(({ name: label }) => label)).join(" or ")}. Add a password to sign in with your email too.`}</p></div></header>
       <form className="account-stack-form" onSubmit={savePassword}>
         <input type="text" autoComplete="username" value={user.email} readOnly hidden />
         {hasPassword && <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />}
@@ -483,6 +486,8 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       <div className="settings-group surface-card">
         {section === "account" && <>
           <AccountSection user={user} avatarUrl={avatarUrl} onRenamed={onRenamed} onSaved={onChanged} />
+          {/* Off when any card was closed with its cross; turning it on brings every card back. */}
+          <ToggleRow icon="check" title={t("Show setup tips")} description={t("The cards on your profile that help you finish setting it up. Turn on to bring back the ones you closed.")} checked={!prefs.hiddenTips.length} onClick={() => setPrefs({ hiddenTips: prefs.hiddenTips.length ? [] : [...setupTips] })} />
           <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete my account</button><small>Your chats, posts and media are removed for good. Your email stays registered for signing in.</small></div>
         </>}
         {section === "notifications" && <>

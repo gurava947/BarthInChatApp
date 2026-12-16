@@ -4,6 +4,16 @@ export type Provider = "google" | "azure";
 export const providers: { id: Provider; name: string }[] = [{ id: "google", name: "Google" }, { id: "azure", name: "Microsoft" }];
 const nameOf = (id: Provider) => providers.find((provider) => provider.id === id)!.name;
 
+// Two sign-in choices are hidden for now. Their code stays where it was. To show one again, change its `false` to `true`,
+// or build with VITE_SHOW_MICROSOFT_LOGIN=1 or VITE_SHOW_PHONE_LOGIN=1 (a build that says 0 hides it again).
+const flag = (asked: string | undefined, fallback: boolean) => asked === "1" ? true : asked === "0" ? false : fallback;
+/** "Continue with Microsoft" on the sign-in and create-account pages. */
+export const showMicrosoftLogin = flag(import.meta.env.VITE_SHOW_MICROSOFT_LOGIN, false);
+/** The Phone choice beside Email on those pages, and the page for the code that was texted. */
+export const showPhoneLogin = flag(import.meta.env.VITE_SHOW_PHONE_LOGIN, false);
+/** The accounts the sign-in pages offer. `providers` still holds every one, to name the account a person already uses. */
+export const loginProviders = providers.filter(({ id }) => id !== "azure" || showMicrosoftLogin);
+
 const sentences: Record<string, string> = {
   invalid_credentials: "That email and password do not match.",
   email_not_confirmed: "Confirm your email first. The link is in your inbox.",

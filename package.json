@@ -1,7 +1,7 @@
 {
   "name": "inchat-react-app",
   "private": true,
-  "version": "1.8.4",
+  "version": "1.8.5",
   "type": "module",
   "packageManager": "npm@10.9.9",
   "scripts": {

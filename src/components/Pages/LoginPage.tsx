@@ -6,7 +6,7 @@ import { Field, PasswordField } from "../Form/Field";
 import { Icon } from "../Icon";
 import { languages, setLanguage, t } from "../../i18n";
 import { usePrefs } from "../../utils/prefs";
-import { dialCodes, internationalNumber, isUnconfirmed, providers, showPhone, signInProblem, type Provider } from "../../services/auth";
+import { dialCodes, internationalNumber, isUnconfirmed, loginProviders, showPhone, showPhoneLogin, signInProblem, type Provider } from "../../services/auth";
 import { isSupabaseChatMode } from "../../services/chatBackend";
 
 const LinkSignIn = lazy(() => import("./LinkSignIn").then((module) => ({ default: module.LinkSignIn })));
@@ -110,7 +110,9 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
   const verify = async (text = code) => {
     if (!await run("form", () => onVerifyMfa(text, trust))) setCode("");
   };
-  const phoneForm = how === "phone" && !isSupabaseChatMode && (shown === "sign-in" || shown === "sign-up");
+  // The Phone choice is hidden while showPhoneLogin is false (services/auth.ts); the code for it stays.
+  const phoneChoice = showPhoneLogin && !isSupabaseChatMode;
+  const phoneForm = phoneChoice && how === "phone" && (shown === "sign-in" || shown === "sign-up");
   const typedNumber = internationalNumber(dial, number);
   const numberProblem = phoneForm && checked && !typedNumber ? number.trim() ? "That phone number does not look right." : "Enter your phone number." : "";
   // The six digits that were texted. Wrong ones are told and cleared so that they can be typed again.
@@ -194,10 +196,10 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
         {lead && <p>{t(lead)}</p>}
 
         {(shown === "sign-in" || shown === "sign-up") && <>
-          <div className="login-providers">{providers.map(({ id, name: label }) => <button key={id} type="button" disabled={Boolean(busy)} aria-busy={busy === id} onClick={() => void withProvider(id)}>{busy === id ? <i className="spin" /> : marks[id]}<span>{t("Continue with {name}", { name: label })}</span></button>)}
+          <div className="login-providers">{loginProviders.map(({ id, name: label }) => <button key={id} type="button" disabled={Boolean(busy)} aria-busy={busy === id} onClick={() => void withProvider(id)}>{busy === id ? <i className="spin" /> : marks[id]}<span>{t("Continue with {name}", { name: label })}</span></button>)}
             {shown === "sign-in" && roomy && <button type="button" disabled={Boolean(busy)} onClick={() => go("phone")}><Icon name="qr" size={21} /><span>{t("Sign in with your phone")}</span></button>}</div>
           <div className="login-or"><span>{t("or")}</span></div>
-          {!isSupabaseChatMode && <div className="login-ways" role="group" aria-label={t("Sign in with")}>
+          {phoneChoice && <div className="login-ways" role="group" aria-label={t("Sign in with")}>
             <button type="button" aria-pressed={how === "email"} disabled={Boolean(busy)} onClick={() => { setHow("email"); setProblem(""); setChecked(false); }}><Icon name="mail" size={18} /><span>{t("Email")}</span></button>
             <button type="button" aria-pressed={how === "phone"} disabled={Boolean(busy)} onClick={() => { setHow("phone"); setProblem(""); setChecked(false); }}><Icon name="phone" size={18} /><span>{t("Phone")}</span></button>
           </div>}

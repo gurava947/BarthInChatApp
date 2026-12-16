@@ -443,6 +443,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     label: snippet,
     onStart: (messages) => { cancelLongPress(); tap.current.held = false; setMenuMessageId(null); setDragging(messages); },
     onDrop: (drop, messages) => {
+      // The faded message is whole again before anything is drawn from it (a delete without a question turns it to dust at once).
+      messageAreaRef.current?.querySelectorAll(".message-row.is-dragged").forEach((row) => row.classList.remove("is-dragged"));
       setDragging(null);
       if (drop === "reply") { setSelected([]); startReply(messages[0]); }
       else if (drop === "bin") requestDelete(messages);
@@ -850,7 +852,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         {item.type === "message" && item.message.kind === "notice"
         ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? "You" : item.message.senderName ?? chat.name} {item.message.text}</span></div>
         : item.type === "message"
-        ? <div data-message-id={item.message.id} className={`message-row ${item.message.author === "me" ? "mine" : "theirs"}${startsRun(index) ? " starts-run" : ""}${endsRun(index) ? " ends-run" : ""}${item.message.reactions?.length ? " has-reactions" : ""}${item.message.sending ? ` is-${item.message.sending}` : ""}${justSent(item.message.clientId) ? " is-flying" : item.message.author === "them" && Date.now() - Date.parse(item.message.createdAt) < 1600 ? " is-arriving" : ""}${deletingMessageIds.has(item.message.id) ? " is-deleting" : ""}${menuMessageId === item.message.id ? " is-menu-open" : ""}${selected.length ? " is-selecting" : ""}${selected.includes(item.message.id) ? " is-selected" : ""}`}
+        ? <div data-message-id={item.message.id} className={`message-row ${item.message.author === "me" ? "mine" : "theirs"}${startsRun(index) ? " starts-run" : ""}${endsRun(index) ? " ends-run" : ""}${item.message.reactions?.length ? " has-reactions" : ""}${item.message.sending ? ` is-${item.message.sending}` : ""}${justSent(item.message.clientId) ? " is-flying" : item.message.author === "them" && Date.now() - Date.parse(item.message.createdAt) < 1600 ? " is-arriving" : ""}${deletingMessageIds.has(item.message.id) ? " is-deleting" : ""}${menuMessageId === item.message.id ? " is-menu-open" : ""}${selected.length ? " is-selecting" : ""}${selected.includes(item.message.id) ? " is-selected" : ""}${dragging?.some((moved) => moved.id === item.message.id) ? " is-dragged" : ""}`}
           onClickCapture={(event) => {
             if (!selected.length || item.message.id < 0) return;
             event.preventDefault();

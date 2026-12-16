@@ -7,6 +7,8 @@
 .carry-card b { position: absolute; left: 0; min-width: 22px; height: 22px; padding: 0 5px; display: grid; place-items: center; border-radius: 11px; background: var(--badge); color: #fff; font-size: 12px; translate: 0 -60px; box-sizing: border-box; }
 .carry-card.is-left > span { translate: calc(-100% - 10px) -120%; rotate: 2.5deg; }
 .carry-card.is-over > span { scale: .86; }
+/* A message that is being carried stays where it was, faded, until it is put down. Only the fade in is animated: put down, it is whole again at once. */
+.message-row.is-dragged { opacity: .38; transition: opacity .15s; }
 @keyframes carry-lift { from { opacity: 0; scale: .7; } }
 html.is-carrying, html.is-carrying * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 .is-drop-target { transition: background .15s, box-shadow .15s; }

@@ -17,6 +17,8 @@ import { PullToRefresh } from "../Social/usePull";
 import { Sheet } from "../Chats/Dialogs";
 import { PostTile } from "./ExplorePage";
 import { api, ApiError } from "../../services/api";
+import { setPrefs, usePrefs, type SetupTip } from "../../utils/prefs";
+import { t } from "../../i18n";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -67,6 +69,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const [scrolled, setScrolled] = useState(false);
   const [hiddenSuggestions, setHiddenSuggestions] = useState<string[]>([]);
   const [noteShown, setNoteShown] = useState(false);
+  const { hiddenTips } = usePrefs();
   const root = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const panels = useRef<(HTMLDivElement | null)[]>([]);
@@ -228,13 +231,17 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const grid = (list: FeedPost[]) => <div className="so-grid" aria-label={`${fields.name}'s ${tab}`}>{list.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, list)} />)}</div>;
   const empty = (glyph: GlyphName, title: string, text: string, action?: ReactNode) => <div className="so-empty"><span><Glyph name={glyph} size={34} /></span><strong>{title}</strong>{text && <p>{text}</p>}{action}</div>;
   const suggestions = directory.filter((person) => person.id !== user.id && followState(person.id) === "none" && !hiddenSuggestions.includes(person.id)).slice(0, 12);
-  const cards: { id: string; glyph: GlyphName; title: string; text: string; action: string; done: boolean; run: () => void }[] = [
+  const cards: { id: SetupTip; glyph: GlyphName; title: string; text: string; action: string; done: boolean; run: () => void }[] = [
     { id: "bio", glyph: "comment", title: "Add bio", text: "Tell your followers a little bit about yourself.", action: "Add bio", done: Boolean(fields.bio), run: () => setModal("edit") },
     { id: "find", glyph: "users", title: "Find people to follow", text: "Follow people and interests you care about.", action: "Find people", done: (info?.followingCount ?? 0) > 0, run: () => setModal("discover") },
     { id: "photo", glyph: "person", title: "Add profile photo", text: "Choose a photo that looks like you.", action: "Add photo", done: Boolean(fields.avatarUrl), run: () => setModal("edit") },
     { id: "post", glyph: "gallery", title: "Share your first post", text: "Add a photo or a thought.", action: "Create", done: myPosts.length > 0, run: () => openCreate("post") },
   ];
   const doneCount = cards.filter((card) => card.done).length;
+  // A card closed with its cross stays away until Settings › My account › Show setup tips is turned on. The whole box goes
+  // when every card is either done or closed.
+  const tips = cards.filter((card) => !hiddenTips.includes(card.id));
+  const showTips = isOwnProfile && tips.some((card) => !card.done);
   const suggestionRow = suggestions.length > 0 && <section className="so-suggestions" aria-label="Suggested for you">
     <div className="so-section-head"><strong>Suggested for you</strong><button type="button" onClick={() => setModal("discover")}>See all</button></div>
     <div>{suggestions.map((person) => <article key={person.id}>
@@ -304,9 +311,11 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
           </div>)}
         </div>
       </div>
-      {isOwnProfile && doneCount < cards.length && <section className="so-complete" aria-label="Complete your profile">
+      {showTips && <section className="so-complete" aria-label="Complete your profile">
         <strong>Complete your profile</strong><small><b>{doneCount} of {cards.length}</b> complete</small>
-        <div>{[...cards].sort((first, second) => Number(first.done) - Number(second.done)).map((card) => <article key={card.id}><span><Glyph name={card.done ? "check" : card.glyph} size={28} /></span><strong>{card.title}</strong><p>{card.text}</p><button type="button" className={card.done ? "is-done" : ""} onClick={card.run}>{card.done ? "Done" : card.action}</button></article>)}</div>
+        <div>{[...tips].sort((first, second) => Number(first.done) - Number(second.done)).map((card) => <article key={card.id} className={card.done ? "is-done" : undefined} data-tip={card.id}>
+          <button type="button" className="so-icon" aria-label={t("Hide “{title}”", { title: card.title })} onClick={() => setPrefs({ hiddenTips: [...hiddenTips, card.id] })}><Glyph name="close" size={14} /></button>
+          <span><Glyph name={card.done ? "check" : card.glyph} size={28} /></span><strong>{card.title}</strong><p>{card.text}</p><button type="button" className={card.done ? "is-done" : ""} onClick={card.run}>{card.done ? "Done" : card.action}</button></article>)}</div>
       </section>}
       {!isOwnProfile && state === "none" && suggestionRow}
     </>}
