@@ -197,16 +197,32 @@ export function normalizeMessage(message: Message): Message {
   return message;
 }
 
-function normalizeBootstrap(data: BootstrapData): BootstrapData {
-  return {
-    ...data,
-    chats: data.chats.map((chat) => ({
-      ...chat,
-      messages: chat.messages.map(normalizeMessage),
-    })),
-    feed: data.feed.map((post) => ({ ...post, media: post.media ? absoluteMedia(post.media) : null })),
-    updates: data.updates.map((update) => ({ ...update, media: update.media ? absoluteMedia(update.media) : null })),
-  };
+/** Which half of the account's data to read: the chats side, the social side, or both. */
+export type BootstrapScope = "all" | "core" | "social";
+/** What a partial read brings back: the account's own details and the keys of the half that was asked for. */
+export type BootstrapPart = Partial<BootstrapData> & Pick<BootstrapData, "user">;
+export const coreKeys = ["chats", "calls", "incomingRequests", "locationShares", "chatPreferences"] as const;
+export const socialKeys = ["directory", "storage", "feed", "updates", "notes", "following"] as const;
+
+/** The half of the data that a change announced by the live connection touches. Unknown changes read both. */
+export function scopeOfEvent(type = ""): BootstrapScope {
+  if (/^(message|message-updated|read|poll|event|chat-preferences|chat-flags|call-deleted|location-share|location)$/.test(type)) return "core";
+  if (/^(feed|feed:[a-z]+|updates|notes|follow|storage|user)$/.test(type)) return "social";
+  return "all";
+}
+
+/** Puts a part on top of what is shown. Before anything is shown only a whole answer can start the page. */
+export function mergeBootstrap(current: BootstrapData | null, part: BootstrapPart): BootstrapData | null {
+  if (current) return { ...current, ...part };
+  return [...coreKeys, ...socialKeys].every((key) => part[key] !== undefined) ? part as BootstrapData : null;
+}
+
+function normalizeBootstrap(data: BootstrapPart): BootstrapPart {
+  const next = { ...data };
+  if (data.chats) next.chats = data.chats.map((chat) => ({ ...chat, messages: chat.messages.map(normalizeMessage) }));
+  if (data.feed) next.feed = data.feed.map((post) => ({ ...post, media: post.media ? absoluteMedia(post.media) : null }));
+  if (data.updates) next.updates = data.updates.map((update) => ({ ...update, media: update.media ? absoluteMedia(update.media) : null }));
+  return next;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -260,9 +276,10 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ userId, confirmationEmail }),
   }),
-  bootstrap: async (userId: string) => isSupabaseChatMode
+  /** The account's data. With a scope, only that half: a chat message need not read the feed again. */
+  bootstrap: async (userId: string, scope: BootstrapScope = "all"): Promise<BootstrapPart> => isSupabaseChatMode
     ? await (await import("./supabaseChat")).loadSupabaseChatBootstrap(userId)
-    : normalizeBootstrap(await request<BootstrapData>(`/bootstrap?userId=${encodeURIComponent(userId)}`)),
+    : normalizeBootstrap(await request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}`)),
   loadOlderMessages: async (contactId: string, beforeMessageId: number) => {
     if (isSupabaseChatMode) return (await import("./supabaseChat")).loadOlderSupabaseMessages(contactId, beforeMessageId);
     const result = await request<{ messages: Message[]; hasMore: boolean }>(

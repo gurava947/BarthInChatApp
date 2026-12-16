@@ -68,7 +68,9 @@ export function createHostedRealtime({ database, supabaseUrl, supabaseKey, secre
   }
 
   const now = () => new Date().toISOString();
-  const onlineUserIds = () => database.prepare("SELECT user_id AS id FROM presence WHERE online_until > ?").all(now()).map((row) => row.id);
+  /** The statement that lists who is online, for readMany (server/reads.mjs). */
+  const onlineQuery = () => ["SELECT user_id AS id FROM presence WHERE online_until > ?", [now()]];
+  const onlineUserIds = () => database.prepare(onlineQuery()[0]).all(now()).map((row) => row.id);
   const isOnline = (userId) => Boolean(database.prepare("SELECT 1 FROM presence WHERE user_id = ? AND online_until > ?").get(userId, now()));
 
   const room = (name) => name.replace(/^user:/, "");
@@ -167,5 +169,5 @@ export function createHostedRealtime({ database, supabaseUrl, supabaseKey, secre
     });
   }
 
-  return { io, calls, isOnline, onlineUserIds, register, broadcast, topicOf, changeTopic };
+  return { io, calls, isOnline, onlineQuery, onlineUserIds, register, broadcast, topicOf, changeTopic };
 }

@@ -4,6 +4,7 @@
 // and the page sends its own events (typing, call signalling) as ordinary HTTP requests.
 // App.tsx and the call hook share one connection; it closes when neither uses it any more.
 import { authorizationHeaders, serverInfo } from "./api";
+import { afterStartup } from "./startup";
 
 // Each event has its own payload shape; the handlers declare the shape they expect.
 type Handler = (data?: any) => void;
@@ -164,7 +165,9 @@ async function openBroadcast(hub: Hub, isStopped: () => boolean): Promise<Transp
 
 function start(userId: string): Shared {
   const state: Shared = { userId, hub: new Hub(), users: 0, transport: null, stopped: false, closeTimer: 0 };
-  void serverInfo()
+  // The connection is made once the screen has its data, so that it does not delay it.
+  void afterStartup()
+    .then(() => serverInfo())
     .then((info) => info.live === "broadcast" ? openBroadcast(state.hub, () => state.stopped) : openSocket(userId, state.hub))
     .then((transport) => {
       if (state.stopped) transport.close();

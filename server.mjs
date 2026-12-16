@@ -14,6 +14,7 @@ import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store } from "./server/media-store.mjs";
 import { createPostgresDatabase } from "./server/pg.mjs";
+import { createReader } from "./server/reads.mjs";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -85,6 +86,8 @@ async function openDatabase() {
   return new DatabaseSync(databasePath);
 }
 const database = await openDatabase();
+// Reads that do not depend on each other are asked together (server/reads.mjs).
+const { readMany, readRound, chunked } = createReader(database);
 database.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA secure_delete = ON;
@@ -376,9 +379,10 @@ const activeCalls = realtime?.calls ?? new Map();
 const ringTimeoutMs = 90_000;
 
 // Who is online: open sockets locally, recent heartbeats when hosted.
-function onlineChecker() {
+function onlineChecker(rows) {
   if (!realtime) return (userId) => (activeSockets.get(userId)?.size ?? 0) > 0;
-  const online = new Set(realtime.onlineUserIds());
+  // `rows`: who is online, when the caller has read it already (realtime.onlineQuery).
+  const online = new Set(rows ? rows.map((row) => row.id) : realtime.onlineUserIds());
   return (userId) => online.has(userId);
 }
 
@@ -394,6 +398,21 @@ app.use((request, response, next) => {
   if (request.method === "OPTIONS") return response.sendStatus(204);
   next();
 });
+
+// With a far-away database, most of a slow request is waiting for it. Server-Timing says how many statements a request
+// sent and how long the thread waited (the Network tab shows it). Requests that overlap while one awaits make it a rough figure.
+if (database.stats) {
+  app.use("/api", (_request, response, next) => {
+    const before = database.stats();
+    const writeHead = response.writeHead;
+    response.writeHead = function (...args) {
+      const after = database.stats();
+      if (!this.headersSent) this.setHeader("Server-Timing", `db;dur=${Math.round(after.waitedMs - before.waitedMs)};desc="${after.statements - before.statements} statements"`);
+      return writeHead.apply(this, args);
+    };
+    next();
+  });
+}
 
 const userById = database.prepare("SELECT id, email, name, created_at AS createdAt FROM users WHERE id = ?");
 const sessionCookieName = "inchat_session";
@@ -436,19 +455,67 @@ function signedInPerson(person) {
 // Asking Supabase about the same sign-in again for every request is slow, so an answer is kept for a moment.
 const checkedTokens = new Map();
 const tokenCacheMs = 20_000;
+const authAskMs = 5_000;
+/** Supabase could not say whether a sign-in is good: it was out of reach, too slow, or busy. That is not the person's fault. */
+class AuthUnavailable extends Error {
+  constructor(cause) {
+    super("Supabase could not check the sign-in.", { cause });
+  }
+}
+/** Supabase answered, and the sign-in is no good: a refusal in the 4xx range. Busy (429), slow (408) and broken (5xx) are not. */
+const refusedToken = (error) => {
+  const status = Number(error?.status);
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+};
+function within(promise, ms) {
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error("Supabase did not answer in time."), { late: true })), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+/** The person behind a Supabase sign-in, or null when the sign-in is not valid. Throws AuthUnavailable when Supabase cannot say:
+    a good sign-in must never be turned away because of a slow moment, so that is asked once more before giving up. */
 async function supabaseUser(token) {
   if (devices.isOwnToken(token)) return devices.personOf(token);
   const key = createHash("sha256").update(token).digest("base64url");
   const known = checkedTokens.get(key);
   if (known && known.until > Date.now()) return known.user;
-  const { data, error } = await supabaseAuth.auth.getUser(token);
-  const user = error ? null : signedInPerson(data.user);
-  if (checkedTokens.size > 500) checkedTokens.clear();
-  if (user) checkedTokens.set(key, { user, until: Date.now() + tokenCacheMs });
-  else checkedTokens.delete(key);
-  return user;
+  let failure;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, 200));
+    let answer;
+    try {
+      answer = await within(supabaseAuth.auth.getUser(token), authAskMs);
+    } catch (error) {
+      failure = error;
+      // Too slow once is too slow twice: do not make the person wait for a second try.
+      if (error?.late) break;
+      continue;
+    }
+    if (answer.error && !refusedToken(answer.error)) {
+      failure = answer.error;
+      continue;
+    }
+    const user = answer.error ? null : signedInPerson(answer.data.user);
+    if (checkedTokens.size > 500) checkedTokens.clear();
+    if (user) checkedTokens.set(key, { user, until: Date.now() + tokenCacheMs });
+    else checkedTokens.delete(key);
+    return user;
+  }
+  throw new AuthUnavailable(failure);
 }
 const accountByEmail = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE");
+// Everything the check on each request needs about the account, its second step and this sign-in, in one statement:
+// with a far-away database it is one round trip where three in a row took three.
+const requestContext = database.prepare(`
+  SELECT users.id AS id, two_factor.user_id AS factorUser, two_factor.secret AS secret, two_factor.pending_secret AS pendingSecret,
+    two_factor.enabled_at AS enabledAt, two_factor.last_step AS lastStep, two_factor.failures AS failures, two_factor.locked_until AS lockedUntil,
+    two_factor.code_salt AS codeSalt, two_factor.skipped_factors AS skippedFactors, two_factor.recovery_at AS recoveryAt,
+    sign_ins.id AS signInId, sign_ins.seen_at AS seenAt, sign_ins.ended_at AS endedAt, sign_ins.confirmed AS confirmed, sign_ins.calls AS calls
+  FROM users
+  LEFT JOIN two_factor ON two_factor.user_id = users.id
+  LEFT JOIN sign_ins ON sign_ins.user_id = users.id AND sign_ins.session_id = ?
+  WHERE users.email = ? COLLATE NOCASE
+`);
 const openPaths = new Set(["/health", "/push/decline"]);
 /** When the person last proved who they are, as their sign-in says (milliseconds). */
 function signedInAt(claims) {
@@ -481,16 +548,20 @@ app.use("/api", async (request, response, next) => {
     if (!authUser) return response.status(401).json({ error: "Your session is invalid or your email is not verified. Sign in again." });
   } catch (error) {
     console.error("Supabase access-token verification failed.", error);
+    response.setHeader("Retry-After", "2");
     return response.status(503).json({ error: "Authentication is temporarily unavailable. Try again shortly." });
   }
 
   request.authenticatedSupabaseUser = authUser;
   request.authenticatedAccessToken = token;
-  const localUser = accountByEmail.get(authUser.email);
-  const assured = account.assured({ userId: localUser?.id, authUser, claims: tokenClaims(token), token, cookieHeader: request.get("cookie") });
+  const sessionId = account.sessionKey(tokenClaims(token), token);
+  const known = requestContext.get(sessionId, authUser.email);
+  const localUser = known ? { id: known.id } : undefined;
+  if (localUser) knownAccounts.set(localUser.id, Date.now() + accountMemoryMs);
+  const factor = known?.factorUser ? known : null;
+  const assured = account.assured({ userId: localUser?.id, authUser, claims: tokenClaims(token), token, cookieHeader: request.get("cookie"), factor });
   // A new password can be chosen with an emailed link, before any second step and without becoming a device.
   if (localUser && request.method === "POST" && request.path === "/devices/password" && (assured || cameByEmail(tokenClaims(token), authUser))) {
-    const sessionId = account.sessionKey(tokenClaims(token), token);
     if (devices.isEnded(localUser.id, sessionId)) return response.status(401).json({ error: "You were signed out on this device.", code: "signed_out" });
     request.newPassword = { userId: localUser.id, sessionId };
     return next();
@@ -500,9 +571,10 @@ app.use("/api", async (request, response, next) => {
       request.unverifiedUserId = localUser.id;
       return next();
     }
-    return response.status(403).json({ error: "Enter your two-factor code to continue.", code: "mfa_required", method: account.secondStep(localUser?.id, authUser) });
+    return response.status(403).json({ error: "Enter your two-factor code to continue.", code: "mfa_required", method: account.secondStep(localUser?.id, authUser, factor) });
   }
-  const device = localUser && devices.use(localUser.id, account.sessionKey(tokenClaims(token), token), request, signedInAt(tokenClaims(token)));
+  const device = localUser && devices.use(localUser.id, sessionId, request, signedInAt(tokenClaims(token)),
+    known.signInId ? { id: known.signInId, seenAt: known.seenAt, endedAt: known.endedAt, confirmed: known.confirmed, calls: known.calls } : null);
   if (device === null) {
     clearSessionCookie(response);
     return response.status(401).json({ error: "You were signed out on this device.", code: "signed_out" });
@@ -608,8 +680,8 @@ function displayTime(isoDate) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(date);
 }
 
-function getStorageInfo() {
-  return database.prepare(`
+function storageQuery() {
+  return [`
     SELECT ${hosted ? "pg_database_size(current_database())" : statSync(databasePath).size} AS databaseBytes,
       (SELECT COALESCE(SUM(byte_size), 0) FROM media_files) AS mediaBytes,
       (SELECT COUNT(*) FROM media_files) AS mediaFiles,
@@ -622,7 +694,11 @@ function getStorageInfo() {
       (SELECT COUNT(*) FROM posts WHERE kind = 'reel') AS reels,
       (SELECT COUNT(*) FROM stories) AS stories,
       (SELECT COUNT(*) FROM notes) AS notes
-  `).get();
+  `, []];
+}
+function getStorageInfo() {
+  const [sql] = storageQuery();
+  return database.prepare(sql).get();
 }
 
 function emitUserChange(userIds, type, extra = {}) {
@@ -631,8 +707,17 @@ function emitUserChange(userIds, type, extra = {}) {
   }
 }
 
+// Whether an account exists is asked in nearly every request and almost never changes: a yes is kept for a few seconds,
+// and deleting the account forgets it at once. Each question that reaches the database costs a round trip.
+const knownAccounts = new Map();
+const accountMemoryMs = 10_000;
 function isValidUser(userId) {
-  return typeof userId === "string" && Boolean(userById.get(userId));
+  if (typeof userId !== "string") return false;
+  if ((knownAccounts.get(userId) ?? 0) > Date.now()) return true;
+  if (!userById.get(userId)) return false;
+  if (knownAccounts.size > 5000) knownAccounts.clear();
+  knownAccounts.set(userId, Date.now() + accountMemoryMs);
+  return true;
 }
 
 function parseJson(value, fallback = null) {
@@ -660,13 +745,8 @@ function storedChatTheme(value) {
 }
 
 function cleanExpiredEphemeral() {
-  const now = new Date().toISOString();
-  features.expireDisappearing();
-  const expiredStories = database.prepare("SELECT id, author_id AS authorId, media_id AS mediaId FROM stories WHERE expires_at <= ?").all(now);
-  database.prepare("DELETE FROM stories WHERE expires_at <= ?").run(now);
+  const { expiredStories } = readRound(expiryStatements(new Date().toISOString()));
   for (const story of expiredStories) if (story.mediaId) cleanupMediaIfUnreferenced(story.mediaId, story.authorId);
-  database.prepare("DELETE FROM notes WHERE expires_at <= ?").run(now);
-  database.prepare("UPDATE live_location_shares SET latitude = NULL, longitude = NULL, accuracy = NULL WHERE expires_at <= ? AND revoked_at IS NULL").run(now);
 }
 
 function remindPeople() {
@@ -789,8 +869,8 @@ function publicMedia(media, viewerId = media.owner_id) {
 }
 
 /** A private account's posts are only for its connections and accepted followers. */
-function canSeePosts(authorId, viewerId) {
-  return authorId === viewerId || !features.privacyOf(authorId).privateAccount || isConnected(authorId, viewerId)
+function canSeePosts(authorId, viewerId, privacy = authorId === viewerId ? null : features.privacyOf(authorId)) {
+  return authorId === viewerId || !privacy.privateAccount || isConnected(authorId, viewerId)
     || Boolean(database.prepare("SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ? AND status = 'accepted'").get(viewerId, authorId));
 }
 function canSeePost(postId, viewerId) {
@@ -812,18 +892,45 @@ function mediaById(mediaId, viewerId) {
   const media = prepared?.media.get(mediaId) ?? database.prepare("SELECT * FROM media_files WHERE id = ?").get(mediaId);
   return media ? publicMedia(media, viewerId) : null;
 }
+const mediaSql = "SELECT * FROM media_files WHERE id IN (?)";
+const sharedPostQuery = "SELECT posts.id, posts.kind, posts.body AS caption, posts.media_id AS mediaId, users.name AS authorName FROM posts JOIN users ON users.id = posts.author_id WHERE posts.id IN (?)";
+const shareQuery = "SELECT id, sender_id AS senderId, recipient_id AS recipientId, latitude, longitude, accuracy, expires_at AS expiresAt, revoked_at AS revokedAt FROM live_location_shares WHERE id IN (?)";
 const choiceQuery = "SELECT message_id AS messageId, option_index AS optionIndex, user_id AS userId, users.name FROM poll_choices JOIN users ON users.id = poll_choices.user_id WHERE message_id IN (?)";
 const rsvpQuery = "SELECT message_id AS messageId, status, user_id AS userId, users.name FROM event_rsvps JOIN users ON users.id = event_rsvps.user_id WHERE message_id IN (?)";
-/** Reads the files, votes and replies of many messages (and the files of posts) in a few queries. */
-function prepareRows(messages, mediaIds = []) {
-  const payloads = messages.map((message) => ({ message, payload: parseJson(message.payloadJson, {}) ?? {} }));
-  const files = new Set([...mediaIds.filter(Boolean), ...payloads.flatMap(({ payload }) => Array.isArray(payload.mediaIds) ? payload.mediaIds : [])]);
-  const ofKind = (kind) => messages.filter((message) => message.kind === kind).map((message) => message.id);
+/**
+ * Reads what one page of messages points to (files, votes, replies, shared posts, places, and who may see what) in two
+ * rounds, so that putting the page together takes no more statements, however many messages it has. End with closePage().
+ */
+function openPage(viewerId, messageRows) {
+  const parsed = messageRows.map((message) => ({ message, payload: parseJson(message.payloadJson, {}) ?? {} }));
+  const uniqueIds = (ids) => [...new Set(ids.filter((id) => typeof id === "string" && id))];
+  const ofKind = (kind) => messageRows.filter((message) => message.kind === kind).map((message) => message.id);
+  const first = readRound({
+    ...features.boxQueries(viewerId),
+    ...features.messageQueries(messageRows.map((message) => message.id)),
+    media: chunked(mediaSql, uniqueIds(parsed.flatMap(({ payload }) => Array.isArray(payload.mediaIds) ? payload.mediaIds : []))),
+    choices: chunked(choiceQuery, ofKind("poll")),
+    rsvps: chunked(rsvpQuery, ofKind("event")),
+    posts: chunked(sharedPostQuery, uniqueIds(parsed.filter(({ message }) => message.kind === "feed").map(({ payload }) => payload.postId))),
+    shares: chunked(shareQuery, uniqueIds(parsed.filter(({ message }) => message.kind === "location").map(({ payload }) => payload.shareId))),
+  });
+  const known = new Set(first.media.map((row) => row.id));
+  const second = readRound({
+    ...features.replyQueries(first.boxMeta),
+    media: chunked(mediaSql, uniqueIds(first.posts.map((post) => post.mediaId)).filter((id) => !known.has(id))),
+  });
   prepared = {
-    media: new Map(rowsFor("SELECT * FROM media_files WHERE id IN (?)", [...files]).map((row) => [row.id, row])),
-    choices: rowsFor(choiceQuery, ofKind("poll")),
-    rsvps: rowsFor(rsvpQuery, ofKind("event")),
+    media: new Map([...first.media, ...second.media].map((row) => [row.id, row])),
+    choices: first.choices,
+    rsvps: first.rsvps,
+    posts: new Map(first.posts.map((row) => [row.id, row])),
+    shares: new Map(first.shares.map((row) => [row.id, row])),
   };
+  features.openBox(viewerId, { ...first, boxReplies: second.boxReplies });
+}
+function closePage() {
+  prepared = null;
+  features.closeBox();
 }
 
 function messagePayload(message, userId) {
@@ -837,12 +944,7 @@ function messagePayload(message, userId) {
   }
   if (message.kind === "feed") {
     const postId = typeof payload.postId === "string" ? payload.postId : "";
-    const post = database.prepare(`
-      SELECT posts.id, posts.kind, posts.body AS caption, posts.media_id AS mediaId,
-        users.name AS authorName
-      FROM posts JOIN users ON users.id = posts.author_id
-      WHERE posts.id = ?
-    `).get(postId);
+    const post = prepared?.posts ? prepared.posts.get(postId) : rowsFor(sharedPostQuery, [postId])[0];
     return {
       kind: "feed",
       post: post ? {
@@ -860,16 +962,14 @@ function messagePayload(message, userId) {
   }
   if (message.kind === "notice") return { kind: "notice", notice: payload.notice ?? "" };
   if (message.kind === "location" && payload.shareId) {
-    const share = database.prepare(`
-      SELECT id, sender_id AS senderId, recipient_id AS recipientId, latitude, longitude, accuracy,
-        expires_at AS expiresAt, revoked_at AS revokedAt
-      FROM live_location_shares WHERE id = ?
-    `).get(payload.shareId);
+    const share = prepared?.shares ? prepared.shares.get(payload.shareId) : rowsFor(shareQuery, [payload.shareId])[0];
+    // A share that has run out shows no place, even before the cleanup that clears it has run.
+    const running = Boolean(share) && share.expiresAt > new Date().toISOString();
     return {
       kind: "location",
-      latitude: share?.latitude ?? null,
-      longitude: share?.longitude ?? null,
-      accuracy: share?.accuracy ?? null,
+      latitude: running ? share.latitude ?? null : null,
+      longitude: running ? share.longitude ?? null : null,
+      accuracy: running ? share.accuracy ?? null : null,
       liveShareId: payload.shareId,
       expiresAt: share?.expiresAt ?? payload.expiresAt ?? null,
     };
@@ -1074,6 +1174,7 @@ app.delete("/api/account", (request, response) => {
   try {
     database.prepare("UPDATE media_files SET recipient_id = NULL WHERE recipient_id = ? AND owner_id != ?").run(userId, userId);
     const deleted = database.prepare("DELETE FROM users WHERE id = ?").run(userId);
+    knownAccounts.delete(userId);
     if (deleted.changes !== 1) throw new Error("The account no longer exists.");
     database.exec("COMMIT");
   } catch (error) {
@@ -1099,6 +1200,10 @@ app.delete("/api/account", (request, response) => {
   response.json({ deleted: true });
 });
 
+const loginRow = database.prepare(`
+  SELECT users.id, users.email, users.name, users.created_at AS createdAt, profiles.username AS username
+  FROM users LEFT JOIN profiles ON profiles.user_id = users.id WHERE users.email = ?
+`);
 app.post("/api/login", (request, response) => {
   // A device that was let in by scanning has an account already.
   if (request.authenticatedSupabaseUser?.linked) return response.json({ user: userById.get(request.authenticatedSupabaseUser.id), device: request.deviceId });
@@ -1117,15 +1222,16 @@ app.post("/api/login", (request, response) => {
     return response.status(401).json({ error: "This email does not match the account you signed in with." });
   }
 
-  const existingUser = database.prepare("SELECT id FROM users WHERE email = ?").get(email);
+  const existing = loginRow.get(email);
+  const existingUser = existing ? { id: existing.id } : undefined;
   if (viaPhone && !existingUser && !name) return response.status(400).json({ error: "Enter your name to finish making your account.", code: "name_needed" });
   const id = existingUser?.id ?? authUser?.id ?? randomUUID();
   if (!existingUser) database.prepare("INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)").run(id, email, name, new Date().toISOString());
   // The name of an account that exists is changed in its profile only, so Google cannot change it back.
-  account.giveUsername(id, name);
+  if (!existing?.username) account.giveUsername(id, name);
   // The number they signed up with goes on their profile the first time only: after that it is theirs to change or clear.
   if (viaPhone && !existingUser) account.givePhone(id, `+${email.split("@")[0]}`);
-  const user = userById.get(id);
+  const user = existing ? { id: existing.id, email: existing.email, name: existing.name, createdAt: existing.createdAt } : userById.get(id);
   const token = request.authenticatedAccessToken;
   if (token) {
     setSessionCookie(response, token);
@@ -1154,301 +1260,386 @@ function chatPreview(message) {
   return message.text || "Message";
 }
 
+/** The statements that drop what has run out of time. They run first in a request, so what is read after them leaves it out. */
+function expiryStatements(now) {
+  return {
+    expiredMessages: [features.expireStatement()],
+    expiredStories: [["DELETE FROM stories WHERE expires_at <= ? RETURNING id, author_id AS authorId, media_id AS mediaId", [now]]],
+    expiredNotes: [["DELETE FROM notes WHERE expires_at <= ?", [now]]],
+    endedShares: [["UPDATE live_location_shares SET latitude = NULL, longitude = NULL, accuracy = NULL WHERE expires_at <= ? AND revoked_at IS NULL", [now]]],
+  };
+}
+
+const unreadSql = {
+  direct: `
+    SELECT messages.sender_id AS peerId, COUNT(*) AS count FROM messages
+    JOIN chat_reads ON chat_reads.user_id = messages.recipient_id AND chat_reads.peer_id = messages.sender_id
+    WHERE messages.recipient_id = ? AND messages.id > chat_reads.last_read_message_id AND messages.content_type != 'notice' AND NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)
+    GROUP BY messages.sender_id
+  `,
+  group: `
+    SELECT messages.recipient_id AS peerId, COUNT(*) AS count FROM messages
+    LEFT JOIN chat_reads ON chat_reads.user_id = ? AND chat_reads.peer_id = messages.recipient_id
+    WHERE messages.recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?) AND messages.sender_id != ?
+      AND messages.id > COALESCE(chat_reads.last_read_message_id, 0) AND messages.content_type != 'notice' AND NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)
+    GROUP BY messages.recipient_id
+  `,
+};
+
+/**
+ * The account's data for the app. The answer is put together in rounds: everything that needs nothing but the
+ * account is read at once, then what depends on the messages, posts and stories just read, then the replies they quote.
+ * With the database far away that is three round trips instead of one for each of about sixty statements.
+ *   scope=core    what the chat list needs: chats, calls, requests, chat themes, live locations
+ *   scope=social  the rest: feed, stories, notes, people and the storage figures
+ *   (no scope)    both, as before
+ */
 app.get("/api/bootstrap", (request, response) => {
   // Everything below runs in one go, without a pause, so the prepared rows can never mix with another request.
   try {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
-  const user = userById.get(userId);
-  if (!user) return response.status(404).json({ error: "This account was not found. Please sign in again." });
-  cleanExpiredEphemeral();
-  const isOnline = onlineChecker();
-  const profiles = account.profiles(userId);
-  const photoOf = (id) => profiles.get(id)?.avatarUrl ?? "";
+  const scope = request.query.scope === "core" || request.query.scope === "social" ? request.query.scope : "all";
+  const withChats = scope !== "social";
+  const withSocial = scope !== "core";
+  const nowIso = new Date().toISOString();
 
-  const contacts = database.prepare(`
-    SELECT users.id, users.name, users.created_at AS createdAt, users.last_seen_at AS lastSeenAt
-    FROM users
-    JOIN connections ON (
-      (connections.user_a_id = users.id AND connections.user_b_id = ?) OR
-      (connections.user_b_id = users.id AND connections.user_a_id = ?)
-    )
-    WHERE users.id != ?
-    ORDER BY users.name COLLATE NOCASE
-  `).all(userId, userId, userId);
-  contacts.push(...groups.chatsOf(userId));
-  const allMessages = database.prepare(`
-    WITH visible_messages AS (
-      SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind,
-        metadata_json AS payloadJson, created_at AS createdAt, client_id AS clientId,
-        CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END AS peerId,
-        ROW_NUMBER() OVER (
-          PARTITION BY CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END
-          ORDER BY id DESC
-        ) AS conversationRank,
-        COUNT(*) OVER (
-          PARTITION BY CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END
-        ) AS conversationCount
-      FROM messages
-      WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
-        AND NOT EXISTS (
-          SELECT 1 FROM hidden_messages
-          WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id
-        )
-    )
-    SELECT * FROM visible_messages
-    WHERE conversationRank <= 100
-    ORDER BY createdAt, id
-  `).all(userId, userId, userId, userId, userId, userId, userId);
-  const feedRows = database.prepare(`
-    SELECT posts.id, posts.author_id AS authorId, users.name AS authorName, posts.kind, posts.body,
-      posts.media_id AS mediaId, posts.created_at AS createdAt,
-      (SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id) AS likeCount,
-      (SELECT COUNT(*) FROM post_comments WHERE post_id = posts.id) AS commentCount,
-      (SELECT COUNT(*) FROM post_reposts WHERE post_id = posts.id) AS repostCount,
-      EXISTS(SELECT 1 FROM post_likes WHERE post_id = posts.id AND user_id = ?) AS liked,
-      EXISTS(SELECT 1 FROM saved_posts WHERE post_id = posts.id AND user_id = ?) AS saved,
-      EXISTS(SELECT 1 FROM post_reposts WHERE post_id = posts.id AND user_id = ?) AS reposted
-    FROM posts JOIN users ON users.id = posts.author_id
-    ORDER BY posts.created_at DESC LIMIT 100
-  `).all(userId, userId, userId);
-  const storyRows = database.prepare(`
-    SELECT stories.id, stories.author_id AS authorId, users.name AS authorName, stories.body, stories.audience,
-      stories.media_id AS mediaId, stories.created_at AS createdAt, stories.expires_at AS expiresAt,
-      EXISTS (SELECT 1 FROM story_views WHERE story_views.story_id = stories.id AND story_views.viewer_id = ?) AS viewed
-    FROM stories JOIN users ON users.id = stories.author_id
-    WHERE stories.expires_at > ?
-    ORDER BY stories.created_at DESC LIMIT 200
-  `).all(userId, new Date().toISOString());
-  // One trip for everything the messages, posts and stories below need.
-  prepareRows(allMessages, [...feedRows, ...storyRows].map((row) => row.mediaId));
-  features.openBox(userId, allMessages.map((message) => message.id));
-  groups.openBox(userId);
-  for (const [id, profile] of profiles) profiles.set(id, features.trimProfile(id, userId, profile));
-  const byChat = new Map();
-  for (const message of allMessages) byChat.set(message.peerId, [...(byChat.get(message.peerId) ?? []), message]);
-  const themes = new Map(database.prepare("SELECT peer_id AS peerId, theme_json AS themeJson FROM chat_preferences WHERE user_id = ?").all(userId).map((row) => [row.peerId, row.themeJson]));
-  const reads = database.prepare("SELECT user_id AS userId, peer_id AS peerId, last_read_message_id AS lastReadMessageId, updated_at AS updatedAt FROM chat_reads WHERE user_id = ? OR peer_id = ?").all(userId, userId);
-  const myReads = new Map(reads.filter((row) => row.userId === userId).map((row) => [row.peerId, row]));
-  const theirReads = new Map(reads.filter((row) => row.peerId === userId).map((row) => [row.userId, row]));
-  const notHidden = "NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)";
-  const unreadCounts = new Map([
-    ...database.prepare(`
-      SELECT messages.sender_id AS peerId, COUNT(*) AS count FROM messages
-      JOIN chat_reads ON chat_reads.user_id = messages.recipient_id AND chat_reads.peer_id = messages.sender_id
-      WHERE messages.recipient_id = ? AND messages.id > chat_reads.last_read_message_id AND messages.content_type != 'notice' AND ${notHidden}
-      GROUP BY messages.sender_id
-    `).all(userId, userId),
-    ...database.prepare(`
-      SELECT messages.recipient_id AS peerId, COUNT(*) AS count FROM messages
-      LEFT JOIN chat_reads ON chat_reads.user_id = ? AND chat_reads.peer_id = messages.recipient_id
-      WHERE messages.recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?) AND messages.sender_id != ?
-        AND messages.id > COALESCE(chat_reads.last_read_message_id, 0) AND messages.content_type != 'notice' AND ${notHidden}
-      GROUP BY messages.recipient_id
-    `).all(userId, userId, userId, userId),
-  ].map((row) => [row.peerId, Number(row.count)]));
-  const chats = contacts.map((contact) => {
-    const [bg, fg] = avatarColors(contact.name);
-    const contactMessages = byChat.get(contact.id) ?? [];
-    const messages = contactMessages
-      .map((message) => ({
-        id: message.id,
-        author: message.senderId === userId ? "me" : "them",
-        text: message.body,
-        kind: message.kind,
-        payload: messagePayload(message, userId),
-        time: displayTime(message.createdAt),
-        createdAt: message.createdAt,
-        ...(message.clientId && message.senderId === userId ? { clientId: message.clientId } : {}),
-      }));
-    const lastMessage = messages[messages.length - 1];
-    const readMarker = myReads.get(contact.id);
-    const peerReadMarker = theirReads.get(contact.id);
-    const unread = unreadCounts.get(contact.id) ?? 0;
-    return {
-      id: contact.id,
-      name: contact.name,
-      avatarUrl: photoOf(contact.id),
-      username: profiles.get(contact.id)?.username ?? "",
-      bio: profiles.get(contact.id)?.bio ?? "",
-      initials: initials(contact.name),
-      preview: lastMessage ? chatPreview(lastMessage) : "Start a conversation",
-      time: lastMessage ? lastMessage.time : "",
-      lastMessageAt: lastMessage?.createdAt ?? null,
-      unread,
-      lastReadMessageId: readMarker?.lastReadMessageId ?? 0,
-      lastReadAt: readMarker?.updatedAt ?? null,
-      peerLastReadMessageId: peerReadMarker?.lastReadMessageId ?? 0,
-      peerLastReadAt: peerReadMarker?.updatedAt ?? null,
-      theme: storedChatTheme(parseJson(themes.get(contact.id))),
-      bg,
-      fg,
-      online: isOnline(contact.id),
-      lastSeenAt: contact.lastSeenAt,
-      hasMoreMessages: Boolean(contactMessages.length && contactMessages[0].conversationCount > contactMessages.length),
-      messages,
-    };
-  });
-  const calls = database.prepare(`
-    SELECT calls.id, calls.caller_id AS callerId, calls.recipient_id AS recipientId, calls.kind, calls.created_at AS createdAt,
-      calls.ended_at AS endedAt, calls.status, calls.duration_seconds AS durationSeconds,
-      caller.name AS callerName, recipient.name AS recipientName
-    FROM calls
-    JOIN users AS caller ON caller.id = calls.caller_id
-    JOIN users AS recipient ON recipient.id = calls.recipient_id
-    JOIN connections AS link ON (
-      (link.user_a_id = calls.caller_id AND link.user_b_id = calls.recipient_id) OR
-      (link.user_b_id = calls.caller_id AND link.user_a_id = calls.recipient_id)
-    )
-    WHERE (calls.caller_id = ? OR calls.recipient_id = ?)
-      AND NOT EXISTS (
-        SELECT 1 FROM hidden_calls
-        WHERE hidden_calls.user_id = ? AND hidden_calls.call_id = calls.id
+  const plan = {
+    ...expiryStatements(nowIso),
+    me: [["SELECT id, email, name, created_at AS createdAt FROM users WHERE id = ?", [userId]]],
+    profileRows: [account.profileQuery()],
+    contacts: [[`
+      SELECT users.id, users.name, users.created_at AS createdAt, users.last_seen_at AS lastSeenAt
+      FROM users
+      JOIN connections ON (
+        (connections.user_a_id = users.id AND connections.user_b_id = ?) OR
+        (connections.user_b_id = users.id AND connections.user_a_id = ?)
       )
-    ORDER BY calls.created_at DESC, calls.id DESC
-    LIMIT 100
-  `).all(userId, userId, userId).map((call) => {
-    const contactId = call.callerId === userId ? call.recipientId : call.callerId;
-    const name = call.callerId === userId ? call.recipientName : call.callerName;
-    const [bg, fg] = avatarColors(name);
-    return {
-      id: call.id,
-      contactId,
-      name,
-      initials: initials(name),
-      bg,
-      fg,
-      kind: call.kind,
-      direction: call.callerId === userId ? "outgoing" : "incoming",
-      status: call.status,
-      durationSeconds: call.durationSeconds,
-      time: displayTime(call.createdAt),
-      createdAt: call.createdAt,
-      endedAt: call.endedAt,
-    };
-  });
-  const incomingRequests = database.prepare(`
-    SELECT requests.id, requests.sender_id AS senderId, users.name AS senderName, requests.created_at AS createdAt
-    FROM connection_requests AS requests
-    JOIN users ON users.id = requests.sender_id
-    WHERE requests.recipient_id = ? AND requests.status = 'pending'
-    ORDER BY requests.created_at, requests.id
-  `).all(userId).map((request) => ({ ...request, senderUsername: profiles.get(request.senderId)?.username ?? "" }));
-  const connectedIds = new Set(database.prepare(`
-    SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS contactId
-    FROM connections WHERE user_a_id = ? OR user_b_id = ?
-  `).all(userId, userId, userId).map((row) => row.contactId));
-  const incomingIds = new Set(incomingRequests.map((request) => request.senderId));
-  const outgoingIds = new Set(database.prepare(`
-    SELECT recipient_id AS contactId FROM connection_requests WHERE sender_id = ? AND status = 'pending'
-  `).all(userId).map((request) => request.contactId));
-  // How many friends each person shares with this one.
-  const mutual = new Map();
-  for (const { a, b } of database.prepare("SELECT user_a_id AS a, user_b_id AS b FROM connections").all()) {
-    if (connectedIds.has(a) && b !== userId) mutual.set(b, (mutual.get(b) ?? 0) + 1);
-    if (connectedIds.has(b) && a !== userId) mutual.set(a, (mutual.get(a) ?? 0) + 1);
+      WHERE users.id != ?
+      ORDER BY users.name COLLATE NOCASE
+    `, [userId, userId, userId]]],
+    groupChats: [groups.chatsQuery(userId)],
+    incoming: [[`
+      SELECT requests.id, requests.sender_id AS senderId, users.name AS senderName, requests.created_at AS createdAt
+      FROM connection_requests AS requests
+      JOIN users ON users.id = requests.sender_id
+      WHERE requests.recipient_id = ? AND requests.status = 'pending'
+      ORDER BY requests.created_at, requests.id
+    `, [userId]]],
+    ...features.boxQueries(userId),
+    ...groups.boxQueries(userId),
+    ...(realtime ? { online: [realtime.onlineQuery()] } : {}),
+  };
+  if (withChats) {
+    Object.assign(plan, {
+      messages: [[`
+        WITH visible_messages AS (
+          SELECT id, sender_id AS senderId, recipient_id AS recipientId, body, content_type AS kind,
+            metadata_json AS payloadJson, created_at AS createdAt, client_id AS clientId,
+            CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END AS peerId,
+            ROW_NUMBER() OVER (
+              PARTITION BY CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END
+              ORDER BY id DESC
+            ) AS conversationRank,
+            COUNT(*) OVER (
+              PARTITION BY CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END
+            ) AS conversationCount
+          FROM messages
+          WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
+            AND NOT EXISTS (
+              SELECT 1 FROM hidden_messages
+              WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id
+            )
+        )
+        SELECT * FROM visible_messages
+        WHERE conversationRank <= 100
+        ORDER BY createdAt, id
+      `, [userId, userId, userId, userId, userId, userId, userId]]],
+      chatThemes: [["SELECT peer_id AS peerId, theme_json AS themeJson, updated_at AS updatedAt FROM chat_preferences WHERE user_id = ? ORDER BY updated_at DESC", [userId]]],
+      reads: [["SELECT user_id AS userId, peer_id AS peerId, last_read_message_id AS lastReadMessageId, updated_at AS updatedAt FROM chat_reads WHERE user_id = ? OR peer_id = ?", [userId, userId]]],
+      unreadDirect: [[unreadSql.direct, [userId, userId]]],
+      unreadGroup: [[unreadSql.group, [userId, userId, userId, userId]]],
+      calls: [[`
+        SELECT calls.id, calls.caller_id AS callerId, calls.recipient_id AS recipientId, calls.kind, calls.created_at AS createdAt,
+          calls.ended_at AS endedAt, calls.status, calls.duration_seconds AS durationSeconds,
+          caller.name AS callerName, recipient.name AS recipientName
+        FROM calls
+        JOIN users AS caller ON caller.id = calls.caller_id
+        JOIN users AS recipient ON recipient.id = calls.recipient_id
+        JOIN connections AS link ON (
+          (link.user_a_id = calls.caller_id AND link.user_b_id = calls.recipient_id) OR
+          (link.user_b_id = calls.caller_id AND link.user_a_id = calls.recipient_id)
+        )
+        WHERE (calls.caller_id = ? OR calls.recipient_id = ?)
+          AND NOT EXISTS (
+            SELECT 1 FROM hidden_calls
+            WHERE hidden_calls.user_id = ? AND hidden_calls.call_id = calls.id
+          )
+        ORDER BY calls.created_at DESC, calls.id DESC
+        LIMIT 100
+      `, [userId, userId, userId]]],
+      shares: [[`
+        SELECT id, sender_id AS senderId, recipient_id AS recipientId, latitude, longitude, accuracy,
+          created_at AS createdAt, updated_at AS updatedAt, expires_at AS expiresAt
+        FROM live_location_shares
+        WHERE (sender_id = ? OR recipient_id = ?) AND revoked_at IS NULL AND expires_at > ?
+      `, [userId, userId, nowIso]]],
+    });
   }
-  const directory = database.prepare(`
-    SELECT id, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid' ORDER BY name COLLATE NOCASE
-  `).all(userId).map((contact) => {
-    const [bg, fg] = avatarColors(contact.name);
-    const status = connectedIds.has(contact.id)
-      ? "connected"
-      : incomingIds.has(contact.id)
-        ? "incoming"
-        : outgoingIds.has(contact.id)
-          ? "outgoing"
-          : "available";
-    return {
-      ...contact,
-      initials: initials(contact.name),
-      bg,
-      fg,
-      online: isOnline(contact.id),
-      lastSeenAt: contact.lastSeenAt,
-      mutual: mutual.get(contact.id) ?? 0,
-      status,
-      ...(profiles.get(contact.id) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }),
-    };
+  if (withSocial) {
+    Object.assign(plan, {
+      feed: [[`
+        SELECT posts.id, posts.author_id AS authorId, users.name AS authorName, posts.kind, posts.body,
+          posts.media_id AS mediaId, posts.created_at AS createdAt,
+          (SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id) AS likeCount,
+          (SELECT COUNT(*) FROM post_comments WHERE post_id = posts.id) AS commentCount,
+          (SELECT COUNT(*) FROM post_reposts WHERE post_id = posts.id) AS repostCount,
+          EXISTS(SELECT 1 FROM post_likes WHERE post_id = posts.id AND user_id = ?) AS liked,
+          EXISTS(SELECT 1 FROM saved_posts WHERE post_id = posts.id AND user_id = ?) AS saved,
+          EXISTS(SELECT 1 FROM post_reposts WHERE post_id = posts.id AND user_id = ?) AS reposted
+        FROM posts JOIN users ON users.id = posts.author_id
+        ORDER BY posts.created_at DESC LIMIT 100
+      `, [userId, userId, userId]]],
+      stories: [[`
+        SELECT stories.id, stories.author_id AS authorId, users.name AS authorName, stories.body, stories.audience,
+          stories.media_id AS mediaId, stories.created_at AS createdAt, stories.expires_at AS expiresAt,
+          EXISTS (SELECT 1 FROM story_views WHERE story_views.story_id = stories.id AND story_views.viewer_id = ?) AS viewed
+        FROM stories JOIN users ON users.id = stories.author_id
+        WHERE stories.expires_at > ?
+        ORDER BY stories.created_at DESC LIMIT 200
+      `, [userId, nowIso]]],
+      connections: [["SELECT user_a_id AS a, user_b_id AS b FROM connections", []]],
+      outgoing: [["SELECT recipient_id AS contactId FROM connection_requests WHERE sender_id = ? AND status = 'pending'", [userId]]],
+      people: [["SELECT id, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid' ORDER BY name COLLATE NOCASE", [userId]]],
+      followed: [["SELECT followee_id AS id FROM follows WHERE follower_id = ? AND status = 'accepted'", [userId]]],
+      notes: [[`
+        SELECT notes.id, notes.author_id AS authorId, users.name AS authorName, notes.body,
+          notes.created_at AS createdAt, notes.expires_at AS expiresAt
+        FROM notes JOIN users ON users.id = notes.author_id
+        WHERE notes.expires_at > ? ORDER BY notes.created_at DESC LIMIT 200
+      `, [nowIso]]],
+      followRequests: [[`
+        SELECT follows.follower_id AS followerId, users.name AS followerName, follows.created_at AS createdAt
+        FROM follows JOIN users ON users.id = follows.follower_id
+        WHERE follows.followee_id = ? AND follows.status = 'pending'
+        ORDER BY follows.created_at
+      `, [userId]]],
+      following: [["SELECT followee_id AS followeeId, status, created_at AS createdAt FROM follows WHERE follower_id = ? ORDER BY created_at DESC", [userId]]],
+      storage: [storageQuery()],
+    });
+  }
+  const first = readRound(plan);
+  const user = first.me[0];
+  if (!user) return response.status(404).json({ error: "This account was not found. Please sign in again." });
+  for (const story of first.expiredStories) if (story.mediaId) cleanupMediaIfUnreferenced(story.mediaId, story.authorId);
+  const isOnline = onlineChecker(first.online);
+
+  // Round two: what the messages, posts and stories just read point to.
+  const messageRows = first.messages ?? [];
+  const feedRows = first.feed ?? [];
+  const storyRows = first.stories ?? [];
+  const parsed = messageRows.map((message) => ({ message, payload: parseJson(message.payloadJson, {}) ?? {} }));
+  const uniqueIds = (ids) => [...new Set(ids.filter((id) => typeof id === "string" && id))];
+  const ofKind = (kind) => messageRows.filter((message) => message.kind === kind).map((message) => message.id);
+  const second = readRound({
+    ...features.messageQueries(messageRows.map((message) => message.id)),
+    media: chunked(mediaSql, uniqueIds([...feedRows, ...storyRows].map((row) => row.mediaId).concat(parsed.flatMap(({ payload }) => Array.isArray(payload.mediaIds) ? payload.mediaIds : [])))),
+    choices: chunked(choiceQuery, ofKind("poll")),
+    rsvps: chunked(rsvpQuery, ofKind("event")),
+    posts: chunked(sharedPostQuery, uniqueIds(parsed.filter(({ message }) => message.kind === "feed").map(({ payload }) => payload.postId))),
+    shares: chunked(shareQuery, uniqueIds(parsed.filter(({ message }) => message.kind === "location").map(({ payload }) => payload.shareId))),
   });
-  const privateIds = features.privateAccounts();
-  const followedIds = new Set(database.prepare("SELECT followee_id AS id FROM follows WHERE follower_id = ? AND status = 'accepted'").all(userId).map((row) => row.id));
-  const canSeePostsOf = (authorId) => authorId === userId || !privateIds.has(authorId) || connectedIds.has(authorId) || followedIds.has(authorId);
-  for (const person of directory) person.private = !canSeePostsOf(person.id);
-  const directoryById = new Map(directory.map((contact) => [contact.id, contact]));
-  const connectionStatusFor = (authorId) => authorId === userId ? "self" : directoryById.get(authorId)?.status ?? "available";
-  const feed = feedRows.filter((post) => canSeePostsOf(post.authorId)).map((post) => ({
-    id: post.id,
-    authorId: post.authorId,
-    authorName: post.authorName,
-    initials: initials(post.authorName),
-    connectionStatus: connectionStatusFor(post.authorId),
-    kind: post.kind,
-    caption: post.body,
-    media: post.mediaId ? mediaById(post.mediaId, userId) : null,
-    createdAt: post.createdAt,
-    likeCount: post.likeCount,
-    commentCount: post.commentCount,
-    repostCount: post.repostCount,
-    liked: Boolean(post.liked),
-    saved: Boolean(post.saved),
-    reposted: Boolean(post.reposted),
-  }));
-  const visibleIds = new Set([userId, ...contacts.map((contact) => contact.id)]);
-  const updates = storyRows.filter((story) => visibleIds.has(story.authorId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
-    audience: story.audience === "close" ? "close" : "all",
-    id: story.id,
-    authorId: story.authorId,
-    authorName: story.authorName,
-    initials: initials(story.authorName),
-    connectionStatus: connectionStatusFor(story.authorId),
-    body: story.body,
-    caption: story.body,
-    media: story.mediaId ? mediaById(story.mediaId, userId) : null,
-    createdAt: story.createdAt,
-    expiresAt: story.expiresAt,
-    viewed: Boolean(story.viewed),
-  }));
-  const notes = database.prepare(`
-    SELECT notes.id, notes.author_id AS authorId, users.name AS authorName, notes.body,
-      notes.created_at AS createdAt, notes.expires_at AS expiresAt
-    FROM notes JOIN users ON users.id = notes.author_id
-    WHERE notes.expires_at > ? ORDER BY notes.created_at DESC LIMIT 200
-  `).all(new Date().toISOString()).filter((note) => visibleIds.has(note.authorId))
-    .map((note) => ({
-      ...note,
-      text: note.body,
-      initials: initials(note.authorName),
-      connectionStatus: connectionStatusFor(note.authorId),
+  // Round three: the messages that were replied to, and the pictures of the posts that were shared into chats.
+  const known = new Set(second.media.map((row) => row.id));
+  const third = readRound({
+    ...features.replyQueries(second.boxMeta),
+    media: chunked(mediaSql, uniqueIds(second.posts.map((post) => post.mediaId)).filter((id) => !known.has(id))),
+  });
+  prepared = {
+    media: new Map([...second.media, ...third.media].map((row) => [row.id, row])),
+    choices: second.choices,
+    rsvps: second.rsvps,
+    posts: new Map(second.posts.map((row) => [row.id, row])),
+    shares: new Map(second.shares.map((row) => [row.id, row])),
+  };
+  features.openBox(userId, { ...first, ...second, boxReplies: third.boxReplies });
+  groups.openBox(first);
+  // With the box open, whether a person may see a birthday or number is decided from the rows already read.
+  const profiles = account.profiles(userId, first.profileRows);
+  for (const [id, profile] of profiles) profiles.set(id, features.trimProfile(id, userId, profile));
+
+  const result = { user: { ...user, ...(profiles.get(userId) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }) } };
+  const contacts = [...first.contacts, ...first.groupChats];
+  const incomingRequests = first.incoming.map((entry) => ({ ...entry, senderUsername: profiles.get(entry.senderId)?.username ?? "" }));
+
+  if (withChats) {
+    const byChat = new Map();
+    for (const message of messageRows) byChat.set(message.peerId, [...(byChat.get(message.peerId) ?? []), message]);
+    const themes = new Map(first.chatThemes.map((row) => [row.peerId, row.themeJson]));
+    const myReads = new Map(first.reads.filter((row) => row.userId === userId).map((row) => [row.peerId, row]));
+    const theirReads = new Map(first.reads.filter((row) => row.peerId === userId).map((row) => [row.userId, row]));
+    const unreadCounts = new Map([...first.unreadDirect, ...first.unreadGroup].map((row) => [row.peerId, Number(row.count)]));
+    const chats = contacts.map((contact) => {
+      const [bg, fg] = avatarColors(contact.name);
+      const contactMessages = byChat.get(contact.id) ?? [];
+      const messages = contactMessages
+        .map((message) => ({
+          id: message.id,
+          author: message.senderId === userId ? "me" : "them",
+          text: message.body,
+          kind: message.kind,
+          payload: messagePayload(message, userId),
+          time: displayTime(message.createdAt),
+          createdAt: message.createdAt,
+          ...(message.clientId && message.senderId === userId ? { clientId: message.clientId } : {}),
+        }));
+      const lastMessage = messages[messages.length - 1];
+      const readMarker = myReads.get(contact.id);
+      const peerReadMarker = theirReads.get(contact.id);
+      const unread = unreadCounts.get(contact.id) ?? 0;
+      return {
+        id: contact.id,
+        name: contact.name,
+        avatarUrl: profiles.get(contact.id)?.avatarUrl ?? "",
+        username: profiles.get(contact.id)?.username ?? "",
+        bio: profiles.get(contact.id)?.bio ?? "",
+        initials: initials(contact.name),
+        preview: lastMessage ? chatPreview(lastMessage) : "Start a conversation",
+        time: lastMessage ? lastMessage.time : "",
+        lastMessageAt: lastMessage?.createdAt ?? null,
+        unread,
+        lastReadMessageId: readMarker?.lastReadMessageId ?? 0,
+        lastReadAt: readMarker?.updatedAt ?? null,
+        peerLastReadMessageId: peerReadMarker?.lastReadMessageId ?? 0,
+        peerLastReadAt: peerReadMarker?.updatedAt ?? null,
+        theme: storedChatTheme(parseJson(themes.get(contact.id))),
+        bg,
+        fg,
+        online: isOnline(contact.id),
+        lastSeenAt: contact.lastSeenAt,
+        hasMoreMessages: Boolean(contactMessages.length && contactMessages[0].conversationCount > contactMessages.length),
+        messages,
+      };
+    });
+    const calls = first.calls.map((call) => {
+      const contactId = call.callerId === userId ? call.recipientId : call.callerId;
+      const name = call.callerId === userId ? call.recipientName : call.callerName;
+      const [bg, fg] = avatarColors(name);
+      return {
+        id: call.id,
+        contactId,
+        name,
+        initials: initials(name),
+        bg,
+        fg,
+        kind: call.kind,
+        direction: call.callerId === userId ? "outgoing" : "incoming",
+        status: call.status,
+        durationSeconds: call.durationSeconds,
+        time: displayTime(call.createdAt),
+        createdAt: call.createdAt,
+        endedAt: call.endedAt,
+      };
+    });
+    Object.assign(result, {
+      chats: chats.map((chat) => groups.decorateChat(features.decorateChat(chat, userId), userId)),
+      calls,
+      incomingRequests,
+      locationShares: first.shares,
+      chatPreferences: first.chatThemes.map((preference) => ({
+        contactId: preference.peerId,
+        theme: storedChatTheme(parseJson(preference.themeJson)),
+        updatedAt: preference.updatedAt,
+      })),
+    });
+  }
+
+  if (withSocial) {
+    const connectedIds = new Set(first.boxContacts.map((row) => row.id));
+    const incomingIds = new Set(incomingRequests.map((entry) => entry.senderId));
+    const outgoingIds = new Set(first.outgoing.map((entry) => entry.contactId));
+    // How many friends each person shares with this one.
+    const mutual = new Map();
+    for (const { a, b } of first.connections) {
+      if (connectedIds.has(a) && b !== userId) mutual.set(b, (mutual.get(b) ?? 0) + 1);
+      if (connectedIds.has(b) && a !== userId) mutual.set(a, (mutual.get(a) ?? 0) + 1);
+    }
+    const directory = first.people.map((contact) => {
+      const [bg, fg] = avatarColors(contact.name);
+      const status = connectedIds.has(contact.id)
+        ? "connected"
+        : incomingIds.has(contact.id)
+          ? "incoming"
+          : outgoingIds.has(contact.id)
+            ? "outgoing"
+            : "available";
+      return {
+        ...contact,
+        initials: initials(contact.name),
+        bg,
+        fg,
+        online: isOnline(contact.id),
+        lastSeenAt: contact.lastSeenAt,
+        mutual: mutual.get(contact.id) ?? 0,
+        status,
+        ...(profiles.get(contact.id) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }),
+      };
+    });
+    const privateIds = features.privateAccounts();
+    const followedIds = new Set(first.followed.map((row) => row.id));
+    const canSeePostsOf = (authorId) => authorId === userId || !privateIds.has(authorId) || connectedIds.has(authorId) || followedIds.has(authorId);
+    for (const person of directory) person.private = !canSeePostsOf(person.id);
+    const directoryById = new Map(directory.map((contact) => [contact.id, contact]));
+    const connectionStatusFor = (authorId) => authorId === userId ? "self" : directoryById.get(authorId)?.status ?? "available";
+    const feed = feedRows.filter((post) => canSeePostsOf(post.authorId)).map((post) => ({
+      id: post.id,
+      authorId: post.authorId,
+      authorName: post.authorName,
+      initials: initials(post.authorName),
+      connectionStatus: connectionStatusFor(post.authorId),
+      kind: post.kind,
+      caption: post.body,
+      media: post.mediaId ? mediaById(post.mediaId, userId) : null,
+      createdAt: post.createdAt,
+      likeCount: post.likeCount,
+      commentCount: post.commentCount,
+      repostCount: post.repostCount,
+      liked: Boolean(post.liked),
+      saved: Boolean(post.saved),
+      reposted: Boolean(post.reposted),
     }));
-  const followRequests = database.prepare(`
-    SELECT follows.follower_id AS followerId, users.name AS followerName, follows.created_at AS createdAt
-    FROM follows JOIN users ON users.id = follows.follower_id
-    WHERE follows.followee_id = ? AND follows.status = 'pending'
-    ORDER BY follows.created_at
-  `).all(userId);
-  const following = database.prepare(`
-    SELECT followee_id AS followeeId, status, created_at AS createdAt
-    FROM follows WHERE follower_id = ? ORDER BY created_at DESC
-  `).all(userId);
-  const locationShares = database.prepare(`
-    SELECT id, sender_id AS senderId, recipient_id AS recipientId, latitude, longitude, accuracy,
-      created_at AS createdAt, updated_at AS updatedAt, expires_at AS expiresAt
-    FROM live_location_shares
-    WHERE (sender_id = ? OR recipient_id = ?) AND revoked_at IS NULL AND expires_at > ?
-  `).all(userId, userId, new Date().toISOString());
-  const chatPreferences = database.prepare(`
-    SELECT peer_id AS contactId, theme_json AS themeJson, updated_at AS updatedAt
-    FROM chat_preferences WHERE user_id = ? ORDER BY updated_at DESC
-  `).all(userId).map((preference) => ({
-    contactId: preference.contactId,
-    theme: storedChatTheme(parseJson(preference.themeJson)),
-    updatedAt: preference.updatedAt,
-  }));
-  response.json({
-    user: { ...user, ...(profiles.get(userId) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }) },
-    chats: chats.map((chat) => groups.decorateChat(features.decorateChat(chat, userId), userId)), calls, directory: directory.map((person) => features.decoratePerson(person, userId)), incomingRequests, storage: getStorageInfo(),
-    feed, updates, notes, followRequests, following, locationShares, chatPreferences,
-  });
+    const visibleIds = new Set([userId, ...contacts.map((contact) => contact.id)]);
+    const updates = storyRows.filter((story) => visibleIds.has(story.authorId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
+      audience: story.audience === "close" ? "close" : "all",
+      id: story.id,
+      authorId: story.authorId,
+      authorName: story.authorName,
+      initials: initials(story.authorName),
+      connectionStatus: connectionStatusFor(story.authorId),
+      body: story.body,
+      caption: story.body,
+      media: story.mediaId ? mediaById(story.mediaId, userId) : null,
+      createdAt: story.createdAt,
+      expiresAt: story.expiresAt,
+      viewed: Boolean(story.viewed),
+    }));
+    const notes = first.notes.filter((note) => visibleIds.has(note.authorId))
+      .map((note) => ({
+        ...note,
+        text: note.body,
+        initials: initials(note.authorName),
+        connectionStatus: connectionStatusFor(note.authorId),
+      }));
+    Object.assign(result, {
+      directory: directory.map((person) => features.decoratePerson(person, userId)),
+      storage: first.storage[0],
+      feed,
+      updates,
+      notes,
+      followRequests: first.followRequests,
+      following: first.following,
+    });
+  }
+  response.json(result);
   } finally {
     prepared = null;
     features.closeBox();
@@ -1482,16 +1673,23 @@ app.get("/api/chats/:contactId/messages", (request, response) => {
     LIMIT ?
   `).all(...(isGroupChat ? [contactId] : [userId, contactId, contactId, userId]), beforeId, userId, requestedLimit + 1);
   const hasMore = rows.length > requestedLimit;
-  const messages = rows.slice(0, requestedLimit).reverse().map((message) => ({
-    id: message.id,
-    author: message.senderId === userId ? "me" : "them",
-    text: message.body,
-    kind: message.kind,
-    payload: messagePayload(message, userId),
-    time: displayTime(message.createdAt),
-    createdAt: message.createdAt,
-  }));
-  response.json({ messages: messages.map((message) => features.decorate(message, userId)), hasMore });
+  const page = rows.slice(0, requestedLimit).reverse();
+  if (!page.length) return response.json({ messages: [], hasMore });
+  try {
+    openPage(userId, page);
+    const messages = page.map((message) => ({
+      id: message.id,
+      author: message.senderId === userId ? "me" : "them",
+      text: message.body,
+      kind: message.kind,
+      payload: messagePayload(message, userId),
+      time: displayTime(message.createdAt),
+      createdAt: message.createdAt,
+    }));
+    response.json({ messages: messages.map((message) => features.decorate(message, userId)), hasMore });
+  } finally {
+    closePage();
+  }
 });
 
 const notTakingRequests = "This person is not taking new requests.";
@@ -1746,14 +1944,15 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(request.params.mediaId);
   if (!media) return response.status(404).json({ error: "Media file not found." });
-  const isPublicPostMedia = isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ?").get(media.id)) && canSeePosts(media.owner_id, userId);
-  const isConnectedStoryMedia = userId && isConnected(media.owner_id, userId) &&
+  // Each check asks the database something, and a far-away database makes each question slow: ask the likeliest first and stop at the first yes.
+  const isPublicPostMedia = () => isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ?").get(media.id)) && canSeePosts(media.owner_id, userId);
+  const isConnectedStoryMedia = () => userId &&
     database.prepare("SELECT author_id AS authorId, audience FROM stories WHERE media_id = ? AND expires_at > ?").all(media.id, new Date().toISOString())
-      .some((story) => features.canSeeStory(story.authorId, userId, story.audience));
+      .some((story) => isConnected(media.owner_id, userId) && features.canSeeStory(story.authorId, userId, story.audience));
   const mayRead = media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
-    isPublicPostMedia || isConnectedStoryMedia || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId)));
+    isPublicPostMedia() || isConnectedStoryMedia() || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId)));
   if (!mayRead) return response.status(403).json({ error: "This file is not shared with this account." });
   // A function response is limited to about 4.5 MB, so big files are fetched by the browser from
   // the store itself, through a link that is signed for this file and expires within the hour or two.
@@ -1909,41 +2108,52 @@ for (const [action, table] of [["repost", "post_reposts"], ["save", "saved_posts
 app.get("/api/notifications", (request, response) => {
   const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
-  const reactionsOf = (type, table) => database.prepare(`
+  const reactionsOf = (table) => [`
     SELECT ${table}.user_id AS actorId, users.name AS actorName, posts.id AS postId, posts.kind AS postKind,
       posts.media_id AS mediaId, posts.body AS caption, ${table}.created_at AS createdAt
     FROM ${table} JOIN posts ON posts.id = ${table}.post_id JOIN users ON users.id = ${table}.user_id
     WHERE posts.author_id = ? AND ${table}.user_id != ?
     ORDER BY ${table}.created_at DESC LIMIT 100
-  `).all(userId, userId).map((row) => ({ ...row, type }));
-  const comments = database.prepare(`
-    SELECT notes.id AS commentId, notes.author_id AS actorId, users.name AS actorName, posts.id AS postId, posts.kind AS postKind,
-      posts.media_id AS mediaId, posts.body AS caption, notes.body AS text, notes.created_at AS createdAt,
-      parents.author_id AS parentAuthorId
-    FROM post_comments AS notes JOIN posts ON posts.id = notes.post_id JOIN users ON users.id = notes.author_id
-      LEFT JOIN post_comments AS parents ON parents.id = notes.parent_id
-    WHERE (posts.author_id = ? OR parents.author_id = ?) AND notes.author_id != ?
-    ORDER BY notes.created_at DESC LIMIT 100
-  `).all(userId, userId, userId).map(({ parentAuthorId, ...row }) => ({ ...row, type: parentAuthorId === userId ? "reply" : "comment" }));
-  const follows = database.prepare(`
-    SELECT follows.follower_id AS actorId, users.name AS actorName, COALESCE(follows.handled_at, follows.created_at) AS createdAt
-    FROM follows JOIN users ON users.id = follows.follower_id
-    WHERE follows.followee_id = ? AND follows.status = 'accepted'
-    ORDER BY createdAt DESC LIMIT 100
-  `).all(userId).map((row) => ({ ...row, type: "follow" }));
-  const accepted = database.prepare(`
-    SELECT requests.recipient_id AS actorId, users.name AS actorName, requests.handled_at AS createdAt
-    FROM connection_requests AS requests JOIN users ON users.id = requests.recipient_id
-    WHERE requests.sender_id = ? AND requests.status = 'accepted' AND requests.handled_at IS NOT NULL
-    ORDER BY requests.handled_at DESC LIMIT 50
-  `).all(userId).map((row) => ({ ...row, type: "accepted" }));
-  const items = [...reactionsOf("like", "post_likes"), ...reactionsOf("repost", "post_reposts"), ...comments, ...follows, ...accepted]
-    .sort((first, second) => second.createdAt.localeCompare(first.createdAt)).slice(0, 150)
-    .map(({ mediaId, ...item }) => ({
-      id: `${item.type}:${item.commentId ?? item.postId ?? ""}:${item.actorId}`,
-      ...item,
-      media: mediaId ? mediaById(mediaId, userId) : null,
-    }));
+  `, [userId, userId]];
+  // All five lists in one trip to the database, then the pictures of the 150 that are shown in a second.
+  const first = readRound({
+    likes: [reactionsOf("post_likes")],
+    reposts: [reactionsOf("post_reposts")],
+    comments: [[`
+      SELECT notes.id AS commentId, notes.author_id AS actorId, users.name AS actorName, posts.id AS postId, posts.kind AS postKind,
+        posts.media_id AS mediaId, posts.body AS caption, notes.body AS text, notes.created_at AS createdAt,
+        parents.author_id AS parentAuthorId
+      FROM post_comments AS notes JOIN posts ON posts.id = notes.post_id JOIN users ON users.id = notes.author_id
+        LEFT JOIN post_comments AS parents ON parents.id = notes.parent_id
+      WHERE (posts.author_id = ? OR parents.author_id = ?) AND notes.author_id != ?
+      ORDER BY notes.created_at DESC LIMIT 100
+    `, [userId, userId, userId]]],
+    follows: [[`
+      SELECT follows.follower_id AS actorId, users.name AS actorName, COALESCE(follows.handled_at, follows.created_at) AS createdAt
+      FROM follows JOIN users ON users.id = follows.follower_id
+      WHERE follows.followee_id = ? AND follows.status = 'accepted'
+      ORDER BY createdAt DESC LIMIT 100
+    `, [userId]]],
+    accepted: [[`
+      SELECT requests.recipient_id AS actorId, users.name AS actorName, requests.handled_at AS createdAt
+      FROM connection_requests AS requests JOIN users ON users.id = requests.recipient_id
+      WHERE requests.sender_id = ? AND requests.status = 'accepted' AND requests.handled_at IS NOT NULL
+      ORDER BY requests.handled_at DESC LIMIT 50
+    `, [userId]]],
+  });
+  const listed = [
+    ...first.likes.map((row) => ({ ...row, type: "like" })),
+    ...first.reposts.map((row) => ({ ...row, type: "repost" })),
+    ...first.comments.map(({ parentAuthorId, ...row }) => ({ ...row, type: parentAuthorId === userId ? "reply" : "comment" })),
+    ...first.follows.map((row) => ({ ...row, type: "follow" })),
+    ...first.accepted.map((row) => ({ ...row, type: "accepted" })),
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 150);
+  const files = new Map(readRound({ media: chunked(mediaSql, [...new Set(listed.map((item) => item.mediaId).filter(Boolean))]) }).media.map((row) => [row.id, row]));
+  const items = listed.map(({ mediaId, ...item }) => ({
+    id: `${item.type}:${item.commentId ?? item.postId ?? ""}:${item.actorId}`,
+    ...item,
+    media: mediaId && files.has(mediaId) ? publicMedia(files.get(mediaId), userId) : null,
+  }));
   response.json({ items });
 });
 
@@ -1952,21 +2162,27 @@ app.get("/api/profiles/:profileId", (request, response) => {
   const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
   const profileId = request.params.profileId;
   if (!isValidUser(userId) || !isValidUser(profileId)) return response.status(404).json({ error: "This profile is not available." });
-  const people = (select, where) => database.prepare(`
+  const people = (select, where) => [`
     SELECT users.id, users.name FROM follows JOIN users ON users.id = follows.${select}
     WHERE follows.${where} = ? AND follows.status = 'accepted' ORDER BY users.name COLLATE NOCASE LIMIT 500
-  `).all(profileId);
-  const visible = canSeePosts(profileId, userId);
-  const followers = people("follower_id", "followee_id");
-  const following = people("followee_id", "follower_id");
+  `, [profileId]];
+  const privacy = features.privacyOf(profileId);
+  const visible = canSeePosts(profileId, userId, privacy);
+  // The lists and the count are independent of each other: one trip to the database for all of them.
+  const [followers, following, [{ count }], reposts] = readMany([
+    people("follower_id", "followee_id"),
+    people("followee_id", "follower_id"),
+    ["SELECT COUNT(*) AS count FROM posts WHERE author_id = ?", [profileId]],
+    ...(visible ? [["SELECT post_id AS id FROM post_reposts WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", [profileId]]] : []),
+  ]);
   response.json({
-    posts: Number(database.prepare("SELECT COUNT(*) AS count FROM posts WHERE author_id = ?").get(profileId).count),
+    posts: Number(count),
     followerCount: followers.length,
     followingCount: following.length,
     followers: visible ? followers : [],
     following: visible ? following : [],
-    repostedIds: visible ? database.prepare("SELECT post_id AS id FROM post_reposts WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").all(profileId).map((row) => row.id) : [],
-    private: features.privacyOf(profileId).privateAccount === true,
+    repostedIds: visible ? (reposts ?? []).map((row) => row.id) : [],
+    private: privacy.privateAccount === true,
     visible,
   });
 });
@@ -2881,6 +3097,10 @@ if (!process.env.VERCEL) {
 
 app.use((error, request, response, _next) => {
   console.error("Request failed:", error);
+  if (!response.headersSent && error instanceof AuthUnavailable) {
+    response.setHeader("Retry-After", "2");
+    return response.status(503).json({ error: "Authentication is temporarily unavailable. Try again shortly." });
+  }
   if (!response.headersSent) {
     const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
     const message = status === 413

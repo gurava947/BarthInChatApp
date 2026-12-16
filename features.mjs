@@ -1,6 +1,7 @@
 // Messaging extras (replies, edits, reactions, pins, forwarding), per-chat flags and privacy settings.
 import { randomUUID } from "node:crypto";
 import { extname } from "node:path";
+import { createReader } from "./server/reads.mjs";
 
 export const reactionEmojis = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"];
 const defaultPrivacy = { lastSeen: true, readReceipts: true, typing: true, privateAccount: false };
@@ -87,43 +88,61 @@ export function createFeatures({ database, mediaStore }) {
   // A page full of chats needs the details of hundreds of messages. They are read together in a few
   // queries here, and the functions below look in this box first.
   let box = null;
-  const collect = (sql, ids) => {
-    const rows = [];
-    for (let at = 0; at < ids.length; at += 400) {
-      const part = ids.slice(at, at + 400);
-      rows.push(...database.prepare(sql.replace("(?)", `(${part.map(() => "?").join(", ")})`)).all(...part));
-    }
-    return rows;
-  };
-  const openBox = (viewerId, messageIds) => {
-    const meta = collect("SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id IN (?)", messageIds);
+  const { readMany, readRound, chunked } = createReader(database);
+  const metaSql = "SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id IN (?)";
+  const reactionSql = "SELECT message_id AS messageId, user_id AS userId, emoji FROM message_reactions WHERE message_id IN (?)";
+  const replySql = "SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName, users.id AS authorId FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)";
+  const senderSql = "SELECT messages.id AS messageId, messages.sender_id AS id, users.name FROM messages JOIN chat_groups ON chat_groups.id = messages.recipient_id JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)";
+  /** What the box needs that depends on no message, as a plan for readRound (server/reads.mjs), so a page can ask for it together with the rest. */
+  const boxQueries = (viewerId) => ({
+    boxContacts: [["SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?", [viewerId, viewerId, viewerId]]],
+    boxBlockedBy: [["SELECT user_id AS id FROM blocks WHERE blocked_id = ?", [viewerId]]],
+    boxBlocking: [["SELECT blocked_id AS id FROM blocks WHERE user_id = ?", [viewerId]]],
+    boxSettings: [["SELECT user_id AS userId, privacy_json AS privacy, extras_json AS extras FROM user_settings", []]],
+    boxFlags: [["SELECT peer_id AS peerId, muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ?", [viewerId]]],
+  });
+  /** What the box needs to know about these messages. The replies they quote come next (replyQueries): they need the answer to this. */
+  const messageQueries = (messageIds) => ({
+    boxMeta: chunked(metaSql, messageIds),
+    boxReactions: chunked(reactionSql, messageIds),
+    boxSenders: chunked(senderSql, messageIds),
+  });
+  const replyQueries = (metaRows) => ({ boxReplies: chunked(replySql, [...new Set(metaRows.map((row) => row.replyToId).filter(Boolean))]) });
+  /** rows: the answers to boxQueries, messageQueries and replyQueries. */
+  const openBox = (viewerId, rows) => {
     const reactions = new Map();
-    for (const row of collect("SELECT message_id AS messageId, user_id AS userId, emoji FROM message_reactions WHERE message_id IN (?)", messageIds)) {
-      reactions.set(row.messageId, [...(reactions.get(row.messageId) ?? []), row]);
-    }
-    const keyed = (rows, key) => new Map(rows.map((row) => [row[key], row]));
+    for (const row of rows.boxReactions) reactions.set(row.messageId, [...(reactions.get(row.messageId) ?? []), row]);
+    const keyed = (list, key) => new Map(list.map((row) => [row[key], row]));
     box = {
       viewerId,
       privacy: new Map(),
-      contacts: new Set(contactRows.all(viewerId, viewerId, viewerId).map((row) => row.id)),
-      blockedBy: new Set(database.prepare("SELECT user_id AS id FROM blocks WHERE blocked_id = ?").all(viewerId).map((row) => row.id)),
-      meta: keyed(meta, "messageId"),
+      contacts: new Set(rows.boxContacts.map((row) => row.id)),
+      blockedBy: new Set(rows.boxBlockedBy.map((row) => row.id)),
+      blocking: new Set(rows.boxBlocking.map((row) => row.id)),
+      meta: keyed(rows.boxMeta, "messageId"),
       reactions,
-      replies: keyed(collect("SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName, users.id AS authorId FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)", [...new Set(meta.map((row) => row.replyToId).filter(Boolean))]), "id"),
-      senders: keyed(collect("SELECT messages.id AS messageId, messages.sender_id AS id, users.name FROM messages JOIN chat_groups ON chat_groups.id = messages.recipient_id JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)", messageIds), "messageId"),
-      settings: keyed(database.prepare("SELECT user_id AS userId, privacy_json AS privacy, extras_json AS extras FROM user_settings").all(), "userId"),
-      flags: keyed(database.prepare("SELECT peer_id AS peerId, muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ?").all(viewerId), "peerId"),
+      replies: keyed(rows.boxReplies ?? [], "id"),
+      senders: keyed(rows.boxSenders, "messageId"),
+      settings: keyed(rows.boxSettings, "userId"),
+      flags: keyed(rows.boxFlags, "peerId"),
     };
+  };
+  /** A box for these messages, read in two rounds however many messages there are. */
+  const openBoxFor = (viewerId, messageIds) => {
+    const rows = readRound({ ...boxQueries(viewerId), ...messageQueries(messageIds) });
+    Object.assign(rows, readRound(replyQueries(rows.boxMeta)));
+    openBox(viewerId, rows);
   };
   const closeBox = () => { box = null; };
 
-  const extrasOf = (userId) => {
+  const extrasFrom = (json) => {
     let stored = {};
-    try { stored = JSON.parse((box ? box.settings.get(userId)?.extras : extrasRow.get(userId)?.json) ?? "{}") ?? {}; } catch { /* keep the defaults */ }
+    try { stored = JSON.parse(json ?? "{}") ?? {}; } catch { /* keep the defaults */ }
     const extras = Object.fromEntries(extraLists.map((key) => [key, Array.isArray(stored[key]) ? stored[key].filter((value) => typeof value === "string") : []]));
     extras.collections = Array.isArray(stored.collections) ? stored.collections.filter((item) => typeof item?.id === "string" && typeof item?.name === "string" && Array.isArray(item?.postIds)) : [];
     return extras;
   };
+  const extrasOf = (userId) => extrasFrom(box ? box.settings.get(userId)?.extras : extrasRow.get(userId)?.json);
   /** Story visibility: hidden from people on the author's "hide story from" list; close-friends stories only for that list. */
   const canSeeStory = (authorId, viewerId, audience) => {
     if (authorId === viewerId) return true;
@@ -132,22 +151,28 @@ export function createFeatures({ database, mediaStore }) {
     return audience !== "close" || extras.closeFriends.includes(viewerId);
   };
   // Disappearing messages: each side of a chat stores the same timer; messages sent after it was set expire.
+  /** One statement that deletes every message whose chat timer has run out, as [sql, values] for readMany (server/reads.mjs). */
+  const expireStatement = () => {
+    const [day, week, quarter] = disappearChoices.slice(1);
+    const cutoff = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
+    return [`
+      DELETE FROM messages WHERE EXISTS (
+        SELECT 1 FROM chat_flags AS timer
+        WHERE timer.disappear_seconds > 0 AND timer.user_id < timer.peer_id AND timer.disappear_since IS NOT NULL
+          AND ((messages.sender_id = timer.user_id AND messages.recipient_id = timer.peer_id) OR (messages.sender_id = timer.peer_id AND messages.recipient_id = timer.user_id))
+          AND messages.created_at >= timer.disappear_since
+          AND messages.created_at < CASE timer.disappear_seconds WHEN ${day} THEN ? WHEN ${week} THEN ? WHEN ${quarter} THEN ? END
+      )
+    `, [cutoff(day), cutoff(week), cutoff(quarter)]];
+  };
   const expireDisappearing = () => {
-    const timers = database.prepare("SELECT user_id AS a, peer_id AS b, disappear_seconds AS seconds, disappear_since AS since FROM chat_flags WHERE disappear_seconds > 0 AND user_id < peer_id").all();
-    for (const timer of timers) {
-      const cutoff = new Date(Date.now() - timer.seconds * 1000).toISOString();
-      database.prepare(`
-        DELETE FROM messages WHERE ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
-          AND created_at >= ? AND created_at < ?
-      `).run(timer.a, timer.b, timer.b, timer.a, timer.since ?? cutoff, cutoff);
-    }
+    const [sql, values] = expireStatement();
+    database.prepare(sql).run(...values);
   };
 
-  const privacyOf = (userId) => {
-    const known = box?.privacy.get(userId);
-    if (known) return known;
+  const privacyFrom = (json) => {
     let stored = {};
-    try { stored = JSON.parse((box ? box.settings.get(userId)?.privacy : privacyRow.get(userId)?.json) ?? "{}") ?? {}; } catch { /* keep the defaults */ }
+    try { stored = JSON.parse(json ?? "{}") ?? {}; } catch { /* keep the defaults */ }
     const privacy = { ...defaultPrivacy, ...stored, who: {} };
     for (const [rule, choices] of Object.entries(privacyRules)) {
       const saved = stored.who?.[rule];
@@ -156,6 +181,12 @@ export function createFeatures({ database, mediaStore }) {
     // Before there were rules, last seen was only on or off.
     if (!stored.who?.lastSeen && stored.lastSeen === false) privacy.who.lastSeen.to = "nobody";
     privacy.lastSeen = privacy.who.lastSeen.to !== "nobody";
+    return privacy;
+  };
+  const privacyOf = (userId) => {
+    const known = box?.privacy.get(userId);
+    if (known) return known;
+    const privacy = privacyFrom(box ? box.settings.get(userId)?.privacy : privacyRow.get(userId)?.json);
     box?.privacy.set(userId, privacy);
     return privacy;
   };
@@ -164,10 +195,16 @@ export function createFeatures({ database, mediaStore }) {
     if (box?.viewerId === second) return box.contacts.has(first);
     return Boolean(contactRow.get(...[first, second].sort()));
   };
+  /** Whether the owner has blocked the other person. With a box open, the blocks of its viewer are already in it. */
+  const hasBlocked = (ownerId, otherId) => {
+    if (box?.viewerId === otherId) return box.blockedBy.has(ownerId);
+    if (box?.viewerId === ownerId) return box.blocking.has(otherId);
+    return Boolean(blockRow.get(ownerId, otherId));
+  };
   /** Whether a person's own rule lets another person see or do something. */
   const allows = (ownerId, otherId, rule) => {
     if (ownerId === otherId) return true;
-    if (hiddenFromBlocked.has(rule) && (box?.viewerId === otherId ? box.blockedBy.has(ownerId) : blockRow.get(ownerId, otherId))) return false;
+    if (hiddenFromBlocked.has(rule) && hasBlocked(ownerId, otherId)) return false;
     const { to, always, never } = privacyOf(ownerId).who[rule];
     if (never.includes(otherId)) return false;
     if (always.includes(otherId) || to === "everyone") return true;
@@ -184,8 +221,13 @@ export function createFeatures({ database, mediaStore }) {
   });
 
   /** Ids of accounts whose posts are only for their connections and followers. */
-  const privateAccounts = () => new Set(database.prepare("SELECT user_id AS id, privacy_json AS json FROM user_settings WHERE privacy_json LIKE '%privateAccount%'").all()
-    .filter((row) => { try { return JSON.parse(row.json).privateAccount === true; } catch { return false; } }).map((row) => row.id));
+  const privateAccounts = () => {
+    // With a box open, the settings of everyone are already in it.
+    const rows = box
+      ? [...box.settings.values()].filter((row) => row.privacy?.includes("privateAccount")).map((row) => ({ id: row.userId, json: row.privacy }))
+      : database.prepare("SELECT user_id AS id, privacy_json AS json FROM user_settings WHERE privacy_json LIKE '%privateAccount%'").all();
+    return new Set(rows.filter((row) => { try { return JSON.parse(row.json).privateAccount === true; } catch { return false; } }).map((row) => row.id));
+  };
 
   // Like Telegram, hiding your own last seen or read receipts also hides other people's from you.
   const bothAllow = (firstId, secondId, key) => key === "lastSeen"
@@ -393,11 +435,16 @@ export function createFeatures({ database, mediaStore }) {
       const userId = actor(request);
       if (!userId) return response.status(400).json({ error: "A valid userId is required." });
       const usage = { photos: 0, videos: 0, voice: 0, files: 0 };
-      for (const media of database.prepare("SELECT mime_type AS type, byte_size AS bytes FROM media_files WHERE owner_id = ? OR recipient_id = ?").all(userId, userId)) {
+      // The files and the saved settings are read together: one trip to the database.
+      const [files, [saved]] = readMany([
+        ["SELECT mime_type AS type, byte_size AS bytes FROM media_files WHERE owner_id = ? OR recipient_id = ?", [userId, userId]],
+        ["SELECT privacy_json AS privacy, extras_json AS extras FROM user_settings WHERE user_id = ?", [userId]],
+      ]);
+      for (const media of files) {
         const key = media.type.startsWith("image/") ? "photos" : media.type.startsWith("video/") ? "videos" : media.type.startsWith("audio/") ? "voice" : "files";
         usage[key] += media.bytes;
       }
-      response.json({ privacy: privacyOf(userId), extras: extrasOf(userId), usage });
+      response.json({ privacy: privacyFrom(saved?.privacy), extras: extrasFrom(saved?.extras), usage });
     });
 
     app.put("/api/settings", (request, response) => {
@@ -444,5 +491,5 @@ export function createFeatures({ database, mediaStore }) {
     return Boolean(flags?.muted) && (!flags.mutedUntil || flags.mutedUntil > new Date().toISOString());
   };
 
-  return { register, openBox, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireDisappearing };
+  return { register, boxQueries, messageQueries, replyQueries, openBox, openBoxFor, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireStatement, expireDisappearing };
 }

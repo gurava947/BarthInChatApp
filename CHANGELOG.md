@@ -2,6 +2,19 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.10.0 (2026-12-17)
+
+- The first screen opens much faster on the AWS site. Sign-in to the chat list took 11.8 s and takes 2.7 s. Opening INChat again took 15.0 s and takes 1.2 s. Measured with the database 94 ms away, as the AWS server in Sydney is from Neon in Singapore.
+- Why it was slow: the server asked the database one question at a time, about 40 for the first screen, and every other request waited behind each answer. The whole account is now read in 3 rounds (`/api/bootstrap` 6.0 s to 0.39 s). A profile page, the notifications, settings, devices, sign-in and opening a photo take 2 to 6 questions, not 7 to 20.
+- Scrolling up in a long chat loads 100 older messages in 1.2 s. It took 39.6 s, and the whole server stood still meanwhile.
+- The health, devices, settings, calls-relay and notification requests wait until the first screen shows. A change in chats or calls reloads only chats and calls. A change in posts, stories or notes reloads only the feed side. Anything unclear still reloads everything.
+- A slow or busy sign-in service no longer shows "session invalid" to someone with a good sign-in. The server asks Supabase again once, then answers 503 with Retry-After. Only a token that Supabase refuses gets 401.
+- Every API answer carries a Server-Timing header with the database time and the number of statements. `INCHAT_DB_TRACE=1` prints each statement.
+- Chat settings > Chat wallpaper has a Design tile. Choose a pattern or plain colour over 1 to 4 colours, watch the chat change, Reset, or Turn the colours.
+- My account > Profile look > All colours and icons has 16 colours (8 are gradients), the avatar ring takes the colour, and one icon or a pack of four can sit on the profile. Chat settings > Name colour > More colours and icons has 21 colours (7 are two-tone), a preview, and reply icon packs.
+- Themes: a theme of your own takes a Day, Dim, Night or Pale base look. A sample chat sits under the themes grid. Built-in themes have Edit colours (saved as a copy) and Share theme. Normal asks before it resets, and Chat settings has a Reset chat settings row.
+- The switch "Open external links within the app" opens links in a sheet. The server reads the site's headers first (`GET /api/link-check`, 30 a minute per person). Private addresses, redirects into them and sites that forbid framing open in a new tab instead.
+
 ## 1.9.0 (2026-12-16)
 
 - My QR code has 42 colours in a palette (Colour button). The pick tints the whole page, with a fade of a quarter of a second, and the code is drawn in a darker shade of it so every camera can read it on the white card. Pastel picks get dark writing.

@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { AccountExtras } from "../types";
 import { api } from "./api";
+import { afterStartup } from "./startup";
 
 const empty: AccountExtras = { closeFriends: [], hideStoryFrom: [], hiddenWords: [], restricted: [], favorites: [], notInterested: [], interested: [], collections: [] };
 let current: AccountExtras = empty;
@@ -16,7 +17,7 @@ const publish = (next: AccountExtras) => {
 export function loadExtras(userId: string) {
   if (loadedFor === userId) return;
   loadedFor = userId;
-  void api.getSettings(userId).then((result) => { if (loadedFor === userId) publish({ ...empty, ...result.extras }); }).catch(() => undefined);
+  void afterStartup().then(() => api.getSettings(userId)).then((result) => { if (loadedFor === userId) publish({ ...empty, ...result.extras }); }).catch(() => undefined);
 }
 
 /** Saves one or more lists. The screen updates at once and goes back if the server refuses. */

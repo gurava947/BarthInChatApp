@@ -4,6 +4,7 @@ import { api } from "../services/api";
 import { isSupabaseChatMode } from "../services/chatBackend";
 import type { User } from "../types";
 import { ringsHere } from "../utils/ringHere";
+import { afterStartup } from "../services/startup";
 import { getPrefs } from "../utils/prefs";
 
 /** Settings › Calls › Use less data: always, or on mobile data and slow or data-saving connections. */
@@ -56,7 +57,9 @@ if (turnUrls.length) {
 // cannot be reached, the list above is all there is.
 let serverIce = { servers: [] as RTCIceServer[], until: 0 };
 let serverIceRequest: Promise<void> | null = null;
-function loadServerIce() {
+/** `early`: asked for ahead of any call, which can wait until the screen has its data. */
+function loadServerIce(early = false) {
+  if (early) { void afterStartup().then(() => loadServerIce()); return; }
   if (serverIce.until - Date.now() > 30 * 60_000) return;
   serverIceRequest ??= api.turn()
     .then(({ iceServers: servers, ttl }) => { serverIce = { servers, until: Date.now() + (ttl > 0 ? ttl * 1000 : 60 * 60_000) }; })
@@ -271,7 +274,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
 
   useEffect(() => {
     if (!user || isSupabaseChatMode) return;
-    loadServerIce();
+    loadServerIce(true);
     const socket = openLive(user.id);
     socketRef.current = socket;
 

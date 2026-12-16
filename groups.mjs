@@ -52,15 +52,20 @@ export function createGroups({ database }) {
 
   // While one page of chats is put together, its groups and blocks are read once (see features.mjs).
   let box = null;
-  const openBox = (userId) => {
+  /** What the box holds, as a plan for readRound (server/reads.mjs), so a page can ask for it together with the rest. */
+  const boxQueries = (userId) => ({
+    groupMembers: [["SELECT group_members.group_id AS groupId, users.id, users.name FROM group_members JOIN users ON users.id = group_members.user_id WHERE group_members.group_id IN (SELECT group_id FROM group_members WHERE user_id = ?) ORDER BY users.name COLLATE NOCASE", [userId]]],
+    groupRows: [["SELECT chat_groups.id, chat_groups.owner_id AS ownerId, chat_groups.kind FROM chat_groups JOIN group_members ON group_members.group_id = chat_groups.id WHERE group_members.user_id = ?", [userId]]],
+    groupBlocks: [["SELECT user_id AS userId, blocked_id AS blockedId FROM blocks WHERE user_id = ? OR blocked_id = ?", [userId, userId]]],
+  });
+  /** rows: the answers to boxQueries. */
+  const openBox = (rows) => {
     const members = new Map();
-    for (const row of database.prepare("SELECT group_members.group_id AS groupId, users.id, users.name FROM group_members JOIN users ON users.id = group_members.user_id WHERE group_members.group_id IN (SELECT group_id FROM group_members WHERE user_id = ?) ORDER BY users.name COLLATE NOCASE").all(userId)) {
-      members.set(row.groupId, [...(members.get(row.groupId) ?? []), { id: row.id, name: row.name }]);
-    }
+    for (const row of rows.groupMembers) members.set(row.groupId, [...(members.get(row.groupId) ?? []), { id: row.id, name: row.name }]);
     box = {
       members,
-      groups: new Map(database.prepare("SELECT chat_groups.id, chat_groups.owner_id AS ownerId, chat_groups.kind FROM chat_groups JOIN group_members ON group_members.group_id = chat_groups.id WHERE group_members.user_id = ?").all(userId).map((row) => [row.id, row])),
-      blocks: new Set(database.prepare("SELECT user_id AS userId, blocked_id AS blockedId FROM blocks WHERE user_id = ? OR blocked_id = ?").all(userId, userId).map((row) => `${row.userId} ${row.blockedId}`)),
+      groups: new Map(rows.groupRows.map((row) => [row.id, row])),
+      blocks: new Set(rows.groupBlocks.map((row) => `${row.userId} ${row.blockedId}`)),
     };
   };
   const closeBox = () => { box = null; };
@@ -76,11 +81,15 @@ export function createGroups({ database }) {
   const canTalk = (first, second) => isLinked(first, second) && !hasBlocked(first, second) && !hasBlocked(second, first);
   const audience = (id) => groupOf(id) ? memberRows.all(id).map((member) => member.id) : [id];
 
-  const chatsOf = (userId) => database.prepare(`
+  const chatsQuery = (userId) => [`
     SELECT users.id, users.name, users.created_at AS createdAt, NULL AS lastSeenAt
     FROM group_members JOIN users ON users.id = group_members.group_id
     WHERE group_members.user_id = ? ORDER BY users.name COLLATE NOCASE
-  `).all(userId);
+  `, [userId]];
+  const chatsOf = (userId) => {
+    const [sql, values] = chatsQuery(userId);
+    return database.prepare(sql).all(...values);
+  };
 
   const decorateChat = (chat, userId) => {
     const group = groupOf(chat.id);
@@ -258,5 +267,5 @@ export function createGroups({ database }) {
     });
   };
 
-  return { register, openBox, closeBox, groupOf, isMember, isLinked, canTalk, hasBlocked, audience, chatsOf, decorateChat, leave, removeOrphans };
+  return { register, boxQueries, openBox, closeBox, groupOf, isMember, isLinked, canTalk, hasBlocked, audience, chatsQuery, chatsOf, decorateChat, leave, removeOrphans };
 }

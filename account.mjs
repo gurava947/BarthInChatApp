@@ -103,12 +103,15 @@ export function createAccount({ database, keepAlive }) {
   for (const column of ["name_color", "cover_color", "reply_icon", "birthday", "phone"]) {
     if (!profileColumns.has(column)) database.exec(`ALTER TABLE profiles ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
   }
-  const profileRows = database.prepare("SELECT user_id AS userId, username, bio, pronouns, avatar_media_id AS avatarMediaId, name_color AS nameColor, cover_color AS coverColor, reply_icon AS replyIcon, birthday, phone FROM profiles");
+  const profileSql = "SELECT user_id AS userId, username, bio, pronouns, avatar_media_id AS avatarMediaId, name_color AS nameColor, cover_color AS coverColor, reply_icon AS replyIcon, birthday, phone FROM profiles";
+  const profileRows = database.prepare(profileSql);
+  /** The statement that reads every profile, for readMany (server/reads.mjs). */
+  const profileQuery = () => [profileSql, []];
   /** Set by register: whether a privacy rule lets one person see something of another. */
   let allowed = (_ownerId, _viewerId, _rule) => false;
   const avatarUrl = (mediaId, viewerId) => mediaId ? `/api/media/${encodeURIComponent(mediaId)}?userId=${encodeURIComponent(viewerId)}` : "";
-  /** Everyone's username, bio and photo, by account. */
-  const profiles = (viewerId) => new Map(profileRows.all().map((row) => {
+  /** Everyone's username, bio and photo, by account. `rows` are the rows of profileQuery when the caller has read them already. */
+  const profiles = (viewerId, rows = profileRows.all()) => new Map(rows.map((row) => {
     const sees = (rule) => row.userId === viewerId || allowed(row.userId, viewerId, rule);
     return [row.userId, {
       username: row.username ?? "", bio: row.bio, pronouns: row.pronouns, avatarUrl: avatarUrl(row.avatarMediaId, viewerId),
@@ -213,8 +216,7 @@ export function createAccount({ database, keepAlive }) {
   const supabaseFactors = (authUser) => (authUser?.factors ?? []).filter((factor) => factor.factor_type === "totp" && factor.status === "verified").map((factor) => factor.id);
 
   /** Which second step an account needs: none, an authenticator set up in INChat, or an older one kept by Supabase. */
-  function secondStep(userId, authUser) {
-    const row = userId ? factorRow.get(userId) : null;
+  function secondStep(userId, authUser, row = userId ? factorRow.get(userId) : null) {
     if (row?.enabledAt) return "app";
     const skipped = skippedOf(row);
     return supabaseFactors(authUser).some((id) => !skipped.includes(id)) ? "supabase" : "";
@@ -229,8 +231,9 @@ export function createAccount({ database, keepAlive }) {
   }
 
   /** True when this sign-in has passed the second step, or the account has none. */
-  function assured({ userId, authUser, claims, token, cookieHeader }) {
-    if (!secondStep(userId, authUser) || claims?.aal === "aal2") return true;
+  function assured({ userId, authUser, claims, token, cookieHeader, factor }) {
+    // `factor`: the account's two_factor row when the caller has read it already (null: it has none).
+    if (!secondStep(userId, authUser, factor) || claims?.aal === "aal2") return true;
     if (!userId) return false;
     const session = sessionKey(claims, token);
     if (database.prepare("SELECT 1 FROM two_factor_sessions WHERE user_id = ? AND session_id = ?").get(userId, session)) return true;
@@ -334,7 +337,8 @@ export function createAccount({ database, keepAlive }) {
     const actor = (request) => request.authenticatedLocalUserId ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
     const known = (request, response) => {
       const userId = actor(request);
-      if (userId && database.prepare("SELECT 1 FROM users WHERE id = ?").get(userId)) return userId;
+      // A signed-in request was matched to its account row by the check that let it in: asking again would cost a round trip.
+      if (userId && (request.authenticatedLocalUserId === userId || database.prepare("SELECT 1 FROM users WHERE id = ?").get(userId))) return userId;
       response.status(400).json({ error: "A valid account is required." });
       return "";
     };
@@ -435,7 +439,10 @@ export function createAccount({ database, keepAlive }) {
     app.get("/api/prefs", (request, response) => {
       const userId = known(request, response);
       if (!userId) return;
-      response.json({ prefs: prefsOf(userId), updatedAt: prefsRow.get(userId)?.updatedAt ?? null });
+      const row = prefsRow.get(userId);
+      let prefs = {};
+      try { prefs = JSON.parse(row?.json ?? "{}") ?? {}; } catch { /* none saved yet */ }
+      response.json({ prefs, updatedAt: row?.updatedAt ?? null });
     });
     app.put("/api/prefs", (request, response) => {
       const userId = known(request, response);
@@ -582,5 +589,5 @@ export function createAccount({ database, keepAlive }) {
     });
   }
 
-  return { register, profiles, giveUsername, givePhone, avatarOwner, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
+  return { register, profileQuery, profiles, giveUsername, givePhone, avatarOwner, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
 }

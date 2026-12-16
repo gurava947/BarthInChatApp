@@ -35,7 +35,8 @@ const preloadPages = () => {
   void import("./components/Pages/SettingsPage"); void import("./components/Pages/ProfilePage");
 };
 import { Icon } from "./components/Icon";
-import { api, isSupabaseChatMode } from "./services/api";
+import { api, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
+import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
@@ -61,11 +62,12 @@ import { turnOffPush, turnOnPush } from "./utils/push";
 import { ApiError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
+import { armStartup, openStartup } from "./services/startup";
 import { markLanguage } from "./i18n";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount, useDraft } from "./utils/drafts";
-import type { Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
+import type { BootstrapData, Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
 
 const userStorageKey = "inchat-local-user";
@@ -183,7 +185,7 @@ function App() {
   const [toast, setToast] = useState("");
   const [deleteConfirmation, setDeleteConfirmation] = useState<{ title: string; message: string } | null>(null);
   const [serverError, setServerError] = useState(linkProblem);
-  const [data, setData] = useState<Awaited<ReturnType<typeof api.bootstrap>> | null>(null);
+  const [data, setData] = useState<BootstrapData | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
@@ -422,25 +424,38 @@ function App() {
 
   /** Likes, saves and reposts that an answer from the server may not include yet. */
   const feedTaps = useRef(new Map<string, FeedTap>());
-  const reads = useRef({ asked: 0, shown: 0 });
-  /** Reads the account's data again. Null when a newer answer arrived first. */
-  const readData = useCallback(async (accountId: string) => {
+  /** The newest answer shown for each half of the data; an older one that arrives late is dropped. */
+  const reads = useRef({ asked: 0, core: 0, social: 0 });
+  const signedInId = useRef("");
+  signedInId.current = user?.id ?? "";
+  /** Reads the account's data again, or only the half that changed. Null when newer answers were shown first. */
+  const readData = useCallback(async (accountId: string, scope: BootstrapScope = "all") => {
     const turn = ++reads.current.asked;
     const startedAt = performance.now();
-    const next = await api.bootstrap(accountId);
-    if (turn < reads.current.shown) return null;
-    reads.current.shown = turn;
-    for (const [key, tap] of feedTaps.current) {
-      if (tap.doneAt <= startedAt) feedTaps.current.delete(key);
-      else next.feed = withTap(next.feed, tap);
+    const next = await api.bootstrap(accountId, scope);
+    // Someone else signed in while this was on its way: its answer belongs to the other account.
+    if (signedInId.current !== accountId) return null;
+    let fresh = false;
+    for (const [half, keys] of [["core", coreKeys], ["social", socialKeys]] as const) {
+      if (next[keys[0]] === undefined) continue;
+      if (turn < reads.current[half]) for (const key of keys) delete next[key];
+      else { reads.current[half] = turn; fresh = true; }
+    }
+    if (!fresh) return null;
+    if (next.feed) {
+      for (const [key, tap] of feedTaps.current) {
+        if (tap.doneAt <= startedAt) feedTaps.current.delete(key);
+        else next.feed = withTap(next.feed, tap);
+      }
     }
     return next;
   }, []);
-  const refresh = useCallback(async (accountId: string) => {
-    const next = await readData(accountId);
+  const refresh = useCallback(async (accountId: string, scope: BootstrapScope = "all") => {
+    const next = await readData(accountId, scope);
     if (!next) return;
-    setData(next);
-    setSelectedId((current) => next.chats.some((chat) => chat.id === current) ? current : (next.chats[0]?.id ?? ""));
+    setData((current) => mergeBootstrap(current, next));
+    const chats = next.chats;
+    if (chats) setSelectedId((current) => chats.some((chat) => chat.id === current) ? current : (chats[0]?.id ?? ""));
     setServerError("");
   }, [readData]);
   const retryInitialLoad = async () => {
@@ -461,7 +476,7 @@ function App() {
   const refreshChat = async () => {
     if (!user) return;
     try {
-      await refresh(user.id);
+      await refresh(user.id, "core");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not refresh this conversation.");
       throw error;
@@ -517,29 +532,31 @@ function App() {
     let active = true;
     let initialDataLoaded = data !== null;
     let pendingInitialLoads = 0;
-    const load = () => {
+    // The first read brings everything; after that only the half a change touches.
+    const load = (scope?: BootstrapScope) => {
       const isInitialLoad = !initialDataLoaded;
       if (isInitialLoad) {
         pendingInitialLoads += 1;
         setIsInitialLoading(true);
       }
-      void readData(user.id).then((next) => {
+      void readData(user.id, isInitialLoad || (scope !== "core" && scope !== "social") ? "all" : scope).then((next) => {
         if (!active) return;
         initialDataLoaded = true;
         if (!next) return;
-        setData(next);
+        setData((current) => mergeBootstrap(current, next));
+        const shares = next.locationShares;
         const currentShare = liveLocationRef.current;
-        if (currentShare && !next.locationShares.some((share) => share.id === currentShare.id)) {
+        if (shares && currentShare && !shares.some((share) => share.id === currentShare.id)) {
           if (currentShare.watchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(currentShare.watchId);
           if (locationExpiryTimer.current !== null) window.clearTimeout(locationExpiryTimer.current);
           locationExpiryTimer.current = null;
           setActiveLocation(null);
-        } else if (!currentShare) {
-          const restored = next.locationShares.find((share) => share.senderId === user.id);
+        } else if (shares && !currentShare) {
+          const restored = shares.find((share) => share.senderId === user.id);
           if (restored) {
             const contactId = restored.recipientId;
-            const contactName = next.chats.find((chat) => chat.id === contactId)?.name
-              ?? next.directory.find((person) => person.id === contactId)?.name
+            const contactName = next.chats?.find((chat) => chat.id === contactId)?.name
+              ?? next.directory?.find((person) => person.id === contactId)?.name
               ?? "your connection";
             setActiveLocation({ id: restored.id, contactId, contactName, senderId: restored.senderId, expiresAt: restored.expiresAt, watchId: null });
             locationExpiryTimer.current = window.setTimeout(() => {
@@ -548,11 +565,13 @@ function App() {
             }, Math.max(0, Date.parse(restored.expiresAt) - Date.now()));
           }
         }
-        setSelectedId((current) => next.chats.some((chat) => chat.id === current) ? current : (next.chats[0]?.id ?? ""));
+        const chats = next.chats;
+        if (chats) setSelectedId((current) => chats.some((chat) => chat.id === current) ? current : (chats[0]?.id ?? ""));
         setServerError("");
       }).catch((error: unknown) => {
         if (active) setServerError(error instanceof Error ? error.message : "Your chats could not be loaded. Try again.");
       }).finally(() => {
+        if (isInitialLoad) openStartup();
         if (!active || !isInitialLoad) return;
         pendingInitialLoads -= 1;
         if (pendingInitialLoads === 0) setIsInitialLoading(false);
@@ -561,10 +580,23 @@ function App() {
 
     load();
     // One action can raise several events at once; reload only once for the burst.
+    // The burst reads the half of the data its events touch, or both when they touch both. Slow news (who came online)
+    // never holds back a quick one (a message).
     let reloadTimer = 0;
-    const reload = () => {
+    let reloadDue = 0;
+    let reloadScope: BootstrapScope | "" = "";
+    const reload = (scope: BootstrapScope = "all", wait = 80) => {
+      reloadScope = reloadScope && reloadScope !== scope ? "all" : scope;
+      const due = Date.now() + wait;
+      if (reloadTimer && reloadDue <= due) return;
       window.clearTimeout(reloadTimer);
-      reloadTimer = window.setTimeout(load, 80);
+      reloadDue = due;
+      reloadTimer = window.setTimeout(() => {
+        reloadTimer = 0;
+        const asked = reloadScope || "all";
+        reloadScope = "";
+        load(asked);
+      }, wait);
     };
     if (isSupabaseChatMode) {
       let channel: RealtimeChannel | null = null;
@@ -580,9 +612,9 @@ function App() {
               new Notification("New INChat message", { body: isLocked() ? "" : typeof message.body === "string" ? message.body : "" });
             }
           })
-          .on("postgres_changes", { event: "*", schema: "public", table: "connections" }, load)
-          .on("postgres_changes", { event: "*", schema: "public", table: "connection_requests" }, load)
-          .on("postgres_changes", { event: "*", schema: "public", table: "chat_reads" }, load)
+          .on("postgres_changes", { event: "*", schema: "public", table: "connections" }, () => load())
+          .on("postgres_changes", { event: "*", schema: "public", table: "connection_requests" }, () => load())
+          .on("postgres_changes", { event: "*", schema: "public", table: "chat_reads" }, () => load())
           .subscribe((status) => {
             if (!active) return;
             if (status === "SUBSCRIBED") load();
@@ -604,7 +636,7 @@ function App() {
     }
     const socket = openLive(user.id);
     liveRef.current = socket;
-    socket.on("connect", reload);
+    socket.on("connect", () => reload());
     socket.on("chat:typing", (event: { senderId?: unknown; recipientId?: unknown; typing?: unknown }) => {
       if (typeof event.senderId !== "string" || event.recipientId !== user.id || typeof event.typing !== "boolean") return;
       const senderId = event.senderId;
@@ -635,7 +667,7 @@ function App() {
     socket.on("data:changed", (event: { type?: string; source?: string; senderId?: string; recipientId?: string; body?: string; actorId?: string; actorName?: string; authorId?: string }) => {
       // Another device of this person changed a setting.
       if (event.type === "prefs") { if (event.source !== prefsSource) void pullPrefs().catch(() => undefined); return; }
-      reload();
+      reload(scopeOfEvent(event.type));
       if (event.type !== "message") checkNewsRef.current();
       const alert = alertText[event.type ?? ""];
       if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsOn && !pushOn.current
@@ -661,10 +693,11 @@ function App() {
       if (device?.id && device.id === deviceId.current) window.dispatchEvent(new Event(signedOutEvent));
       else { window.dispatchEvent(new Event("inchat:devices")); setNewDevice((shown) => shown?.id === device?.id ? null : shown); }
     });
-    socket.on("presence:changed", reload);
-    socket.on("location:update", reload);
-    socket.on("location:expired", reload);
-    socket.on("location:revoked", reload);
+    // Everyone hears every sign-in and sign-out; a short wait lets a crowd of them be read once.
+    socket.on("presence:changed", () => reload("all", 1200));
+    socket.on("location:update", () => reload("core"));
+    socket.on("location:expired", () => reload("core"));
+    socket.on("location:revoked", () => reload("core"));
     socket.on("connect_error", (error?: unknown) => setServerError(error instanceof Error && error.message && !/xhr poll|websocket/i.test(error.message)
       ? `Live updates are unavailable: ${error.message}`
       : "You are offline. Messages will come in once you are connected again."));
@@ -935,7 +968,7 @@ function App() {
   };
   const waiting = useOutbox();
   const shownChats = useMemo(() => withOutbox(data?.chats ?? [], waiting), [data?.chats, waiting]);
-  useEffect(() => openOutbox(user && !isSupabaseChatMode ? user.id : "", () => user ? refresh(user.id) : Promise.resolve()), [user?.id, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => openOutbox(user && !isSupabaseChatMode ? user.id : "", () => user ? refresh(user.id, "core") : Promise.resolve()), [user?.id, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedChat = shownChats.find((chat) => chat.id === selectedId);
   const selectedChatLastMessageId = selectedChat?.messages[selectedChat.messages.length - 1]?.id;
   const selectedChatTheme: ChatTheme = data?.chatPreferences.find((preference) => preference.contactId === selectedId)?.theme ?? defaultChatTheme;
@@ -975,6 +1008,7 @@ function App() {
   const selectChat = (chat: Chat) => slideScreen("in", () => { setSelectedId(chat.id); setMobileChatOpen(true); });
   const chooseNewMessage = (chat: Chat) => { setSelectedId(chat.id); setShowNewMessage(false); setNewMessageSearch(""); setMobileChatOpen(true); };
   const applyAuthenticatedUser = ({ user: authenticatedUser, device }: { user: User; device?: string }) => {
+    armStartup(authenticatedUser.id);
     deviceId.current = device ?? "";
     localStorage.setItem(userStorageKey, JSON.stringify(authenticatedUser));
     setNotificationsOn(localStorage.getItem(`inchat-notifications-${authenticatedUser.id}`) === "true");
@@ -983,7 +1017,7 @@ function App() {
     setDraftsAccount(authenticatedUser.id);
     rememberAccount(authenticatedUser);
     if (!isSupabaseChatMode) {
-      void checkRing();
+      void checkRing(true);
       setPrefsAccount(authenticatedUser.id);
       adoptOldSettings(authenticatedUser.id);
       if (localStorage.getItem(`inchat-notifications-${authenticatedUser.id}`) === "true" && "Notification" in window && Notification.permission === "granted") void turnOnPush(authenticatedUser.id).then((on) => { pushOn.current = on; }).catch(() => undefined);
@@ -1202,14 +1236,14 @@ function App() {
       notify(error instanceof Error ? error.message : "Could not send this message.");
       return;
     }
-    await refresh(user.id).catch(() => undefined);
+    await refresh(user.id, "core").catch(() => undefined);
   };
 
   const sendTypedMessage = async (kind: Exclude<MessageKind, "text">, payload: MessagePayloadInput, body = "") => {
     if (!user || !selectedChat) throw new Error("Open a connected conversation before sharing.");
     if (isSupabaseChatMode) throw new Error("Hosted Supabase chat currently supports text messages only.");
     await api.sendMessage(user.id, selectedChat.id, body, kind, payload);
-    await refresh(user.id);
+    await refresh(user.id, "core");
   };
 
   const cleanupUploadedMedia = async (userId: string, mediaIds: string[], cause: unknown): Promise<never> => {
@@ -1308,13 +1342,13 @@ function App() {
   const votePoll = async (pollId: number, optionId: number, selected = true) => {
     if (!user) return;
     await api.votePoll(user.id, pollId, optionId, selected);
-    await refresh(user.id);
+    await refresh(user.id, "core");
   };
 
   const rsvpEvent = async (eventId: number, response: "going" | "interested" | "not_going") => {
     if (!user) return;
     await api.rsvpEvent(user.id, eventId, response);
-    await refresh(user.id);
+    await refresh(user.id, "core");
   };
 
   const changeChatTheme = async (theme: ChatTheme, everyone = false) => {
@@ -1426,7 +1460,7 @@ function App() {
         });
         if (status !== "ok") setServerError("The message was deleted, but the other participant may need to refresh.");
       }
-      await refresh(user.id);
+      await refresh(user.id, "core");
       notify("Message deleted.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not delete this message.");
@@ -1440,7 +1474,7 @@ function App() {
     if (!go) return;
     try {
       await api.deleteCall(callId, user.id);
-      await refresh(user.id);
+      await refresh(user.id, "core");
       notify("Call record deleted for both accounts.");
     } catch (error) {
       undoRemoval();
@@ -1454,7 +1488,7 @@ function App() {
     if (!go) return;
     try {
       const result = await api.clearCallHistory(user.id);
-      await refresh(user.id);
+      await refresh(user.id, "core");
       notify(`${result.deletedCalls} call records deleted for both accounts.`);
     } catch (error) {
       undoRemoval();
@@ -1471,13 +1505,13 @@ function App() {
       if (media) return cleanupUploadedMedia(user.id, [media.id], error);
       throw error;
     }
-    await refresh(user.id);
+    await refresh(user.id, "social");
   };
 
   const createNote = async (text: string) => {
     if (!user) throw new Error("Sign in before sharing a note.");
     await api.createNote(user.id, text);
-    await refresh(user.id);
+    await refresh(user.id, "social");
   };
 
   const deleteUpdate = async (updateId: string) => {
@@ -1487,7 +1521,7 @@ function App() {
     if (!go) return false;
     await withRing("Deleting", async () => {
       await api.deleteUpdate(updateId, user.id).catch((error: unknown) => { restore(); throw error; });
-      await refresh(user.id);
+      await refresh(user.id, "social");
     });
     notify("Update deleted.");
     return true;
@@ -1495,7 +1529,7 @@ function App() {
   const viewUpdate = async (updateId: string) => {
     if (!user) throw new Error("Sign in before viewing an update.");
     await api.viewUpdate(updateId);
-    await refresh(user.id);
+    await refresh(user.id, "social");
   };
 
   const deleteNote = async (noteId: string) => {
@@ -1506,7 +1540,7 @@ function App() {
     try {
       await withRing("Deleting", async () => {
         await api.deleteNote(noteId, user.id);
-        await refresh(user.id);
+        await refresh(user.id, "social");
       });
     } catch (error) {
       undoRemoval();
@@ -1524,7 +1558,7 @@ function App() {
       if (media) return cleanupUploadedMedia(user.id, [media.id], error);
       throw error;
     }
-    await refresh(user.id);
+    await refresh(user.id, "social");
   };
 
   const shareFeedPost = async (postId: string, contactId: string) => {
@@ -1567,7 +1601,7 @@ function App() {
   const addFeedComment = async (postId: string, text: string, parentId: string | null = null) => {
     if (!user) throw new Error("Sign in before commenting.");
     const comment = await api.addFeedComment(postId, user.id, text, parentId);
-    await refresh(user.id);
+    await refresh(user.id, "social");
     return comment;
   };
 

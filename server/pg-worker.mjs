@@ -43,7 +43,9 @@ function drop() {
   old?.end().catch(() => {});
 }
 
-async function run(text, values) {
+/** `batch`: several statements in one text (server/pg.mjs readMany). They may be tried again after a lost connection,
+    because the caller only batches statements that give the same result when they run twice. */
+async function run(text, values, batch = false) {
   // A connection that sat idle may have been closed while the host was paused.
   if (client && !inTransaction && Date.now() - lastUsed > idleReconnectMs) drop();
   const isRead = /^\s*(SELECT|WITH)\b/i.test(text);
@@ -55,18 +57,21 @@ async function run(text, values) {
     const connectionLost = !error.code || String(error.code).startsWith("08") || error.code === "57P01";
     if (!connectionLost) throw error;
     drop();
-    if (!isRead || inTransaction) throw error;
+    if ((!isRead && !batch) || inTransaction) throw error;
     return (await connect()).query(text, values);
   }
 }
 
-port.on("message", ({ id, text, values }) => {
+port.on("message", ({ id, text, values, batch }) => {
   queue = queue.then(async () => {
     let reply;
     try {
-      const result = await run(text, values);
+      const result = await run(text, values, batch);
       if (/^\s*BEGIN\b/i.test(text)) inTransaction = true;
-      reply = { id, rows: result.rows ?? [], rowCount: result.rowCount ?? 0 };
+      // Several statements in one text come back as a list of results, one each.
+      reply = batch
+        ? { id, results: [].concat(result).map((one) => ({ rows: one.rows ?? [], rowCount: one.rowCount ?? 0 })) }
+        : { id, rows: result.rows ?? [], rowCount: result.rowCount ?? 0 };
     } catch (error) {
       reply = { id, error: { message: error.message, code: error.code } };
     }

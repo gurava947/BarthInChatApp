@@ -1,6 +1,7 @@
 // Where an account is signed in. Every sign-in is one row: its owner can see it, sign it out from anywhere at
 // once, hears about a new one, and can sign in on a computer by scanning a picture with a phone that already is.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createReader } from "./reads.mjs";
 
 const minute = 60_000;
 const day = 86_400_000;
@@ -34,6 +35,7 @@ function placeOf(request) {
 }
 
 export function createDevices({ database }) {
+  const { readMany } = createReader(database);
   database.exec(`
     CREATE TABLE IF NOT EXISTS sign_ins (
       id TEXT PRIMARY KEY,
@@ -88,8 +90,8 @@ export function createDevices({ database }) {
    * Notes that a sign-in is in use. Returns its row, or null once it has been signed out.
    * `signedInAt` (milliseconds) is when the person proved who they are.
    */
-  function use(userId, sessionId, request, signedInAt = 0) {
-    const row = rowOf.get(userId, sessionId);
+  function use(userId, sessionId, request, signedInAt = 0, row = rowOf.get(userId, sessionId)) {
+    // `row`: the sign-in's row when the caller has read it already (null: there is none yet).
     if (row?.endedAt) return null;
     const agent = String(request.get("user-agent") ?? "").slice(0, 300);
     if (row) {
@@ -151,10 +153,18 @@ export function createDevices({ database }) {
       }, { urgent: true });
     };
     const listOf = (request, userId) => {
-      endUnused(userId);
+      // The rule and the sign-ins come together, and the ones unused for too long are ended from what was read.
+      const [rule, signIns] = readMany([
+        ["SELECT unused_days AS days FROM device_rules WHERE user_id = ?", [userId]],
+        ["SELECT id, agent, place, created_at AS createdAt, seen_at AS seenAt, confirmed, calls, session_id AS sessionId FROM sign_ins WHERE user_id = ? AND ended_at IS NULL ORDER BY seen_at DESC", [userId]],
+      ]);
+      const days = Number(rule[0]?.days ?? 180);
+      const limit = new Date(Date.now() - days * day).toISOString();
+      const unused = signIns.filter((row) => row.seenAt < limit);
+      for (const row of unused) end(row.id);
       return {
-        unusedDays: unusedDays(userId),
-        devices: database.prepare("SELECT id, agent, place, created_at AS createdAt, seen_at AS seenAt, confirmed, calls, session_id AS sessionId FROM sign_ins WHERE user_id = ? AND ended_at IS NULL ORDER BY seen_at DESC").all(userId)
+        unusedDays: days,
+        devices: signIns.filter((row) => !unused.includes(row))
           .map(({ agent, sessionId, ...device }) => ({ ...device, name: deviceName(agent), phone: /Android|iPhone|iPad|Mobile/.test(agent), linked: sessionId.startsWith("link:"), confirmed: Boolean(device.confirmed), calls: Boolean(device.calls), current: device.id === request.deviceId })),
       };
     };
