@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
-import { isOwnTheme, ownColour, ownThemeId, themeById, themes, themeVariables, type Theme, type ThemeId } from "../../theme/themes";
-import { Sheet } from "../Chats/Dialogs";
+import { bases } from "../../theme/own";
+import { isOwnTheme, ownBase, ownColour, ownFromKey, ownKey, ownThemeId, themeById, themes, themeVariables, type Theme, type ThemeId } from "../../theme/themes";
+import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { getPrefs, setPrefs, tryTheme, usePrefs, type GlassPart, type Prefs } from "../../utils/prefs";
 import { ColorPicker } from "../Form/ColorPicker";
 import { Icon } from "../Icon";
+import { LookPreview } from "./WallpaperGallery";
 
 /** A theme shown as a small chat in its own colours. */
 export function ThemeCard({ theme, night, selected, label = theme.label, onPick }: { theme: Theme; night: boolean; selected: boolean; label?: string; onPick: () => void }) {
@@ -40,25 +42,38 @@ async function shareTheme(id: ThemeId) {
   }
 }
 
-/** Themes made from one's own colours. The last few stay in the list. */
+/** The quick colours under "Your own"; the colour picker has every other one. */
+const accents = ["#e0447c", "#e0793c", "#e0b02a", "#3f9e55", "#1fa3a3", "#2f86e6", "#6a5be0", "#a14be0"];
+
+/** Themes made from one's own colours, on one of four base looks. The last few stay in the list. */
 export function OwnThemes({ night, chosen, onPick }: { night: boolean; chosen: ThemeId | ""; onPick: (id: ThemeId) => void }) {
   const { ownThemes } = usePrefs();
   const [note, setNote] = useState("");
   const colour = chosen ? ownColour(chosen) : "";
-  const kept = ownThemes.includes(colour);
-  const listed = colour && !kept ? [colour, ...ownThemes] : ownThemes;
-  const keep = () => { setPrefs({ ownThemes: [colour, ...ownThemes].slice(0, 8) }); setNote("Saved to your themes."); };
+  const base = chosen ? ownBase(chosen) : "day";
+  const key = chosen ? ownKey(chosen) : "";
+  const kept = ownThemes.includes(key);
+  const listed = key && !kept ? [key, ...ownThemes] : ownThemes;
+  const keep = () => { setPrefs({ ownThemes: [key, ...ownThemes].slice(0, 8) }); setNote("Saved to your themes."); };
+  const pick = (id: ThemeId) => { setNote(""); onPick(id); };
   return <div className="own-themes">
     <span className="settings-label">Your own</span>
     <div className="theme-grid" role="group" aria-label="Your own themes">
-      <button type="button" className="theme-card own-add" aria-expanded={Boolean(chosen)} onClick={() => onPick(ownThemeId(colour || ownThemes[0] || "#e0447c"))}><span className="theme-mini" aria-hidden="true"><Icon name="dropper" size={30} /></span><small>Pick a colour</small></button>
-      {listed.map((hex) => <ThemeCard key={hex} theme={themeById(ownThemeId(hex))} night={night} selected={colour === hex} onPick={() => onPick(ownThemeId(hex))} />)}
+      <button type="button" className="theme-card own-add" aria-expanded={Boolean(chosen)} onClick={() => onPick(chosen || (ownThemes[0] ? ownFromKey(ownThemes[0]) : ownThemeId("#e0447c")))}><span className="theme-mini" aria-hidden="true"><Icon name="dropper" size={30} /></span><small>Pick a colour</small></button>
+      {listed.map((entry) => <ThemeCard key={entry} theme={themeById(ownFromKey(entry))} night={night} selected={key === entry} onPick={() => onPick(ownFromKey(entry))} />)}
     </div>
     {chosen && <>
-      <ColorPicker label="Theme colour" value={colour} onChange={(hex) => { setNote(""); onPick(ownThemeId(hex)); }} />
+      <span className="settings-label">Base look</span>
+      <div className="theme-grid base-looks" role="group" aria-label="Base look">
+        {bases.map((option) => <ThemeCard key={option.id} theme={themeById(ownThemeId(colour, option.id))} night={night} label={option.label} selected={base === option.id} onPick={() => pick(ownThemeId(colour, option.id))} />)}
+      </div>
+      <div className="accent-row" role="group" aria-label="Accent colours">
+        {accents.map((hex, index) => <button type="button" key={hex} aria-label={`Accent colour ${index + 1}`} aria-pressed={colour === hex} style={{ background: hex }} onClick={() => pick(ownThemeId(hex, base))} />)}
+      </div>
+      <ColorPicker label="Theme colour" value={colour} onChange={(hex) => pick(ownThemeId(hex, base))} />
       <div className="theme-actions">
-        {kept ? <button type="button" onClick={() => { setPrefs({ ownThemes: ownThemes.filter((hex) => hex !== colour) }); setNote("Removed from your themes."); }}><Icon name="delete" size={18} />Remove</button> : <button type="button" onClick={keep}><Icon name="bookmark" size={18} />Save</button>}
-        <button type="button" className="is-main" onClick={() => void shareTheme(chosen).then(setNote)}><Icon name="share" size={18} />Share</button>
+        {kept ? <button type="button" onClick={() => { setPrefs({ ownThemes: ownThemes.filter((entry) => entry !== key) }); setNote("Removed from your themes."); }}><Icon name="delete" size={18} />Remove</button> : <button type="button" onClick={keep}><Icon name="bookmark" size={18} />Save</button>}
+        <button type="button" className="is-main" onClick={() => void shareTheme(chosen).then(setNote)}><Icon name="share" size={18} />Share theme</button>
       </div>
       {note && <p className="settings-hint" role="status">{note}</p>}
     </>}
@@ -71,26 +86,38 @@ export function ThemeOffer({ id, night, onClose }: { id: ThemeId; night: boolean
     <ThemeCard theme={themeById(id)} night={night} selected={false} onPick={() => undefined} />
     <button type="button" className="primary-button" onClick={() => {
       const { ownThemes } = getPrefs();
-      setPrefs({ colorTheme: id, ...(isOwnTheme(id) && !ownThemes.includes(ownColour(id)) ? { ownThemes: [ownColour(id), ...ownThemes].slice(0, 8) } : {}) });
+      setPrefs({ colorTheme: id, ...(isOwnTheme(id) && !ownThemes.includes(ownKey(id)) ? { ownThemes: [ownKey(id), ...ownThemes].slice(0, 8) } : {}) });
       onClose();
     }}>Use this theme</button>
   </div></Sheet>;
 }
 
 /** The theme of the whole app. A tap shows it everywhere at once; Apply keeps it. */
-export function ThemeSettings({ darkMode }: { darkMode: boolean }) {
-  const { colorTheme } = usePrefs();
+export function ThemeSettings({ darkMode, userId }: { darkMode: boolean; userId: string }) {
+  const { colorTheme, wallpaper, wallpaperBlur, wallpaperMotion } = usePrefs();
   const [choice, setChoice] = useState<ThemeId>(colorTheme);
+  const [note, setNote] = useState("");
+  const [asking, setAsking] = useState(false);
   useEffect(() => { setChoice(colorTheme); }, [colorTheme]);
   useEffect(() => () => tryTheme(null), []);
   const pick = (id: ThemeId) => {
+    setNote("");
     setChoice(id);
     tryTheme(id === colorTheme ? null : id);
   };
   return <div className="theme-settings">
     <div className="theme-grid" role="group" aria-label="Theme">{themes.map((theme) => <ThemeCard key={theme.id} theme={theme} night={darkMode} selected={choice === theme.id} onPick={() => pick(theme.id)} />)}</div>
+    <LookPreview themeId={choice} night={darkMode} viewerId={userId} backdrop={{ id: wallpaper, blur: wallpaperBlur, motion: wallpaperMotion }} />
+    {!isOwnTheme(choice) && <>
+      <div className="theme-actions" role="group" aria-label="This theme">
+        <button type="button" onClick={() => pick(ownThemeId(themeById(choice).day.accent))}><Icon name="palette" size={18} />Edit colours</button>
+        <button type="button" className="is-main" onClick={() => void shareTheme(choice).then(setNote)}><Icon name="share" size={18} />Share theme</button>
+      </div>
+      {note && <p className="settings-hint" role="status">{note}</p>}
+    </>}
     <OwnThemes night={darkMode} chosen={isOwnTheme(choice) ? choice : ""} onPick={pick} />
-    <ThemeBar changed={choice !== colorTheme} normal={colorTheme === "normal" && choice === "normal"} onCancel={() => pick(colorTheme)} onNormal={() => { tryTheme(null); setChoice("normal"); setPrefs({ colorTheme: "normal" }); }} onApply={() => setPrefs({ colorTheme: choice })} />
+    <ThemeBar changed={choice !== colorTheme} normal={colorTheme === "normal" && choice === "normal"} onCancel={() => pick(colorTheme)} onNormal={() => setAsking(true)} onApply={() => setPrefs({ colorTheme: choice })} />
+    {asking && <ConfirmSheet title="Reset theme" message="Go back to the Normal theme? The themes you saved stay in the list." action="Reset" icon="refresh" danger={false} onConfirm={() => { tryTheme(null); setChoice("normal"); setPrefs({ colorTheme: "normal" }); }} onClose={() => setAsking(false)} />}
   </div>;
 }
 

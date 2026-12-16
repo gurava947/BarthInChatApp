@@ -494,6 +494,8 @@ export const api = {
   deleteFolderLink: (code: string) => request<{ deleted: boolean }>(`/folder-links/${encodeURIComponent(code)}`, { method: "DELETE" }),
   saveProfile: (userId: string, fields: { name?: string; username?: string; bio?: string; pronouns?: string; avatarMediaId?: string | null; nameColor?: string; coverColor?: string; replyIcon?: string; birthday?: string; phone?: string }) => request<{ profile: ProfileFields & ProfileLook }>("/profile", { method: "PUT", body: JSON.stringify({ userId, ...fields }) }),
   searchGifs: (query: string, offset = 0) => request<{ gifs: GifResult[]; next: number | null }>(`/gifs?q=${encodeURIComponent(query)}&offset=${offset}`),
+  /** Whether a web address can open inside INChat's own page: the server reads what the site says about being framed. */
+  checkLink: (url: string) => request<{ embeddable: boolean; url: string; reason?: string }>(`/link-check?url=${encodeURIComponent(url)}&origin=${encodeURIComponent(window.location.origin)}`),
   fromContacts: (emails: string[], phones: string[]) => request<{ ids: string[] }>("/people/from-contacts", { method: "POST", body: JSON.stringify({ emails, phones }) }),
   findByEmail: (email: string) => request<{ id: string | null }>(`/people/by-email?email=${encodeURIComponent(email)}`),
   getPrefs: (userId: string) => request<{ prefs: Record<string, unknown>; updatedAt: string | null }>(`/prefs?userId=${encodeURIComponent(userId)}`),

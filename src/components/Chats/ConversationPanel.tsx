@@ -28,6 +28,7 @@ import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { EmojiPanel } from "./EmojiPanel";
 import { MessageText } from "./MessageText";
+import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { withRing } from "../../utils/progress";
@@ -1110,7 +1111,7 @@ function MediaLinksDocs({ chat, tab, onTab, onClose, onJump }: {
     </button>)}</div> : <p className="mld-empty">No photos or videos in this chat yet.</p>)}
     {tab === "links" && (links.length ? <div className="mld-list">{links.map(({ url, message }, index) => <div key={`${message.id}-${index}`} className="mld-row">
       <Icon name="link" size={18} />
-      <a href={url} target="_blank" rel="noreferrer noopener">{url.replace(/^https?:\/\//, "")}</a>
+      <WebLink href={url}>{url.replace(/^https?:\/\//, "")}</WebLink>
       <button type="button" className="icon-button" aria-label="Show in chat" onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
     </div>)}</div> : <p className="mld-empty">No links in this chat yet.</p>)}
     {tab === "docs" && (docs.length ? <div className="mld-list">{docs.map(({ file, message }) => <div key={file.id} className="mld-row">

@@ -42,7 +42,7 @@ export type Prefs = {
   wallpaper: ChatWallpaperTheme;
   wallpaperBlur: boolean;
   wallpaperMotion: boolean;
-  /** Colours of one's own themes, newest first. */
+  /** Colours of one's own themes, newest first; a base look other than Day follows the colour after a dash ("#1a2b3c-dim"). */
   ownThemes: string[];
   nameColor: string;
   appIcon: typeof appIcons[number]["id"];
@@ -108,6 +108,8 @@ export type Prefs = {
   mediaCacheMB: number;
   /** Voice messages are written down while recorded, where the browser can. */
   voiceText: boolean;
+  /** Links in messages open in a window inside INChat when the site allows it. */
+  openLinksInApp: boolean;
   /** The language of INChat's own words. */
   language: "en" | "te";
   /** Setup tips on one's own profile that were closed with their cross (see setupTips). */
@@ -183,10 +185,17 @@ const defaults: Prefs = {
   bigEmoji: true,
   language: "en",
   voiceText: true,
+  openLinksInApp: false,
   mediaCacheMB: 500,
   hiddenTips: [],
   emojiTones: {},
 };
+
+/** What "Reset chat settings" puts back: the theme, text size, corners, name colour and wallpaper. */
+export const chatLookDefaults = (): Partial<Prefs> => ({
+  colorTheme: defaults.colorTheme, textSize: defaults.textSize, bubbleRadius: defaults.bubbleRadius, nameColor: defaults.nameColor,
+  wallpaper: defaults.wallpaper, wallpaperBlur: defaults.wallpaperBlur, wallpaperMotion: defaults.wallpaperMotion, wallpaperDim: defaults.wallpaperDim,
+});
 const storageKey = "inchat-prefs";
 const ownerKey = "inchat-prefs-owner";
 const listeners = new Set<() => void>();

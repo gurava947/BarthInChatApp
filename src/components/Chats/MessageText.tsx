@@ -2,6 +2,7 @@ import { usePrefs } from "../../utils/prefs";
 import { Fragment, useState } from "react";
 import { Icon } from "../Icon";
 import { Sheet } from "./Dialogs";
+import { WebLink } from "./WebLink";
 
 // Links, or phone numbers of 10 to 15 digits with optional spaces and dashes.
 const pattern = /(https?:\/\/[^\s<>"']+|\+?\d(?:[ -]?\d){9,14})/g;
@@ -18,7 +19,7 @@ export function MessageText({ text }: { text: string }) {
     <p className={bigEmoji && isBigEmoji(text) ? "is-big-emoji" : undefined}>{parts.map((part, index) => index % 2 === 0
       ? <Fragment key={index}>{part}</Fragment>
       : part.startsWith("http")
-        ? <a key={index} href={part} target="_blank" rel="noreferrer noopener">{part}</a>
+        ? <WebLink key={index} href={part}>{part}</WebLink>
         : <button type="button" key={index} className="phone-link" onClick={(event) => { event.stopPropagation(); setPhone(part); }}>{part}</button>)}</p>
     {phone && <Sheet title={phone} onClose={() => setPhone("")}>
       <a className="tg-row" href={`sms:${dial}`} onClick={() => setPhone("")}><Icon name="chat" size={18} /><span>Send message (SMS)</span></a>

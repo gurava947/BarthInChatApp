@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import QRCode from "qrcode";
 import { Icon } from "../Icon";
-import { Sheet } from "../Chats/Dialogs";
+import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { api } from "../../services/api";
-import { appIcons, nameColors, setPrefs, usePrefs, type Prefs, quickReactions } from "../../utils/prefs";
+import { appIcons, chatLookDefaults, nameColors, setPrefs, tryTheme, usePrefs, type Prefs, quickReactions } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
 import { StyleSettings, ThemeSettings } from "./ThemePanel";
 import { ColoursSheet } from "./ColoursSheet";
@@ -89,6 +89,14 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
   const prefs = usePrefs();
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [colours, setColours] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  /** Theme, text size, corners, wallpaper and name colour go back to what a new account has. */
+  const reset = () => {
+    tryTheme(null);
+    setPrefs(chatLookDefaults());
+    // The name colour is on the profile too, so the people one writes to see the same colour.
+    void api.saveProfile(userId, { nameColor: nameColors[0] }).then(() => { if (user) onUser?.({ ...user, nameColor: nameColors[0] }); onChanged?.(); }).catch(() => undefined);
+  };
   useEffect(() => {
     void navigator.mediaDevices?.enumerateDevices().then((devices) => setMicrophones(devices.filter((device) => device.kind === "audioinput" && device.deviceId))).catch(() => undefined);
   }, []);
@@ -96,7 +104,7 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
 
   return <div className="appearance-block">
     <span className="settings-label">Theme</span>
-    <ThemeSettings darkMode={darkMode} />
+    <ThemeSettings darkMode={darkMode} userId={userId} />
     <StyleSettings />
     <label className="settings-label">Message text size · {prefs.textSize}<input type="range" min={12} max={22} value={prefs.textSize} onChange={(event) => setPrefs({ textSize: Number(event.target.value) })} /></label>
     <div className="chat-preview-sample" aria-hidden="true">
@@ -119,6 +127,8 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
     <Choices label="Auto-night mode" value={themeMode} options={[["light", "Light"], ["dark", "Dark"], ["system", "System"], ["schedule", "7pm–7am"]]} onChange={onThemeMode} />
     <label className="settings-label">Message corners · {prefs.bubbleRadius}<input type="range" min={4} max={17} value={prefs.bubbleRadius} onChange={(event) => setPrefs({ bubbleRadius: Number(event.target.value) })} /></label>
     <Choices label="Chat list view" value={prefs.chatListLines} options={[[2, "Two lines"], [3, "Three lines"]]} onChange={(chatListLines) => setPrefs({ chatListLines })} />
+    <button type="button" className="tg-row" onClick={() => setResetting(true)}><Icon name="refresh" size={19} /><span>Reset chat settings</span></button>
+    {resetting && <ConfirmSheet title="Reset settings" message="Are you sure you want to reset text size and colour settings?" action="Reset" icon="refresh" danger={false} onConfirm={reset} onClose={() => setResetting(false)} />}
 
     <span className="settings-label">App icon</span>
     <div className="app-icon-row" role="group" aria-label="App icon">{appIcons.map((icon) => <button type="button" key={icon.id} aria-pressed={prefs.appIcon === icon.id} onClick={() => setPrefs({ appIcon: icon.id })}><i style={{ background: icon.tile }}><img src="/brand/symbol.webp" alt="" /></i><small>{icon.label}</small></button>)}</div>
@@ -142,6 +152,7 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
 
     <Heading>Other</Heading>
     <ToggleRow icon="send" title="Send with Enter" description="Off: Enter adds a line, Ctrl+Enter sends" checked={prefs.sendWithEnter} onClick={() => setPrefs({ sendWithEnter: !prefs.sendWithEnter })} />
+    <ToggleRow icon="link" title="Open external links within the app" description="Links in messages open in a window inside INChat when the site allows it" checked={prefs.openLinksInApp} onClick={() => setPrefs({ openLinksInApp: !prefs.openLinksInApp })} />
     <Choices label="Distance units" value={prefs.distanceUnit} options={[["auto", "Automatic"], ["metric", "Kilometres"], ["imperial", "Miles"]]} onChange={(distanceUnit) => setPrefs({ distanceUnit })} />
   </div>;
 }

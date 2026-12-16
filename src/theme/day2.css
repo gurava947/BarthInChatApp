@@ -59,3 +59,23 @@
 .so-profile-top > .so-profile-photo, .so-profile-top > .so-profile-numbers { z-index: 1; }
 .so-profile-top.has-cover { background: linear-gradient(180deg, color-mix(in srgb, var(--cover-a) 80%, transparent) 0%, color-mix(in srgb, var(--cover-b) 20%, transparent) 70%, transparent 100%); }
 .so-profile-top.has-cover .so-ring.is-empty { background: var(--cover-paint); }
+
+/* ---------- Themes: the sample chat, actions under the grid, base looks ---------- */
+.look-preview.skin:not(.studio-preview) { height: 150px; padding: 14px; border-radius: 22px; }
+.theme-settings > .look-preview { margin-top: 14px; }
+.theme-settings > .theme-actions { margin-top: 12px; display: flex; gap: 8px; }
+.theme-settings > .theme-actions button { min-height: 42px; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 999px; background: var(--wash); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.theme-settings > .theme-actions .is-main { background: var(--accent-soft); color: var(--accent); }
+.theme-settings > .settings-hint { margin: 6px 4px 0; }
+.base-looks { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.own-themes .accent-row button { box-shadow: inset 0 0 0 1px rgba(127, 127, 127, .28); }
+
+/* ---------- A link opened inside INChat ---------- */
+.tg-sheet.link-sheet { width: min(760px, 100%); height: min(90dvh, 820px); max-height: none; }
+.link-sheet .link-bar { padding: 2px 4px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.link-sheet .link-bar button { min-height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: var(--wash); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.link-sheet .link-bar small { color: var(--muted); font-size: 12px; }
+.link-sheet .link-frame { flex: 1 1 0; width: 100%; min-height: 0; border: 0; border-radius: 14px; background: #fff; }
+.link-sheet .link-note { margin: 0; padding: 30px 12px; color: var(--muted); text-align: center; }
+.link-sheet .link-refused { flex: 1 1 0; padding: 24px; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; }
+.link-sheet .link-refused p { max-width: 34ch; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
