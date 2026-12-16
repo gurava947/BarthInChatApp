@@ -1,11 +1,12 @@
 import { useRef, useState, type CSSProperties } from "react";
-import { gradients, patterns, scenes } from "../../data/wallpapers";
+import { gradients, patterns, readMix, scenes } from "../../data/wallpapers";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { isOwnTheme, ownColour, themeById, themeVariables } from "../../theme/themes";
 import { askForTilt, ChatWall } from "../Chats/ChatWall";
 import { readyPhoto } from "../Chats/share/MediaReview";
 import { ColorPicker } from "../Form/ColorPicker";
 import { Icon } from "../Icon";
+import { WallpaperStudio } from "./WallpaperStudio";
 import { withRing } from "../../utils/progress";
 import type { ChatWallpaperTheme } from "../../types";
 
@@ -35,6 +36,8 @@ export function WallpaperGallery({ value, plainId, plainLabel, themeId, night, v
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [colouring, setColouring] = useState(value.id.startsWith("hex-"));
+  const [studio, setStudio] = useState(false);
+  const mixed = readMix(value.id);
   const colour = value.id.startsWith("hex-") ? `#${value.id.slice(4)}` : isOwnTheme(themeId) ? ownColour(themeId) : "#2f86e6";
   const pick = (id: ChatWallpaperTheme) => { setColouring(id.startsWith("hex-")); onChange({ ...value, id }); };
   const upload = async (file: File) => {
@@ -57,7 +60,9 @@ export function WallpaperGallery({ value, plainId, plainLabel, themeId, night, v
       {tile(plainId, plainLabel, { background: "var(--wall)" })}
       {!isSupabaseChatMode && <button type="button" className="wall-tile" aria-pressed={photo} disabled={busy} onClick={() => input.current?.click()}><i style={photo ? { background: `url("/api/media/${encodeURIComponent(value.id.slice(6))}?userId=${encodeURIComponent(viewerId)}") center / cover` } : undefined}>{!photo && <Icon name="image" size={24} />}</i><small>{busy ? "Uploading…" : "Your photo"}</small></button>}
       <button type="button" className="wall-tile" aria-pressed={value.id.startsWith("hex-")} aria-expanded={colouring} onClick={() => { setColouring(!colouring); if (!colouring) onChange({ ...value, id: `hex-${colour.slice(1)}` }); }}><i className={value.id.startsWith("hex-") ? "" : "is-rainbow"} style={value.id.startsWith("hex-") ? { background: colour } : undefined}><Icon name="dropper" size={22} /></i><small>Your colour</small></button>
+      <button type="button" className="wall-tile" aria-label="Design your own" aria-pressed={Boolean(mixed)} onClick={() => setStudio(true)}><i className={mixed ? "" : "is-rainbow"} style={mixed ? { background: mixed.colours.length > 1 ? `linear-gradient(${mixed.angle}deg, ${mixed.colours.join(", ")})` : mixed.colours[0] } : undefined}><Icon name="palette" size={22} /></i><small>Design</small></button>
     </div>
+    {studio && <WallpaperStudio backdrop={value} themeId={themeId} night={night} viewerId={viewerId} onApply={(id) => { pick(id); setStudio(false); }} onClose={() => setStudio(false)} />}
     <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void upload(file); }} />
     {colouring && <ColorPicker label="Wallpaper colour" value={colour} onChange={(hex) => onChange({ ...value, id: `hex-${hex.slice(1)}` })} />}
     {error && <p className="feed-error" role="alert">{error}</p>}

@@ -18,6 +18,7 @@ import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
 import { buzz, getPrefs, mayMove, nameColors, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { iconList, nameDuo, nameVars } from "../../utils/looks";
 import { useSocial } from "../Social/context";
 import { burst } from "../../utils/burst";
 import { useMessageDrag } from "./useMessageDrag";
@@ -27,6 +28,7 @@ import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { EmojiPanel } from "./EmojiPanel";
 import { MessageText } from "./MessageText";
+import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { withRing } from "../../utils/progress";
@@ -274,7 +276,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const fallback = nameColors[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % nameColors.length];
     return { color: person?.nameColor || fallback, icon: person?.replyIcon ?? "" };
   };
-  const nameStyle = (id?: string | null) => ({ "--name-color": lookOf(id).color || undefined }) as CSSProperties;
+  const nameStyle = (id?: string | null) => nameVars(lookOf(id).color);
   const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, authorId: message.author === "me" ? user.id : message.senderId ?? chat.id, text: snippet(message) });
   const send = (files: File[], caption = "", transcript?: string) => {
     followLatestMessage.current = true;
@@ -900,11 +902,11 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             onPointerUp={cancelLongPress}
             onPointerCancel={cancelLongPress}
           >
-            {isGroup && item.message.author === "them" && startsRun(index) && <strong className="sender-name" style={nameStyle(item.message.senderId)}>{item.message.senderName}</strong>}
+            {isGroup && item.message.author === "them" && startsRun(index) && <strong className="sender-name" data-duo={nameDuo(lookOf(item.message.senderId).color)} style={nameStyle(item.message.senderId)}>{item.message.senderName}</strong>}
             {item.message.forwardedFrom && (item.message.forwardedId
               ? <button type="button" className="forwarded-label" onClick={() => onOpenProfile(item.message.forwardedId!)}>Forwarded from {item.message.forwardedFrom}</button>
               : <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>)}
-            {item.message.replyTo && <button type="button" className="reply-quote" style={nameStyle(item.message.replyTo.authorId)} onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span>{lookOf(item.message.replyTo.authorId).icon && <i className="reply-icon" aria-hidden="true">{lookOf(item.message.replyTo.authorId).icon}</i>}</button>}
+            {item.message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(lookOf(item.message.replyTo.authorId).color)} style={nameStyle(item.message.replyTo.authorId)} onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span>{iconList(lookOf(item.message.replyTo.authorId).icon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
             {item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)
               ? <button type="button" className="hidden-word-message" onClick={() => setRevealedIds((ids) => new Set([...ids, item.message.id]))}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
               : <>
@@ -1109,7 +1111,7 @@ function MediaLinksDocs({ chat, tab, onTab, onClose, onJump }: {
     </button>)}</div> : <p className="mld-empty">No photos or videos in this chat yet.</p>)}
     {tab === "links" && (links.length ? <div className="mld-list">{links.map(({ url, message }, index) => <div key={`${message.id}-${index}`} className="mld-row">
       <Icon name="link" size={18} />
-      <a href={url} target="_blank" rel="noreferrer noopener">{url.replace(/^https?:\/\//, "")}</a>
+      <WebLink href={url}>{url.replace(/^https?:\/\//, "")}</WebLink>
       <button type="button" className="icon-button" aria-label="Show in chat" onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
     </div>)}</div> : <p className="mld-empty">No links in this chat yet.</p>)}
     {tab === "docs" && (docs.length ? <div className="mld-list">{docs.map(({ file, message }) => <div key={file.id} className="mld-row">

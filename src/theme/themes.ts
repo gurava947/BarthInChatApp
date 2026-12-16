@@ -1,9 +1,9 @@
 // The one list of themes. Settings dresses the whole app in one of them; a chat can wear another.
 // Every theme has a day side and a night side; the Day/Night switch picks between them.
 
-import { sidesFrom } from "./own";
+import { bases, sidesFrom, type Base } from "./own";
 
-/** A theme of the list, or one's own colour: "own-" and six digits. */
+/** A theme of the list, or one's own colour: "own-", six digits, and a base look other than Day ("own-1a2b3c-dim"). */
 export type ThemeId = `own-${string}` | "normal" | "inchat" | "ocean" | "forest" | "sunset" | "rose" | "lavender" | "coffee" | "midnight" | "aurora" | "waves" | "stars" | "petals";
 
 /** One side of a theme. Everything else (hover tints, borders, focus rings) is mixed from these. */
@@ -105,13 +105,21 @@ export const themes: Theme[] = [
 ];
 
 const byId = new Map(themes.map((theme) => [theme.id as string, theme]));
-export const isOwnTheme = (id: string) => /^own-[0-9a-f]{6}$/.test(id);
-/** The theme made from a colour such as "#1a2b3c". */
-export const ownThemeId = (hex: string) => `own-${hex.slice(1)}` as ThemeId;
-export const ownColour = (id: string) => `#${id.slice(4)}`;
+export const isOwnTheme = (id: string) => /^own-[0-9a-f]{6}(-(dim|night|pale))?$/.test(id);
+/** The theme made from a colour such as "#1a2b3c", on one of the base looks (Day when none is given). */
+export const ownThemeId = (colour: string, base: Base = "day") => `own-${colour.slice(1, 7)}${base === "day" ? "" : `-${base}`}` as ThemeId;
+/** The colour of an own theme: "#1a2b3c". */
+export const ownColour = (id: string) => `#${id.slice(4, 10)}`;
+export const ownBase = (id: string): Base => bases.find((option) => option.id === id.slice(11))?.id ?? "day";
+/** What the list of one's own themes keeps: the colour, and the base look after a dash when it is not Day ("#1a2b3c-dim"). */
+export const ownKey = (id: string) => `#${id.slice(4)}`;
+export const ownFromKey = (key: string) => `own-${key.slice(1)}` as ThemeId;
 
 export function themeById(id: string): Theme {
-  if (!byId.has(id) && isOwnTheme(id)) byId.set(id, { id: id as ThemeId, label: ownColour(id).toUpperCase(), ...sidesFrom(ownColour(id)) });
+  if (!byId.has(id) && isOwnTheme(id)) {
+    const base = ownBase(id);
+    byId.set(id, { id: id as ThemeId, label: `${ownColour(id).toUpperCase()}${base === "day" ? "" : ` · ${bases.find((option) => option.id === base)?.label}`}`, ...sidesFrom(ownColour(id), base) });
+  }
   return byId.get(id) ?? themes[0];
 }
 export const isThemeId = (id: string): id is ThemeId => byId.has(id) || isOwnTheme(id);

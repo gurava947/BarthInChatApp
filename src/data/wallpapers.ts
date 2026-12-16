@@ -32,16 +32,39 @@ export const scenes: { id: ChatWallpaperTheme; label: string; background: string
   { id: "scene-6", label: "Cloud sky", background: picture(["#4f9be8", "#a6d4fb", "#eaf6ff"], `<g fill="#fff"><g opacity=".92"><ellipse cx="150" cy="230" rx="120" ry="38"/><circle cx="120" cy="205" r="50"/><circle cx="190" cy="195" r="62"/></g><g opacity=".8"><ellipse cx="460" cy="430" rx="140" ry="42"/><circle cx="420" cy="400" r="56"/><circle cx="500" cy="390" r="70"/></g><g opacity=".7"><ellipse cx="180" cy="660" rx="150" ry="44"/><circle cx="130" cy="628" r="58"/><circle cx="215" cy="616" r="74"/></g></g>`) },
 ];
 
+const brightness = (hex: string) => {
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
+  return 0.299 * red + 0.587 * green + 0.114 * blue;
+};
+
 export const gradients = wallpaperThemeGroups.flatMap((group) => group.options).filter((option) => option.id !== "none");
 const pictures = new Map<string, string>(scenes.map(({ id, background }) => [id, background]));
 
-export type Wall = { paint?: string; mask?: string; size?: number; photo?: boolean; live?: string; flow: boolean };
+/** A wallpaper made in the studio: an optional pattern, the angle of the colours, and one to four colours. */
+export type Mix = { pattern: string; angle: number; colours: string[] };
+export const mixPatterns = patterns.map((pattern) => pattern.id.replace("pattern-", ""));
+export const mixId = ({ pattern, angle, colours }: Mix): ChatWallpaperTheme =>
+  `mix-${pattern}-${Math.round(((angle % 360) + 360) % 360)}-${colours.slice(0, 4).map((colour) => colour.replace("#", "").toLowerCase()).join("-")}`;
+export function readMix(id: string): Mix | null {
+  const found = /^mix-([a-z]+)-(\d{1,3})((?:-[0-9a-f]{6}){1,4})$/.exec(id);
+  if (!found || (found[1] !== "plain" && !mixPatterns.includes(found[1]))) return null;
+  return { pattern: found[1], angle: Number(found[2]) % 360, colours: found[3].slice(1).split("-").map((hex) => `#${hex}`) };
+}
+
+export type Wall = { paint?: string; mask?: string; size?: number; photo?: boolean; live?: string; flow: boolean; /** The colour a pattern is drawn in, where the paint is not the theme's. */ tone?: string };
 
 /** What to draw for a wallpaper's name. "none" and "plain" leave the theme's own background. */
 export function wallOf(id: string, viewerId: string, night: boolean, themeWall: string, themeLive?: string): Wall {
   const flows = (background: string) => background.includes("gradient");
   if (id.startsWith("photo-")) return { paint: `url("/api/media/${encodeURIComponent(id.slice(6))}?userId=${encodeURIComponent(viewerId)}")`, photo: true, flow: false };
   if (id.startsWith("hex-")) return { paint: `#${id.slice(4)}`, flow: false };
+  const mix = readMix(id);
+  if (mix) {
+    const pattern = patterns.find((option) => option.id === `pattern-${mix.pattern}`);
+    // Dark paint gets a light pattern, light paint a dark one.
+    const tone = mix.colours.reduce((sum, colour) => sum + brightness(colour), 0) / mix.colours.length < 0.4 ? "#ffffff" : "#000000";
+    return { paint: mix.colours.length > 1 ? `linear-gradient(${mix.angle}deg, ${mix.colours.join(", ")})` : mix.colours[0], mask: pattern?.mask, size: pattern?.size, tone, flow: false };
+  }
   if (id.startsWith("app-")) {
     const theme = themeById(id.slice(4));
     const paint = themeVariables(theme, night)["--wall"];

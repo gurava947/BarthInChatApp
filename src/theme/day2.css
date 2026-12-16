@@ -1,0 +1,81 @@
+/* Plan 2, stream B: the wallpaper studio, the Colours sheet, name gradients and reply icon packs. */
+
+/* ---------- Wallpaper studio ---------- */
+.wall-studio .studio-preview { height: 200px; }
+.studio-chips { margin: 12px 0 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.studio-chips button, .colours-reset, .colours-open { min-height: 38px; padding: 0 14px; display: inline-flex; gap: 6px; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: var(--wash, var(--field)); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .18s, box-shadow .18s, opacity .18s; }
+.studio-chips button.is-icon { width: 38px; padding: 0; }
+.studio-chips button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.colours-reset:disabled, .studio-stops button:disabled { opacity: .4; cursor: default; }
+.colours-open { margin-top: 10px; }
+.studio-colours { display: grid; gap: 8px; }
+.studio-stops { padding: 4px 2px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.studio-stops button { width: 38px; height: 38px; padding: 0; border: 3px solid var(--card); border-radius: 50%; cursor: pointer; transition: transform .16s ease; }
+.studio-stops button[aria-pressed="true"] { outline: 2px solid var(--ink); transform: scale(1.1); }
+.studio-stops button.is-tool { display: grid; place-items: center; border: 0; background: var(--wash, var(--field)); color: var(--ink); }
+.studio-patterns { padding: 4px 0; }
+
+/* ---------- Colours sheet ---------- */
+.colours-sheet .look-tabs { margin-top: 4px; }
+.colours-profile { position: relative; margin: 8px 0 14px; padding: 16px; min-height: 96px; display: flex; align-items: center; gap: 14px; overflow: hidden; border-radius: 18px; background: var(--field); }
+.colours-profile.has-cover { background: linear-gradient(180deg, color-mix(in srgb, var(--cover-a) 80%, transparent) 0%, color-mix(in srgb, var(--cover-b) 55%, transparent) 100%); }
+.colours-profile strong { position: relative; z-index: 1; font-size: 17px; }
+.colours-ring { position: relative; z-index: 1; padding: 3px; display: grid; border-radius: 50%; background: var(--cover-paint, transparent); }
+.colours-ring .avatar { width: 64px; height: 64px; border: 3px solid var(--card); font-size: 22px; box-sizing: content-box; }
+.cover-icons { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.cover-icons i { position: absolute; font-style: normal; opacity: .4; }
+.cover-icons i:nth-child(1) { top: 10px; right: 14px; font-size: 28px; transform: rotate(12deg); }
+.cover-icons i:nth-child(2) { right: 62px; bottom: 8px; font-size: 19px; transform: rotate(-10deg); }
+.cover-icons i:nth-child(3) { top: 14px; right: 108px; font-size: 15px; }
+.cover-icons i:nth-child(4) { right: 150px; bottom: 12px; font-size: 22px; transform: rotate(8deg); }
+.colours-swatches { margin: 4px 0 10px; }
+.colours-swatches button { box-shadow: inset 0 0 0 1px rgba(127, 127, 127, .28); }
+.colours-switch { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }
+.colours-switch small { display: block; color: var(--muted); font-size: 12px; }
+.colours-packs { margin-top: 8px; display: grid; gap: 8px; }
+.colours-packs .is-packs button { min-width: 0; padding: 0 12px; font-size: 17px; letter-spacing: 2px; }
+.colours-quote { position: relative; margin: 8px 0 14px; padding: 9px 14px 9px 16px; display: grid; gap: 2px; overflow: hidden; border-radius: 14px; background: var(--field); font-size: 13px; }
+.colours-quote strong { color: var(--name-color, #e0793c); }
+.colours-quote > span:not(.colours-quote-bar) { opacity: .85; }
+.colours-quote-bar { position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: linear-gradient(180deg, var(--name-color, #e0793c), var(--name-color-2, var(--name-color, #e0793c))); }
+.colours-quote em { margin-top: 6px; padding: 6px 10px; display: grid; gap: 1px; border-left: 3px solid var(--name-color, #e0793c); border-radius: 8px; background: rgba(127, 127, 127, .14); font-size: 12px; font-style: normal; }
+.colours-quote em b { color: var(--name-color, #e0793c); }
+.colours-quote .reply-icon { position: absolute; font-style: normal; opacity: .3; pointer-events: none; }
+
+/* A name of two colours is painted with a gradient; the quote bar too. */
+.sender-name[data-duo], .reply-quote[data-duo] strong, .colours-quote[data-duo] strong, .colours-quote[data-duo] em b { background: linear-gradient(90deg, var(--name-color), var(--name-color-2)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; width: fit-content; }
+.mine-bubble .reply-quote[data-duo] strong { background: none; -webkit-text-fill-color: currentColor; color: inherit; }
+.reply-quote[data-duo] { border-left-color: transparent; }
+.reply-quote[data-duo]::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: linear-gradient(180deg, var(--name-color), var(--name-color-2)); }
+
+/* A pack of reply icons: up to four around the quote, small ones behind the first. */
+.reply-quote .reply-icon[data-at="1"], .colours-quote .reply-icon[data-at="1"] { top: 24%; right: 36px; font-size: 14px; transform: rotate(10deg); }
+.reply-quote .reply-icon[data-at="2"], .colours-quote .reply-icon[data-at="2"] { top: 66%; right: 62px; font-size: 16px; transform: rotate(-6deg); }
+.reply-quote .reply-icon[data-at="3"], .colours-quote .reply-icon[data-at="3"] { top: 30%; right: 88px; font-size: 12px; transform: rotate(14deg); }
+.colours-quote .reply-icon[data-at="0"] { top: 50%; right: 10px; font-size: 24px; transform: translateY(-50%) rotate(-12deg); }
+
+/* ---------- A profile in its colour ---------- */
+.so-profile-top { position: relative; }
+.so-profile-top > .so-profile-photo, .so-profile-top > .so-profile-numbers { z-index: 1; }
+.so-profile-top.has-cover { background: linear-gradient(180deg, color-mix(in srgb, var(--cover-a) 80%, transparent) 0%, color-mix(in srgb, var(--cover-b) 20%, transparent) 70%, transparent 100%); }
+.so-profile-top.has-cover .so-ring.is-empty { background: var(--cover-paint); }
+
+/* ---------- Themes: the sample chat, actions under the grid, base looks ---------- */
+.look-preview.skin:not(.studio-preview) { height: 150px; padding: 14px; border-radius: 22px; }
+.theme-settings > .look-preview { margin-top: 14px; }
+.theme-settings > .theme-actions { margin-top: 12px; display: flex; gap: 8px; }
+.theme-settings > .theme-actions button { min-height: 42px; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 999px; background: var(--wash); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.theme-settings > .theme-actions .is-main { background: var(--accent-soft); color: var(--accent); }
+.theme-settings > .settings-hint { margin: 6px 4px 0; }
+.base-looks { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.own-themes .accent-row button { box-shadow: inset 0 0 0 1px rgba(127, 127, 127, .28); }
+
+/* ---------- A link opened inside INChat ---------- */
+.tg-sheet.link-sheet { width: min(760px, 100%); height: min(90dvh, 820px); max-height: none; }
+.link-sheet .link-bar { padding: 2px 4px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.link-sheet .link-bar button { min-height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; background: var(--wash); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.link-sheet .link-bar small { color: var(--muted); font-size: 12px; }
+.link-sheet .link-frame { flex: 1 1 0; width: 100%; min-height: 0; border: 0; border-radius: 14px; background: #fff; }
+.link-sheet .link-note { margin: 0; padding: 30px 12px; color: var(--muted); text-align: center; }
+.link-sheet .link-refused { flex: 1 1 0; padding: 24px; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; }
+.link-sheet .link-refused p { max-width: 34ch; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }

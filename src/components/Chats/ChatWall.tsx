@@ -48,7 +48,7 @@ export function ChatWall({ id, themeId, night, viewerId, blur = false, motion = 
     <div className="wall-stage" ref={stage}>
       <div className="wall-paint" style={wall.paint ? { background: wall.paint } : undefined} />
       {wall.flow && <div className="wall-flow" data-step={step % 4}><b /><b /><b /></div>}
-      {wall.mask && <div className="wall-pattern" style={{ maskImage: wall.mask, WebkitMaskImage: wall.mask, maskSize: `${wall.size}px`, WebkitMaskSize: `${wall.size}px` }} />}
+      {wall.mask && <div className="wall-pattern" style={{ ...(wall.tone ? { background: wall.tone, opacity: 0.18 } : {}), maskImage: wall.mask, WebkitMaskImage: wall.mask, maskSize: `${wall.size}px`, WebkitMaskSize: `${wall.size}px` }} />}
     </div>
     {wall.live && Array.from({ length: wall.live === "petals" ? 10 : 3 }, (_, index) => <i key={index} />)}
   </div>;

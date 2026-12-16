@@ -10,6 +10,7 @@ import { createAccount, phoneEmailDomain } from "./account.mjs";
 import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
 import { createGifs } from "./server/gifs.mjs";
+import { createLinkCheck } from "./server/linkcheck.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store } from "./server/media-store.mjs";
@@ -44,9 +45,10 @@ if (process.env.VERCEL) ({ waitUntil: keepAlive } = await import("@vercel/functi
 const port = Number(process.env.PORT ?? process.env.INCHAT_PORT ?? 3005);
 const databasePath = resolve(process.env.INCHAT_DB_PATH ?? "data/inchat.sqlite");
 const uploadsDirectory = resolve(process.env.INCHAT_UPLOAD_DIR ?? "data/uploads");
-// The same themes the whole app can wear (src/theme/themes.ts).
-const ownTheme = /^app-own-[0-9a-f]{6}$/;
-const ownWallpaper = /^(photo-[\w-]{1,64}|hex-[0-9a-f]{6}|scene-[1-6]|pattern-(doodle|dots|waves|stars|hearts|leaves|kolam|tiles)|app-own-[0-9a-f]{6})$/;
+// The same themes the whole app can wear (src/theme/themes.ts): an own theme is a colour and, after a dash, a base look other than Day.
+const ownTheme = /^app-own-[0-9a-f]{6}(-(dim|night|pale))?$/;
+// "mix-" is a wallpaper made in the wallpaper studio: a pattern (or plain), the angle, and one to four colours.
+const ownWallpaper = /^(photo-[\w-]{1,64}|hex-[0-9a-f]{6}|scene-[1-6]|pattern-(doodle|dots|waves|stars|hearts|leaves|kolam|tiles)|app-own-[0-9a-f]{6}(-(dim|night|pale))?|mix-(plain|doodle|dots|waves|stars|hearts|leaves|kolam|tiles)-\d{1,3}(-[0-9a-f]{6}){1,4})$/;
 const appThemes = ["normal", "inchat", "ocean", "forest", "sunset", "rose", "lavender", "coffee", "midnight", "aurora", "waves", "stars", "petals"].map((id) => `app-${id}`);
 const validBubbleThemes = new Set([
   "app",
@@ -626,6 +628,7 @@ app.locals.dropMedia = (mediaId, ownerId) => cleanupMediaIfUnreferenced(mediaId,
 app.locals.pushMessage = (message) => pushMessage(message);
 groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args), hideConversation, allows: features.allows });
 gifs.register({ app, authEnabled: Boolean(supabaseAuth) });
+createLinkCheck().register({ app, authEnabled: Boolean(supabaseAuth) });
 devices.register({
   app,
   emit: (userId, event, data) => io.to(`user:${userId}`).emit(event, data),
