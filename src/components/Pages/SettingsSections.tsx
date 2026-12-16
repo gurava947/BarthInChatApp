@@ -6,10 +6,11 @@ import { api } from "../../services/api";
 import { appIcons, nameColors, setPrefs, usePrefs, type Prefs, quickReactions } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
 import { StyleSettings, ThemeSettings } from "./ThemePanel";
+import { ColoursSheet } from "./ColoursSheet";
 import { burst } from "../../utils/burst";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { SwipeWheel } from "./DataSettings";
-import type { IconName } from "../../types";
+import type { IconName, User } from "../../types";
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
@@ -74,14 +75,20 @@ export function Choices<Value extends string | number>({ label, value, options, 
 
 export const Heading = ({ children }: { children: ReactNode }) => <h2 className="settings-subheading">{children}</h2>;
 
-export function ChatSettings({ userId, darkMode, onThemeMode, onToggleTheme }: {
+export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, darkMode, onThemeMode, onToggleTheme }: {
   userId: string;
+  /** The account itself, for the sheet of colours; onChanged reloads it after the sheet saved. */
+  user?: User;
+  avatarUrl?: string;
+  onChanged?: () => void;
+  onUser?: (user: User) => void;
   darkMode: boolean;
   onThemeMode: (mode: Exclude<Prefs["themeMode"], "">) => void;
   onToggleTheme: (x: number, y: number) => void;
 }) {
   const prefs = usePrefs();
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
+  const [colours, setColours] = useState(false);
   useEffect(() => {
     void navigator.mediaDevices?.enumerateDevices().then((devices) => setMicrophones(devices.filter((device) => device.kind === "audioinput" && device.deviceId))).catch(() => undefined);
   }, []);
@@ -104,6 +111,8 @@ export function ChatSettings({ userId, darkMode, onThemeMode, onToggleTheme }: {
 
     <span className="settings-label">Name colour</span>
     <div className="accent-row" role="group" aria-label="Name colour">{nameColors.map((color, index) => <button type="button" key={color} aria-label={`Name colour ${index + 1}`} aria-pressed={prefs.nameColor === color} style={{ background: color }} onClick={() => { setPrefs({ nameColor: color }); void api.saveProfile(userId, { nameColor: color }).catch(() => undefined); }} />)}</div>
+    {user && <button type="button" className="colours-open" onClick={() => setColours(true)}><Icon name="palette" size={17} />More colours and icons</button>}
+    {colours && user && <ColoursSheet user={user} avatarUrl={avatarUrl} start="name" onClose={() => setColours(false)} onSaved={() => onChanged?.()} onUser={onUser} />}
 
     <button type="button" className="tg-row" onClick={(event) => onToggleTheme(event.clientX, event.clientY)}><Icon name={darkMode ? "sun" : "moon"} size={19} /><span>Switch to {darkMode ? "day" : "night"} mode</span></button>
 

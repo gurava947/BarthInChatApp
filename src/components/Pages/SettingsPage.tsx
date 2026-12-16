@@ -341,7 +341,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
       </form>
     </section>
 
-    <ProfileLookCard user={user} onSaved={onSaved} />
+    <ProfileLookCard user={user} avatarUrl={avatarUrl} onSaved={onSaved} onUser={onRenamed} />
 
     {!linkedKey() && !isPhoneAccount(user.email) && <section className="account-card">
       <header><Icon name="lock" /><div><h2>Password</h2><p>{hasPassword ? "Changing it signs out your other devices." : `You sign in with ${(cameWith.length ? cameWith : loginProviders.map(({ name: label }) => label)).join(" or ")}. Add a password to sign in with your email too.`}</p></div></header>
@@ -519,7 +519,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           </div>
         </>}
         {section === "power" && <PowerSettings />}
-        {section === "appearance" && <ChatSettings userId={user.id} darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
+        {section === "appearance" && <ChatSettings userId={user.id} user={user} avatarUrl={avatarUrl} onChanged={onChanged} onUser={onRenamed} darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
         {section === "deleting" && <DeleteSettings />}
         {section === "lists" && <PeopleListsSettings userId={user.id} chats={chats} />}
         {section === "hiddenWords" && <HiddenWordsSettings userId={user.id} />}

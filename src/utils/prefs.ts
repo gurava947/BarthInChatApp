@@ -256,7 +256,10 @@ export function applyPrefs() {
   setLiquid(surface === "liquid");
   root.style.setProperty("--message-size", `${current.textSize}px`);
   root.style.setProperty("--bubble-radius", `${current.bubbleRadius}px`);
-  root.style.setProperty("--name-color", current.nameColor);
+  // A name of two colours ("#e0793c,#d4588a") has the second in --name-color-2.
+  const [nameA = nameColors[0], nameB = nameA] = current.nameColor.split(",");
+  root.style.setProperty("--name-color", nameA);
+  root.style.setProperty("--name-color-2", nameB);
   paintIcons((appIcons.find((option) => option.id === current.appIcon) ?? appIcons[0]).tile);
 }
 

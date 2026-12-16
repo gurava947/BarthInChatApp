@@ -371,10 +371,17 @@ export function createAccount({ database, keepAlive }) {
       if (name) database.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, userId);
       // Colours, reply icon, birthday and phone: what is not sent stays; "" clears.
       const extra = {};
-      const color = (value) => /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : "";
+      // A colour is "#rrggbb", or two of them with a comma between for a gradient. A profile colour may carry up to four icons after a "+".
+      const color = (value) => /^#[0-9a-f]{6}(,#[0-9a-f]{6})?$/i.test(value) ? value.toLowerCase() : "";
+      const emoji = (value) => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(value.slice(0, 200))].map((part) => part.segment).filter((part) => /\p{Extended_Pictographic}/u.test(part)).slice(0, 4).join("");
       if (typeof request.body.nameColor === "string") extra.name_color = color(request.body.nameColor);
-      if (typeof request.body.coverColor === "string") extra.cover_color = color(request.body.coverColor);
-      if (typeof request.body.replyIcon === "string") extra.reply_icon = [...request.body.replyIcon.replace(/[\p{L}\p{N}\p{P}\p{S}\s]/gu, (part) => /\p{Extended_Pictographic}/u.test(part) ? part : "")].slice(0, 4).join("");
+      if (typeof request.body.coverColor === "string") {
+        const [flat, ...marks] = request.body.coverColor.split("+");
+        const icons = emoji(marks.join(""));
+        extra.cover_color = color(flat) ? color(flat) + (icons ? `+${icons}` : "") : "";
+      }
+      // The reply icon is one emoji, or a pack of up to four.
+      if (typeof request.body.replyIcon === "string") extra.reply_icon = emoji(request.body.replyIcon);
       if (typeof request.body.birthday === "string") extra.birthday = /^(\d{4}-|--)(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(request.body.birthday) && (request.body.birthday.startsWith("--") || Date.parse(request.body.birthday) < Date.now()) ? request.body.birthday : "";
       if (typeof request.body.phone === "string") {
         const phone = request.body.phone.replace(/[^\d+ ()-]/g, "").replace(/\s+/g, " ").trim().slice(0, 24);

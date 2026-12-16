@@ -6,7 +6,7 @@ type WallpaperThemeCategory = "featured" | "nature" | "live" | "vibrant" | "grad
 /** One of the app's themes, or a bubble style of its own. */
 export type ChatBubbleTheme = "app" | `app-${string}` | `${BubbleThemeCategory}-${ChatThemeTile}`;
 /** A ready wallpaper, or one's own photo or colour. */
-export type ChatWallpaperTheme = "none" | `app-${string}` | `scene-${number}` | `pattern-${string}` | `photo-${string}` | `hex-${string}` | `${WallpaperThemeCategory}-${ChatThemeTile}`;
+export type ChatWallpaperTheme = "none" | `app-${string}` | `scene-${number}` | `pattern-${string}` | `photo-${string}` | `hex-${string}` | `mix-${string}` | `${WallpaperThemeCategory}-${ChatThemeTile}`;
 export type ChatTheme = { bubble: ChatBubbleTheme; wallpaper: ChatWallpaperTheme; blur?: boolean; motion?: boolean };
 
 export type IconName =

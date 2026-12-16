@@ -1,4 +1,5 @@
 import { birthdayText } from "./ProfileLook";
+import { coverVars, iconList, readCover } from "../../utils/looks";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from "react";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
@@ -89,6 +90,9 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const state = followState(user.id);
   const locked = !isOwnProfile && (people.get(user.id)?.private ?? false);
   const look = { ...user, ...(isOwnProfile ? {} : people.get(user.id) ?? {}) };
+  // The profile's colour or gradient, and its icons when the owner asked for them.
+  const cover = readCover(look.coverColor);
+  const coverIcons = iconList(cover.icons);
   const reposts = (info?.repostedIds ?? feed.filter((post) => isOwnProfile && post.reposted).map((post) => post.id)).flatMap((id) => feed.filter((post) => post.id === id));
   const stories = groupStories(updates, viewer.id).find((group) => group.authorId === user.id);
   const note = notes.find((item) => item.authorId === user.id);
@@ -262,7 +266,8 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
         : <>{scrolled && state !== "following" && <FollowButton id={user.id} name={fields.name} className="is-small" />}<ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} username={fields.username} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} /></>}
     </header>
     <PullToRefresh onRefresh={async () => { await Promise.all([refresh(), loadInfo()]); }} />
-    <div className={`so-profile-top${look.coverColor ? " has-cover" : ""}`} style={look.coverColor ? { background: `linear-gradient(180deg, ${look.coverColor}cc 0%, ${look.coverColor}33 70%, transparent 100%)` } : undefined}>
+    <div className={`so-profile-top${cover.colour ? " has-cover" : ""}`} style={cover.colour ? coverVars(look.coverColor) : undefined}>
+      {coverIcons.length > 0 && <span className="cover-icons" aria-hidden="true">{coverIcons.map((icon, at) => <i key={at}>{icon}</i>)}</span>}
       <div className="so-profile-photo">
         {note && <button type="button" className="so-note-bubble" aria-label="Read the note" onClick={() => setNoteShown(true)}>{note.text}</button>}
         <button type="button" className={`so-ring${stories ? stories.items.every((item) => item.viewed) && !isOwnProfile ? " is-seen" : "" : " is-empty"}`} aria-label={stories ? "View story" : isOwnProfile ? "Edit profile photo" : `${fields.name}'s photo`} onClick={() => { if (stories) openStory(user.id); else if (isOwnProfile) setModal("edit"); }}>{photo(80)}</button>

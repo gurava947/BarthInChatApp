@@ -45,7 +45,8 @@ const databasePath = resolve(process.env.INCHAT_DB_PATH ?? "data/inchat.sqlite")
 const uploadsDirectory = resolve(process.env.INCHAT_UPLOAD_DIR ?? "data/uploads");
 // The same themes the whole app can wear (src/theme/themes.ts).
 const ownTheme = /^app-own-[0-9a-f]{6}$/;
-const ownWallpaper = /^(photo-[\w-]{1,64}|hex-[0-9a-f]{6}|scene-[1-6]|pattern-(doodle|dots|waves|stars|hearts|leaves|kolam|tiles)|app-own-[0-9a-f]{6})$/;
+// "mix-" is a wallpaper made in the wallpaper studio: a pattern (or plain), the angle, and one to four colours.
+const ownWallpaper = /^(photo-[\w-]{1,64}|hex-[0-9a-f]{6}|scene-[1-6]|pattern-(doodle|dots|waves|stars|hearts|leaves|kolam|tiles)|app-own-[0-9a-f]{6}|mix-(plain|doodle|dots|waves|stars|hearts|leaves|kolam|tiles)-\d{1,3}(-[0-9a-f]{6}){1,4})$/;
 const appThemes = ["normal", "inchat", "ocean", "forest", "sunset", "rose", "lavender", "coffee", "midnight", "aurora", "waves", "stars", "petals"].map((id) => `app-${id}`);
 const validBubbleThemes = new Set([
   "app",
