@@ -1,10 +1,15 @@
 // What belongs to a chat folder: whole kinds of chats, chats picked by hand, and chats kept out.
 import type { Chat } from "../types";
 import type { ChatFolder } from "./prefs";
+import { iconList } from "./looks";
 
 export const folderKinds = [["people", "All people"], ["groups", "All groups"], ["unread", "Unread chats"]] as const;
 export type FolderKind = typeof folderKinds[number][0];
 export const folderIcons = ["folder", "user", "group", "heart", "star", "bookmark", "bell", "chat"] as const;
+/** Emoji offered under the emoji field of a folder. */
+export const folderEmojis = ["💼", "🏠", "❤️", "🎓", "🎮", "✈️", "🛒", "⭐"] as const;
+/** The last emoji of what was typed, so a new one replaces the old; anything that is not an emoji is dropped. */
+export const folderEmoji = (text: string) => iconList(text).slice(-1).join("");
 
 const isKind = (kind: FolderKind, chat: Chat) => kind === "unread" ? (chat.unread ?? 0) > 0 : kind === "groups" ? chat.group?.kind === "group" : !chat.group;
 const byKind = (folder: ChatFolder, chat: Chat) => Boolean(folder.kinds?.some((kind) => isKind(kind, chat)));

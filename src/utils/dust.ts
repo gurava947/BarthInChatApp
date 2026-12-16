@@ -86,7 +86,7 @@ export async function dissolve(selector: string, choice?: DeleteAnimation, keepP
   const style = choice ?? getPrefs().deleteAnimation;
   const leave = () => rows.forEach((row) => { if (keepPlace) row.style.visibility = "hidden"; else row.style.display = "none"; });
   const back = () => rows.forEach((row) => { row.style.visibility = ""; row.style.display = ""; });
-  if (style === "none" || !mayMove("messages")) {
+  if (style === "none" || !mayMove("messages") || !mayMove("dust")) {
     // No motion: just hide the rows, so an undo can bring them back.
     leave();
     return back;

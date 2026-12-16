@@ -65,6 +65,9 @@ export function createFeatures({ database, mediaStore }) {
   if (!database.prepare("PRAGMA table_info(message_meta)").all().some((column) => column.name === "forwarded_id")) {
     database.exec("ALTER TABLE message_meta ADD COLUMN forwarded_id TEXT");
   }
+  if (!database.prepare("PRAGMA table_info(message_meta)").all().some((column) => column.name === "adult_at")) {
+    database.exec("ALTER TABLE message_meta ADD COLUMN adult_at TEXT");
+  }
   if (!database.prepare("PRAGMA table_info(chat_flags)").all().some((column) => column.name === "muted_until")) {
     database.exec("ALTER TABLE chat_flags ADD COLUMN muted_until TEXT");
   }
@@ -75,7 +78,7 @@ export function createFeatures({ database, mediaStore }) {
   if (!database.prepare("PRAGMA table_info(user_settings)").all().some((column) => column.name === "extras_json")) {
     database.exec("ALTER TABLE user_settings ADD COLUMN extras_json TEXT");
   }
-  const metaRow = database.prepare("SELECT reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id = ?");
+  const metaRow = database.prepare("SELECT reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt, adult_at AS adultAt FROM message_meta WHERE message_id = ?");
   const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ? AND peer_id = ?");
   const extrasRow = database.prepare("SELECT extras_json AS json FROM user_settings WHERE user_id = ?");
 
@@ -96,7 +99,7 @@ export function createFeatures({ database, mediaStore }) {
     return rows;
   };
   const openBox = (viewerId, messageIds) => {
-    const meta = collect("SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt FROM message_meta WHERE message_id IN (?)", messageIds);
+    const meta = collect("SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt, adult_at AS adultAt FROM message_meta WHERE message_id IN (?)", messageIds);
     const reactions = new Map();
     for (const row of collect("SELECT message_id AS messageId, user_id AS userId, emoji FROM message_reactions WHERE message_id IN (?)", messageIds)) {
       reactions.set(row.messageId, [...(reactions.get(row.messageId) ?? []), row]);
@@ -210,6 +213,7 @@ export function createFeatures({ database, mediaStore }) {
       reactions: [...reactions.values()],
       editedAt: meta?.editedAt ?? null,
       pinned: Boolean(meta?.pinnedAt),
+      adult: Boolean(meta?.adultAt),
       forwardedFrom: meta?.forwardedFrom ?? null,
       // Only someone who lets their forwarded messages lead back to them can be opened from one.
       forwardedId: meta?.forwardedId && allows(meta.forwardedId, viewerId, "forwards") ? meta.forwardedId : null,
@@ -308,6 +312,21 @@ export function createFeatures({ database, mediaStore }) {
       setMeta(message.id, "pinned_at", pinned ? new Date().toISOString() : null);
       changed(message);
       response.json({ pinned });
+    });
+
+    // The sender marks their photos and videos as 18+. Others who have not turned on Show 18+ content see them blurred until they tap.
+    app.put("/api/messages/:messageId/adult", (request, response) => {
+      const message = findMessage(request, response);
+      if (!message) return;
+      if (message.senderId !== message.userId || message.kind !== "media") return response.status(403).json({ error: "Only the sender can mark their own photos and videos." });
+      let ids = [];
+      try { ids = JSON.parse(message.payloadJson ?? "{}")?.mediaIds ?? []; } catch { /* no files */ }
+      const visual = ids.some((id) => database.prepare("SELECT 1 FROM media_files WHERE id = ? AND (mime_type LIKE 'image/%' OR mime_type LIKE 'video/%') AND original_name NOT LIKE 'sticker-%' AND original_name NOT LIKE 'videonote-%'").get(id));
+      if (!visual) return response.status(400).json({ error: "Only photos and videos can be marked 18+." });
+      const adult = request.body.adult === true;
+      setMeta(message.id, "adult_at", adult ? new Date().toISOString() : null);
+      changed(message);
+      response.json({ adult });
     });
 
     app.post("/api/messages/:messageId/forward", async (request, response) => {

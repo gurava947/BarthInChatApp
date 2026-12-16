@@ -21,7 +21,7 @@ export const appIcons = [
 ] as const;
 export const swipeActions = ["archive", "pin", "mute", "delete", "read", "folder", "off"] as const;
 export type SwipeAction = typeof swipeActions[number];
-export type ChatFolder = { id: string; name: string; chatIds: string[]; kinds?: FolderKind[]; without?: string[]; icon?: typeof folderIcons[number]; color?: string; /** Code of its invite link, when shared. */ link?: string };
+export type ChatFolder = { id: string; name: string; /** One emoji shown before the name, on the tab and on the tag. */ emoji?: string; chatIds: string[]; kinds?: FolderKind[]; without?: string[]; icon?: typeof folderIcons[number]; color?: string; /** Code of its invite link, when shared. */ link?: string };
 
 export type NotificationKind = "likes" | "comments" | "reposts" | "follows" | "requests" | "messages";
 export type NotificationPrefs = {
@@ -110,6 +110,10 @@ export type Prefs = {
   voiceText: boolean;
   /** Links in messages open in a window inside INChat when the site allows it. */
   openLinksInApp: boolean;
+  /** Each chat in the list wears a small label for the folders it is in. */
+  folderTags: boolean;
+  /** Photos and videos their sender marked 18+ show without the blur. */
+  showAdult: boolean;
   /** The language of INChat's own words. */
   language: "en" | "te";
   /** Setup tips on one's own profile that were closed with their cross (see setupTips). */
@@ -122,7 +126,7 @@ export const setupTips = ["bio", "find", "photo", "post"] as const;
 export type SetupTip = typeof setupTips[number];
 export const glassParts = ["bars", "menus", "box"] as const;
 export type GlassPart = typeof glassParts[number];
-export const movingParts = ["interface", "messages", "stickers", "walls", "glass"] as const;
+export const movingParts = ["interface", "messages", "stickers", "walls", "glass", "gifs", "videos", "calls", "dust", "particles", "fades", "liquid", "spoiler"] as const;
 export type MovingPart = typeof movingParts[number];
 export type DeleteAnimation = "dust" | "slide" | "shatter" | "crumple" | "pop" | "none";
 
@@ -186,6 +190,8 @@ const defaults: Prefs = {
   language: "en",
   voiceText: true,
   openLinksInApp: false,
+  folderTags: false,
+  showAdult: false,
   mediaCacheMB: 500,
   hiddenTips: [],
   emojiTones: {},
@@ -253,7 +259,7 @@ export function applyPrefs() {
   root.classList.toggle("no-animations", !current.animations || saving);
   for (const part of movingParts) root.classList.toggle(`still-${part}`, saving || current.stillParts.includes(part));
   // A phone that cannot keep up gets a thinner glass that does not bend.
-  const surface = saving || current.stillParts.includes("glass") ? "normal" : isSlow() && current.surface === "liquid" ? "glass" : current.surface;
+  const surface = saving || current.stillParts.includes("glass") ? "normal" : (isSlow() || current.stillParts.includes("liquid")) && current.surface === "liquid" ? "glass" : current.surface;
   root.style.setProperty("--wallpaper-dim", String(Math.min(0.8, Math.max(0, current.wallpaperDim))));
   root.dataset.wallpaper = current.wallpaper;
   root.dataset.surface = surface;

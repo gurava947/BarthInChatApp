@@ -128,7 +128,7 @@ export function MyQrCode({ onClose }: { onClose: () => void }) {
   if (scanning) return <ScanPerson onOpen={(id) => { onClose(); openProfile(id); }} onClose={() => setScanning(false)} />;
   return <Sheet title="My QR code" onClose={onClose} className="qr-sheet">
     <div className="qr-page" ref={page}>
-      {qrEmojis.length > 0 && mayMove("stickers") && <div className="qr-rain" key={qrEmojis.join("")} aria-hidden="true">{Array.from({ length: 18 }, (_, index) => <i key={index} style={{ left: `${(index * 37 + 5) % 96}%`, animationDelay: `${-(index * 0.93) % 6.5}s`, animationDuration: `${5 + index % 4}s`, fontSize: flyingSizes[index % 3] }}>{qrEmojis[index % qrEmojis.length]}</i>)}</div>}
+      {qrEmojis.length > 0 && mayMove("stickers") && mayMove("particles") && <div className="qr-rain" key={qrEmojis.join("")} aria-hidden="true">{Array.from({ length: 18 }, (_, index) => <i key={index} style={{ left: `${(index * 37 + 5) % 96}%`, animationDelay: `${-(index * 0.93) % 6.5}s`, animationDuration: `${5 + index % 4}s`, fontSize: flyingSizes[index % 3] }}>{qrEmojis[index % qrEmojis.length]}</i>)}</div>}
       <div className="qr-stage" style={{ "--qr-from": look.from, "--qr-to": look.to } as CSSProperties}>
         <GradientQr value={link} label={`QR code that opens @${username}`} name={user.name} />
         <div className="qr-caption"><strong>{user.name}</strong><span>Scan to open <b>@{username}</b></span></div>

@@ -2,7 +2,7 @@ import { buzz, mayMove } from "./prefs";
 
 /** A reaction lands: the emoji pops up big, and little ones fly off it. */
 export function burst(emoji: string, on: Element | null) {
-  if (!on || !mayMove("messages")) return;
+  if (!on || !mayMove("messages") || !mayMove("particles")) return;
   buzz(12);
   const { left, top, width, height } = on.getBoundingClientRect();
   const x = left + Math.min(width / 2, 90);

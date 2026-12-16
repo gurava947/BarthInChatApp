@@ -17,6 +17,7 @@ import { useLayer } from "../../utils/layers";
 import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
+import { canMarkAdult, isCovered } from "../../utils/adult";
 import { buzz, getPrefs, mayMove, nameColors, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
 import { iconList, nameDuo, nameVars } from "../../utils/looks";
 import { useSocial } from "../Social/context";
@@ -930,6 +931,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               }}><Icon name="copy" size={14} />Copy</button>}
               {!isSupabaseChatMode && item.message.author === "me" && item.message.kind === "text" && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setReplyingTo(null); setEditing(item.message); setDraft(item.message.text); composerInputRef.current?.focus(); }}><Icon name="edit" size={14} />Edit</button>}
               {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); void runAction(() => api.pinMessage(user.id, item.message.id, !item.message.pinned)); }}><Icon name="pin" size={14} />{item.message.pinned ? "Unpin" : "Pin"}</button>}
+              {!isSupabaseChatMode && canMarkAdult(item.message) && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); void runAction(() => api.markAdult(user.id, item.message.id, !item.message.adult)); }}><Icon name="eyeOff" size={14} />{item.message.adult ? "Remove 18+ mark" : "Mark as 18+"}</button>}
               {!isSupabaseChatMode && canForward(item.message) && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setForwarding([item.message]); }}><Icon name="forward" size={14} />Forward</button>}
               <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setSelected([item.message.id]); }}><Icon name="check" size={14} />Select</button>
               {(!isSupabaseChatMode || item.message.author === "me") && <button className="is-danger" type="button" role="menuitem" disabled={deletingMessageIds.has(item.message.id)} onClick={() => {
@@ -1106,8 +1108,9 @@ function MediaLinksDocs({ chat, tab, onTab, onClose, onJump }: {
     <div className="mld-tabs" role="tablist">
       {(["media", "links", "docs"] as const).map((name) => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "selected" : ""} onClick={() => onTab(name)}>{name === "media" ? "Media" : name === "links" ? "Links" : "Docs"} <small>{counts[name]}</small></button>)}
     </div>
-    {tab === "media" && (media.length ? <div className="mld-grid">{media.map(({ file, message }) => <button type="button" key={file.id} aria-label={`Open ${file.name}`} onClick={() => onJump(message.id)}>
+    {tab === "media" && (media.length ? <div className="mld-grid">{media.map(({ file, message }) => <button type="button" key={file.id} className={isCovered(message) ? "is-covered" : undefined} aria-label={isCovered(message) ? "Photo or video marked 18+" : `Open ${file.name}`} onClick={() => onJump(message.id)}>
       {file.mimeType.startsWith("image/") ? <img src={file.url} alt={file.name} loading="lazy" /> : <span className="mld-video"><Icon name="play" size={22} /></span>}
+      {isCovered(message) && <span className="adult-cover is-small"><Icon name="eyeOff" size={20} /><strong>18+</strong></span>}
     </button>)}</div> : <p className="mld-empty">No photos or videos in this chat yet.</p>)}
     {tab === "links" && (links.length ? <div className="mld-list">{links.map(({ url, message }, index) => <div key={`${message.id}-${index}`} className="mld-row">
       <Icon name="link" size={18} />

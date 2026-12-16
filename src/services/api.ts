@@ -324,6 +324,10 @@ export const api = {
     method: "PUT",
     body: JSON.stringify({ userId, emoji }),
   }),
+  markAdult: (userId: string, messageId: number, adult: boolean) => request<{ adult: boolean }>(`/messages/${messageId}/adult`, {
+    method: "PUT",
+    body: JSON.stringify({ userId, adult }),
+  }),
   pinMessage: (userId: string, messageId: number, pinned: boolean) => request<{ pinned: boolean }>(`/messages/${messageId}/pin`, {
     method: "PUT",
     body: JSON.stringify({ userId, pinned }),

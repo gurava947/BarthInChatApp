@@ -89,6 +89,8 @@ export type Message = {
   reactions?: { emoji: string; count: number; mine: boolean }[];
   editedAt?: string | null;
   pinned?: boolean;
+  /** The sender marked the photos and videos in it as 18+. */
+  adult?: boolean;
   forwardedFrom?: string | null;
   forwardedId?: string | null;
   senderName?: string | null;

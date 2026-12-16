@@ -1,7 +1,8 @@
 import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { VoicePlayer } from "./Voice";
-import { usePrefs } from "../../utils/prefs";
+import { mayMove, usePrefs } from "../../utils/prefs";
+import { isCovered, isVisualFile } from "../../utils/adult";
 import { discardMessage } from "../../utils/outbox";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
@@ -13,7 +14,7 @@ import { FileBadge, fileSize } from "./share/MediaReview";
 import { mapLink, TileMap, type Spot } from "./share/TileMap";
 import type { EventPayload, MediaFile, Message, Person, PollPayload, SharedContact } from "../../types";
 
-const isVisual = (file: MediaFile) => /^(image|video)\//.test(file.mimeType) && !/^(sticker|videonote)-/.test(file.name);
+const isVisual = isVisualFile;
 
 /** How far a file has gone, with a way to stop it. */
 function Going({ message }: { message: Message }) {
@@ -27,6 +28,8 @@ function Going({ message }: { message: Message }) {
 /** A round video message: plays silently, and from the start with sound when tapped. */
 function RoundVideo({ file }: { file: MediaFile }) {
   const video = useRef<HTMLVideoElement>(null);
+  // Where videos may not start by themselves, the first picture waits for a tap.
+  const starts = mayMove("videos");
   const [loud, setLoud] = useState(false);
   const [at, setAt] = useState(0);
   return <button type="button" className={`round-video${loud ? " is-loud" : ""}`} aria-label={loud ? "Stop round video" : "Play round video with sound"} onClick={() => {
@@ -38,16 +41,37 @@ function RoundVideo({ file }: { file: MediaFile }) {
     void player.play().catch(() => undefined);
     setLoud(!loud);
   }}>
-    <video ref={video} src={file.url} muted loop autoPlay playsInline preload="metadata" onTimeUpdate={(event) => { const { currentTime, duration } = event.currentTarget; if (duration) setAt(currentTime / duration); }} onEnded={(event) => { const player = event.currentTarget; player.muted = true; player.loop = true; setLoud(false); void player.play().catch(() => undefined); }} />
+    <video ref={video} src={starts ? file.url : `${file.url}#t=0.1`} muted loop autoPlay={starts} playsInline preload="metadata" onTimeUpdate={(event) => { const { currentTime, duration } = event.currentTarget; if (duration) setAt(currentTime / duration); }} onEnded={(event) => { const player = event.currentTarget; player.muted = true; player.loop = true; setLoud(false); void player.play().catch(() => undefined); }} />
     <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48.5" pathLength="100" strokeDasharray={`${at * 100} 100`} /></svg>
     {!loud && <span><Icon name="volumeOff" size={16} /></span>}
   </button>;
+}
+
+/** The first picture of a GIF, drawn once, so the GIF stands still until it is opened. */
+function FirstFrame({ src, alt, className }: { src: string; alt: string; className: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const picture = new Image();
+    picture.onload = () => {
+      const target = canvas.current;
+      if (!target) return;
+      target.width = picture.naturalWidth;
+      target.height = picture.naturalHeight;
+      target.getContext("2d")?.drawImage(picture, 0, 0);
+    };
+    picture.src = src;
+    return () => { picture.onload = null; };
+  }, [src]);
+  return <canvas ref={canvas} className={className} role="img" aria-label={alt} />;
 }
 
 function Media({ message, files }: { message: Message; files: MediaFile[] }) {
   const { autoLoadMedia, autoLoadVideos } = usePrefs();
   const [load, setLoad] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
+  // Photos and videos marked 18+ by their sender stay blurred until a tap, unless Show 18+ content is on.
+  const [shown, setShown] = useState(false);
+  const covered = isCovered(message, shown);
   const visuals = files.filter(isVisual);
   const others = files.filter((file) => !isVisual(file));
   const held = !load && !message.sending && visuals.some((file) => file.mimeType.startsWith("video/") ? !autoLoadVideos : !autoLoadMedia);
@@ -56,10 +80,14 @@ function Media({ message, files }: { message: Message; files: MediaFile[] }) {
     {visuals.length > 0 && (held
       ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />Load {visuals.length > 1 ? `${visuals.length} items` : visuals[0].mimeType.startsWith("image/") ? "photo" : "video"} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
       : <div className={`album is-${Math.min(visuals.length, 4)}`}>
-        {visuals.slice(0, 4).map((file, place) => <button type="button" key={file.id} className="shared-media-image-link" aria-label={`Open ${file.name}`} onClick={() => setViewing(place)}>
-          {file.mimeType.startsWith("image/")
-            ? <img className="shared-media-image" src={file.url} alt={file.name} loading="lazy" />
-            : <><video className="shared-media-video" src={`${file.url}#t=0.1`} muted playsInline preload="metadata" aria-label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
+        {visuals.slice(0, 4).map((file, place) => <button type="button" key={file.id} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? "Photo or video marked 18+. Tap to show" : `Open ${file.name}`} onClick={() => covered ? setShown(true) : setViewing(place)}>
+          {file.mimeType === "image/gif" && !mayMove("gifs")
+            ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} /><b className="album-gif">GIF</b></>
+            : file.mimeType.startsWith("image/")
+              ? <img className="shared-media-image" src={file.url} alt={file.name} loading="lazy" />
+              : <><video className="shared-media-video" src={`${file.url}#t=0.1`} muted playsInline preload="metadata" aria-label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
+          {covered && <span className="adult-cover"><Icon name="eyeOff" size={26} /><strong>18+</strong><small>Tap to show</small></span>}
+          {!covered && message.adult && place === 0 && <b className="album-adult">18+</b>}
           {place === 3 && visuals.length > 4 && <b className="album-more">+{visuals.length - 4}</b>}
         </button>)}
         <Going message={message} />
