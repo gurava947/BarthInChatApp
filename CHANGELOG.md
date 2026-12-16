@@ -2,6 +2,10 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.8.4 (2026-12-16)
+
+- A photo, reel or video no longer fails now and then with "INChat could not do that right now" when the storage had closed a connection the server was about to reuse. The server now repeats that one request on a new connection. Seen on the AWS server while it waited for the database.
+
 ## 1.8.3 (2026-12-16)
 
 - Photos, reels and other sends on the AWS server no longer fail now and then with a 502. Node closed idle connections after 5 seconds while Caddy reuses them for 2 minutes, and a POST that arrived on one of them was dropped. Node now keeps them open for 125 seconds.

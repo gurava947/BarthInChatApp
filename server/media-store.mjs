@@ -119,6 +119,18 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
   // No spaces: a link keeps its characters exactly as they were signed.
   const keepForever = "private,max-age=604800,immutable";
 
+  // A connection that S3 closed while it sat idle in the pool (likely while this server was held up by the database,
+  // or a function was frozen) fails the first request that picks it up with "other side closed". Nothing was
+  // answered, so the same request goes out once more on a new connection. Every request here is safe to repeat.
+  const connectionLost = (error) => ["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"].includes(error?.cause?.code ?? error?.code);
+  const send = async (url, init) => {
+    try { return await aws.fetch(url, init); }
+    catch (error) {
+      if (!connectionLost(error)) throw error;
+      return aws.fetch(url, init);
+    }
+  };
+
   /**
    * A link a browser can use without any key. "steady" links are signed at the start of the hour, so a file
    * gets the same link for the whole hour and the browser can reuse the copy it already downloaded.
@@ -131,32 +143,32 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
     return (await aws.sign(url.toString(), { method, headers, aws: { signQuery: true, allHeaders: Boolean(headers), datetime } })).url.toString();
   }
   const readUrl = (name) => link(name, { seconds: 2 * 3600, steady: true, query: { "response-cache-control": keepForever } });
-  const read = (name, range) => aws.fetch(urlOf(name), { headers: range ? { Range: range } : {} });
+  const read = (name, range) => send(urlOf(name), { headers: range ? { Range: range } : {} });
   const drop = (response) => response.body?.cancel().catch(() => {});
 
   return {
     kind: "s3",
     /** Null when the file is not in the bucket and the old store cannot hand out a link either. */
     async urlFor(name) {
-      const head = await aws.fetch(urlOf(name), { method: "HEAD" });
+      const head = await send(urlOf(name), { method: "HEAD" });
       await drop(head);
       if (head.status === 404) return fallback?.urlFor ? fallback.urlFor(name) : null;
       if (!head.ok) throw new Error(`Stored file could not be checked (${head.status}).`);
       return readUrl(name);
     },
     async put(name, bytes, mimeType) {
-      const response = await aws.fetch(urlOf(name), { method: "PUT", headers: { "Content-Type": mimeType }, body: bytes });
+      const response = await send(urlOf(name), { method: "PUT", headers: { "Content-Type": mimeType }, body: bytes });
       await drop(response);
       if (!response.ok) throw new Error(`The file could not be stored (${response.status}).`);
     },
     async copy(from, to, mimeType) {
-      const response = await aws.fetch(urlOf(to), { method: "PUT", headers: { "x-amz-copy-source": `/${bucket}/${keyOf(from).split("/").map(encodeURIComponent).join("/")}` } });
+      const response = await send(urlOf(to), { method: "PUT", headers: { "x-amz-copy-source": `/${bucket}/${keyOf(from).split("/").map(encodeURIComponent).join("/")}` } });
       const answer = await response.text();
       if (response.status === 404 && fallback?.copy) return fallback.copy(from, to, mimeType);
       if (!response.ok || answer.includes("<Error>")) throw new Error(`The file could not be copied (${response.status}).`);
     },
     remove(name) {
-      keepAlive(aws.fetch(urlOf(name), { method: "DELETE" })
+      keepAlive(send(urlOf(name), { method: "DELETE" })
         .then(async (response) => {
           await drop(response);
           if (!response.ok && response.status !== 404) console.warn(`Could not remove stored file ${name} (${response.status}).`);
@@ -185,7 +197,7 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
     },
     /** Size and first bytes of a file the browser uploaded itself, or null if it never arrived. */
     async inspect(name) {
-      const head = await aws.fetch(urlOf(name), { method: "HEAD" });
+      const head = await send(urlOf(name), { method: "HEAD" });
       await drop(head);
       if (head.status === 404) return null;
       if (!head.ok) throw new Error(`Stored file could not be checked (${head.status}).`);
