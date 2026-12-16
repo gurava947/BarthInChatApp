@@ -2,6 +2,11 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.8.3 (2026-12-16)
+
+- Photos, reels and other sends on the AWS server no longer fail now and then with a 502. Node closed idle connections after 5 seconds while Caddy reuses them for 2 minutes, and a POST that arrived on one of them was dropped. Node now keeps them open for 125 seconds.
+- The Vercel site stores files in the same S3 bucket as the AWS site, because the Vercel Blob transfer limit is used up. Set S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY in the Vercel project.
+
 ## 1.8.2 (2026-12-15)
 
 - Phone sign-up works: phone accounts get a profile row without an email.

@@ -2894,6 +2894,12 @@ app.use((error, request, response, _next) => {
 
 if (!process.env.VERCEL) {
   const listenHost = process.env.HOST ?? (process.env.NODE_ENV === "production" ? "0.0.0.0" : lanHost || "127.0.0.1");
+  // Caddy keeps a connection to this server for up to two minutes and reuses it. Node closes an idle connection after
+  // 5 seconds, and a database wait can hold this thread for longer than that, so a POST that arrived on such a
+  // connection was dropped and Caddy answered 502 ("connection reset by peer"): photos, reels and read marks failed.
+  // Staying open longer than Caddy does means Caddy is always the one that closes first.
+  httpServer.keepAliveTimeout = 125_000;
+  httpServer.headersTimeout = 126_000;
   httpServer.listen(port, listenHost, () => {
     console.log(`INChat listening at http://${listenHost}:${port}`);
     console.log(hosted ? `Postgres database, ${mediaStore.kind} media, broadcast live updates` : `SQLite database: ${databasePath}`);

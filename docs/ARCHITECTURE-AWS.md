@@ -45,6 +45,7 @@ All five images also run on ARM (t4g.small, about 20% cheaper).
 4. One app copy, one availability zone, one disk. A restart is about a minute of downtime. Data is protected by the nightly dump only.
 5. Uploads are one PUT up to 100 MB, retried up to 3 times. No multipart.
 6. The 1 million column is a plan. No load test at that size has been run.
+7. The server is in Sydney (ap-southeast-2) and the Neon database is in Singapore (ap-southeast-1). One query takes about 94 ms there and back, and `server/pg.mjs` blocks the Node thread until each answer arrives, so a `/api/bootstrap` with about 60 queries holds the server for about 6 seconds and other requests wait. Put the server and the database in the same region (a new Neon project in Sydney, or the EC2 server in Singapore) to bring a query to about 2 ms.
 
 ## Order of upgrades
 
