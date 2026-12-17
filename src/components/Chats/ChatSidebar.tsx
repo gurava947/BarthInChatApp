@@ -8,7 +8,7 @@ import { Logo } from "../Brand/Logo";
 import { ChatPeek } from "./ChatPeek";
 import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
-import { buzz, getPrefs, setPrefs, usePrefs, type SwipeAction } from "../../utils/prefs";
+import { buzz, getPrefs, setPrefs, usePrefs, type ChatFolder, type SwipeAction } from "../../utils/prefs";
 import { carry } from "../../utils/carry";
 import { useDraft } from "../../utils/drafts";
 import { inFolder, putIn } from "../../utils/folders";
@@ -41,7 +41,7 @@ const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: Ic
   folder: { label: "Add to folder", icon: "folder" },
 };
 
-function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, swipeAction, onOpen, onToggle, onSwipe, onPeek, onDrag, onOpenProfile }: {
+function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, tags, swipeAction, onOpen, onToggle, onSwipe, onPeek, onDrag, onOpenProfile }: {
   chat: Chat;
   selected: boolean;
   checked: boolean;
@@ -49,6 +49,8 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
   typing: boolean;
   showPresenceStatus: boolean;
   lines: 2 | 3;
+  /** The folders this chat is in, when Show folder tags is on. */
+  tags: ChatFolder[];
   swipeAction: SwipeAction;
   onOpen: (chat: Chat) => void;
   onToggle: (chatId: string) => void;
@@ -156,7 +158,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
           else onOpen(chat);
         }}>
         <span className="tg-line">
-          <strong title={chat.name}>{chat.group?.kind === "group" && <Icon name="group" size={14} />}<span className="tg-name">{chat.name}</span></strong>
+          <strong title={chat.name}>{chat.group?.kind === "group" && <Icon name="group" size={14} />}<span className="tg-name">{chat.name}</span>{tags.slice(0, 2).map((tag) => <i className="folder-tag" key={tag.id} title={tag.name} style={tag.color ? { "--tag": tag.color } as CSSProperties : undefined}>{tag.emoji}{tag.name}</i>)}{tags.length > 2 && <i className="folder-tag is-more">+{tags.length - 2}</i>}</strong>
           {chat.muted && <Icon name="mute" size={13} />}
           <span className="tg-line-end">
             {last?.author === "me" && !chat.group && <Icon name={(chat.peerLastReadMessageId ?? 0) >= last.id ? "checkAll" : "check"} size={14} />}
@@ -172,6 +174,8 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
     </div>
   </div>;
 }
+
+const noTags: ChatFolder[] = [];
 
 type SearchTab = "Chats" | "Media" | "Links" | "Files" | "Voice";
 const linkPattern = /https?:\/\/\S+/i;
@@ -410,7 +414,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   useLayer(() => setMenuOpen(""), Boolean(menuOpen));
   useLayer(() => setFabOpen(false), fabOpen);
 
-  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={open} onToggle={(id) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); }} onSwipe={swipe} onPeek={(item) => { if (!isSupabaseChatMode) { buzz(14); setPeeking(item); } }} onDrag={dragChat} onOpenProfile={onOpenProfile} />;
+  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} tags={prefs.folderTags ? prefs.folders.filter((item) => item.id !== folder?.id && inFolder(item, chat)) : noTags} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={open} onToggle={(id) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); }} onSwipe={swipe} onPeek={(item) => { if (!isSupabaseChatMode) { buzz(14); setPeeking(item); } }} onDrag={dragChat} onOpenProfile={onOpenProfile} />;
   const lock = useLock();
   const recent = prefs.recentChats.flatMap((id) => everyChat.filter((chat) => chat.id === id));
   const results = searching ? searchMessages(everyChat, tab, needle) : [];
@@ -440,7 +444,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
 
     {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label="Chat folders">
       <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>All</button>
-      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} data-drop={`folder:${item.id}`} onPointerDown={folderPress(item.id)} onContextMenu={(event) => event.preventDefault()} onClick={() => setFolderId(item.id)} style={item.color ? { "--tab-tone": item.color } as CSSProperties : undefined}>{item.icon && item.icon !== "folder" && <Icon name={item.icon} size={18} />}{item.name}</button>)}
+      {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} data-drop={`folder:${item.id}`} onPointerDown={folderPress(item.id)} onContextMenu={(event) => event.preventDefault()} onClick={() => setFolderId(item.id)} style={item.color ? { "--tab-tone": item.color } as CSSProperties : undefined}>{item.emoji && <span className="tab-emoji">{item.emoji}</span>}{item.icon && item.icon !== "folder" && !item.emoji && <Icon name={item.icon} size={18} />}{item.name}</button>)}
     </div>}
     {searching && <div className="tg-tabs" role="tablist" aria-label="Search categories">{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
     {error && <p className="feed-error" role="alert">{error}</p>}

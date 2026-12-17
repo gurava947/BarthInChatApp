@@ -1,4 +1,4 @@
-import type { AccountExtras, ArchivedStory, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 
 const apiBase = "/api";
@@ -341,6 +341,10 @@ export const api = {
     method: "PUT",
     body: JSON.stringify({ userId, emoji }),
   }),
+  markAdult: (userId: string, messageId: number, adult: boolean) => request<{ adult: boolean }>(`/messages/${messageId}/adult`, {
+    method: "PUT",
+    body: JSON.stringify({ userId, adult }),
+  }),
   pinMessage: (userId: string, messageId: number, pinned: boolean) => request<{ pinned: boolean }>(`/messages/${messageId}/pin`, {
     method: "PUT",
     body: JSON.stringify({ userId, pinned }),
@@ -513,6 +517,8 @@ export const api = {
   searchGifs: (query: string, offset = 0) => request<{ gifs: GifResult[]; next: number | null }>(`/gifs?q=${encodeURIComponent(query)}&offset=${offset}`),
   /** Whether a web address can open inside INChat's own page: the server reads what the site says about being framed. */
   checkLink: (url: string) => request<{ embeddable: boolean; url: string; reason?: string }>(`/link-check?url=${encodeURIComponent(url)}&origin=${encodeURIComponent(window.location.origin)}`),
+  /** Where files came from (a chat, a story, a profile), for the storage list. Up to 500 media ids a call. */
+  storagePlaces: (userId: string, ids: string[]) => request<{ places: Record<string, StoragePlace> }>("/storage/places", { method: "POST", body: JSON.stringify({ userId, ids }) }),
   fromContacts: (emails: string[], phones: string[]) => request<{ ids: string[] }>("/people/from-contacts", { method: "POST", body: JSON.stringify({ emails, phones }) }),
   findByEmail: (email: string) => request<{ id: string | null }>(`/people/by-email?email=${encodeURIComponent(email)}`),
   getPrefs: (userId: string) => request<{ prefs: Record<string, unknown>; updatedAt: string | null }>(`/prefs?userId=${encodeURIComponent(userId)}`),

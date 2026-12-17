@@ -153,6 +153,7 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
     <Heading>Other</Heading>
     <ToggleRow icon="send" title="Send with Enter" description="Off: Enter adds a line, Ctrl+Enter sends" checked={prefs.sendWithEnter} onClick={() => setPrefs({ sendWithEnter: !prefs.sendWithEnter })} />
     <ToggleRow icon="link" title="Open external links within the app" description="Links in messages open in a window inside INChat when the site allows it" checked={prefs.openLinksInApp} onClick={() => setPrefs({ openLinksInApp: !prefs.openLinksInApp })} />
+    <ToggleRow icon="eyeOff" title="Show 18+ content" description="Off: photos and videos their sender marked 18+ stay blurred until you tap them" checked={prefs.showAdult} onClick={() => setPrefs({ showAdult: !prefs.showAdult })} />
     <Choices label="Distance units" value={prefs.distanceUnit} options={[["auto", "Automatic"], ["metric", "Kilometres"], ["imperial", "Miles"]]} onChange={(distanceUnit) => setPrefs({ distanceUnit })} />
   </div>;
 }

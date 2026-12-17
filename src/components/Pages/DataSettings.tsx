@@ -1,5 +1,6 @@
 // Settings › Data and storage and Power saving: the storage chart, what loads by itself, and what may move.
-import { applyMediaLimit, mediaCacheName, mediaCacheUse, mediaLimits } from "../../utils/mediaCache";
+import { applyMediaLimit, mediaCacheUse, mediaLimits } from "../../utils/mediaCache";
+import { appFilesBytes, clearDeviceFiles } from "../../utils/deviceStorage";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { useBattery } from "../../utils/battery";
@@ -57,26 +58,13 @@ export function DeviceCache() {
   const [state, setState] = useState<"" | "busy" | "done">("");
   const count = async () => {
     setMedia(await mediaCacheUse().catch(() => ({ bytes: 0, files: 0 })));
-    if (!("caches" in window)) return setShell(0);
-    let sum = 0;
-    for (const name of await caches.keys()) {
-      if (!name.startsWith("inchat-shell")) continue;
-      const store = await caches.open(name);
-      for (const request of await store.keys()) sum += (await (await store.match(request))?.clone().blob())?.size ?? 0;
-    }
-    setShell(sum);
+    setShell(await appFilesBytes());
   };
   useEffect(() => { void count().catch(() => setShell(0)); }, []);
   const clear = async () => {
     setState("busy");
     try {
-      await caches.delete(mediaCacheName);
-      for (const name of await caches.keys()) {
-        if (!name.startsWith("inchat-shell")) continue;
-        const store = await caches.open(name);
-        // The page itself stays, so that INChat still opens without a connection.
-        for (const request of await store.keys()) if (new URL(request.url).pathname !== "/") await store.delete(request);
-      }
+      await clearDeviceFiles();
       await count();
     } catch { /* Nothing to clear then. */ }
     setState("done");
@@ -100,13 +88,44 @@ export function LoadSettings() {
   </>;
 }
 
-const parts: { id: MovingPart; icon: IconName; title: string; description: string }[] = [
-  { id: "interface", icon: "motion", title: "Screens and dialogs", description: "Sliding, opening and closing" },
-  { id: "messages", icon: "chat", title: "Messages", description: "Sending, deleting and reactions" },
-  { id: "stickers", icon: "sticker", title: "Stickers", description: "Moving stickers in chats" },
-  { id: "walls", icon: "wallpaper", title: "Chat backgrounds", description: "Waves and moving colours" },
-  { id: "glass", icon: "blur", title: "Glass", description: "Blur behind bars, menus and dialogs" },
+type Part = { id: MovingPart; icon: IconName; title: string; description: string };
+/** Everything that moves, in groups. A group shows how many of its parts may move. */
+const powerGroups: { id: string; title: string; icon: IconName; parts: Part[] }[] = [
+  { id: "stickers", title: "Stickers and GIFs", icon: "sticker", parts: [
+    { id: "stickers", icon: "sticker", title: "Stickers", description: "Moving stickers in chats" },
+    { id: "gifs", icon: "gif", title: "Autoplay GIFs", description: "GIFs in chats and in the GIF panel" },
+  ] },
+  { id: "chats", title: "Effects in chats", icon: "chat", parts: [
+    { id: "messages", icon: "chat", title: "Messages", description: "Sending, deleting and reactions" },
+    { id: "walls", icon: "wallpaper", title: "Chat backgrounds", description: "Waves and moving colours" },
+    { id: "dust", icon: "delete", title: "Delete effects", description: "Dust, shards and bubbles when a message goes" },
+    { id: "particles", icon: "star", title: "Particles", description: "Flying reactions, hearts and falling emoji" },
+    { id: "spoiler", icon: "eyeOff", title: "Hidden media shimmer", description: "The moving sheen over media marked 18+" },
+  ] },
+  { id: "look", title: "Look of the app", icon: "motion", parts: [
+    { id: "interface", icon: "motion", title: "Screens and dialogs", description: "Sliding, opening and closing" },
+    { id: "fades", icon: "timer", title: "Smooth transitions", description: "Colours, switches and bars ease instead of jumping" },
+    { id: "glass", icon: "blur", title: "Glass", description: "Blur behind bars, menus and dialogs" },
+    { id: "liquid", icon: "contrast", title: "Liquid glass", description: "The bending edge of liquid glass" },
+  ] },
+  { id: "media", title: "Video and calls", icon: "video", parts: [
+    { id: "videos", icon: "movie", title: "Autoplay videos", description: "Round videos and videos in the feed" },
+    { id: "calls", icon: "call", title: "Animations in calls", description: "Rings and pulses on the call screen" },
+  ] },
 ];
+
+/** One group of switches with its count ("2/2") and an arrow that folds it. */
+function PowerGroup({ title, icon, parts, resting }: { title: string; icon: IconName; parts: Part[]; resting: boolean }) {
+  const { stillParts } = usePrefs();
+  const [open, setOpen] = useState(true);
+  const moving = resting ? 0 : parts.filter(({ id }) => !stillParts.includes(id)).length;
+  return <section className="power-group">
+    <button type="button" className="power-group-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Icon name={icon} size={20} /><strong>{title}</strong><span className="power-count" aria-label={`${moving} of ${parts.length} may move`}>{moving}/{parts.length}</span><Icon name="chevron" size={18} />
+    </button>
+    {open && <div className={`power-parts${resting ? " is-resting" : ""}`}>{parts.map(({ id, icon: partIcon, title: partTitle, description }) => <ToggleRow key={id} icon={partIcon} title={partTitle} description={description} checked={!stillParts.includes(id)} onClick={() => setPrefs({ stillParts: stillParts.includes(id) ? stillParts.filter((part) => part !== id) : [...stillParts, id] })} />)}</div>}
+  </section>;
+}
 
 export function PowerSettings() {
   const prefs = usePrefs();
@@ -118,7 +137,7 @@ export function PowerSettings() {
     <label className="settings-label power-slider">Start by itself · {prefs.saveBelow ? `battery below ${prefs.saveBelow}%` : "never"}<input type="range" min={0} max={50} step={5} value={prefs.saveBelow} onChange={(event) => setPrefs({ saveBelow: Number(event.target.value) })} /></label>
     <p className="settings-hint">{battery === null ? "This browser does not share the battery level, so power saving starts only by hand." : `Battery now: ${battery}%.`} {saving ? "Power saving is on." : ""}</p>
     <Heading>What may move</Heading>
-    <div className={`power-parts${saving ? " is-resting" : ""}`}>{parts.map(({ id, icon, title, description }) => <ToggleRow key={id} icon={icon} title={title} description={description} checked={!prefs.stillParts.includes(id)} onClick={() => setPrefs({ stillParts: prefs.stillParts.includes(id) ? prefs.stillParts.filter((part) => part !== id) : [...prefs.stillParts, id] })} />)}</div>
+    {powerGroups.map((group) => <PowerGroup key={group.id} title={group.title} icon={group.icon} parts={group.parts} resting={saving} />)}
     <SettingRow icon="flash" title="This screen" description={slow ? `${rate} frames a second. Effects are lighter because this device fell behind.` : `${rate} frames a second. Animations follow it.`} trailing={<span />} />
   </>;
 }

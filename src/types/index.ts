@@ -26,6 +26,8 @@ export type Device = { id: string; name: string; place: string; phone: boolean; 
 export type DeviceList = { devices: Device[]; unusedDays: number };
 
 export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string };
+/** Where a file that a device keeps came from: a chat, a story or post, or a profile photo (Settings › Storage usage). */
+export type StoragePlace = { kind: "private" | "group" | "story" | "profile"; type: "photo" | "sticker" | "voice" | "video" | "file"; chatId?: string; chatName?: string };
 export type MessageKind = "text" | "media" | "contact" | "poll" | "event" | "location" | "feed" | "notice";
 export type Person = { id: string; name: string };
 export type PollOption = { id: number; text: string; votes: number; selected: boolean; voters?: Person[] };
@@ -89,6 +91,8 @@ export type Message = {
   reactions?: { emoji: string; count: number; mine: boolean }[];
   editedAt?: string | null;
   pinned?: boolean;
+  /** The sender marked the photos and videos in it as 18+. */
+  adult?: boolean;
   forwardedFrom?: string | null;
   forwardedId?: string | null;
   senderName?: string | null;

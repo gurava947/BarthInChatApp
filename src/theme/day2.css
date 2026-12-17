@@ -79,3 +79,58 @@
 .link-sheet .link-note { margin: 0; padding: 30px 12px; color: var(--muted); text-align: center; }
 .link-sheet .link-refused { flex: 1 1 0; padding: 24px; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; }
 .link-sheet .link-refused p { max-width: 34ch; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+
+/* ---------- Chat folders: a tag on each chat row, an emoji beside the name ---------- */
+.tg-line strong .folder-tag { flex: 0 0 auto; max-width: 92px; padding: 1px 7px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--tag, var(--accent)) 15%, transparent); color: color-mix(in srgb, var(--tag, var(--accent)) 70%, var(--ink)); font-size: 10.5px; font-style: normal; font-weight: 700; line-height: 1.6; text-overflow: ellipsis; }
+.tg-line strong .folder-tag.is-more { background: var(--wash); color: var(--muted); }
+.app-shell .tg-tabs > button > .tab-emoji { margin-right: 6px; font-size: 15px; vertical-align: -1px; }
+.folder-emoji-field { display: grid; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.folder-emoji-field input { min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--wash); color: var(--ink); font: inherit; font-size: 18px; }
+.folder-emoji-picks { margin: 8px 0 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+.folder-emoji-picks button { width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 14px; background: var(--wash); font-size: 20px; cursor: pointer; }
+.folder-emoji-picks button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.folder-emoji { font-style: normal; font-weight: 400; }
+
+/* ---------- Power saving: groups with a count, and the parts added to the original five ---------- */
+.power-group { margin-top: 6px; }
+.power-group-head { width: 100%; min-height: 44px; padding: 0 4px; display: flex; align-items: center; gap: 10px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.power-group-head strong { flex: 1; font-size: 15px; font-weight: 650; }
+.power-group-head > .material-icon:first-child { color: var(--muted); }
+.power-count { padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-variant-numeric: tabular-nums; font-weight: 700; }
+.power-group-head > .material-icon:last-child { color: var(--muted); transition: transform .2s; }
+.power-group-head[aria-expanded="true"] > .material-icon:last-child { transform: rotate(90deg); }
+html.still-calls .call-overlay, html.still-calls .call-overlay *, html.still-calls .call-overlay *::before, html.still-calls .call-overlay *::after { animation: none !important; transition-duration: .01ms !important; }
+html.still-fades *, html.still-fades *::before, html.still-fades *::after { transition-duration: .01ms !important; transition-delay: 0s !important; }
+html.still-particles :is(.so-heart, .reel-viewer-heart-burst, .qr-rain) { display: none !important; }
+
+/* ---------- Photos and videos marked 18+: blurred until a tap, a GIF waiting for a tap ---------- */
+.mld-grid button { position: relative; }
+.shared-media-image-link.is-covered :is(img, canvas, video), .mld-grid .is-covered img { filter: blur(26px) saturate(.7); transform: scale(1.2); }
+.shared-media-image-link.is-covered .album-play { display: none; }
+.adult-cover { position: absolute; inset: 0; z-index: 2; display: grid; align-content: center; justify-items: center; gap: 2px; overflow: hidden; background: rgba(20, 22, 28, .38); color: #fff; text-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.adult-cover strong { font-size: 20px; letter-spacing: .5px; }
+.adult-cover small { font-size: 12px; opacity: .92; }
+.adult-cover.is-small { gap: 0; }
+.adult-cover.is-small strong { font-size: 13px; }
+.adult-cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, .22) 50%, transparent 70%); transform: translateX(-100%); animation: adult-sheen 2.6s ease-in-out infinite; }
+html.still-spoiler .adult-cover::after { animation: none; opacity: 0; }
+@keyframes adult-sheen { to { transform: translateX(100%); } }
+.album-adult, .album-gif { position: absolute; top: 8px; z-index: 1; padding: 2px 7px; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .3px; }
+.album-adult { left: 8px; }
+.album-gif { right: 8px; }
+.appearance-block .tg-row:has(> .folder-mark) > span:not(.folder-mark) { flex: 1; text-align: left; }
+
+/* Storage usage and Data usage (Settings › Data and storage). */
+.seg-tabs { margin: 8px 12px 6px; padding: 4px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; border-radius: 999px; background: var(--wash); }
+.seg-tabs button { min-height: 36px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .2s, color .2s; }
+.seg-tabs button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: var(--lift-1); }
+.storage-summary .clear-cache { width: 100%; display: inline-flex; gap: 10px; align-items: center; justify-content: center; }
+.storage-summary .clear-cache b { font-weight: 700; opacity: .85; }
+.storage-rows { display: grid; }
+.storage-row .storage-face { width: 40px; height: 40px; flex: 0 0 auto; font-size: 14px; }
+.app-shell .settings-page .storage-row .setting-icon { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%; }
+.settings-page .show-all { margin: 6px auto 4px; display: flex; }
+.usage-sums { margin: 0 14px 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.usage-sums span { padding: 12px 14px; display: grid; gap: 2px; border-radius: 16px; background: var(--wash); }
+.usage-sums small { color: var(--muted); font-size: 12px; }
+.usage-sums b { font-size: 17px; font-weight: 700; }

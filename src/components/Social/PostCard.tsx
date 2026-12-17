@@ -4,6 +4,7 @@ import { Glyph } from "./Glyph";
 import { FaceButton, FollowButton, compact, errorText, postDate, useSocial } from "./context";
 import { markInterest, usePostSheets } from "./PostSheets";
 import type { FeedPost } from "../../types";
+import { mayMove, usePrefs } from "../../utils/prefs";
 
 /** Tells a single tap from a double tap. `onSingle` waits until a second tap is no longer possible. */
 export function useTaps(onSingle: (() => void) | undefined, onDouble: () => void) {
@@ -45,7 +46,10 @@ export function useFeedMuted(): [boolean, (muted: boolean) => void] {
 }
 
 function FeedVideo({ url, label }: { url: string; label: string }) {
-  const { autoplay } = useSocial();
+  const { autoplay: allowed } = useSocial();
+  // Where videos may not start by themselves (Power saving), they wait for a tap like with Reels autoplay off.
+  usePrefs();
+  const autoplay = allowed && mayMove("videos");
   const ref = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useFeedMuted();
   useEffect(() => { if (ref.current) ref.current.muted = muted; }, [muted]);

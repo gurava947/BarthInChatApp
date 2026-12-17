@@ -199,8 +199,8 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
     api.searchGifs(words, web.next).then((page) => setWeb((now) => ({ list: [...now.list, ...page.gifs.filter((gif) => !now.list.some((old) => old.id === gif.id))], next: page.next, state: "done", note: "" })))
       .catch((cause: unknown) => setWeb((now) => ({ ...now, state: "error", note: cause instanceof Error ? cause.message : "GIFs could not be loaded." })));
   };
-  // Where moving things are switched off, the pictures stand still until one is sent.
-  const moving = mayMove("stickers");
+  // Where moving things are switched off, the pictures stand still until one is sent. GIFs stand still when stickers or GIFs may not move.
+  const moving = mayMove("stickers") && mayMove("gifs");
 
   return <div className="chat-tray emoji-panel" role="group" aria-label="Emoji, GIFs and stickers">
     <input className="emoji-search" type="search" value={query} placeholder={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? (online ? "Search GIFs" : "Search your GIFs") : "Search stickers"} aria-label={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? "Search GIFs" : "Search stickers"} onChange={(event) => setQuery(event.target.value)} />
