@@ -42,6 +42,16 @@ const sameText = (first, second) => first.length === second.length && timingSafe
     address that can never get mail (919876543210@phone.invalid). It is not shown and no search finds it. */
 export const phoneEmailDomain = "@phone.invalid";
 
+/** The link of a personal channel: http or https, a real host name, no password in it, at most 300 characters. Null when it is not one. */
+function channelLink(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  let url;
+  try { url = new URL(/^[a-z][a-z\d+.-]*:/i.test(text) ? text : "https://" + text); } catch { return null; }
+  const real = ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && /^[^.]+(\.[^.]+)+$/.test(url.hostname);
+  return real && url.href.length <= 300 ? url.href : null;
+}
+
 export function createAccount({ database, keepAlive }) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS profiles (
@@ -98,9 +108,9 @@ export function createAccount({ database, keepAlive }) {
   const push = createPush({ database, keepAlive });
 
   // ---------- Profiles ----------
-  // Colours, reply icon, birthday and phone number came later.
+  // Colours, reply icon, birthday, phone number and the personal channel came later.
   const profileColumns = new Set(database.prepare("PRAGMA table_info(profiles)").all().map((column) => column.name));
-  for (const column of ["name_color", "cover_color", "reply_icon", "birthday", "phone"]) {
+  for (const column of ["name_color", "cover_color", "reply_icon", "birthday", "phone", "channel_title", "channel_url"]) {
     if (!profileColumns.has(column)) database.exec(`ALTER TABLE profiles ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
   }
   const profileSql = "SELECT user_id AS userId, username, bio, pronouns, avatar_media_id AS avatarMediaId, name_color AS nameColor, cover_color AS coverColor, reply_icon AS replyIcon, birthday, phone FROM profiles";
@@ -120,6 +130,13 @@ export function createAccount({ database, keepAlive }) {
       phone: row.phone && sees("phone") ? row.phone : "",
     }];
   }));
+
+  const channelRow = database.prepare("SELECT channel_title AS title, channel_url AS url FROM profiles WHERE user_id = ?");
+  /** The personal channel of a profile: a name and a link. It is left out for people the bio rule keeps out. */
+  function channelOf(ownerId, viewerId, row = channelRow.get(ownerId)) {
+    const shown = Boolean(row?.url) && (ownerId === viewerId || allowed(ownerId, viewerId, "bio"));
+    return { channelTitle: shown ? row.title : "", channelUrl: shown ? row.url : "" };
+  }
 
   // ---------- Usernames ----------
   const usernameOf = database.prepare("SELECT username FROM profiles WHERE user_id = ?");
@@ -392,6 +409,16 @@ export function createAccount({ database, keepAlive }) {
         if (phone && (phone.replace(/\D/g, "").length < 6 || /\+/.test(phone.slice(1)))) return response.status(400).json({ error: "That phone number does not look right.", field: "phone" });
         extra.phone = phone;
       }
+      // The personal channel is a name and a link, saved together. A link alone takes the name of its site, and a name alone is refused.
+      if (typeof request.body.channelTitle === "string" || typeof request.body.channelUrl === "string") {
+        const kept = channelRow.get(userId);
+        const link = typeof request.body.channelUrl === "string" ? channelLink(request.body.channelUrl) : kept?.url ?? "";
+        const title = typeof request.body.channelTitle === "string" ? request.body.channelTitle.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, 40) : kept?.title ?? "";
+        if (link === null) return response.status(400).json({ error: "That link does not look right. Use an address like https://example.com/page.", field: "channelUrl" });
+        if (title && !link) return response.status(400).json({ error: "Add the link of your channel too.", field: "channelUrl" });
+        extra.channel_url = link;
+        extra.channel_title = link ? title || new URL(link).hostname.replace(/^www\./, "") : "";
+      }
       for (const [column, value] of Object.entries(extra)) database.prepare(`UPDATE profiles SET ${column} = ? WHERE user_id = ?`).run(value, userId);
       if (previous && previous !== mediaId) request.app.locals.dropMedia?.(previous, userId);
       emitUserChange(audienceOf(userId), "profile", { profileId: userId });
@@ -596,5 +623,5 @@ export function createAccount({ database, keepAlive }) {
     });
   }
 
-  return { register, profileQuery, profiles, giveUsername, givePhone, avatarOwner, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
+  return { register, profileQuery, profiles, channelOf, giveUsername, givePhone, avatarOwner, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
 }

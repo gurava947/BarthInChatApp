@@ -21,6 +21,9 @@ export type IconName =
   | "sun" | "moon" | "group" | "folder" | "devices" | "power" | "report" | "block" | "calendar" | "clear" | "keyboard" | "backspace" | "qr" | "checkAll" | "invite" | "sort" | "contacts" | "down"
   | "eyeOff" | "mail" | "shield" | "key" | "fingerprint" | "logout" | "scan" | "phone" | "computer" | "history" | "wallpaper" | "blur" | "motion" | "shuffle" | "dropper" | "download" | "drag" | "help" | "language" | "sticker" | "cake" | "accounts" | "flash" | "chart" | "refresh" | "tune" | "at" | "public" | "timer" | "swipe" | "star" | "undo" | "draft" | "warning" | "findPerson" | "dialpad" | "gif" | "contrast";
 
+/** The away message that answers for the account (Settings › My account › Chat automation). */
+export type Automation = { enabled: boolean; message: string; mode: "always" | "daily" | "period"; from: string; to: string; zone: string; startsAt: string; endsAt: string; due: boolean; limit: number };
+
 /** One place this account is signed in. */
 export type Device = { id: string; name: string; place: string; phone: boolean; linked: boolean; confirmed: boolean; calls: boolean; current: boolean; createdAt: string; seenAt: string };
 export type DeviceList = { devices: Device[]; unusedDays: number };
@@ -93,6 +96,8 @@ export type Message = {
   pinned?: boolean;
   /** The sender marked the photos and videos in it as 18+. */
   adult?: boolean;
+  /** An away message that chat automation sent for the author. */
+  automatic?: boolean;
   forwardedFrom?: string | null;
   forwardedId?: string | null;
   senderName?: string | null;
@@ -199,6 +204,9 @@ export type ProfileInfo = {
   repostedIds: string[];
   private: boolean;
   visible: boolean;
+  /** The personal channel on the profile; empty when it is not set or its owner keeps their bio from this person. */
+  channelTitle?: string;
+  channelUrl?: string;
 };
 export type ConnectionRequest = {
   id: number;

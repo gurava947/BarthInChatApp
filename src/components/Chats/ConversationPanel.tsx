@@ -907,6 +907,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             {item.message.forwardedFrom && (item.message.forwardedId
               ? <button type="button" className="forwarded-label" onClick={() => onOpenProfile(item.message.forwardedId!)}>Forwarded from {item.message.forwardedFrom}</button>
               : <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>)}
+            {item.message.automatic && <small className="forwarded-label automatic-label"><Icon name="reply" size={12} /> Automatic reply</small>}
             {item.message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(lookOf(item.message.replyTo.authorId).color)} style={nameStyle(item.message.replyTo.authorId)} onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span>{iconList(lookOf(item.message.replyTo.authorId).icon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
             {item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)
               ? <button type="button" className="hidden-word-message" onClick={() => setRevealedIds((ids) => new Set([...ids, item.message.id]))}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>

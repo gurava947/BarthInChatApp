@@ -1,4 +1,4 @@
-import type { AccountExtras, ArchivedStory, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 import { compressVideo, worthCompressing } from "./compressVideo";
 import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipart";
@@ -692,7 +692,9 @@ export const api = {
   folderLink: (code: string) => request<FolderInvite>(`/folder-links/${encodeURIComponent(code)}`),
   joinFolderLink: (code: string, groupIds: string[]) => request<{ joined: string[]; groupIds: string[] }>(`/folder-links/${encodeURIComponent(code)}/join`, { method: "POST", body: JSON.stringify({ groupIds }) }),
   deleteFolderLink: (code: string) => request<{ deleted: boolean }>(`/folder-links/${encodeURIComponent(code)}`, { method: "DELETE" }),
-  saveProfile: (userId: string, fields: { name?: string; username?: string; bio?: string; pronouns?: string; avatarMediaId?: string | null; nameColor?: string; coverColor?: string; replyIcon?: string; birthday?: string; phone?: string }) => request<{ profile: ProfileFields & ProfileLook }>("/profile", { method: "PUT", body: JSON.stringify({ userId, ...fields }) }),
+  saveProfile: (userId: string, fields: { name?: string; username?: string; bio?: string; pronouns?: string; avatarMediaId?: string | null; nameColor?: string; coverColor?: string; replyIcon?: string; birthday?: string; phone?: string; channelTitle?: string; channelUrl?: string }) => request<{ profile: ProfileFields & ProfileLook }>("/profile", { method: "PUT", body: JSON.stringify({ userId, ...fields }) }),
+  automation: () => request<Automation>("/automation"),
+  saveAutomation: (fields: Partial<Pick<Automation, "enabled" | "message" | "mode" | "from" | "to" | "zone" | "startsAt" | "endsAt">>) => request<Automation>("/automation", { method: "PUT", body: JSON.stringify(fields) }),
   searchGifs: (query: string, offset = 0) => request<{ gifs: GifResult[]; next: number | null }>(`/gifs?q=${encodeURIComponent(query)}&offset=${offset}`),
   /** Whether a web address can open inside INChat's own page: the server reads what the site says about being framed. */
   checkLink: (url: string) => request<{ embeddable: boolean; url: string; reason?: string }>(`/link-check?url=${encodeURIComponent(url)}&origin=${encodeURIComponent(window.location.origin)}`),

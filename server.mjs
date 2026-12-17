@@ -12,6 +12,7 @@ import { createGroups, groupEmailDomain } from "./groups.mjs";
 import { createGifs } from "./server/gifs.mjs";
 import { createLinkCheck } from "./server/linkcheck.mjs";
 import { createPlaces } from "./server/places.mjs";
+import { createAutomation } from "./server/automation.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store, partSizes } from "./server/media-store.mjs";
@@ -631,6 +632,8 @@ groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...a
 gifs.register({ app, authEnabled: Boolean(supabaseAuth) });
 createLinkCheck().register({ app, authEnabled: Boolean(supabaseAuth) });
 createPlaces({ database, avatarOwner: account.avatarOwner, isMember: groups.isMember }).register({ app, authEnabled: Boolean(supabaseAuth) });
+const automation = createAutomation({ database, isGroup: (id) => Boolean(groups.groupOf(id)) });
+automation.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args) });
 devices.register({
   app,
   emit: (userId, event, data) => io.to(`user:${userId}`).emit(event, data),
@@ -2261,10 +2264,11 @@ app.get("/api/profiles/:profileId", (request, response) => {
   const privacy = features.privacyOf(profileId);
   const visible = canSeePosts(profileId, userId, privacy);
   // The lists and the count are independent of each other: one trip to the database for all of them.
-  const [followers, following, [{ count }], reposts] = readMany([
+  const [followers, following, [{ count }], [channel], reposts] = readMany([
     people("follower_id", "followee_id"),
     people("followee_id", "follower_id"),
     ["SELECT COUNT(*) AS count FROM posts WHERE author_id = ?", [profileId]],
+    ["SELECT channel_title AS title, channel_url AS url FROM profiles WHERE user_id = ?", [profileId]],
     ...(visible ? [["SELECT post_id AS id FROM post_reposts WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", [profileId]]] : []),
   ]);
   response.json({
@@ -2276,6 +2280,7 @@ app.get("/api/profiles/:profileId", (request, response) => {
     repostedIds: visible ? (reposts ?? []).map((row) => row.id) : [],
     private: privacy.privateAccount === true,
     visible,
+    ...account.channelOf(profileId, userId, channel),
   });
 });
 
@@ -2648,6 +2653,7 @@ app.post("/api/messages", (request, response) => {
   const message = { id, kind, payloadJson: JSON.stringify(payload) };
   emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, recipientId, body, kind, createdAt, clientId });
   pushMessage({ id, senderId, recipientId, kind, body, payload });
+  automation.answer(senderId, recipientId);
   response.status(201).json({ id, createdAt, kind, payload: messagePayload(message, senderId) });
 });
 

@@ -1,4 +1,5 @@
 import { birthdayText } from "./ProfileLook";
+import { ChannelLink } from "./PersonalChannel";
 import { coverVars, iconList, readCover } from "../../utils/looks";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from "react";
 import { Avatar } from "../Avatar";
@@ -287,6 +288,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       {look.birthday && <span><Icon name="cake" size={15} />{birthdayText(look.birthday)}</span>}
       {look.phone && <a href={`tel:${look.phone.replace(/[^\d+]/g, "")}`}><span><Icon name="phone" size={15} />{look.phone}</span></a>}
     </p>}
+    <ChannelLink title={info?.channelTitle} url={info?.channelUrl} />
     <div className="so-profile-actions">
       {isOwnProfile
         ? <><button type="button" onClick={() => setModal("edit")}>Edit profile</button><button type="button" onClick={() => setModal("share")}>Share profile</button></>
