@@ -1801,7 +1801,7 @@ app.post("/api/connection-requests/:requestId/accept", (request, response) => {
 
   const [userAId, userBId] = [connectionRequest.senderId, connectionRequest.recipientId].sort();
   const handledAt = new Date().toISOString();
-  database.prepare("INSERT OR IGNORE INTO connections (user_a_id, user_b_id, created_at) VALUES (?, ?, ?)")
+  const made = database.prepare("INSERT OR IGNORE INTO connections (user_a_id, user_b_id, created_at) VALUES (?, ?, ?)")
     .run(userAId, userBId, handledAt);
   database.prepare(`
     UPDATE connection_requests SET status = 'accepted', handled_at = ?
@@ -1811,6 +1811,10 @@ app.post("/api/connection-requests/:requestId/accept", (request, response) => {
     UPDATE follows SET status = 'accepted', handled_at = ?
     WHERE follower_id = ? AND followee_id = ?
   `).run(handledAt, connectionRequest.senderId, connectionRequest.recipientId);
+  // A new chat starts with the timer its starter chose (Settings › Privacy › Auto-delete messages).
+  if (made.changes > 0 && features.startTimer(connectionRequest.senderId, connectionRequest.recipientId, account.prefsOf(connectionRequest.senderId))) {
+    emitUserChange([connectionRequest.senderId, connectionRequest.recipientId], "chat-flags");
+  }
   emitConnectionChanged([connectionRequest.senderId, connectionRequest.recipientId]);
   response.json({ connected: true });
 });

@@ -1,7 +1,8 @@
 import { listen } from "../../utils/speech";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
-import { buzz, getPrefs } from "../../utils/prefs";
+import { buzz, getPrefs, usePrefs } from "../../utils/prefs";
+import { loadsByItself } from "../../utils/autoDownload";
 import { useLayer } from "../../utils/layers";
 import { ShareIcon } from "./share/ShareIcons";
 
@@ -201,8 +202,11 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
 }
 
 /** Waveform player with seeking and playback speed. */
-export function VoicePlayer({ url, name, bars: given, seconds }: { url: string; name: string; bars?: number[]; seconds?: number }) {
+export function VoicePlayer({ url, name, bars: given, seconds, size = 0 }: { url: string; name: string; bars?: number[]; seconds?: number; size?: number }) {
   const audioRef = useRef<HTMLAudioElement>(null);
+  // A voice message above the size set for this network (Auto-download media) loads when it is played, not before.
+  const prefs = usePrefs();
+  const early = size === 0 || loadsByItself(prefs.autoDownload, "files", size);
   const [bars, setBars] = useState<number[]>(() => {
     if (!given?.length) return Array.from({ length: barCount }, () => 0.25);
     const most = Math.max(...given, 0.01);
@@ -214,7 +218,7 @@ export function VoicePlayer({ url, name, bars: given, seconds }: { url: string; 
   const [rate, setRate] = useState(1);
 
   useEffect(() => {
-    if (given) return;
+    if (given || !early) return;
     let active = true;
     const load = async () => {
       const response = await fetch(url);
@@ -240,7 +244,7 @@ export function VoicePlayer({ url, name, bars: given, seconds }: { url: string; 
     // The plain audio element still plays the file if the waveform cannot be decoded.
     void load().catch(() => undefined);
     return () => { active = false; };
-  }, [url]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [url, early]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = () => {
     const audio = audioRef.current;
@@ -278,7 +282,7 @@ export function VoicePlayer({ url, name, bars: given, seconds }: { url: string; 
       <small>{clock(playing || position ? position : duration)}</small>
     </span>
     <button type="button" className="voice-rate" aria-label={`Playback speed ${rate}x`} onClick={nextRate}>{rate}×</button>
-    <audio ref={audioRef} className="voice-audio" preload="metadata" src={url}
+    <audio ref={audioRef} className="voice-audio" preload={early ? "metadata" : "none"} src={url}
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
       onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
       onEnded={() => { setPlaying(false); setPosition(0); }} />

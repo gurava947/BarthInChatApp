@@ -22,6 +22,13 @@ export const appIcons = [
 /** Days that photos, voice messages and files stay in this device's cache, by kind of place; 0 keeps them for ever (Settings › Storage usage). */
 export type AutoRemove = { private: number; group: number; story: number };
 export const autoRemoveDefaults: AutoRemove = { private: 0, group: 30, story: 2 };
+/** The largest size, in megabytes, of a photo, video or file that loads by itself on each kind of network: 0 never, -1 no limit (Settings › Auto-download media). */
+export type AutoDownload = Record<"mobile" | "wifi" | "roaming", Record<"photos" | "videos" | "files", number>>;
+export const autoDownloadDefaults: AutoDownload = {
+  mobile: { photos: 5, videos: 5, files: 1 },
+  wifi: { photos: -1, videos: -1, files: 20 },
+  roaming: { photos: 1, videos: 0, files: 0 },
+};
 export const swipeActions = ["archive", "pin", "mute", "delete", "read", "folder", "off"] as const;
 export type SwipeAction = typeof swipeActions[number];
 export type ChatFolder = { id: string; name: string; /** One emoji shown before the name, on the tab and on the tag. */ emoji?: string; chatIds: string[]; kinds?: FolderKind[]; without?: string[]; icon?: typeof folderIcons[number]; color?: string; /** Code of its invite link, when shared. */ link?: string };
@@ -113,6 +120,12 @@ export type Prefs = {
   autoRemove: AutoRemove;
   /** The person says this device is roaming, so its data is counted under Roaming. Kept per device. */
   roaming: boolean;
+  /** What loads by itself in a chat, by kind of network. Kept per device. */
+  autoDownload: AutoDownload;
+  /** Photos and videos received in this kind of chat are saved to the device when they are opened. Kept per device. */
+  saveToGallery: { private: boolean; group: boolean };
+  /** Seconds that messages last in the chats this person starts: 0 off, or 86400, 604800, 7776000. Follows the account. */
+  autoDeleteDefault: number;
   /** Voice messages are written down while recorded, where the browser can. */
   voiceText: boolean;
   /** Links in messages open in a window inside INChat when the site allows it. */
@@ -202,6 +215,9 @@ const defaults: Prefs = {
   mediaCacheMB: 500,
   autoRemove: { ...autoRemoveDefaults },
   roaming: false,
+  autoDownload: JSON.parse(JSON.stringify(autoDownloadDefaults)) as AutoDownload,
+  saveToGallery: { private: false, group: false },
+  autoDeleteDefault: 0,
   hiddenTips: [],
   emojiTones: {},
 };
@@ -335,7 +351,7 @@ export function setPrefs(update: Partial<Prefs>) {
 }
 
 // ---------- The same settings on every device ----------
-const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow", "mediaCacheMB", "autoRemove", "roaming"]);
+const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow", "mediaCacheMB", "autoRemove", "roaming", "autoDownload", "saveToGallery"]);
 /** Changes that have not reached the account yet, and when each was made here. They are also written to this device, so closing or reloading the page inside the half second before the save does not lose them. */
 const unsaved = new Map<keyof Prefs, number>();
 const unsavedKey = "inchat-prefs-unsaved";
@@ -417,7 +433,7 @@ export function setPrefsAccount(userId: string) {
   // Settings left behind by someone else who used this device are not this person's.
   const owner = localStorage.getItem(ownerKey);
   if (owner && owner !== userId) {
-    show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow, mediaCacheMB: current.mediaCacheMB, autoRemove: current.autoRemove, roaming: current.roaming });
+    show({ ...defaults, microphoneId: current.microphoneId, powerSaving: current.powerSaving, saveBelow: current.saveBelow, mediaCacheMB: current.mediaCacheMB, autoRemove: current.autoRemove, roaming: current.roaming, autoDownload: current.autoDownload, saveToGallery: current.saveToGallery });
     markSynced("");
     rememberUnsaved();
   } else recallUnsaved();

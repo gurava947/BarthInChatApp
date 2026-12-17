@@ -134,3 +134,7 @@ html.still-spoiler .adult-cover::after { animation: none; opacity: 0; }
 .usage-sums span { padding: 12px 14px; display: grid; gap: 2px; border-radius: 16px; background: var(--wash); }
 .usage-sums small { color: var(--muted); font-size: 12px; }
 .usage-sums b { font-size: 17px; font-weight: 700; }
+
+/* Auto-download media. */
+.auto-group { padding-bottom: 6px; }
+.auto-group .now-tag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .02em; text-transform: none; }

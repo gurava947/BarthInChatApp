@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { VoicePlayer } from "./Voice";
 import { mayMove, usePrefs } from "../../utils/prefs";
 import { isCovered, isVisualFile } from "../../utils/adult";
+import { loadsByItself } from "../../utils/autoDownload";
+import { saveToGallery, type GalleryKind } from "../../utils/gallery";
 import { discardMessage } from "../../utils/outbox";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
@@ -65,8 +67,8 @@ function FirstFrame({ src, alt, className }: { src: string; alt: string; classNa
   return <canvas ref={canvas} className={className} role="img" aria-label={alt} />;
 }
 
-function Media({ message, files }: { message: Message; files: MediaFile[] }) {
-  const { autoLoadMedia, autoLoadVideos } = usePrefs();
+function Media({ message, files, chatKind }: { message: Message; files: MediaFile[]; chatKind?: GalleryKind }) {
+  const prefs = usePrefs();
   const [load, setLoad] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   // Photos and videos marked 18+ by their sender stay blurred until a tap, unless Show 18+ content is on.
@@ -74,13 +76,20 @@ function Media({ message, files }: { message: Message; files: MediaFile[] }) {
   const covered = isCovered(message, shown);
   const visuals = files.filter(isVisual);
   const others = files.filter((file) => !isVisual(file));
-  const held = !load && !message.sending && visuals.some((file) => file.mimeType.startsWith("video/") ? !autoLoadVideos : !autoLoadMedia);
+  // What loads by itself follows the two switches and the size set for the network now (Settings › Auto-download media).
+  const held = !load && !message.sending && visuals.some((file) => file.mimeType.startsWith("video/") ? !(prefs.autoLoadVideos && loadsByItself(prefs.autoDownload, "videos", file.sizeBytes)) : !(prefs.autoLoadMedia && loadsByItself(prefs.autoDownload, "photos", file.sizeBytes)));
+  // A photo or video someone sent is saved to the device when it is opened, in the kinds of chat that are switched on.
+  const open = (place: number) => {
+    const file = visuals[place];
+    if (file && chatKind && message.author === "them") saveToGallery(file, chatKind);
+    setViewing(place);
+  };
   return <div className="shared-media-list">
     {viewing !== null && <PhotoViewer files={visuals} start={viewing} onClose={() => setViewing(null)} />}
     {visuals.length > 0 && (held
       ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />Load {visuals.length > 1 ? `${visuals.length} items` : visuals[0].mimeType.startsWith("image/") ? "photo" : "video"} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
       : <div className={`album is-${Math.min(visuals.length, 4)}`}>
-        {visuals.slice(0, 4).map((file, place) => <button type="button" key={file.id} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? "Photo or video marked 18+. Tap to show" : `Open ${file.name}`} onClick={() => covered ? setShown(true) : setViewing(place)}>
+        {visuals.slice(0, 4).map((file, place) => <button type="button" key={file.id} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? "Photo or video marked 18+. Tap to show" : `Open ${file.name}`} onClick={() => covered ? setShown(true) : open(place)}>
           {file.mimeType === "image/gif" && !mayMove("gifs")
             ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} /><b className="album-gif">GIF</b></>
             : file.mimeType.startsWith("image/")
@@ -97,7 +106,7 @@ function Media({ message, files }: { message: Message; files: MediaFile[] }) {
       : file.name.startsWith("videonote-")
         ? <div key={file.id} className="round-video-wrap"><RoundVideo file={file} /><Going message={message} /></div>
         : file.mimeType.startsWith("audio/")
-          ? <div key={file.id} className="going-wrap"><VoicePlayer url={file.url} name={file.name} /><Going message={message} />{message.payload?.kind === "media" && message.payload.transcript && <Transcript text={message.payload.transcript} />}</div>
+          ? <div key={file.id} className="going-wrap"><VoicePlayer url={file.url} name={file.name} size={file.sizeBytes} /><Going message={message} />{message.payload?.kind === "media" && message.payload.transcript && <Transcript text={message.payload.transcript} />}</div>
           : <a className="shared-media-document" href={file.url} download={file.name} key={file.id} target="_blank" rel="noreferrer">
             <FileBadge name={file.name} /><span><strong>{file.name}</strong><small>{fileSize(file.sizeBytes)}</small></span>{message.sending ? <Going message={message} /> : <Icon name="down" size={20} />}
           </a>)}
@@ -214,9 +223,11 @@ function Place({ spot, label, accuracy, live, expiresAt }: { spot: Spot | null; 
   </div>;
 }
 
-export function MessageContent({ message, me, onPollVote, onEventRsvp, onOpenProfile, onCall }: {
+export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp, onOpenProfile, onCall }: {
   message: Message;
   me: string;
+  /** What kind of chat it is in, for Save to gallery. */
+  chatKind?: GalleryKind;
   onPollVote: (pollId: number, optionId: number, selected: boolean) => void;
   onEventRsvp: (eventId: number, response: "going" | "interested" | "not_going") => void;
   onOpenProfile: (userId: string) => void;
@@ -224,7 +235,7 @@ export function MessageContent({ message, me, onPollVote, onEventRsvp, onOpenPro
 }) {
   const payload = message.payload;
   if (!payload) return null;
-  if (payload.kind === "media") return <Media message={message} files={payload.files} />;
+  if (payload.kind === "media") return <Media message={message} files={payload.files} chatKind={chatKind} />;
   if (payload.kind === "poll") return <Poll poll={payload.poll} onVote={(optionId, selected) => onPollVote(payload.poll.id, optionId, selected)} />;
   if (payload.kind === "event") return <EventCard event={payload.event} onReply={(answer) => onEventRsvp(payload.event.id, answer)} onCall={onCall} />;
   if (payload.kind === "contact") {

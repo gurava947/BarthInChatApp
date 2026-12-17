@@ -3,9 +3,10 @@ import { Sheet } from "../Chats/Dialogs";
 import { Icon } from "../Icon";
 import { MiniFace } from "../Avatar/MiniFace";
 import { useSocial } from "../Social/context";
-import { SettingRow, ToggleRow } from "./SettingsSections";
+import { Choices, SettingRow, ToggleRow } from "./SettingsSections";
 import { api } from "../../services/api";
 import { useLock } from "../../utils/lock";
+import { setPrefs, usePrefs } from "../../utils/prefs";
 import type { DirectoryUser, IconName, PrivacyChoice, PrivacyRule, PrivacySettings } from "../../types";
 
 const names: Record<PrivacyChoice, string> = { everyone: "Everyone", contacts: "My contacts", common: "Friends of friends", nobody: "Nobody" };
@@ -26,11 +27,15 @@ const rules: { id: PrivacyRule; icon: IconName; title: string; ask: string; hint
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 
 /** Settings › Privacy and security. The server applies every rule here; the app only asks for them. */
+/** The timer that new chats start with, in seconds (the same four as a chat's own menu). */
+const deleteChoices: readonly (readonly [number, string])[] = [[0, "Off"], [86_400, "After 24 hours"], [604_800, "After 7 days"], [7_776_000, "After 90 days"]];
+
 export function PrivacySection({ userId, privacy, showPresence, onPresence, onPrivacy, onError, onOpen }: {
   userId: string; privacy: PrivacySettings | null; showPresence: boolean; onPresence: () => void;
   onPrivacy: (privacy: PrivacySettings) => void; onError: (message: string) => void; onOpen: (section: "twoStep" | "passcode" | "devices" | "blocked") => void;
 }) {
   const lock = useLock();
+  const prefs = usePrefs();
   const [twoStep, setTwoStep] = useState("");
   const [open, setOpen] = useState<PrivacyRule | "">("");
   useEffect(() => { api.twoFactor().then((status) => setTwoStep(status.method ? "On" : "Off")).catch(() => undefined); }, []);
@@ -63,6 +68,8 @@ export function PrivacySection({ userId, privacy, showPresence, onPresence, onPr
       <ToggleRow icon="check" title="Read receipts" description="If off, you also cannot see other people's" checked={privacy.readReceipts} onClick={() => toggle("readReceipts")} />
       <ToggleRow icon="keyboard" title="Typing indicator" description="Let others see when you are typing" checked={privacy.typing} onClick={() => toggle("typing")} />
       <ToggleRow icon="eye" title="Show presence in my chats" description="Show online status on this device" checked={showPresence} onClick={onPresence} />
+      <Choices label="Auto-delete messages" value={prefs.autoDeleteDefault} options={deleteChoices} onChange={(autoDeleteDefault) => setPrefs({ autoDeleteDefault })} />
+      <p className="settings-hint">Chats you start from now on begin with this timer. Chats you already have keep theirs; change one from its menu.</p>
     </>}
     {rule && privacy && <RuleSheet key={rule.id} rule={rule} value={privacy.who[rule.id]} onClose={() => setOpen("")} onSave={(value) => save({ ...privacy, who: { ...privacy.who, [rule.id]: value } }, { who: { [rule.id]: value } })} />}
   </>;
