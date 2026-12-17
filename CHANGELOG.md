@@ -2,6 +2,14 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.10.2 (2026-12-17)
+
+- Videos from a phone upload faster. A video of 6 MB or more is shrunk to 720p on the phone before it goes up: a 30 second clip from a phone camera drops from about 45 MB to about 10 MB. When the phone cannot shrink a video, the original goes up as before.
+- The progress ring on an upload says "Preparing video" while the video is shrunk, then "Uploading" with a percentage.
+- Big files can go to storage in parts, several at a time. After a lost connection, a second try of the same file sends only the parts that are missing. This turns on when the storage allows it; until then a file goes up in one piece, as before.
+- Settings > My account > Personal channel: a name (40 characters) and a link for your channel, blog or page. Your profile shows them as one row that opens inside INChat. People who cannot see your bio do not see it.
+- Settings > My account > Chat automation: an away message that INChat sends for you, always, in daily hours or in a period you choose. It works when no INChat page is open. Each person who writes gets one reply in 24 hours, and a reply never starts another reply.
+
 ## 1.10.1 (2026-12-17)
 
 - A photo or video can be marked 18+ from its message menu (the sender only). Everyone else sees it blurred under a cover until they tap it. The switch "Show 18+ content" in Chat settings shows such files at once.
