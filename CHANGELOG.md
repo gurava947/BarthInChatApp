@@ -2,6 +2,18 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.10.1 (2026-12-17)
+
+- A photo or video can be marked 18+ from its message menu (the sender only). Everyone else sees it blurred under a cover until they tap it. The switch "Show 18+ content" in Chat settings shows such files at once.
+- Power saving has 13 parts in 4 folding groups, each group with a count: stickers, GIFs, messages, chat backgrounds, delete effects, particles, hidden media shimmer, screens, smooth transitions, glass, liquid glass, autoplay videos and animations in calls. Round videos in chats and videos in the feed follow the Autoplay videos part.
+- Chat folders have an emoji, shown on the folder tab and in the list. The switch "Show folder tags" puts the folder names on each chat row, up to 2 and a +N.
+- Data and storage > Storage usage: a ring with one arc for each kind of file this device keeps (photos, stickers and emoji, profile photos, voice messages, videos, other files, app files) and a Clear cache button that shows the size and keeps the page itself. Storage by chat lists the files of each chat under Chats, Media and Files, with a Clear button per chat. The server names the chat, story or profile of each cached file and only answers for files the person may see (`POST /api/storage/places`).
+- Data and storage > Remove from the cache: Private chats, Groups and Posts and stories keep files for Never, 2 days, 1 week, 1 month or 3 months (the defaults are Never, 1 month and 2 days). The rules run when a choice changes and a few seconds after INChat opens. They are kept on this device, not on the account.
+- Data and storage > Data usage: tabs All, Mobile, Wi-Fi and Roaming, a ring and rows by kind of data, bytes sent and received, Reset statistics and the switch "I am roaming" (a browser cannot tell roaming). The counts come from the browser's resource timings, from request bodies and from reports of the service worker.
+- Data and storage > Auto-download media: three groups, mobile data, Wi-Fi and roaming. Each sets a size limit for photos, videos, and files with voice messages: Off, 1, 5, 20, 100 MB or any size. A "now" tag marks the network in use. A file over the limit waits behind a tap. "Reset auto-download settings" asks first. Roaming is a switch on this device because a browser cannot detect it.
+- Save to gallery has switches for Private chats and Groups: a received photo or video downloads once to the device when it is opened.
+- Privacy > Auto-delete messages: Off, 24 hours, 7 days or 90 days. A new chat starts with that timer on both sides when the chat request is accepted.
+
 ## 1.10.0 (2026-12-17)
 
 - The first screen opens much faster on the AWS site. Sign-in to the chat list took 11.8 s and takes 2.7 s. Opening INChat again took 15.0 s and takes 1.2 s. Measured with the database 94 ms away, as the AWS server in Sydney is from Neon in Singapore.
