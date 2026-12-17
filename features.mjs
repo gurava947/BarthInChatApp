@@ -146,6 +146,20 @@ export function createFeatures({ database, mediaStore }) {
     }
   };
 
+  /** A chat that was just made starts with the timer its starter chose in Settings › Privacy › Auto-delete messages. Returns the seconds, or 0 when there is none. */
+  const startTimer = (starterId, peerId, starterPrefs) => {
+    const seconds = Number(starterPrefs?.autoDeleteDefault);
+    if (!seconds || !disappearChoices.includes(seconds)) return 0;
+    const since = new Date().toISOString();
+    for (const [owner, peer] of [[starterId, peerId], [peerId, starterId]]) {
+      database.prepare(`
+        INSERT INTO chat_flags (user_id, peer_id, disappear_seconds, disappear_since) VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id, peer_id) DO UPDATE SET disappear_seconds = excluded.disappear_seconds, disappear_since = excluded.disappear_since
+      `).run(owner, peer, seconds, since);
+    }
+    return seconds;
+  };
+
   const privacyOf = (userId) => {
     const known = box?.privacy.get(userId);
     if (known) return known;
@@ -463,5 +477,5 @@ export function createFeatures({ database, mediaStore }) {
     return Boolean(flags?.muted) && (!flags.mutedUntil || flags.mutedUntil > new Date().toISOString());
   };
 
-  return { register, openBox, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireDisappearing };
+  return { register, openBox, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireDisappearing, startTimer };
 }

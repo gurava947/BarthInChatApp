@@ -16,6 +16,7 @@ import { FolderSettings } from "./ChatFolders";
 import { DeviceCache, LoadSettings, PowerSettings, UsageChart } from "./DataSettings";
 import { StorageUsageScreen } from "./StorageUsage";
 import { DataUsageScreen } from "./DataUsage";
+import { AutoDownloadScreen } from "./AutoDownload";
 import { MyQrCode } from "./QrCard";
 import { BlockedUsers, ChatSettings, SettingRow, ToggleRow } from "./SettingsSections";
 import { PrivacySection } from "./Privacy";
@@ -223,7 +224,7 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
-export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "calls" | "drafts" | "stickers" | "language" | "help";
+export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "calls" | "drafts" | "stickers" | "language" | "help";
 const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
@@ -248,6 +249,7 @@ const sections: { id: Section; icon: IconName; title: string; description: strin
   { id: "power", icon: "power", title: "Power saving options", description: "What may move, low battery", color: "#d9822b", words: "animation battery effects glass blur frames smooth", parent: "data" },
   { id: "storage", icon: "storage", title: "Storage usage", description: "What this device keeps, by kind and by chat", color: "#17935f", words: "cache clear files photos videos voice stickers remove old auto-remove space", parent: "data" },
   { id: "dataUsage", icon: "chart", title: "Data usage", description: "Sent and received, by network", color: "#17935f", words: "mobile wifi roaming statistics megabytes reset network", parent: "data" },
+  { id: "autoDownload", icon: "download", title: "Auto-download media", description: "What loads by itself on mobile data, Wi-Fi and roaming", color: "#17935f", words: "photos videos files size limit save gallery download mobile wifi roaming", parent: "data" },
 ];
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
@@ -514,6 +516,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           <SettingRow icon="storage" title="Storage usage" description="What this device keeps, by kind and by chat" onClick={() => openSub("storage")} />
           <SettingRow icon="chart" title="Data usage" description="Sent and received, by network" onClick={() => openSub("dataUsage")} />
           <LoadSettings />
+          <SettingRow icon="download" title="Auto-download media" description="What loads by itself on mobile data, Wi-Fi and roaming" onClick={() => openSub("autoDownload")} />
           <ToggleRow icon="power" title="Power saving" description="Turns off animations and effects" checked={prefs.powerSaving} onClick={() => setPrefs({ powerSaving: !prefs.powerSaving })} />
           <SettingRow icon="tune" title="Power saving options" description="What may move, low battery, screen speed" onClick={() => openSub("power")} />
           {toggleRow("movie", "Reels autoplay", "Automatically play the active reel", reelsAutoplay, onToggleReelsAutoplay)}
@@ -527,6 +530,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "power" && <PowerSettings />}
         {section === "storage" && <StorageUsageScreen userId={user.id} chats={chats} />}
         {section === "dataUsage" && <DataUsageScreen />}
+        {section === "autoDownload" && <AutoDownloadScreen />}
         {section === "appearance" && <ChatSettings userId={user.id} user={user} avatarUrl={avatarUrl} onChanged={onChanged} onUser={onRenamed} darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
         {section === "deleting" && <DeleteSettings />}
         {section === "lists" && <PeopleListsSettings userId={user.id} chats={chats} />}
