@@ -95,6 +95,7 @@ Server restart అయినా IP మారకుండా ఉండాలి. s
 ```
 
 మొదటి origin లో మీ నిజమైన address రాయండి. చివర `/` వద్దు. Browser నేరుగా bucket కి PUT చేస్తుంది, ఈ rule లేకపోతే upload లు fail అవుతాయి.
+8. అదే bucket లో **Management** > **Lifecycle rules** > **Create lifecycle rule**: పేరు `abort-unfinished-uploads`, **Apply to all objects**, **Delete incomplete multipart uploads** tick చేసి **1** day. ఆగిపోయిన పెద్ద uploads ముక్కలు ఒక రోజు తర్వాత తొలగిపోతాయి, వాటికి డబ్బు కట్ కాదు.
 
 ## 7. IAM user (ఈ ఒక్క bucket కి మాత్రమే అనుమతి)
 
@@ -115,7 +116,7 @@ App కి మీ account మొత్తం కాదు, ఈ bucket మాత�
     {
       "Sid": "FilesInThisBucket",
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"],
       "Resource": "arn:aws:s3:::inchat-files-48213/*"
     }
   ]
@@ -123,6 +124,8 @@ App కి మీ account మొత్తం కాదు, ఈ bucket మాత�
 ```
 
    `s3:ListBucket` ఉండాలి. అది లేకపోతే లేని file కి 404 బదులు 403 వస్తుంది, పాత files కి fallback పని చేయదు.
+
+   పెద్ద files (6 MB పైన) ముక్కలుగా, ఒకేసారి నాలుగు ముక్కలు upload అవుతాయి, ఆగిన చోటి నుండి కొనసాగుతాయి. దానికి `s3:ListMultipartUploadParts`, `s3:AbortMultipartUpload` ఉండాలి. అవి లేకపోతే server దాన్ని గుర్తించి (log లో "Uploads in parts are off"), పాత పద్ధతిలో ఒకే PUT తో పంపుతుంది. ఏమీ పాడవదు, కానీ వేగం పెరగదు. Policy మార్చిన 5 నిమిషాలలో server మళ్ళీ చూసుకుంటుంది.
 2. Name: `inchat-bucket-only` > **Create policy**.
 3. IAM > **Users** > **Create user**: పేరు `inchat-app`. "Provide user access to the AWS Management Console" tick చేయకండి. **Next** > **Attach policies directly** > `inchat-bucket-only` ఎంచుకోండి > **Create user**.
 4. ఆ user ని ఓపెన్ చేసి **Security credentials** > **Create access key** > use case **Application running outside AWS** > **Create access key**.

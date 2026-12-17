@@ -1,8 +1,14 @@
 // Where uploaded files live: a folder on this computer, a private Vercel Blob store when hosted,
 // or a private S3 bucket (AWS S3, or Cloudflare R2 and others through S3_ENDPOINT).
+import { randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Readable } from "node:stream";
+
+/** Bytes in one part of a multipart upload to a bucket. S3 needs at least 5 MiB for every part but the last, and a small part lets a 10 MB reel go up as two parts at once. */
+export const partBytes = 5 * 1024 * 1024;
+/** The size of each part of a file of this many bytes: partBytes each, and what is left in the last one. */
+export const partSizes = (size) => Array.from({ length: Math.ceil(size / partBytes) }, (_, index) => Math.min(partBytes, size - index * partBytes));
 
 export function createDiskStore(directory) {
   return {
@@ -212,6 +218,82 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
       if (!rules.allowedContentTypes.includes(contentType) || !Number.isSafeInteger(size) || size < 1 || size > rules.maximumSizeInBytes) return null;
       const url = await link(pathname.slice("media/".length), { method: "PUT", seconds: 15 * 60, headers: { "Content-Type": contentType, "Content-Length": String(size) } });
       return { url, headers: { "Content-Type": contentType } };
+    },
+
+    // A big file goes up in parts, several at a time, and a part that fails is sent again on its own. The browser puts each
+    // part to a link of its own. This server opens, lists and closes the upload with its key, so the browser never has to
+    // read the ETag of a part, and the bucket's CORS rule needs nothing added.
+    partBytes,
+    async startMultipart(name, contentType) {
+      const response = await send(`${urlOf(name)}?uploads`, { method: "POST", headers: { "Content-Type": contentType } });
+      const answer = await response.text();
+      const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(answer)?.[1];
+      if (!response.ok || !uploadId) throw new Error(`The upload could not be opened (${response.status}).`);
+      return uploadId;
+    },
+    /** One link for each part number: it works for that part of this upload, with exactly that many bytes, for fifteen minutes. */
+    partLinks(name, uploadId, size, numbers) {
+      const sizes = partSizes(size);
+      return Promise.all(numbers.map(async (number) => ({
+        number,
+        url: await link(name, { method: "PUT", seconds: 15 * 60, query: { partNumber: String(number), uploadId }, headers: { "Content-Length": String(sizes[number - 1]) } }),
+      })));
+    },
+    /** What the bucket holds for an open upload, as [{ number, size, etag }] in order, or null when there is no such upload. */
+    async listParts(name, uploadId) {
+      const parts = [];
+      let marker = 0;
+      for (let page = 0; page < 20; page += 1) {
+        const url = new URL(urlOf(name));
+        url.searchParams.set("uploadId", uploadId);
+        if (marker) url.searchParams.set("part-number-marker", String(marker));
+        const response = await send(url.toString());
+        const answer = await response.text();
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`The parts could not be listed (${response.status}).`);
+        for (const [, block] of answer.matchAll(/<Part>([\s\S]*?)<\/Part>/g)) {
+          parts.push({ number: Number(/<PartNumber>(\d+)</.exec(block)?.[1]), etag: /<ETag>([^<]+)</.exec(block)?.[1] ?? "", size: Number(/<Size>(\d+)</.exec(block)?.[1]) });
+        }
+        const next = /<NextPartNumberMarker>(\d+)</.exec(answer)?.[1];
+        if (!/<IsTruncated>true</.test(answer) || !next) break;
+        marker = Number(next);
+      }
+      return parts.sort((first, second) => first.number - second.number);
+    },
+    async completeMultipart(name, uploadId, parts) {
+      const url = new URL(urlOf(name));
+      url.searchParams.set("uploadId", uploadId);
+      const body = `<CompleteMultipartUpload>${parts.map(({ number, etag }) => `<Part><PartNumber>${number}</PartNumber><ETag>${etag}</ETag></Part>`).join("")}</CompleteMultipartUpload>`;
+      const response = await send(url.toString(), { method: "POST", headers: { "Content-Type": "application/xml" }, body });
+      const answer = await response.text();
+      // S3 can answer 200 and still report an error in the body.
+      if (!response.ok || answer.includes("<Error>")) throw new Error(`The upload could not be finished (${response.status}).`);
+    },
+    async abortMultipart(name, uploadId) {
+      const url = new URL(urlOf(name));
+      url.searchParams.set("uploadId", uploadId);
+      const response = await send(url.toString(), { method: "DELETE" });
+      await drop(response);
+      // An upload that is gone already is as good as cancelled.
+      if (!response.ok && response.status !== 404) throw new Error(`The upload could not be cancelled (${response.status}).`);
+    },
+    /**
+     * Whether this key may run uploads in parts: open one, list its parts, cancel it. A policy that only allows
+     * s3:GetObject, s3:PutObject and s3:DeleteObject fails the last two. { ok: true }, or { ok: false, reason }.
+     */
+    async probeMultipart() {
+      const name = `probe/${randomUUID()}`;
+      let uploadId = "";
+      try {
+        uploadId = await this.startMultipart(name, "application/octet-stream");
+        if (!(await this.listParts(name, uploadId))) throw new Error("The upload that was just opened is not there.");
+        await this.abortMultipart(name, uploadId);
+        return { ok: true };
+      } catch (error) {
+        // Leave nothing open when only the last step failed.
+        if (uploadId) await this.abortMultipart(name, uploadId).catch(() => undefined);
+        return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      }
     },
   };
 }

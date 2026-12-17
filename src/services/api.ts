@@ -1,5 +1,7 @@
 import type { AccountExtras, ArchivedStory, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
+import { compressVideo, worthCompressing } from "./compressVideo";
+import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipart";
 
 const apiBase = "/api";
 export const realtimeUrl = window.location.origin;
@@ -69,15 +71,19 @@ export interface ServerInfo {
   gifs: boolean;
   /** Where files too big for the server itself go: an S3 bucket, or Vercel Blob. */
   directTo: "s3" | "blob";
+  /** The bucket takes a big file in parts, several at a time, and the upload can carry on after a lost connection. */
+  multipart: boolean;
 }
 /** One online GIF: a small moving picture to look at, a still of it, and the file to send. */
 export type GifResult = { id: string; title: string; preview: string; still: string; file: string; width: number; height: number };
-export type UploadProgress = (fraction: number) => void;
+/** What an upload is doing now: shrinking a video on this device, or sending bytes. */
+export type UploadPhase = "preparing" | "uploading";
+export type UploadProgress = (fraction: number, phase?: UploadPhase) => void;
 let serverInfoRequest: Promise<ServerInfo> | null = null;
 export function serverInfo(): Promise<ServerInfo> {
   serverInfoRequest ??= fetch(`${apiBase}/health`)
     .then((response): Promise<Partial<ServerInfo> & { media?: string }> | Partial<ServerInfo> => response.ok ? response.json() : {})
-    .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024, gifs: info.gifs === true, directTo: "media" in info && info.media === "s3" ? "s3" : "blob" } as const))
+    .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024, gifs: info.gifs === true, directTo: "media" in info && info.media === "s3" ? "s3" : "blob", multipart: info.multipart === true } as const))
     .catch((error: unknown) => {
       serverInfoRequest = null;
       throw new OfflineError("You are offline. Check your connection and try again.");
@@ -148,34 +154,187 @@ async function putToBucket(pathname: string, file: File, onProgress?: UploadProg
   }
 }
 
-async function uploadToStorage(userId: string, file: File, directTo: ServerInfo["directTo"], onProgress?: UploadProgress, signal?: AbortSignal): Promise<MediaFile> {
-  const mimeType = file.type;
-  const pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[mimeType]}`;
+/** Files above this go to a bucket in parts, several at a time, with a try for every part. Below it, one PUT does as well. */
+const partedAbove = 6 * 1024 * 1024;
+
+/** The parts path cannot be used now (the server answered 501, or something in it was refused): the whole file goes in one PUT, as it did before parts. */
+class PartsUnavailable extends Error {}
+let partsRefusedUntil = 0;
+/** Not now, but later: no connection, a limit that lifts (429) or a server that is down for a moment (502, 503, 504). An upload in parts stays open and carries on at the next try. A plain 500 or a 501 is a refusal. */
+const isBusy = (error: unknown) => error instanceof OfflineError || (error instanceof ApiError && [429, 502, 503, 504].includes(error.status));
+
+/** What is known of the file's open upload to the bucket, so that a second try of the same file carries on where the first stopped. */
+type OpenUpload = {
+  pathname: string;
+  uploadId: string;
+  partBytes: number;
+  finished: boolean;
+  /** How many parts the bucket held when the last try began, and how many tries in a row ended with no more than that. */
+  held: number;
+  stuck: number;
+};
+const openUploads = new WeakMap<File, OpenUpload>();
+/** Tries of one file in a row that bring no new part, before the parts path is left for one PUT. */
+const stuckTries = 3;
+/** The server could not join the parts, twice: the bucket does not take this join. */
+class JoinRefused extends Error {}
+
+/**
+ * Sends `file` to the bucket in parts and joins them there. `key` is the file the person chose: a try that is cut short
+ * (no connection) leaves the upload open under it, and the next try of the same file only sends what is missing.
+ * Returns the pathname of the finished file.
+ */
+async function putInParts(userId: string, key: File, file: File, onProgress?: UploadProgress, signal?: AbortSignal): Promise<string> {
+  const call = <T>(path: string, pathname: string, uploadId?: string) => request<T>(path, {
+    method: "POST",
+    body: JSON.stringify({ pathname, contentType: file.type, size: file.size, ...(uploadId ? { uploadId } : {}) }),
+  });
+  let open = openUploads.get(key);
+  let done: number[] = [];
+  let links: PartLink[] = [];
+  if (open?.finished) return open.pathname;
+  if (open) {
+    try {
+      ({ done, parts: links } = await call<PartsAgain>("/media/multipart/resume", open.pathname, open.uploadId));
+    } catch (error) {
+      // The bucket closed it (a day passed) or never had it: start again.
+      if (!(error instanceof ApiError && error.status === 404)) {
+        if (isBusy(error)) throw error;
+        openUploads.delete(key);
+        throw new PartsUnavailable();
+      }
+      openUploads.delete(key);
+      open = undefined;
+    }
+  }
+  if (open) {
+    // A try that left the bucket with no more parts than the one before made no progress. A few in a row mean the parts path does not work for this file.
+    open.stuck = done.length > open.held ? 0 : open.stuck + 1;
+    open.held = done.length;
+    if (open.stuck >= stuckTries) {
+      openUploads.delete(key);
+      void call("/media/multipart/abort", open.pathname, open.uploadId).catch(() => undefined);
+      throw new PartsUnavailable();
+    }
+  }
+  if (!open) {
+    const pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[file.type]}`;
+    // 501 says this bucket key cannot run uploads in parts. Any other refusal ends the parts path too, and one PUT is tried.
+    const started = await call<{ uploadId: string; partBytes: number; parts: PartLink[] }>("/media/multipart", pathname).catch((error: unknown) => {
+      throw isBusy(error) ? error : new PartsUnavailable();
+    });
+    open = { pathname, uploadId: started.uploadId, partBytes: started.partBytes, finished: false, held: 0, stuck: 0 };
+    links = started.parts;
+    openUploads.set(key, open);
+  }
+  const { pathname, uploadId, partBytes } = open;
+  const again = () => call<PartsAgain>("/media/multipart/resume", pathname, uploadId);
+  /** The join. A 500 is the server saying the bucket refused it: once more after a moment, and then the parts path is left. */
+  const join = async () => {
+    try {
+      await call("/media/multipart/complete", pathname, uploadId);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 500)) throw error;
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      try {
+        await call("/media/multipart/complete", pathname, uploadId);
+      } catch (second) {
+        throw second instanceof ApiError && second.status === 500 ? new JoinRefused() : second;
+      }
+    }
+  };
   try {
-    if (directTo === "s3") await putToBucket(pathname, file, onProgress, signal);
-    else {
-      const { uploadPresigned } = await import("@vercel/blob/client");
-      await uploadPresigned(pathname, file, {
-        access: "private",
-        contentType: mimeType,
-        abortSignal: signal,
-        handleUploadUrl: `${apiBase}/media/upload-url`,
-        // Big files go up in parallel parts that retry on their own.
-        multipart: file.size > 12 * 1024 * 1024,
-        onUploadProgress: onProgress ? ({ percentage }) => onProgress(Math.min(0.99, percentage / 100)) : undefined,
-        headers: Object.fromEntries(await authorizationHeaders()),
-      });
+    for (let round = 1; ; round += 1) {
+      await putParts({ file, partBytes, links, done, again, onProgress: (fraction) => onProgress?.(fraction, "uploading"), signal });
+      try {
+        await join();
+        break;
+      } catch (error) {
+        // A part that was reported as sent is not in the bucket (a lost answer): ask again which ones are, and send those.
+        if (!(error instanceof ApiError && error.status === 409) || round >= 3) throw error;
+        ({ done, parts: links } = await again());
+      }
     }
   } catch (error) {
-    if (signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
-    throw new OfflineError(error instanceof Error && error.message ? `Upload failed: ${error.message}` : "The file could not be uploaded. Try again.");
+    if (signal?.aborted) {
+      // Cancelled for good: the bucket may let go of the parts.
+      openUploads.delete(key);
+      void call("/media/multipart/abort", pathname, uploadId).catch(() => undefined);
+      throw new DOMException("Cancelled.", "AbortError");
+    }
+    // Over for now: a lost connection or a busy server leaves the upload open for the next try of the same file.
+    if (!(error instanceof JoinRefused)) {
+      if (isBusy(error)) throw error;
+      if (!(error instanceof ApiError) && isTemporary(error)) throw new OfflineError("The connection was lost. The upload goes on when it is back.");
+    }
+    // A refusal ends the upload (the bucket lets go of its parts). It may be the parts path that is refused (a signature, a policy, a limit),
+    // so the file is sent in one PUT instead; if that is refused too, its own error is what the person sees.
+    openUploads.delete(key);
+    void call("/media/multipart/abort", pathname, uploadId).catch(() => undefined);
+    console.warn("Upload in parts was refused, sending the file in one piece:", error);
+    throw new PartsUnavailable();
   }
-  const result = await request<{ media: MediaFile }>("/media/complete", {
-    method: "POST",
-    body: JSON.stringify({ pathname, name: file.name, mimeType }),
-  });
+  open.finished = true;
+  return pathname;
+}
+
+async function uploadToStorage(userId: string, key: File, file: File, info: ServerInfo, onProgress?: UploadProgress, signal?: AbortSignal): Promise<MediaFile> {
+  const mimeType = file.type;
+  let pathname = "";
+  // An earlier try of this file ended after the parts were joined: only the last step is left.
+  const afterJoin = openUploads.get(key)?.finished === true;
+  if (info.directTo === "s3" && info.multipart && file.size > partedAbove && Date.now() > partsRefusedUntil) {
+    try {
+      pathname = await putInParts(userId, key, file, onProgress, signal);
+    } catch (error) {
+      if (!(error instanceof PartsUnavailable)) throw error;
+      partsRefusedUntil = Date.now() + 5 * 60_000;
+    }
+  }
+  if (!pathname) {
+    pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[mimeType]}`;
+    try {
+      if (info.directTo === "s3") await putToBucket(pathname, file, onProgress, signal);
+      else {
+        const { uploadPresigned } = await import("@vercel/blob/client");
+        await uploadPresigned(pathname, file, {
+          access: "private",
+          contentType: mimeType,
+          abortSignal: signal,
+          handleUploadUrl: `${apiBase}/media/upload-url`,
+          // Big files go up in parallel parts that retry on their own.
+          multipart: file.size > 12 * 1024 * 1024,
+          onUploadProgress: onProgress ? ({ percentage }) => onProgress(Math.min(0.99, percentage / 100), "uploading") : undefined,
+          headers: Object.fromEntries(await authorizationHeaders()),
+        });
+      }
+    } catch (error) {
+      if (signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
+      throw new OfflineError(error instanceof Error && error.message ? `Upload failed: ${error.message}` : "The file could not be uploaded. Try again.");
+    }
+  }
+  let result: { media: MediaFile };
+  try {
+    result = await request<{ media: MediaFile }>("/media/complete", {
+      method: "POST",
+      body: JSON.stringify({ pathname, name: file.name, mimeType }),
+    });
+  } catch (error) {
+    // The file of an earlier try is gone from the bucket, or was saved already without the answer reaching this device: send it again.
+    if (afterJoin && error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+      openUploads.delete(key);
+      return uploadToStorage(userId, key, file, info, onProgress, signal);
+    }
+    throw error;
+  }
+  openUploads.delete(key);
   return absoluteMedia(result.media);
 }
+
+/** A video from a phone, shrunk once for each file the person chose, so that a second try of the same file does not do the work again. */
+const shrunkVideos = new WeakMap<File, Promise<{ file: File; shrunk: boolean }>>();
+/** The share of the ring that shrinking a video takes. Sending the rest takes about as long on a 4G phone line. */
+const shrinkShare = 0.4;
 
 function absoluteMedia(media: MediaFile): MediaFile {
   return { ...media, url: new URL(media.url, realtimeUrl).toString() };
@@ -289,13 +448,33 @@ export const api = {
   },
   uploadMedia: async (userId: string, original: File, onProgress?: UploadProgress, signal?: AbortSignal) => {
     if (isSupabaseChatMode) throw new Error("Files cannot be sent here yet.");
-    const file = readyFile(original);
+    const ready = readyFile(original);
     const info = await serverInfo().catch(() => null);
     const limit = info?.maxUploadBytes ?? 25 * 1024 * 1024;
-    // Say so before sending anything, instead of failing after a long upload.
-    if (file.size > limit) throw new Error(`"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB. Files can be up to ${Math.round(limit / 1048576)} MB.`);
-    if (file.size === 0) throw new Error(`"${file.name}" is empty.`);
-    if (file.size > largeFileBytes && info?.uploads === "direct") return uploadToStorage(userId, file, info.directTo, onProgress, signal);
+    const tooBig = (size: number) => new Error(`"${ready.name}" is ${(size / 1048576).toFixed(1)} MB. Files can be up to ${Math.round(limit / 1048576)} MB.`);
+    const shrinkable = worthCompressing(ready);
+    // Say so before sending anything, instead of failing after a long upload. A video that can shrink is checked after it has.
+    if (ready.size > limit && !shrinkable) throw tooBig(ready.size);
+    if (ready.size === 0) throw new Error(`"${ready.name}" is empty.`);
+    // The ring only climbs: shrinking a video fills its first share, sending fills the rest.
+    let shown = 0;
+    const show = (fraction: number, phase: UploadPhase) => { shown = Math.max(shown, fraction); onProgress?.(shown, phase); };
+    let file = ready;
+    let from = 0;
+    if (shrinkable) {
+      let job = shrunkVideos.get(original);
+      if (!job) {
+        job = compressVideo(ready, (fraction) => show(fraction * shrinkShare, "preparing"), signal).then((result) => ({ file: result, shrunk: result !== ready }));
+        shrunkVideos.set(original, job);
+        job.catch(() => shrunkVideos.delete(original));
+      }
+      const result = await job;
+      file = result.file;
+      if (result.shrunk) from = shrinkShare;
+      if (file.size > limit) throw tooBig(file.size);
+    }
+    const send = onProgress ? (fraction: number, phase: UploadPhase = "uploading") => show(from + fraction * (1 - from), phase) : undefined;
+    if (file.size > largeFileBytes && info?.uploads === "direct") return uploadToStorage(userId, original, file, info, send, signal);
     const headers = await authorizationHeaders();
     headers.set("Content-Type", file.type);
     headers.set("X-User-Id", userId);
@@ -305,7 +484,7 @@ export const api = {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `${apiBase}/media`);
       headers.forEach((value, key) => xhr.setRequestHeader(key, value));
-      if (onProgress) xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.min(0.99, event.loaded / event.total)); };
+      if (send) xhr.upload.onprogress = (event) => { if (event.lengthComputable) send(Math.min(0.99, event.loaded / event.total)); };
       xhr.onload = () => {
         let body: { media?: MediaFile; error?: string } = {};
         try { body = JSON.parse(xhr.responseText) as typeof body; } catch { /* not JSON */ }
@@ -321,7 +500,7 @@ export const api = {
     if (result.status === 413) throw new Error(`"${file.name}" is too big to send.`);
     if (result.status < 200 || result.status >= 300) throw refusal(result.status, result.body, "The file could not be uploaded. Try again.");
     if (!result.body.media) throw new Error("The file could not be uploaded. Try again.");
-    onProgress?.(1);
+    send?.(1);
     return absoluteMedia(result.body.media);
   },
   sendMessage: async (senderId: string, recipientId: string, body: string, kind: MessageKind = "text", payload?: MessagePayloadInput, extra: { clientId?: string; replyToId?: number } = {}) =>

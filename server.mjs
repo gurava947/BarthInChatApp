@@ -14,7 +14,7 @@ import { createLinkCheck } from "./server/linkcheck.mjs";
 import { createPlaces } from "./server/places.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
-import { createBlobStore, createDiskStore, createS3Store } from "./server/media-store.mjs";
+import { createBlobStore, createDiskStore, createS3Store, partSizes } from "./server/media-store.mjs";
 import { createPostgresDatabase } from "./server/pg.mjs";
 import { createReader } from "./server/reads.mjs";
 
@@ -1101,6 +1101,25 @@ function deliverIncomingCall(call) {
   });
 }
 
+// Uploads in parts need three things from the bucket key: open an upload (s3:PutObject), list its parts and cancel it
+// (s3:ListMultipartUploadParts, s3:AbortMultipartUpload). A key that only gets, puts and deletes objects fails the last two.
+// The bucket is asked once, when the first big file comes, and again every 5 minutes after a no, so that a fixed policy is noticed.
+const multipartState = { checkedAt: 0, ok: false };
+let multipartCheck = null;
+function multipartAllowed() {
+  if (typeof mediaStore.probeMultipart !== "function") return Promise.resolve(false);
+  if (multipartState.checkedAt && Date.now() - multipartState.checkedAt < (multipartState.ok ? 3_600_000 : 300_000)) return Promise.resolve(multipartState.ok);
+  multipartCheck ??= mediaStore.probeMultipart()
+    .then((result) => {
+      multipartState.checkedAt = Date.now();
+      multipartState.ok = result.ok;
+      if (!result.ok) console.warn(`Uploads in parts are off: ${result.reason}. The bucket key needs s3:ListMultipartUploadParts and s3:AbortMultipartUpload.`);
+      return result.ok;
+    })
+    .finally(() => { multipartCheck = null; });
+  return multipartCheck;
+}
+
 // "live" tells the page how to receive live updates: a Socket.IO connection, or Supabase broadcast.
 app.get("/api/health", async (request, response) => {
   const uploads = typeof mediaStore.signUpload === "function" ? "direct" : "server";
@@ -1109,8 +1128,11 @@ app.get("/api/health", async (request, response) => {
   const gifSearch = gifs.enabled();
   // "media" names the store only when it is a bucket; no key or setting value is ever shown.
   const store = mediaStore.kind === "s3" ? { media: "s3" } : {};
-  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch, ...store });
-  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, ...store, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
+  // "multipart": a big file may go up in parts (the bucket takes them in parallel and a failed part is sent again on its own).
+  // Left out once the bucket has refused the check (see multipartAllowed), so that pages do not try it.
+  const parts = typeof mediaStore.startMultipart === "function" && (multipartState.checkedAt === 0 || multipartState.ok) ? { multipart: true } : {};
+  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch, ...store, ...parts });
+  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, ...store, ...parts, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
   // Deploy check: with the right token, also write and read a file and send a live update.
   const expected = Buffer.from(process.env.INCHAT_HEALTH_TOKEN ?? "");
   const given = Buffer.from(request.get("x-health-token") ?? "");
@@ -1942,6 +1964,67 @@ if (typeof mediaStore.signUpload === "function") {
     }
     response.status(201).json({ media: mediaById(saveMediaRow(request.authenticatedLocalUserId, name, mimeType, file.size, target.storageName)) });
   });
+
+  // A bucket takes a big file in parts of 5 MB (server/media-store.mjs): the browser sends several at a time, and a part that
+  // fails is sent again on its own. The same checks as for a single upload apply to the name, the type and the size.
+  if (typeof mediaStore.startMultipart === "function") {
+    const started = new Map();
+    /** Where this account may upload, and the type and size of what it sends, or null. */
+    const partsTarget = (request) => {
+      const { pathname, contentType, size, uploadId } = request.body ?? {};
+      const target = uploadPath(request, pathname);
+      const typeFits = Boolean(target) && [...allowedMediaTypes].some(([type, extension]) => type === contentType && (extension === target.extension || (extension === ".jpg" && target.extension === ".jpeg")));
+      if (!typeFits || !Number.isSafeInteger(size) || size < 1 || size > maximumDirectUploadBytes) return null;
+      if (uploadId !== undefined && !(typeof uploadId === "string" && /^[\w.~+=/-]{8,500}$/.test(uploadId))) return null;
+      return { ...target, contentType, size, uploadId };
+    };
+    const refused = (response) => response.status(400).json({ error: "This upload is not allowed." });
+    const numbersOf = (size) => partSizes(size).map((_, index) => index + 1);
+
+    app.post("/api/media/multipart", async (request, response) => {
+      const target = partsTarget(request);
+      if (!target || target.uploadId) return refused(response);
+      if (!(await multipartAllowed())) return response.status(501).json({ error: "Uploads in parts are not available on this server.", code: "multipart_unavailable" });
+      const owner = request.authenticatedLocalUserId;
+      const recent = (started.get(owner) ?? []).filter((at) => at > Date.now() - 3_600_000);
+      if (recent.length >= 40) return response.status(429).json({ error: "Too many uploads were started. Try again in a while." });
+      if (started.size > 5000) started.clear();
+      started.set(owner, [...recent, Date.now()]);
+      const uploadId = await mediaStore.startMultipart(target.storageName, target.contentType);
+      response.json({ uploadId, partBytes: mediaStore.partBytes, parts: await mediaStore.partLinks(target.storageName, uploadId, target.size, numbersOf(target.size)) });
+    });
+
+    // After a lost connection: which parts the bucket already has, and fresh links for the others.
+    app.post("/api/media/multipart/resume", async (request, response) => {
+      const target = partsTarget(request);
+      if (!target?.uploadId) return refused(response);
+      const held = await mediaStore.listParts(target.storageName, target.uploadId);
+      if (!held) return response.status(404).json({ error: "This upload is no longer open. Start it again." });
+      const sizes = partSizes(target.size);
+      const done = held.filter(({ number, size }) => size === sizes[number - 1]).map(({ number }) => number);
+      const missing = numbersOf(target.size).filter((number) => !done.includes(number));
+      response.json({ done, parts: await mediaStore.partLinks(target.storageName, target.uploadId, target.size, missing) });
+    });
+
+    app.post("/api/media/multipart/complete", async (request, response) => {
+      const target = partsTarget(request);
+      if (!target?.uploadId) return refused(response);
+      const held = await mediaStore.listParts(target.storageName, target.uploadId);
+      if (!held) return response.status(404).json({ error: "This upload is no longer open. Start it again." });
+      const sizes = partSizes(target.size);
+      const missing = sizes.map((_, index) => index + 1).filter((number) => !held.some((part) => part.number === number && part.size === sizes[number - 1]));
+      if (missing.length || held.length !== sizes.length) return response.status(409).json({ error: "Some parts have not arrived yet.", missing });
+      await mediaStore.completeMultipart(target.storageName, target.uploadId, held);
+      response.json({ pathname: request.body.pathname });
+    });
+
+    app.post("/api/media/multipart/abort", async (request, response) => {
+      const target = partsTarget(request);
+      if (!target?.uploadId) return refused(response);
+      await mediaStore.abortMultipart(target.storageName, target.uploadId).catch((error) => console.warn("Could not abort an upload:", error));
+      response.json({ aborted: true });
+    });
+  }
 }
 
 function maySeePhoto(mediaId, viewerId) {

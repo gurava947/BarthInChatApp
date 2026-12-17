@@ -1263,11 +1263,18 @@ function App() {
   };
 
   /** Shows the ring while a file goes up, with the share of its bytes that has arrived. A video that is on the screen carries the ring. */
-  const uploadWithProgress = (accountId: string, file: File, index = 0, total = 1) => withRing(
-    total > 1 ? `Sending ${index + 1} of ${total}` : "Uploading",
-    (ring) => api.uploadMedia(accountId, file, (fraction) => ring.set((index + fraction) / total)),
-    { auto: false, target: file.type.startsWith("video/") ? ".so-create .so-review video" : undefined },
-  );
+  const uploadWithProgress = (accountId: string, file: File, index = 0, total = 1) => {
+    const sending = total > 1 ? `Sending ${index + 1} of ${total}` : "Uploading";
+    const preparing = total > 1 ? `Preparing video ${index + 1} of ${total}` : "Preparing video";
+    return withRing(
+      sending,
+      (ring) => api.uploadMedia(accountId, file, (fraction, phase) => {
+        ring.label(phase === "preparing" ? preparing : sending);
+        ring.set((index + fraction) / total);
+      }),
+      { auto: false, target: file.type.startsWith("video/") ? ".so-create .so-review video" : undefined },
+    );
+  };
   const createPoll = async (question: string, options: string[], multiple: boolean) => {
     await sendTypedMessage("poll", { question, options, ...(multiple ? { multiple } : {}) });
   };

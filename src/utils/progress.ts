@@ -11,6 +11,8 @@ export type Ring = {
   set: (fraction: number) => void;
   /** "n of m", for work that comes in pieces. */
   step: (finished: number, total: number) => void;
+  /** New words for the ring, when the wait moves on to its next stage (shrinking a video, then sending it). */
+  label: (text: string) => void;
   /** The work is over: the ring reads 100% for a moment, then goes. */
   done: () => void;
   /** The work failed or was cancelled: the ring goes now. */
@@ -76,6 +78,7 @@ export function showRing(label: string, options: { auto?: boolean; target?: Ring
       entry.value = total > 0 ? Math.min(1, Math.max(0, finished / total)) : 0;
       entry.label = total > 1 ? `${entry.base} ${Math.min(finished, total)} of ${total}` : entry.base;
     }),
+    label: (text) => { if (entry.label !== text) change(() => { entry.label = text; entry.base = text; }); },
     done: () => change(() => {
       entry.auto = false;
       entry.value = 1;
