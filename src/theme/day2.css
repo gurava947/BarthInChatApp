@@ -146,3 +146,10 @@ html.still-spoiler .adult-cover::after { animation: none; opacity: 0; }
 .channel-link .channel-open > span { display: grid; min-width: 0; }
 .channel-link .channel-open b { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-link .channel-open small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Chat automation: the away message card and the label on its replies. */
+.automation-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 2px 4px; }
+.automation-switch > span { display: grid; gap: 2px; }
+.automation-switch small { color: var(--muted); font-size: 13px; }
+.automation-times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.automatic-label { display: flex; align-items: center; gap: 4px; }

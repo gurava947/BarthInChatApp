@@ -24,6 +24,7 @@ import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
 import { ProfileLookCard } from "./ProfileLook";
 import { ChannelCard } from "./PersonalChannel";
+import { AutomationCard } from "./ChatAutomation";
 import { HelpSettings, LanguageSettings } from "./HelpPage";
 import { addAccount, maxAccounts, switchAccount, useAccounts } from "../../services/accounts";
 import { CallSettings, DraftsSettings, StickerSettings } from "./MoreSettings";
@@ -351,6 +352,8 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     <ProfileLookCard user={user} avatarUrl={avatarUrl} onSaved={onSaved} onUser={onRenamed} />
 
     <ChannelCard user={user} />
+
+    <AutomationCard />
 
     {!linkedKey() && !isPhoneAccount(user.email) && <section className="account-card">
       <header><Icon name="lock" /><div><h2>Password</h2><p>{hasPassword ? "Changing it signs out your other devices." : `You sign in with ${(cameWith.length ? cameWith : loginProviders.map(({ name: label }) => label)).join(" or ")}. Add a password to sign in with your email too.`}</p></div></header>

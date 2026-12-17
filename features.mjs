@@ -68,6 +68,10 @@ export function createFeatures({ database, mediaStore }) {
   if (!database.prepare("PRAGMA table_info(message_meta)").all().some((column) => column.name === "adult_at")) {
     database.exec("ALTER TABLE message_meta ADD COLUMN adult_at TEXT");
   }
+  // A reply that the away message of chat automation sent for someone is marked with the time it was sent.
+  if (!database.prepare("PRAGMA table_info(message_meta)").all().some((column) => column.name === "auto_at")) {
+    database.exec("ALTER TABLE message_meta ADD COLUMN auto_at TEXT");
+  }
   if (!database.prepare("PRAGMA table_info(chat_flags)").all().some((column) => column.name === "muted_until")) {
     database.exec("ALTER TABLE chat_flags ADD COLUMN muted_until TEXT");
   }
@@ -78,7 +82,7 @@ export function createFeatures({ database, mediaStore }) {
   if (!database.prepare("PRAGMA table_info(user_settings)").all().some((column) => column.name === "extras_json")) {
     database.exec("ALTER TABLE user_settings ADD COLUMN extras_json TEXT");
   }
-  const metaRow = database.prepare("SELECT reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt, adult_at AS adultAt FROM message_meta WHERE message_id = ?");
+  const metaRow = database.prepare("SELECT reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt, adult_at AS adultAt, auto_at AS autoAt FROM message_meta WHERE message_id = ?");
   const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ? AND peer_id = ?");
   const extrasRow = database.prepare("SELECT extras_json AS json FROM user_settings WHERE user_id = ?");
 
@@ -99,7 +103,7 @@ export function createFeatures({ database, mediaStore }) {
     return rows;
   };
   const openBox = (viewerId, messageIds) => {
-    const meta = collect("SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt, adult_at AS adultAt FROM message_meta WHERE message_id IN (?)", messageIds);
+    const meta = collect("SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt, adult_at AS adultAt, auto_at AS autoAt FROM message_meta WHERE message_id IN (?)", messageIds);
     const reactions = new Map();
     for (const row of collect("SELECT message_id AS messageId, user_id AS userId, emoji FROM message_reactions WHERE message_id IN (?)", messageIds)) {
       reactions.set(row.messageId, [...(reactions.get(row.messageId) ?? []), row]);
@@ -228,6 +232,7 @@ export function createFeatures({ database, mediaStore }) {
       editedAt: meta?.editedAt ?? null,
       pinned: Boolean(meta?.pinnedAt),
       adult: Boolean(meta?.adultAt),
+      automatic: Boolean(meta?.autoAt),
       forwardedFrom: meta?.forwardedFrom ?? null,
       // Only someone who lets their forwarded messages lead back to them can be opened from one.
       forwardedId: meta?.forwardedId && allows(meta.forwardedId, viewerId, "forwards") ? meta.forwardedId : null,
@@ -383,6 +388,7 @@ export function createFeatures({ database, mediaStore }) {
       setMeta(id, "forwarded_id", before?.forwardedFrom ? before.forwardedId ?? null : message.senderId);
       emitUserChange([message.userId, recipientId], "message", { messageId: id, senderId: message.userId, recipientId, body: message.body, kind: message.kind, createdAt });
       request.app.locals.pushMessage?.({ id, senderId: message.userId, recipientId, kind: message.kind, body: message.body, payload });
+      request.app.locals.automationAnswer?.(message.userId, recipientId);
       response.status(201).json({ id });
     });
 

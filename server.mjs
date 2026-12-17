@@ -12,6 +12,7 @@ import { createGroups, groupEmailDomain } from "./groups.mjs";
 import { createGifs } from "./server/gifs.mjs";
 import { createLinkCheck } from "./server/linkcheck.mjs";
 import { createPlaces } from "./server/places.mjs";
+import { createAutomation } from "./server/automation.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store } from "./server/media-store.mjs";
@@ -559,6 +560,8 @@ groups.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...a
 gifs.register({ app, authEnabled: Boolean(supabaseAuth) });
 createLinkCheck().register({ app, authEnabled: Boolean(supabaseAuth) });
 createPlaces({ database, avatarOwner: account.avatarOwner, isMember: groups.isMember }).register({ app, authEnabled: Boolean(supabaseAuth) });
+const automation = createAutomation({ database, isGroup: (id) => Boolean(groups.groupOf(id)) });
+automation.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args) });
 devices.register({
   app,
   emit: (userId, event, data) => io.to(`user:${userId}`).emit(event, data),
@@ -2350,6 +2353,7 @@ app.post("/api/messages", (request, response) => {
   const message = { id, kind, payloadJson: JSON.stringify(payload) };
   emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, recipientId, body, kind, createdAt, clientId });
   pushMessage({ id, senderId, recipientId, kind, body, payload });
+  automation.answer(senderId, recipientId);
   response.status(201).json({ id, createdAt, kind, payload: messagePayload(message, senderId) });
 });
 
