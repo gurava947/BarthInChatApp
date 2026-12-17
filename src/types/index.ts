@@ -199,6 +199,9 @@ export type ProfileInfo = {
   repostedIds: string[];
   private: boolean;
   visible: boolean;
+  /** The personal channel on the profile; empty when it is not set or its owner keeps their bio from this person. */
+  channelTitle?: string;
+  channelUrl?: string;
 };
 export type ConnectionRequest = {
   id: number;

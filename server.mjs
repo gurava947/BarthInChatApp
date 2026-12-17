@@ -1977,6 +1977,7 @@ app.get("/api/profiles/:profileId", (request, response) => {
     repostedIds: visible ? database.prepare("SELECT post_id AS id FROM post_reposts WHERE user_id = ? ORDER BY created_at DESC LIMIT 100").all(profileId).map((row) => row.id) : [],
     private: features.privacyOf(profileId).privateAccount === true,
     visible,
+    ...account.channelOf(profileId, userId),
   });
 });
 

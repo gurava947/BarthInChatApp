@@ -138,3 +138,11 @@ html.still-spoiler .adult-cover::after { animation: none; opacity: 0; }
 /* Auto-download media. */
 .auto-group { padding-bottom: 6px; }
 .auto-group .now-tag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .02em; text-transform: none; }
+
+/* Personal channel: the link on a profile. */
+.channel-link { margin: 8px 16px 0; }
+.channel-link .channel-open { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--wash); color: inherit; text-decoration: none; }
+.channel-link .channel-open > svg { flex: 0 0 auto; color: var(--accent); }
+.channel-link .channel-open > span { display: grid; min-width: 0; }
+.channel-link .channel-open b { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-link .channel-open small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
