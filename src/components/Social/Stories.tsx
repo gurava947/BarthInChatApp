@@ -1,5 +1,6 @@
 // The stories row on Home and the full-screen story viewer.
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
+import { useMemo, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
+import { fittingVideo, stillOf } from "../../utils/speed";
 import { Glyph } from "./Glyph";
 import { Face, FaceButton, ago, errorText, useSocial } from "./context";
 import { useLayer } from "../../utils/layers";
@@ -51,7 +52,8 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
   const groups = groupStories(updates, user.id);
   const [author, setAuthor] = useState(authorId);
   const [index, setIndex] = useState(() => Math.max(0, (groups.find((group) => group.authorId === authorId)?.items ?? []).findIndex((item) => !item.viewed)));
-  const [progress, setProgress] = useState(0);
+  /** The bar of the story on the screen. Its length is written straight to the page, once for each frame. */
+  const bar = useRef<HTMLElement>(null);
   const [paused, setPaused] = useState(false);
   const [reply, setReply] = useState("");
   const video = useRef<HTMLVideoElement>(null);
@@ -64,7 +66,6 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
   const go = (step: number) => {
     if (!group) return onClose();
     const next = place + step;
-    setProgress(0);
     if (next >= 0 && next < group.items.length) return setIndex(next);
     const other = groups.find((item) => item.authorId === order[order.indexOf(author) + step]);
     if (!other) return step > 0 ? onClose() : setIndex(0);
@@ -93,12 +94,28 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const isVideo = Boolean(story?.media?.mimeType.startsWith("video/"));
+  const shownVideo = useMemo(() => isVideo && story?.media ? fittingVideo(story.media.url) : undefined, [isVideo, story?.media?.url]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spent = useRef({ id: "", ms: 0 });
   useEffect(() => {
-    if (!hasStory || paused || isVideo) return;
-    const timer = window.setInterval(() => setProgress((value) => value + 0.05 / imageSeconds), 50);
-    return () => window.clearInterval(timer);
-  }, [story?.id, hasStory, paused, isVideo]);
-  useEffect(() => { if (progress >= 1 && !isVideo) goRef.current(1); }, [progress, isVideo]);
+    if (!hasStory || !story) return;
+    if (spent.current.id !== story.id) spent.current = { id: story.id, ms: 0 };
+    const fill = (share: number) => { if (bar.current) bar.current.style.transform = `scaleX(${Math.min(1, share)})`; };
+    if (paused) return;
+    let last = performance.now();
+    let frame = requestAnimationFrame(function step(now: number) {
+      const player = video.current;
+      if (isVideo) fill(player?.duration ? player.currentTime / player.duration : 0);
+      else {
+        spent.current.ms += Math.min(100, now - last);
+        const share = spent.current.ms / (imageSeconds * 1000);
+        fill(share);
+        if (share >= 1) { goRef.current(1); return; }
+      }
+      last = now;
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [story?.id, hasStory, paused, isVideo]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const element = video.current;
     if (!element) return;
@@ -148,12 +165,12 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
   return <div className="so-story-viewer theme-dark" role="dialog" aria-modal="true" aria-label={`${story.authorName}'s story`}>
     <div className="so-story-card" ref={card} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={settle} onContextMenu={(event) => event.preventDefault()}>
       <div className={`so-story-body${story.media ? "" : " is-text"}`} key={story.id}>
-        {story.media && isVideo && <video ref={video} src={story.media.url} playsInline autoPlay onEnded={() => go(1)} onTimeUpdate={(event) => setProgress(event.currentTarget.duration ? event.currentTarget.currentTime / event.currentTarget.duration : 0)} />}
+        {story.media && isVideo && <video ref={video} src={shownVideo} playsInline autoPlay poster={stillOf(story.media.url)} onEnded={() => go(1)} />}
         {story.media?.mimeType.startsWith("image/") && <img src={story.media.url} alt={story.caption || `${story.authorName}'s story`} draggable={false} />}
         {story.caption && <p>{story.caption}</p>}
       </div>
       <div className="so-story-top">
-        <div className="so-story-bars">{group.items.map((item, at) => <i key={item.id}><b style={{ width: `${at < place ? 100 : at > place ? 0 : Math.min(100, progress * 100)}%` }} /></i>)}</div>
+        <div className="so-story-bars">{group.items.map((item, at) => <i key={item.id}><b key={at === place ? "now" : "then"} ref={at === place ? bar : undefined} style={{ transform: `scaleX(${at < place ? 1 : 0})` }} /></i>)}</div>
         <div className="so-story-who">
           <FaceButton id={story.authorId} name={story.authorName} size={34} onClick={() => { onClose(); openProfile(story.authorId); }} />
           <strong>{story.authorId === user.id ? "Your story" : story.authorName}</strong><small>{ago(story.createdAt)}</small>

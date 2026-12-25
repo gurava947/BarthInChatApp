@@ -8,7 +8,6 @@ import type { DirectoryUser, FeedPost, ProfileInfo, User } from "../../types";
 import { getImageCropGeometry } from "../../utils/cropImage";
 import type { ImageCropSettings } from "../../utils/cropImage";
 import { cleanUsername, handle } from "../../utils/username";
-import { withRing } from "../../utils/progress";
 import { ProfileOptions } from "./ProfileOptions";
 import { GradientQr } from "./SettingsSections";
 import { ThemeToggle } from "../Layout/ThemeToggle";
@@ -142,7 +141,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       const avatarUrl = photoDraft ? await cropPhoto(photoDraft, cropZoom, cropOffset.x, cropOffset.y) : fields.avatarUrl;
       const next = { ...fields, name: fields.name.trim() || user.name, username: cleanUsername(fields.username) || cleanUsername(user.name), avatarUrl };
       setSavingProfile(true);
-      await withRing("Saving", onSaveProfile(next));
+      await onSaveProfile(next);
       setFields(next);
       setPhotoDraft("");
       setModal(null);

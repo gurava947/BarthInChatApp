@@ -7,7 +7,6 @@ import { readyPhoto } from "../Chats/share/MediaReview";
 import { ColorPicker } from "../Form/ColorPicker";
 import { Icon } from "../Icon";
 import { WallpaperStudio } from "./WallpaperStudio";
-import { withRing } from "../../utils/progress";
 import type { ChatWallpaperTheme } from "../../types";
 
 export type Backdrop = { id: ChatWallpaperTheme; blur: boolean; motion: boolean };
@@ -45,7 +44,7 @@ export function WallpaperGallery({ value, plainId, plainLabel, themeId, night, v
     setError("");
     try {
       const ready = await readyPhoto(file, false);
-      const media = await withRing("Uploading", (ring) => api.uploadMedia(viewerId, ready, (fraction) => ring.set(fraction)), { auto: false });
+      const media = await api.uploadMedia(viewerId, ready);
       pick(`photo-${media.id}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The photo could not be used.");

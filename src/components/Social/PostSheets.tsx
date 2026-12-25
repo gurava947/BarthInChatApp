@@ -1,11 +1,12 @@
 // The sheets that open from a post or reel: comments, share, save to collection, options and caption editing.
-import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Sheet } from "../Chats/Dialogs";
 import { Glyph, type GlyphName } from "./Glyph";
+import { VideoStill } from "./VideoStill";
 import { Face, FaceButton, ago, errorText, useSocial } from "./context";
 import { api } from "../../services/api";
 import { hasHiddenWord, saveExtras, toggleInList, useExtras } from "../../services/extras";
-import { setPrefs, usePrefs } from "../../utils/prefs";
+import { playSound, setPrefs, usePrefs } from "../../utils/prefs";
 import type { FeedComment, FeedPost } from "../../types";
 
 type Kind = "comments" | "share" | "save" | "more" | "edit";
@@ -102,23 +103,34 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
   </Sheet>;
 }
 
+const ShareTarget = memo(function ShareTarget({ id, name, picked, onPick }: { id: string; name: string; picked: boolean; onPick: (id: string) => void }) {
+  return <button type="button" aria-label={`Share with ${name}`} aria-pressed={picked} onClick={() => onPick(id)}>
+    <span><Face id={id} name={name} size={64} />{picked && <i><Glyph name="check" size={14} /></i>}</span><small>{name}</small>
+  </button>;
+});
+
 function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
   const { chats, sharePost, notify } = useSocial();
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const needle = query.trim().toLowerCase();
-  const people = chats.filter((chat) => !needle || chat.name.toLowerCase().includes(needle));
-  const send = async () => {
-    setBusy(true);
-    try {
-      for (const id of picked) await sharePost(post.id, id);
-      notify(picked.length === 1 ? `Shared with ${chats.find((chat) => chat.id === picked[0])?.name ?? "chat"}.` : `Shared with ${picked.length} chats.`);
-      onClose();
-    } catch (cause) {
-      notify(errorText(cause, "Could not share this post."));
-      setBusy(false);
-    }
+  const people = useMemo(() => chats.filter((chat) => !needle || chat.name.toLowerCase().includes(needle)), [chats, needle]);
+  const pick = useCallback((id: string) => setPicked((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
+  // The sheet closes at the tap and the post goes out behind it, to every chosen chat at the same time.
+  const send = () => {
+    const ids = [...picked];
+    const nameOf = (id: string) => chats.find((chat) => chat.id === id)?.name ?? "chat";
+    playSound("send");
+    notify(ids.length === 1 ? `Sent to ${nameOf(ids[0])}.` : `Sent to ${ids.length} chats.`);
+    onClose();
+    void Promise.allSettled(ids.map((id) => sharePost(post.id, id))).then((results) => {
+      const missed = ids.filter((_, index) => results[index].status === "rejected");
+      if (missed.length) notify(missed.length === 1 ? `Could not send to ${nameOf(missed[0])}.` : `Could not send to ${missed.length} chats.`);
+    });
   };
   const link = postLink(post.id);
   const copy = () => copyText(link, notify);
@@ -126,13 +138,11 @@ function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) 
   return <Sheet title="Share" onClose={onClose} className="so-sheet so-share">
     <label className="so-field"><Glyph name="search" size={18} /><input value={query} placeholder="Search" aria-label="Search chats to share with" onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="so-share-grid">
-      {people.map((chat) => <button type="button" key={chat.id} aria-label={`Share with ${chat.name}`} aria-pressed={picked.includes(chat.id)} onClick={() => setPicked((current) => current.includes(chat.id) ? current.filter((id) => id !== chat.id) : [...current, chat.id])}>
-        <span><Face id={chat.id} name={chat.name} size={64} />{picked.includes(chat.id) && <i><Glyph name="check" size={14} /></i>}</span><small>{chat.name}</small>
-      </button>)}
+      {people.map((chat) => <ShareTarget key={chat.id} id={chat.id} name={chat.name} picked={picked.has(chat.id)} onPick={pick} />)}
       {!people.length && <p className="so-hint">{chats.length ? "No chat matches this search." : "Follow people and accept requests to share posts in a chat."}</p>}
     </div>
-    {picked.length > 0
-      ? <button type="button" className="so-primary so-share-send" aria-busy={busy} disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : picked.length > 1 ? "Send separately" : "Send"}</button>
+    {picked.size > 0
+      ? <button type="button" className="so-primary so-share-send" onClick={send}>{picked.size > 1 ? "Send separately" : "Send"}</button>
       : <div className="so-share-targets">
         <button type="button" onClick={copy}><span><Glyph name="link" /></span>Copy link</button>
         <button type="button" onClick={native}><span><Glyph name="share" /></span>Share to…</button>
@@ -146,7 +156,7 @@ function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) 
 export function Thumb({ post, size = 48 }: { post?: Pick<FeedPost, "media" | "caption">; size?: number }) {
   const type = post?.media?.mimeType ?? "";
   return <span className="so-thumb" style={{ width: size, height: size }} aria-hidden="true">
-    {type.startsWith("image/") ? <img src={post?.media?.url} alt="" loading="lazy" /> : type.startsWith("video/") ? <video src={post?.media?.url} muted playsInline preload="metadata" /> : <small>{post?.caption ?? ""}</small>}
+    {type.startsWith("image/") ? <img src={post?.media?.url} alt="" loading="lazy" /> : post?.media && type.startsWith("video/") ? <VideoStill url={post.media.url} /> : <small>{post?.caption ?? ""}</small>}
   </span>;
 }
 
@@ -244,23 +254,16 @@ function EditSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
   const { updatePost, notify } = useSocial();
   const [caption, setCaption] = useState(post.caption);
   const [busy, setBusy] = useState(false);
-  const submit = async (event: FormEvent) => {
+  // The post shows the new caption at once.
+  const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy || (!post.media && !caption.trim())) return;
     setBusy(true);
-    try {
-      await updatePost(post.id, caption.trim());
-      notify("Caption updated.");
-      onClose();
-    } catch (cause) {
-      notify(errorText(cause, "Could not update this caption."));
-      setBusy(false);
-    }
+    updatePost(post.id, caption.trim()).catch((cause: unknown) => notify(errorText(cause, "Could not update this caption.")));
+    onClose();
   };
-  // While it saves, only the ring shows. A failed save brings the sheet back with the caption as it was typed.
-  if (busy) return null;
   return <Sheet title="Edit caption" onClose={onClose} className="so-sheet so-edit">
-    <form onSubmit={(event) => void submit(event)}>
+    <form onSubmit={submit}>
       <textarea className="tg-field" autoFocus rows={5} maxLength={2000} value={caption} aria-label="Caption" placeholder="Write a caption…" onChange={(event) => setCaption(event.target.value)} />
       <small className="so-hint">{caption.length}/2000</small>
       <button type="submit" className="so-primary" disabled={!post.media && !caption.trim()}>Save changes</button>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { defaultChatTheme, followsApp, themeIdOf } from "../../data/chatThemes";
 import { isOwnTheme, themeById, themes, type ThemeId } from "../../theme/themes";
 import { usePrefs } from "../../utils/prefs";
-import { withRing } from "../../utils/progress";
+import { errorText, useSocialCore } from "../Social/context";
 import { OwnThemes, ThemeBar, ThemeCard } from "../Pages/ThemePanel";
 import { LookPreview, WallpaperGallery, type Backdrop } from "../Pages/WallpaperGallery";
 import { Sheet } from "./Dialogs";
@@ -26,15 +26,11 @@ export function ChatThemePicker({ theme, userId, darkMode, canShare, chatName, o
   const [tab, setTab] = useState<"theme" | "wallpaper">("theme");
   const [choice, setChoice] = useState(theme);
   const [everyone, setEveryone] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { notify } = useSocialCore();
+  // The chat wears the choice at once; a refused one is taken back by the app, with a short note.
   const apply = (next: ChatTheme) => {
-    setBusy(true);
-    setError("");
-    withRing("Saving", onChange(next, everyone)).then(onClose, (cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : "Could not save this theme.");
-      setBusy(false);
-    });
+    onChange(next, everyone).catch((cause: unknown) => notify(errorText(cause, "Could not save this theme.")));
+    onClose();
   };
   const follows = followsApp(choice);
   const themeId = themeIdOf(choice, prefs.colorTheme);
@@ -48,8 +44,6 @@ export function ChatThemePicker({ theme, userId, darkMode, canShare, chatName, o
     return { bubble: followsApp(current) ? wallpaper === "none" ? defaultChatTheme.bubble : "app" : current.bubble, wallpaper, ...(blur && { blur }), ...(motion && { motion }) };
   });
   const plain = comesWithTheme(choice.wallpaper);
-  // While it saves, only the ring shows. A failed save brings the sheet back with the choice as it was.
-  if (busy) return null;
   return <Sheet title="Chat theme" onClose={onClose} className="chat-theme-sheet">
     <LookPreview themeId={themeId} night={darkMode} viewerId={userId} backdrop={{ id: follows && plain ? prefs.wallpaper : choice.wallpaper, blur: Boolean(choice.blur) || follows && plain && prefs.wallpaperBlur, motion: Boolean(choice.motion) }} />
     <div className="look-tabs" role="tablist">{([["theme", "Theme"], ["wallpaper", "Wallpaper"]] as const).map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
@@ -64,7 +58,6 @@ export function ChatThemePicker({ theme, userId, darkMode, canShare, chatName, o
       <button type="button" role="radio" aria-checked={!everyone} onClick={() => setEveryone(false)}><strong>Only me</strong><small>Nobody else sees it</small></button>
       <button type="button" role="radio" aria-checked={everyone} onClick={() => setEveryone(true)}><strong>Everyone</strong><small>{chatName} sees it too</small></button>
     </div>}
-    {error && <p className="feed-error" role="alert">{error}</p>}
-    <ThemeBar changed={!same(choice, theme) || everyone} normal={same(theme, defaultChatTheme) && same(choice, defaultChatTheme)} busy={busy} onCancel={onClose} onNormal={() => { setChoice(defaultChatTheme); apply(defaultChatTheme); }} onApply={() => apply(choice)} />
+    <ThemeBar changed={!same(choice, theme) || everyone} normal={same(theme, defaultChatTheme) && same(choice, defaultChatTheme)} busy={false} onCancel={onClose} onNormal={() => { setChoice(defaultChatTheme); apply(defaultChatTheme); }} onApply={() => apply(choice)} />
   </Sheet>;
 }

@@ -40,7 +40,9 @@ import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
-import { withRing } from "./utils/progress";
+import { withRing, type Ring } from "./utils/progress";
+import { bringBack, markGone, withoutGone, type GoneKind } from "./utils/gone";
+import { isProblem, shortText } from "./utils/shortText";
 import { ProgressHost } from "./components/ProgressRing";
 import { slideScreen } from "./utils/screens";
 import { closeTopLayer } from "./utils/layers";
@@ -59,15 +61,15 @@ import { FolderInviteSheet } from "./components/Pages/FolderLink";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { turnOffPush, turnOnPush } from "./utils/push";
-import { ApiError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
+import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
 import { armStartup, openStartup } from "./services/startup";
 import { markLanguage } from "./i18n";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
-import { getDraft, setDraftText, setDraftsAccount, useDraft } from "./utils/drafts";
-import type { BootstrapData, Chat, ChatTheme, EventDraft, FeedPost, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
+import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
+import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
 
 const userStorageKey = "inchat-local-user";
@@ -156,6 +158,16 @@ function withTap(feed: FeedPost[], { postId, action, on }: Pick<FeedTap, "postId
 /** Said by an emailed link, Google or Microsoft when the app was opened; read once, as reading clears it. */
 const linkProblem = readLinkProblem();
 
+/** How many messages of each chat are read again when a new one arrives; the page keeps the ones before them. */
+const recentMessages = 20;
+/** The directory by id, made once for each list the server sends. */
+const directories = new WeakMap<DirectoryUser[], Map<string, DirectoryUser>>();
+function peopleOf(directory: DirectoryUser[]) {
+  let people = directories.get(directory);
+  if (!people) directories.set(directory, people = new Map(directory.map((person) => [person.id, person])));
+  return people;
+}
+
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [profileAvatarUrl, setProfileAvatarUrl] = useState("");
@@ -189,7 +201,6 @@ function App() {
   const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
-  const draft = useDraft(selectedId);
   const setDraft = (value: string | ((current: string) => string), chatId = selectedId) => setDraftText(chatId, typeof value === "function" ? value(getDraft(chatId)) : value);
   const [notificationsOn, setNotificationsOn] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
@@ -373,7 +384,7 @@ function App() {
   }, []);
   const notify = useCallback((message: string, durationMs = 2600) => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-    setToast(message);
+    setToast(shortText(message));
     toastTimerRef.current = window.setTimeout(() => {
       setToast("");
       toastTimerRef.current = null;
@@ -410,6 +421,21 @@ function App() {
     if (await waitForUndo(label)) { restore(); return { go: false, restore }; }
     return { go: true, restore };
   };
+  /**
+   * The animation is all a person sees of a delete. The item leaves the page's data at once, the server is told behind the
+   * scenes, and only a refusal shows: the item comes back with a short note.
+   */
+  const dropNow = (kind: GoneKind, ids: (string | number)[], send: () => Promise<unknown>, scope: BootstrapScope, problem: string) => {
+    markGone(kind, ids);
+    setData((current) => current && withoutGone(current));
+    void send().then(() => refresh(signedInId.current, scope).catch(() => undefined), async (error: unknown) => {
+      // Already gone on the server (deleted on another device): nothing to bring back.
+      if (error instanceof ApiError && error.status === 404) return;
+      bringBack(kind, ids);
+      notify(error instanceof OfflineError ? "You are offline. Not deleted." : problem);
+      await refresh(signedInId.current, scope).catch(() => undefined);
+    });
+  };
   const confirmDelete = (message: string, title = "Delete this item?") => new Promise<boolean>((resolve) => {
     if (!getPrefs().deleteConfirm) { resolve(true); return; }
     deleteConfirmationResolverRef.current = resolve;
@@ -429,10 +455,10 @@ function App() {
   const signedInId = useRef("");
   signedInId.current = user?.id ?? "";
   /** Reads the account's data again, or only the half that changed. Null when newer answers were shown first. */
-  const readData = useCallback(async (accountId: string, scope: BootstrapScope = "all") => {
+  const readData = useCallback(async (accountId: string, scope: BootstrapScope = "all", recent = 0) => {
     const turn = ++reads.current.asked;
     const startedAt = performance.now();
-    const next = await api.bootstrap(accountId, scope);
+    const next = await api.bootstrap(accountId, scope, recent);
     // Someone else signed in while this was on its way: its answer belongs to the other account.
     if (signedInId.current !== accountId) return null;
     let fresh = false;
@@ -450,8 +476,8 @@ function App() {
     }
     return next;
   }, []);
-  const refresh = useCallback(async (accountId: string, scope: BootstrapScope = "all") => {
-    const next = await readData(accountId, scope);
+  const refresh = useCallback(async (accountId: string, scope: BootstrapScope = "all", recent = 0) => {
+    const next = await readData(accountId, scope, recent);
     if (!next) return;
     setData((current) => mergeBootstrap(current, next));
     const chats = next.chats;
@@ -533,13 +559,13 @@ function App() {
     let initialDataLoaded = data !== null;
     let pendingInitialLoads = 0;
     // The first read brings everything; after that only the half a change touches.
-    const load = (scope?: BootstrapScope) => {
+    const load = (scope?: BootstrapScope, recent = 0) => {
       const isInitialLoad = !initialDataLoaded;
       if (isInitialLoad) {
         pendingInitialLoads += 1;
         setIsInitialLoading(true);
       }
-      void readData(user.id, isInitialLoad || (scope !== "core" && scope !== "social") ? "all" : scope).then((next) => {
+      void readData(user.id, isInitialLoad || (scope !== "core" && scope !== "social") ? "all" : scope, isInitialLoad ? 0 : recent).then((next) => {
         if (!active) return;
         initialDataLoaded = true;
         if (!next) return;
@@ -585,7 +611,10 @@ function App() {
     let reloadTimer = 0;
     let reloadDue = 0;
     let reloadScope: BootstrapScope | "" = "";
-    const reload = (scope: BootstrapScope = "all", wait = 80) => {
+    let reloadLight = true;
+    /** `light`: something new was said or read, so the last messages of each chat are enough. */
+    const reload = (scope: BootstrapScope = "all", wait = 80, light = false) => {
+      reloadLight = reloadLight && light;
       reloadScope = reloadScope && reloadScope !== scope ? "all" : scope;
       const due = Date.now() + wait;
       if (reloadTimer && reloadDue <= due) return;
@@ -594,8 +623,10 @@ function App() {
       reloadTimer = window.setTimeout(() => {
         reloadTimer = 0;
         const asked = reloadScope || "all";
+        const recent = reloadLight ? recentMessages : 0;
         reloadScope = "";
-        load(asked);
+        reloadLight = true;
+        load(asked, recent);
       }, wait);
     };
     if (isSupabaseChatMode) {
@@ -664,10 +695,15 @@ function App() {
         typingExpiryTimersRef.current.set(senderId, timer);
       }
     });
-    socket.on("data:changed", (event: { type?: string; source?: string; senderId?: string; recipientId?: string; body?: string; actorId?: string; actorName?: string; authorId?: string }) => {
+    socket.on("data:changed", (event: { type?: string; source?: string; messageId?: number; senderId?: string; recipientId?: string; body?: string; actorId?: string; actorName?: string; authorId?: string }) => {
       // Another device of this person changed a setting.
       if (event.type === "prefs") { if (event.source !== prefsSource) void pullPrefs().catch(() => undefined); return; }
-      reload(scopeOfEvent(event.type));
+      // Someone deleted a message for everyone: it goes at once, and an older page that still holds it does not bring it back.
+      if (event.type === "message" && !event.senderId && typeof event.messageId === "number") {
+        markGone("message", [event.messageId]);
+        setData((current) => current && withoutGone(current));
+      }
+      reload(scopeOfEvent(event.type), 80, event.type === "read" || (event.type === "message" && Boolean(event.senderId)));
       if (event.type !== "message") checkNewsRef.current();
       const alert = alertText[event.type ?? ""];
       if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsOn && !pushOn.current
@@ -968,7 +1004,7 @@ function App() {
   };
   const waiting = useOutbox();
   const shownChats = useMemo(() => withOutbox(data?.chats ?? [], waiting), [data?.chats, waiting]);
-  useEffect(() => openOutbox(user && !isSupabaseChatMode ? user.id : "", () => user ? refresh(user.id, "core") : Promise.resolve()), [user?.id, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => openOutbox(user && !isSupabaseChatMode ? user.id : "", () => user ? refresh(user.id, "core", recentMessages) : Promise.resolve()), [user?.id, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedChat = shownChats.find((chat) => chat.id === selectedId);
   const selectedChatLastMessageId = selectedChat?.messages[selectedChat.messages.length - 1]?.id;
   const selectedChatTheme: ChatTheme = data?.chatPreferences.find((preference) => preference.contactId === selectedId)?.theme ?? defaultChatTheme;
@@ -1224,7 +1260,7 @@ function App() {
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const text = draft.trim();
+    const text = getDraft(selectedId).trim();
     if (!user || !selectedChat || !text) return;
     const chatId = selectedChat.id;
     // Clear at once so the next message can be typed; put the text back if sending fails.
@@ -1262,18 +1298,18 @@ function App() {
     throw cause;
   };
 
-  /** Shows the ring while a file goes up, with the share of its bytes that has arrived. A video that is on the screen carries the ring. */
-  const uploadWithProgress = (accountId: string, file: File, index = 0, total = 1) => {
-    const sending = total > 1 ? `Sending ${index + 1} of ${total}` : "Uploading";
-    const preparing = total > 1 ? `Preparing video ${index + 1} of ${total}` : "Preparing video";
-    return withRing(
-      sending,
-      (ring) => api.uploadMedia(accountId, file, (fraction, phase) => {
-        ring.label(phase === "preparing" ? preparing : sending);
-        ring.set((index + fraction) / total);
-      }),
-      { auto: false, target: file.type.startsWith("video/") ? ".so-create .so-review video" : undefined },
-    );
+  /**
+   * Sends a file up. Only a reel or story video shows the ring, with the share of its bytes that has arrived. `ring`: one
+   * that is already on the screen for the whole job; the upload then fills it from `from` on.
+   */
+  const uploadWithProgress = (accountId: string, file: File, ring?: Ring, from = 0) => {
+    if (!file.type.startsWith("video/")) return api.uploadMedia(accountId, file);
+    const send = (shown: Ring) => api.uploadMedia(accountId, file, (fraction, phase) => {
+      shown.label(phase === "preparing" ? "Preparing video" : "Uploading");
+      // The last few hundredths are for the server to save the post: 100% means it is really there.
+      shown.set(from + fraction * (0.97 - from));
+    });
+    return ring ? send(ring) : withRing("Uploading", send, { auto: false, target: ".so-create .so-review video" });
   };
   const createPoll = async (question: string, options: string[], multiple: boolean) => {
     await sendTypedMessage("poll", { question, options, ...(multiple ? { multiple } : {}) });
@@ -1398,19 +1434,22 @@ function App() {
 
   const toggleProfileFollow = async (followeeId: string, isFollowing: boolean) => {
     if (!user) return;
+    // The button answers the tap at once; the server's word replaces it, or takes it back.
+    // Someone this person is connected with is followed right away; anyone else is asked first.
+    const asks = data?.directory.find((person) => person.id === followeeId)?.status !== "connected";
+    setData((current) => current && ({
+      ...current,
+      following: isFollowing ? current.following.filter((relation) => relation.followeeId !== followeeId)
+        : [...current.following.filter((relation) => relation.followeeId !== followeeId), { followeeId, status: asks ? "pending" as const : "accepted" as const, createdAt: new Date().toISOString() }],
+      directory: asks && !isFollowing ? current.directory.map((person) => person.id === followeeId && person.status === "available" ? { ...person, status: "outgoing" as const } : person) : current.directory,
+    }));
     try {
-      if (isFollowing) {
-        await api.unfollowUser(user.id, followeeId);
-        await refresh(user.id);
-        notify("Unfollowed this profile.");
-      } else {
-        const result = await api.followUser(user.id, followeeId);
-        await refresh(user.id);
-        notify(result.status === "pending" ? "Follow request sent." : "Following this profile.");
-      }
+      if (isFollowing) await api.unfollowUser(user.id, followeeId);
+      else if ((await api.followUser(user.id, followeeId)).status === "pending") notify("Follow request sent.");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not update this follow.");
+      notify(error instanceof OfflineError ? "You are offline. Try again." : isFollowing ? "Could not unfollow. Try again." : "Could not follow. Try again.");
     }
+    await refresh(user.id).catch(() => undefined);
   };
 
   const acceptConnectionRequest = async (requestId: number, openChatAfter = true) => {
@@ -1467,26 +1506,30 @@ function App() {
         });
         if (status !== "ok") setServerError("The message was deleted, but the other participant may need to refresh.");
       }
-      await refresh(user.id, "core");
-      notify("Message deleted.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not delete this message.");
       throw error;
     }
   };
+  /** Shows a change of one message (a reaction, a pin, new words) before the server has answered. */
+  const patchMessage = (messageId: number, change: (message: Message) => Message) => setData((current) => {
+    const chat = current?.chats.find((item) => item.messages.some((message) => message.id === messageId));
+    return current && chat ? { ...current, chats: current.chats.map((item) => item === chat ? { ...chat, messages: chat.messages.map((message) => message.id === messageId ? change(message) : message) } : item) } : current;
+  });
+  /** Takes messages out of the open chat. They have already played their animation. */
+  const deleteMessages = (everyone: number[], mineOnly: number[]) => {
+    if (!user) return;
+    const owner = user.id;
+    dropNow("message", [...everyone, ...mineOnly], async () => {
+      for (const id of everyone) await deleteMessage(id);
+      if (mineOnly.length) await api.hideMessages(owner, mineOnly);
+    }, isSupabaseChatMode ? "all" : "core", "Could not delete. Try again.");
+  };
 
   const deleteCallHistoryEntry = async (callId: number) => {
     if (!user || !(await confirmDelete("This call record will be removed for both connected accounts. This cannot be undone."))) return;
-    const { go, restore: undoRemoval } = await removeWithUndo(`[data-call-id="${callId}"]`, "Call deleted");
-    if (!go) return;
-    try {
-      await api.deleteCall(callId, user.id);
-      await refresh(user.id, "core");
-      notify("Call record deleted for both accounts.");
-    } catch (error) {
-      undoRemoval();
-      notify(error instanceof Error ? error.message : "Could not delete this call record.");
-    }
+    const { go } = await removeWithUndo(`[data-call-id="${callId}"]`, "Call deleted");
+    if (go) dropNow("call", [callId], () => api.deleteCall(callId, user.id), "core", "Could not delete this call.");
   };
 
   const clearCallHistory = async () => {
@@ -1503,9 +1546,9 @@ function App() {
     }
   };
 
-  const publishUpdate = async (file: File | null, caption: string, audience: "all" | "close" = "all") => {
+  const publishUpdate = async (file: File | null, caption: string, audience: "all" | "close" = "all", ring?: Ring, from?: number) => {
     if (!user) throw new Error("Sign in before sharing an update.");
-    const media = file ? await uploadWithProgress(user.id, file) : null;
+    const media = file ? await uploadWithProgress(user.id, file, ring, from) : null;
     try {
       await api.createUpdate(user.id, media?.id ?? null, caption, audience);
     } catch (error) {
@@ -1524,13 +1567,9 @@ function App() {
   const deleteUpdate = async (updateId: string) => {
     if (!user) throw new Error("Sign in before deleting an update.");
     if (!(await confirmDelete("This update and its saved media will be permanently deleted."))) return false;
-    const { go, restore } = await removeWithUndo(`[data-update-id="${updateId}"]`, "Update deleted");
+    const { go } = await removeWithUndo(`[data-update-id="${updateId}"]`, "Update deleted");
     if (!go) return false;
-    await withRing("Deleting", async () => {
-      await api.deleteUpdate(updateId, user.id).catch((error: unknown) => { restore(); throw error; });
-      await refresh(user.id, "social");
-    });
-    notify("Update deleted.");
+    dropNow("update", [updateId], () => api.deleteUpdate(updateId, user.id), "social", "Could not delete this story.");
     return true;
   };
   const viewUpdate = async (updateId: string) => {
@@ -1542,23 +1581,13 @@ function App() {
   const deleteNote = async (noteId: string) => {
     if (!user) throw new Error("Sign in before deleting a note.");
     if (!(await confirmDelete("This note will be permanently deleted."))) return;
-    const { go, restore: undoRemoval } = await removeWithUndo(`[data-note-id="${noteId}"]`, "Note deleted");
-    if (!go) return;
-    try {
-      await withRing("Deleting", async () => {
-        await api.deleteNote(noteId, user.id);
-        await refresh(user.id, "social");
-      });
-    } catch (error) {
-      undoRemoval();
-      throw error;
-    }
-    notify("Note deleted.");
+    const { go } = await removeWithUndo(`[data-note-id="${noteId}"]`, "Note deleted");
+    if (go) dropNow("note", [noteId], () => api.deleteNote(noteId, user.id), "social", "Could not delete this note.");
   };
 
-  const createFeedPost = async (kind: "post" | "reel", file: File | null, caption: string) => {
+  const createFeedPost = async (kind: "post" | "reel", file: File | null, caption: string, ring?: Ring, from?: number) => {
     if (!user) throw new Error("Sign in before sharing a post.");
-    const media = file ? await uploadWithProgress(user.id, file) : null;
+    const media = file ? await uploadWithProgress(user.id, file, ring, from) : null;
     try {
       await api.createFeedPost(user.id, kind, media?.id ?? null, caption);
     } catch (error) {
@@ -1574,7 +1603,7 @@ function App() {
       throw new Error("Choose an accepted connection to share this post.");
     }
     await api.sendMessage(user.id, contactId, "", "feed", { postId });
-    await refresh(user.id);
+    void refresh(user.id, "core").catch(() => undefined);
   };
 
   /** Shows the like, save or repost at once, and takes it back when the server refuses. */
@@ -1614,25 +1643,23 @@ function App() {
 
   const deleteFeedPost = async (postId: string) => {
     if (!user || !(await confirmDelete("This post or reel and its saved media will be permanently deleted."))) return;
-    const { go, restore } = await removeWithUndo(`[data-post-id="${postId}"]`, "Post deleted");
-    if (!go) return;
-    try {
-      await withRing("Deleting", async () => {
-        await api.deleteFeedPost(postId, user.id).catch((error: unknown) => { restore(); throw error; });
-        await refresh(user.id);
-      }, { target: `[data-post-id="${postId}"] video` });
-      notify("Post deleted.");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Could not delete this post.");
-    }
+    const { go } = await removeWithUndo(`[data-post-id="${postId}"]`, "Post deleted");
+    if (go) dropNow("post", [postId], () => api.deleteFeedPost(postId, user.id), "all", "Could not delete this post.");
   };
 
+  /** The new caption shows at once; the old one comes back if the server refuses. */
   const updateFeedPost = async (postId: string, caption: string) => {
     if (!user) throw new Error("Sign in before editing a post.");
-    await withRing("Saving", async () => {
+    const before = data?.feed.find((post) => post.id === postId)?.caption;
+    const show = (text: string) => setData((current) => current ? { ...current, feed: current.feed.map((post) => post.id === postId ? { ...post, caption: text } : post) } : current);
+    show(caption);
+    try {
       await api.updateFeedPost(postId, user.id, caption);
-      await refresh(user.id);
-    }, { target: `[data-post-id="${postId}"] video` });
+    } catch (error) {
+      if (before !== undefined) show(before);
+      throw error;
+    }
+    void refresh(user.id, "social").catch(() => undefined);
   };
 
   const toggleNotifications = async () => {
@@ -1940,14 +1967,14 @@ function App() {
   </div>;
 
   const account: User = { ...user, username: data.user.username, bio: data.user.bio, pronouns: data.user.pronouns, avatarUrl: data.user.avatarUrl, nameColor: data.user.nameColor, coverColor: data.user.coverColor, replyIcon: data.user.replyIcon, birthday: data.user.birthday, phone: data.user.phone };
-  const people = new Map(data.directory.map((person) => [person.id, person]));
+  const people = peopleOf(data.directory);
   acceptedFollows.current = new Set(data.following.filter((relation) => relation.status === "accepted").map((relation) => relation.followeeId));
   const followState = (id: string): FollowState => id === user.id ? "self"
     : acceptedFollows.current.has(id) ? "following"
       : data.incomingRequests.some((request) => request.senderId === id) ? "incoming"
         : people.get(id)?.status === "outgoing" ? "requested" : "none";
   const social: Social = {
-    user, username: data.user.username || storedUsername(user), avatarUrl: profileAvatarUrl, people, chats: data.chats, feed: data.feed, updates: data.updates, notes: data.notes, requests: data.incomingRequests,
+    user, username: data.user.username || storedUsername(user), avatarUrl: profileAvatarUrl, people, chats: data.chats, feed: data.feed, updates: data.updates, notes: data.notes, requests: data.incomingRequests, following: data.following,
     autoplay: reelsAutoplay, loopReels, followState,
     toggleFollow: (id) => toggleProfileFollow(id, acceptedFollows.current.has(id)),
     connect: sendConnectionRequest,
@@ -1979,7 +2006,7 @@ function App() {
   const isMobileChat = page === "Chats" && mobileChatOpen;
 
   return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
-    {serverError && <div className="connection-banner" role="alert">{serverError}</div>}
+    {serverError && <div className="connection-banner" role="alert">{shortText(serverError)}</div>}
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
     {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
     <ProgressHost />
@@ -1991,7 +2018,7 @@ function App() {
       {page === "Posts" && postsView && <PostsPage view={postsView} onBack={goBack} />}
       {page === "Chats" && (showNewMessage
         ? <NewMessageModal search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onOpenProfile={openProfile} />
-        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} draft={draft} setDraft={setDraft} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={closeChat} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessage={deleteMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
+        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={closeChat} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessages={deleteMessages} onPatchMessage={patchMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not vote in this poll."))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not update your event response."))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
       {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} onBack={goBack} />}
       {page === "Explore" && <ExplorePage initialQuery={exploreQuery} />}
       {page === "Reels" && <ReelsPage initialPostId={reelId} onBack={trail.length ? goBack : undefined} />}
@@ -2034,7 +2061,7 @@ function App() {
       if (shared.files.length) notify(`Sending ${shared.files.length === 1 ? "1 file" : `${shared.files.length} files`} to ${chat.name}.`);
     }} />}
     {deleteConfirmation && <ConfirmSheet title={deleteConfirmation.title} message={deleteConfirmation.message} action="Delete" onClose={() => setDeleteConfirmation(null)} onCancel={() => resolveDeleteConfirmation(false)} onConfirm={() => resolveDeleteConfirmation(true)} />}
-    {toast && <div className="toast" role="status"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>}
+    {toast && <div className={`toast${isProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={isProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
   </div></PostSheets></SocialProvider>;
 }
 

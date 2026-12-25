@@ -50,7 +50,8 @@ async function count() {
   const gaps = await frames(Math.round(rate * 0.8));
   counting = false;
   if (gaps.length < rate * 0.5) return;
-  const late = gaps.filter((gap) => gap > Math.max(24, 2200 / rate)).length / gaps.length;
+  // Two frames missed at this screen's own rate: 18 ms on a 120 Hz screen, 33 ms on a 60 Hz one.
+  const late = gaps.filter((gap) => gap > Math.max(15, 2200 / rate)).length / gaps.length;
   if (late > 0.22) { badTimes += 1; goodTimes = 0; }
   else if (late < 0.06) { goodTimes += 1; badTimes = 0; }
   if (badTimes >= 3) remember(true);
@@ -69,6 +70,9 @@ export function useFrames() {
 export function watchFrames(onChange: () => void) {
   let was = slow;
   listeners.add(() => { if (slow !== was) { was = slow; onChange(); } });
+  // A phone with little memory or few cores starts out light, and gets the full look once it has shown that it copes.
+  const { deviceMemory = 8, hardwareConcurrency = 8 } = navigator as Navigator & { deviceMemory?: number };
+  if (deviceMemory <= 2 || hardwareConcurrency <= 2) remember(true);
   // A phone that was slow within the last day starts out light.
   try { if (Date.now() - Number(localStorage.getItem(key) ?? 0) < 86_400_000) remember(true); } catch { /* private window */ }
   window.setTimeout(() => void measure(), 3500);

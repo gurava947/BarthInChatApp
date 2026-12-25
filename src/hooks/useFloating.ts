@@ -1,73 +1,144 @@
-// A small window that can be dragged anywhere, snaps to the nearest side when let go, and can be resized by its corner.
+// A small window that follows one finger anywhere, grows and shrinks between two, and glides to the nearer side when let
+// go. While it moves nothing is laid out and React draws nothing: only a transform changes, once for each frame the screen
+// shows, so it keeps up with 120 and 165 Hz screens.
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { fit, pinched, restingPlace, springStep, stretched, widest, type Room, type Size, type Spot } from "../utils/floating";
+import { mayMove } from "../utils/prefs";
 
-type Spot = { x: number; y: number; width: number };
-const margin = 10;
 const storageKey = "inchat-call-window";
-const within = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
 
 function savedSpot(): Spot | null {
-  try { return JSON.parse(localStorage.getItem(storageKey) ?? "null") as Spot | null; } catch { return null; }
+  try {
+    const spot = JSON.parse(localStorage.getItem(storageKey) ?? "null") as Spot | null;
+    return spot && [spot.x, spot.y, spot.width].every(Number.isFinite) ? spot : null;
+  } catch { return null; }
 }
+const room = (): Room => ({ width: window.innerWidth, height: window.innerHeight, margin: 10 });
 
-/** `ratio` is height ÷ width of the window, so it keeps its shape while being resized. */
-export function useFloating(active: boolean, ratio: number, size: { start: number; least: number; most: number }) {
+type Point = { x: number; y: number };
+type Grip = { kind: "move" | "size" | "pinch"; from: Spot; start: Point & { apart: number }; moved: boolean };
+
+/** `ratio` is height ÷ width of the window, so it keeps its shape while its size changes. */
+export function useFloating(active: boolean, ratio: number, limits: { start: number; least: number; most: number }) {
   const box = useRef<HTMLDivElement>(null);
-  const [spot, setSpot] = useState<Spot>(() => savedSpot() ?? { x: 100_000, y: 84, width: size.start });
+  const size = useRef<Size>({ ratio, ...limits });
+  size.current = { ratio, least: limits.least, most: limits.most };
+  /** Where it rests, as React knows it. */
+  const [rest, setRest] = useState<Spot>(() => savedSpot() ?? { x: 100_000, y: 84, width: limits.start });
   const [moving, setMoving] = useState(false);
-  const grip = useRef<{ kind: "move" | "size"; startX: number; startY: number; from: Spot; moved: boolean } | null>(null);
+  /** Where it is on the screen right now, and the width it is laid out at. */
+  const now = useRef(rest);
+  const laidOut = useRef(rest.width);
+  const grip = useRef<Grip | null>(null);
+  const fingers = useRef(new Map<number, Point>());
+  const trail = useRef<(Point & { at: number })[]>([]);
+  const frame = useRef(0);
 
-  const fit = (next: Spot, snap = false): Spot => {
-    const width = within(next.width, size.least, Math.min(size.most, window.innerWidth - margin * 2));
-    const height = width * ratio;
-    const right = window.innerWidth - width - margin;
-    let x = within(next.x, margin, right);
-    if (snap) x = x + width / 2 < window.innerWidth / 2 ? margin : right;
-    return { width, x, y: within(next.y, margin, window.innerHeight - height - margin) };
+  const draw = () => {
+    const { x, y, width } = now.current;
+    if (box.current) box.current.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${width / laidOut.current})`;
   };
+  const drawSoon = () => { if (!frame.current) frame.current = requestAnimationFrame(() => { frame.current = 0; draw(); }); };
+  const stop = () => { cancelAnimationFrame(frame.current); frame.current = 0; };
+  /** The movement is over: the window is laid out at its new size, and the picture in it is sharp again. */
+  const settle = (spot: Spot) => {
+    stop();
+    now.current = spot;
+    laidOut.current = spot.width;
+    setRest(spot);
+    // React may think nothing changed (the same place as before): the transform is put right here too.
+    draw();
+    try { localStorage.setItem(storageKey, JSON.stringify(spot)); } catch { /* not kept */ }
+  };
+  const glideTo = (target: Spot, speed: Point) => {
+    stop();
+    if (!mayMove("interface")) return settle(target);
+    let last = performance.now();
+    const speeds = { x: speed.x * 1000, y: speed.y * 1000, width: 0 };
+    const step = (time: number) => {
+      // A frame that came late (the page was busy) does not make it jump.
+      const dt = Math.min(0.05, Math.max(0.001, (time - last) / 1000));
+      last = time;
+      const spot = { ...now.current };
+      let still = true;
+      for (const key of ["x", "y", "width"] as const) {
+        [spot[key], speeds[key]] = springStep(spot[key], speeds[key], target[key], dt);
+        if (Math.abs(spot[key] - target[key]) > 0.4 || Math.abs(speeds[key]) > 12) still = false;
+      }
+      now.current = spot;
+      if (still) return settle(target);
+      draw();
+      frame.current = requestAnimationFrame(step);
+    };
+    frame.current = requestAnimationFrame(step);
+  };
+
   useEffect(() => {
     if (!active) return;
-    const refit = () => setSpot((current) => fit(current, true));
+    const refit = () => settle(restingPlace(now.current, { x: 0, y: 0 }, room(), size.current));
     refit();
     window.addEventListener("resize", refit);
-    return () => window.removeEventListener("resize", refit);
+    return () => { window.removeEventListener("resize", refit); stop(); fingers.current.clear(); grip.current = null; setMoving(false); };
   }, [active, ratio]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const middle = () => {
+    const [one, two = one] = [...fingers.current.values()];
+    return { x: (one.x + two.x) / 2, y: (one.y + two.y) / 2, apart: Math.hypot(one.x - two.x, one.y - two.y) };
+  };
+  const hold = (kind: Grip["kind"], moved: boolean) => {
+    stop();
+    trail.current = [];
+    grip.current = { kind, from: { ...now.current }, start: middle(), moved };
+  };
   const start = (kind: "move" | "size") => (event: PointerEvent<HTMLElement>) => {
     if (!active || event.button > 0) return;
-    if (kind === "move" && event.target instanceof Element && event.target.closest("button, .float-corner")) return;
+    // A second finger may land anywhere on the window; the first one leaves the buttons alone.
+    if (kind === "move" && !fingers.current.size && event.target instanceof Element && event.target.closest("button, .float-corner")) return;
+    if (fingers.current.size >= 2) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    grip.current = { kind, startX: event.clientX, startY: event.clientY, from: fit(spot), moved: false };
+    fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    hold(fingers.current.size === 2 ? "pinch" : kind, Boolean(grip.current?.moved));
     setMoving(true);
   };
   const move = (event: PointerEvent<HTMLElement>) => {
     const held = grip.current;
-    if (!held) return;
-    const dx = event.clientX - held.startX;
-    const dy = event.clientY - held.startY;
-    if (!held.moved && Math.hypot(dx, dy) < 5) return;
+    if (!held || !fingers.current.has(event.pointerId)) return;
+    fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const point = middle();
+    const dx = point.x - held.start.x;
+    const dy = point.y - held.start.y;
+    if (!held.moved && held.kind !== "pinch" && Math.hypot(dx, dy) < 5) return;
     held.moved = true;
-    setSpot(held.kind === "move" ? fit({ ...held.from, x: held.from.x + dx, y: held.from.y + dy }) : fit({ ...held.from, width: held.from.width + Math.max(dx, dy / ratio) }));
+    if (held.kind === "pinch") now.current = pinched(held.from, held.start, point, room(), size.current);
+    else if (held.kind === "size") now.current = { ...held.from, width: stretched(held.from.width + Math.max(dx, dy / size.current.ratio), size.current.least, widest(room(), size.current)) };
+    else now.current = { ...held.from, x: held.from.x + dx, y: held.from.y + dy };
+    trail.current.push({ x: point.x, y: point.y, at: event.timeStamp });
+    if (trail.current.length > 6) trail.current.shift();
+    drawSoon();
   };
   const end = (event: PointerEvent<HTMLElement>) => {
     const held = grip.current;
-    if (!held) return;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    if (!fingers.current.delete(event.pointerId) || !held) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    // One finger of two was lifted: the other one goes on moving it.
+    if (fingers.current.size) { hold("move", held.moved); return; }
     grip.current = null;
     setMoving(false);
-    if (held.moved) setSpot((current) => {
-      const next = fit(current, true);
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      return next;
-    });
+    if (!held.moved) return;
+    const first = trail.current[0];
+    const last = trail.current[trail.current.length - 1];
+    const time = last && first ? last.at - first.at : 0;
+    // A finger that rested before letting go does not throw the window.
+    const speed = held.kind === "move" && time > 0 && event.timeStamp - last.at < 60 ? { x: (last.x - first.x) / time, y: (last.y - first.y) / time } : { x: 0, y: 0 };
+    glideTo(held.kind === "size" ? fit(now.current, room(), size.current) : restingPlace(now.current, speed, room(), size.current), speed);
   };
 
-  const shown = active ? fit(spot) : spot;
+  const spot = active ? fit(rest, room(), size.current) : rest;
   return {
     box,
     moving,
-    style: active ? { left: shown.x, top: shown.y, width: shown.width, height: Math.round(shown.width * ratio) } : undefined,
+    style: active ? { left: 0, top: 0, width: spot.width, height: Math.round(spot.width * ratio), transformOrigin: "0 0", transform: `translate3d(${spot.x}px, ${spot.y}px, 0) scale(1)` } : undefined,
     drag: active ? { onPointerDown: start("move"), onPointerMove: move, onPointerUp: end, onPointerCancel: end } : {},
     corner: { onPointerDown: start("size"), onPointerMove: move, onPointerUp: end, onPointerCancel: end },
   };

@@ -1,5 +1,5 @@
 // A list of chosen posts, opened from a profile grid, the search grid, a link or the saved list.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "../Social/Glyph";
 import { PostCard } from "../Social/PostCard";
 import { useSocial } from "../Social/context";
@@ -13,9 +13,14 @@ export function PostsPage({ view, onBack }: { view: PostsView; onBack: () => voi
   const [filter, setFilter] = useState("saved");
   const list = useRef<HTMLDivElement>(null);
   const collection = extras.collections.find((item) => item.id === filter);
-  const posts = view.saved
-    ? feed.filter((post) => collection ? collection.postIds.includes(post.id) : post.saved)
-    : view.ids.flatMap((id) => feed.filter((post) => post.id === id));
+  const posts = useMemo(() => {
+    if (view.saved) {
+      const kept = collection && new Set(collection.postIds);
+      return feed.filter((post) => kept ? kept.has(post.id) : post.saved);
+    }
+    const byId = new Map(feed.map((post) => [post.id, post]));
+    return view.ids.flatMap((id) => byId.get(id) ?? []);
+  }, [view, feed, collection]);
   useLayoutEffect(() => {
     if (!view.startId) return;
     list.current?.querySelector(`[data-post-id="${CSS.escape(view.startId)}"]`)?.scrollIntoView({ block: "start" });

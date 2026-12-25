@@ -25,8 +25,10 @@ function glide(rows: HTMLElement[], change: () => void) {
   const places = others.map((item) => item.getBoundingClientRect());
   change();
   const limit = window.innerHeight;
+  // Everything is measured first and moved after: measuring between moves makes the browser lay the page out again each time.
+  const after = others.map((item) => item.getBoundingClientRect());
   others.forEach((item, index) => {
-    const now = item.getBoundingClientRect();
+    const now = after[index];
     const x = places[index].left - now.left;
     const y = places[index].top - now.top;
     if ((Math.abs(x) < 1 && Math.abs(y) < 1) || (Math.max(now.bottom, places[index].bottom) < -80 || Math.min(now.top, places[index].top) > limit + 80)) return;

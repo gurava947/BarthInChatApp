@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
@@ -8,7 +9,7 @@ import { MediaReview } from "./share/MediaReview";
 import { ContactsSheet, EventSheet, LocationSheet, PollSheet } from "./share/ShareSheets";
 import type { Spot } from "./share/TileMap";
 import { ChatThemePicker } from "./ChatThemePicker";
-import { MessageContent } from "./MessageContent";
+import { CallRow, MessageRow, canForward, tap } from "./MessageRow";
 import { followsApp, themeIdOf } from "../../data/chatThemes";
 import { ChatWall } from "./ChatWall";
 import { formatLastActive } from "../../utils/presence";
@@ -17,27 +18,28 @@ import { useLayer } from "../../utils/layers";
 import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
-import { canMarkAdult, isCovered } from "../../utils/adult";
-import { buzz, getPrefs, mayMove, nameColors, quickReactions, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
-import { iconList, nameDuo, nameVars } from "../../utils/looks";
-import { useSocial } from "../Social/context";
+import { isCovered } from "../../utils/adult";
+import { buzz, getPrefs, mayMove, nameColors, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { setDraftText, useDraft } from "../../utils/drafts";
+import { shortText } from "../../utils/shortText";
+import { buildTimeline, indexAt } from "../../utils/timeline";
+import { useStable } from "../../utils/useStable";
+import { useSocialCore } from "../Social/context";
 import { burst } from "../../utils/burst";
 import { useMessageDrag } from "./useMessageDrag";
-import { discardMessage, justSent, retryMessage, sendFiles, sendText } from "../../utils/outbox";
+import { sendFiles, sendText } from "../../utils/outbox";
 import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { EmojiPanel } from "./EmojiPanel";
-import { MessageText } from "./MessageText";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
-import { withRing } from "../../utils/progress";
-import type { CallEntry, Chat, ChatTheme, EventDraft, Message, User } from "../../types";
+import type { CallEntry, Chat, ChatTheme, EventDraft, MediaFile, Message, User } from "../../types";
 
-const reactionEmojis = quickReactions;
-const canForward = (message: Message) => ["text", "media", "feed"].includes(message.kind)
-  || (message.payload?.kind === "location" && !message.payload.liveShareId);
+/** How many rows of a chat are drawn at first, and how many more each time the top comes near. */
+const firstRows = 50;
+const moreRows = 40;
 const snippet = (message: Message) => {
   const payload = message.payload;
   if (message.text && payload?.kind !== "location") return message.text;
@@ -95,38 +97,11 @@ const dayKey = (value: string) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 
-function durationLabel(seconds: number) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-function endedTime(date: string) {
-  return new Date(date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
-function messageTimestamp(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
-
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
-function callOutcome(call: CallEntry) {
-  switch (call.status) {
-    case "completed": return "ended";
-    case "missed": return "missed";
-    case "declined": return "declined";
-    case "cancelled": return "cancelled";
-    case "failed": return "failed";
-    case "active": return "in progress";
-    case "ringing": return "not answered";
-  }
-}
-
-const Clock = () => <svg className="message-clock" viewBox="0 0 24 24" width="12" height="12" role="img" aria-label="Sending" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>;
-
-export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, showPresenceStatus, draft, setDraft, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
+export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, showPresenceStatus, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessages, onPatchMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
   user: User;
   chat: Chat;
   chats: Chat[];
@@ -134,14 +109,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   theme: ChatTheme;
   darkMode: boolean;
   showPresenceStatus: boolean;
-  draft: string;
-  setDraft: (value: string) => void;
   isTyping: boolean;
   onTypingChange: (recipientId: string, typing: boolean) => void;
   onCall: (contactId: string, kind: "voice" | "video") => void;
   onSend: (event: FormEvent<HTMLFormElement>) => void;
   onBack: () => void;
-  onDeleteMessage: (messageId: number) => Promise<void>;
+  /** Deletes messages that have already left the screen. */
+  onDeleteMessages: (everyone: number[], mineOnly: number[]) => void;
+  /** Shows a change of one message before the server has answered. */
+  onPatchMessage: (messageId: number, change: (message: Message) => Message) => void;
   onLoadOlderMessages: (contactId: string, beforeMessageId: number) => Promise<number>;
   onRefreshChat: () => Promise<void>;
   onPollVote: (pollId: number, optionId: number, selected: boolean) => void;
@@ -153,6 +129,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   onThemeChange: (theme: ChatTheme, everyone: boolean) => Promise<void>;
   onOpenProfile: (userId: string) => void;
 }) {
+  // The unsent text lives here, so typing draws this panel again and nothing else of the app.
+  const draft = useDraft(chat.id);
+  const setDraft = (value: string) => setDraftText(chat.id, value);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [sharing, setSharing] = useState<"" | AttachChoice>("");
   const [reviewing, setReviewing] = useState<{ files: File[]; asDocument: boolean } | null>(null);
@@ -182,17 +161,19 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const followLatestMessage = useRef(true);
   /** The newest message and where it stood, so the list can glide when another one comes. */
   const lastRow = useRef<{ row: Element; top: number } | null>(null);
-  const pendingHistoryScroll = useRef<{ height: number; top: number; firstMessageId: number } | null>(null);
+  /** Older rows are about to come in front of this one, which must not move on the screen. */
+  const pendingHistoryScroll = useRef<{ row: Element; top: number; key: string } | null>(null);
   // The header and the writing box float over the messages; the newest message stays in sight when they grow.
   useBars(panelRef, { "--chat-top": ".chat-top", "--chat-bottom": ".composer-wrap" }, (grown) => {
     const area = messageAreaRef.current;
     if (!area || !followLatestMessage.current || pendingHistoryScroll.current) return;
     const was = lastRow.current;
     area.scrollTop = area.scrollHeight;
+    if (was?.row.isConnected) lastRow.current = { row: was.row, top: was.row.getBoundingClientRect().top };
     // The emoji or attach panel opened or closed: the writing box and the messages glide up or down with it.
     const by = grown["--chat-bottom"] ?? 0;
     if (Math.abs(by) < 90 || !mayMove("interface")) return;
-    const moved = was?.row.isConnected ? was.top - was.row.getBoundingClientRect().top : 0;
+    const moved = was?.row.isConnected && lastRow.current ? was.top - lastRow.current.top : 0;
     glideFrom(panelRef.current?.querySelectorAll(":scope > .composer-wrap") ?? [], 0, by);
     if (moved) glideFrom(area.children, 0, moved);
   });
@@ -211,7 +192,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const themeId = themeIdOf(theme, trial ?? prefs.colorTheme);
   const skin = useMemo(() => follows ? undefined : themeVariables(themeById(themeId), darkMode) as CSSProperties, [follows, themeId, darkMode]);
   const ownWall = theme.wallpaper !== "none" || !follows;
-  const sentCount = chat.messages.filter((message) => message.author === "me").length;
+  const sentCount = useMemo(() => chat.messages.reduce((count, message) => count + Number(message.author === "me"), 0), [chat.messages]);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
@@ -268,7 +249,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setVoiceError("");
   }, [chat.id]);
   // Everyone's name shows in the colour they chose, with their reply icon behind quotes of their messages.
-  const { people } = useSocial();
+  const { people } = useSocialCore();
   const ownLook = usePrefs();
   const lookOf = (id?: string | null) => {
     if (!id) return { color: "", icon: "" };
@@ -277,7 +258,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const fallback = nameColors[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % nameColors.length];
     return { color: person?.nameColor || fallback, icon: person?.replyIcon ?? "" };
   };
-  const nameStyle = (id?: string | null) => nameVars(lookOf(id).color);
   const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, authorId: message.author === "me" ? user.id : message.senderId ?? chat.id, text: snippet(message) });
   const send = (files: File[], caption = "", transcript?: string) => {
     followLatestMessage.current = true;
@@ -364,7 +344,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       await onRefreshChat();
       return true;
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "That action could not be completed.");
+      setActionError(shortText(error instanceof Error ? error.message : "Could not do that. Try again."));
+      // What was shown ahead of the server goes back to what the server has.
+      void onRefreshChat().catch(() => undefined);
       return false;
     }
   };
@@ -372,10 +354,20 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     if (isSupabaseChatMode) return;
     const mine = message.reactions?.find((reaction) => reaction.mine)?.emoji;
     if (mine !== emoji) burst(emoji, messageAreaRef.current?.querySelector(`[data-message-id="${message.id}"] .message-bubble`) ?? null);
-    void runAction(() => api.reactToMessage(user.id, message.id, mine === emoji ? null : emoji));
+    const next = mine === emoji ? null : emoji;
+    onPatchMessage(message.id, (shown) => {
+      const others = (shown.reactions ?? []).map((reaction) => reaction.mine ? { ...reaction, mine: false, count: reaction.count - 1 } : reaction).filter((reaction) => reaction.count > 0);
+      const same = others.find((reaction) => reaction.emoji === next);
+      return { ...shown, reactions: !next ? others : same ? others.map((reaction) => reaction === same ? { ...same, mine: true, count: same.count + 1 } : reaction) : [...others, { emoji: next, count: 1, mine: true }] };
+    });
+    void runAction(() => api.reactToMessage(user.id, message.id, next));
   };
   const jumpToMessage = (messageId: number) => {
-    const row = messageAreaRef.current?.querySelector(`[data-message-id="${messageId}"]`);
+    const find = () => messageAreaRef.current?.querySelector(`[data-message-id="${messageId}"]`);
+    // It may be loaded but not drawn yet: the rows from there on are drawn first.
+    const place = find() ? -1 : timeline.findIndex((item) => item.type === "message" && item.message.id === messageId);
+    if (place >= 0) flushSync(() => showFrom(place - 12));
+    const row = find();
     if (!row) {
       setActionError("Load older messages to reach that one.");
       return;
@@ -391,7 +383,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setEditing(null);
     setReplyingTo(null);
   };
-  const pinnedMessages = chat.messages.filter((message) => message.pinned);
+  const pinnedMessages = useMemo(() => chat.messages.filter((message) => message.pinned), [chat.messages]);
   const pinnedMessage = pinnedMessages.length ? pinnedMessages[pinnedMessages.length - 1 - (pinIndex % pinnedMessages.length)] : null;
   const needle = searchQuery?.trim().toLowerCase() ?? "";
   const matches = needle ? chat.messages.filter((message) => message.text.toLowerCase().includes(needle)).reverse() : [];
@@ -444,7 +436,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     selected,
     messagesOf: (id) => chat.messages.filter((message) => selected.includes(id) ? selected.includes(message.id) : message.id === id),
     label: snippet,
-    onStart: (messages) => { cancelLongPress(); tap.current.held = false; setMenuMessageId(null); setDragging(messages); },
+    onStart: (messages) => { cancelLongPress(); tap.held = false; setMenuMessageId(null); setDragging(messages); },
     onDrop: (drop, messages) => {
       // The faded message is whole again before anything is drawn from it (a delete without a question turns it to dust at once).
       messageAreaRef.current?.querySelectorAll(".message-row.is-dragged").forEach((row) => row.classList.remove("is-dragged"));
@@ -460,14 +452,13 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     onSweep: setSelected,
   });
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
-  const tap = useRef<{ timer: number; held: boolean }>({ timer: 0, held: false });
   const cancelLongPress = () => {
     if (longPress.current) window.clearTimeout(longPress.current.timer);
     longPress.current = null;
   };
   useEffect(() => () => {
     cancelLongPress();
-    window.clearTimeout(tap.current.timer);
+    window.clearTimeout(tap.timer);
   }, []);
   useEffect(() => {
     if (menuMessageId === null) return;
@@ -516,25 +507,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         return;
       }
     }
-    try {
-      const everyone = targets.filter((message) => message.author === "me" && (forEveryone || isSaved || isSupabaseChatMode)).map((message) => message.id);
-      const mineOnly = ids.filter((id) => !everyone.includes(id));
-      // One message: the ring climbs by itself. Several: it counts the messages that are gone.
-      await withRing("Deleting", async (ring) => {
-        let finished = 0;
-        for (const id of everyone) { await onDeleteMessage(id); ring.step(++finished, ids.length); }
-        if (mineOnly.length && !isSupabaseChatMode) {
-          await api.hideMessages(user.id, mineOnly);
-          await onRefreshChat();
-          ring.step(finished += mineOnly.length, ids.length);
-        }
-      }, { auto: ids.length < 2 });
-    } catch (error) {
-      undoRemoval();
-      setActionError(error instanceof Error ? error.message : "Could not delete the message.");
-    } finally {
-      setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
-    }
+    // The animation was the whole of it: the server is told behind the scenes.
+    const everyone = targets.filter((message) => message.author === "me" && (forEveryone || isSaved || isSupabaseChatMode)).map((message) => message.id);
+    onDeleteMessages(everyone, isSupabaseChatMode ? [] : ids.filter((id) => !everyone.includes(id)));
+    setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
   };
   const refreshChat = async () => {
     if (isRefreshingChat) return;
@@ -547,18 +523,38 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       setIsRefreshingChat(false);
     }
   };
+  const timeline = useMemo(() => buildTimeline(chat.messages, calls), [chat.messages, calls]);
+  // Only the end of the chat is drawn; more rows come in as the top gets near. The place is kept as a time, so it holds
+  // while messages come and go on either side of it.
+  const drawnFrom = useRef({ chat: "", at: 0 });
+  const [, redraw] = useState(0);
+  let first = drawnFrom.current.chat === chat.id ? indexAt(timeline, drawnFrom.current.at) : timeline.length;
+  if (first > Math.max(0, timeline.length - firstRows)) first = Math.max(0, timeline.length - firstRows);
+  drawnFrom.current = { chat: chat.id, at: timeline[first]?.at ?? 0 };
+  const firstKey = timeline[first]?.key ?? "";
+  const showFrom = (index: number) => {
+    const next = Math.max(0, Math.min(index, timeline.length - 1));
+    if (next >= first) return;
+    const row = messageAreaRef.current?.querySelector(":scope > .message-row, :scope > .call-history-event");
+    if (row) pendingHistoryScroll.current = { row, top: row.getBoundingClientRect().top, key: firstKey };
+    drawnFrom.current = { chat: chat.id, at: timeline[next].at };
+    redraw((turn) => turn + 1);
+  };
+  /** Older messages are on their way from the server; draw some of them as soon as they are here. */
+  const wantOlder = useRef(false);
+  /** After a failure the server is left alone for a few seconds, however much the list is scrolled. */
+  const olderPause = useRef(0);
   const loadOlderHistory = async () => {
-    const firstMessage = chat.messages[0];
-    const messageArea = messageAreaRef.current;
-    if (!chat.hasMoreMessages || !firstMessage || !messageArea || loadingOlderMessages.current === chat.id) return;
+    const oldest = chat.messages.find((message) => message.id > 0);
+    if (!chat.hasMoreMessages || !oldest || loadingOlderMessages.current === chat.id) return;
     loadingOlderMessages.current = chat.id;
-    pendingHistoryScroll.current = { height: messageArea.scrollHeight, top: messageArea.scrollTop, firstMessageId: firstMessage.id };
+    wantOlder.current = true;
     setIsLoadingOlderMessages(true);
     try {
-      const loadedCount = await onLoadOlderMessages(chat.id, firstMessage.id);
-      if (loadedCount === 0) pendingHistoryScroll.current = null;
+      if (!await onLoadOlderMessages(chat.id, oldest.id)) wantOlder.current = false;
     } catch {
-      pendingHistoryScroll.current = null;
+      wantOlder.current = false;
+      olderPause.current = Date.now() + 5000;
     } finally {
       if (loadingOlderMessages.current === chat.id) {
         loadingOlderMessages.current = null;
@@ -566,40 +562,40 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       }
     }
   };
-  const timeline = [
-    ...chat.messages.map((message) => ({
-      type: "message" as const,
-      key: `message-${message.clientId ?? message.id}`,
-      timestamp: message.createdAt,
-      message,
-    })),
-    ...calls.flatMap((call) => [
-      {
-        type: "call" as const,
-        key: `call-${call.id}-started`,
-        timestamp: call.createdAt,
-        call,
-        phase: "started" as const,
-      },
-      ...(call.endedAt ? [{
-        type: "call" as const,
-        key: `call-${call.id}-ended`,
-        timestamp: call.endedAt,
-        call,
-        phase: "ended" as const,
-      }] : []),
-    ]),
-  ].sort((first, second) => Date.parse(first.timestamp) - Date.parse(second.timestamp));
-  // Messages one person sends within a few minutes sit close together, as one group.
-  const joined = (first: number, second: number) => {
-    const one = timeline[first];
-    const two = timeline[second];
-    return one?.type === "message" && two?.type === "message" && one.message.kind !== "notice" && two.message.kind !== "notice" && one.message.author === two.message.author
-      && (one.message.author === "me" || one.message.senderName === two.message.senderName)
-      && dayKey(one.timestamp) === dayKey(two.timestamp) && Date.parse(two.timestamp) - Date.parse(one.timestamp) < 300_000;
-  };
-  const startsRun = (index: number) => !joined(index - 1, index);
-  const endsRun = (index: number) => !joined(index, index + 1);
+  const showOlder = () => { if (first > 0) showFrom(first - moreRows); else if (!wantOlder.current && Date.now() > olderPause.current) void loadOlderHistory(); };
+  useEffect(() => {
+    if (!wantOlder.current || first === 0) return;
+    wantOlder.current = false;
+    showFrom(first - moreRows);
+  }, [timeline]); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = useStable({
+    toggle: toggleSelected,
+    select: (id: number) => setSelected([id]),
+    openMenu,
+    closeMenu: () => setMenuMessageId(null),
+    react,
+    reply: startReply,
+    edit: (message: Message) => { setReplyingTo(null); setEditing(message); setDraft(message.text); composerInputRef.current?.focus(); },
+    forward: (message: Message) => setForwarding([message]),
+    remove: (message: Message) => requestDelete([message]),
+    pin: (message: Message) => { onPatchMessage(message.id, (shown) => ({ ...shown, pinned: !message.pinned })); void runAction(() => api.pinMessage(user.id, message.id, !message.pinned)); },
+    markAdult: (message: Message) => { void runAction(() => api.markAdult(user.id, message.id, !message.adult)); },
+    reveal: (id: number) => setRevealedIds((ids) => new Set([...ids, id])),
+    jump: jumpToMessage,
+    openProfile: onOpenProfile,
+    call: (kind: "voice" | "video") => onCall(chat.id, kind),
+    vote: onPollVote,
+    rsvp: onEventRsvp,
+    holdLater: (id: number, anchor: Element, x: number, y: number) => {
+      longPress.current = { x, y, timer: window.setTimeout(() => {
+        tap.held = true;
+        openMenu(id, anchor);
+        buzz(15);
+      }, 430) };
+    },
+    holdMoved: (x: number, y: number) => { if (longPress.current && Math.hypot(x - longPress.current.x, y - longPress.current.y) > 10) cancelLongPress(); },
+    cancelLongPress,
+  });
   const lastMessageId = chat.messages[chat.messages.length - 1]?.id ?? 0;
   const seenToHere = useRef(lastMessageId);
   useEffect(() => { if (!farFromEnd) seenToHere.current = lastMessageId; }, [farFromEnd, lastMessageId, chat.id]);
@@ -611,6 +607,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       previousChatId.current = chat.id;
       followLatestMessage.current = true;
       pendingHistoryScroll.current = null;
+      wantOlder.current = false;
       setIsLoadingOlderMessages(false);
       setChatMenuOpen(false);
       setThemePickerOpen(false);
@@ -618,10 +615,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
 
     const messageArea = messageAreaRef.current;
     const historyScroll = pendingHistoryScroll.current;
-    if (messageArea && historyScroll && chat.messages[0]?.id < historyScroll.firstMessageId) {
-      messageArea.scrollTop = messageArea.scrollHeight - historyScroll.height + historyScroll.top;
+    if (messageArea && historyScroll && firstKey !== historyScroll.key) {
+      if (historyScroll.row.isConnected) messageArea.scrollTop += historyScroll.row.getBoundingClientRect().top - historyScroll.top;
       pendingHistoryScroll.current = null;
-      followLatestMessage.current = false;
     } else if (messageArea && !historyScroll && followLatestMessage.current) {
       messageArea.scrollTop = messageArea.scrollHeight;
     }
@@ -635,7 +631,17 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       if (by > 2 && by < 480) glideFrom(older.slice(0, older.indexOf(before.row) + 1), 0, by);
     }
     lastRow.current = newest && { row: newest, top };
-  });
+  }, [timeline, firstKey, isTyping, chat.id]);
+  // A photo or a video takes its height when it arrives: the newest message stays in sight then too.
+  useEffect(() => {
+    const area = messageAreaRef.current;
+    if (!area) return;
+    let frame = 0;
+    const settle = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (followLatestMessage.current && !pendingHistoryScroll.current) area.scrollTop = area.scrollHeight; }); };
+    area.addEventListener("load", settle, true);
+    area.addEventListener("loadedmetadata", settle, true);
+    return () => { cancelAnimationFrame(frame); area.removeEventListener("load", settle, true); area.removeEventListener("loadedmetadata", settle, true); };
+  }, []);
 
   // On a computer: Ctrl+F searches this chat, and typing anywhere goes into the writing box.
   useEffect(() => {
@@ -689,12 +695,22 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       sendText(chat.id, text, replyingTo ? quoteOf(replyingTo) : undefined);
       return;
     }
+    onPatchMessage(target.id, (shown) => ({ ...shown, text, editedAt: new Date().toISOString() }));
     void runAction(() => api.editMessage(user.id, target.id, text)).then((saved) => {
       if (saved) return;
       setDraft(text);
       setEditing(target);
     });
   };
+
+  const recentGifs = useMemo(() => {
+    if (!emojiOpen) return [];
+    const byName = new Map<string, MediaFile>();
+    for (const item of chats) for (const message of item.messages) {
+      if (message.payload?.kind === "media" && !message.sending) for (const file of message.payload.files) if (file.mimeType === "image/gif" && !byName.has(file.name)) byName.set(file.name, file);
+    }
+    return [...byName.values()].slice(-40).reverse();
+  }, [emojiOpen, chats]);
 
   useEffect(() => () => {
     if (typingTimerRef.current !== null) window.clearTimeout(typingTimerRef.current);
@@ -846,116 +862,28 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       const below = area.scrollHeight - area.scrollTop - area.clientHeight;
       followLatestMessage.current = below < 80;
       setFarFromEnd(below > 260);
+      if (area.scrollTop < 900 && !pendingHistoryScroll.current) showOlder();
     }}>
-      {isRefreshingChat && <div className="chat-refresh-indicator" role="status"><span className="chat-refresh-spinner" />Refreshing conversation…</div>}
-      {chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? "Loading older messages…" : "Load older messages"}</button>}
-      <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span></div>
-      {timeline.map((item, index) => <Fragment key={item.key}>
-        {(index === 0 || dayKey(timeline[index - 1].timestamp) !== dayKey(item.timestamp)) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
-        {item.type === "message" && item.message.kind === "notice"
-        ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? "You" : item.message.senderName ?? chat.name} {item.message.text}</span></div>
-        : item.type === "message"
-        ? <div data-message-id={item.message.id} className={`message-row ${item.message.author === "me" ? "mine" : "theirs"}${startsRun(index) ? " starts-run" : ""}${endsRun(index) ? " ends-run" : ""}${item.message.reactions?.length ? " has-reactions" : ""}${item.message.sending ? ` is-${item.message.sending}` : ""}${justSent(item.message.clientId) ? " is-flying" : item.message.author === "them" && Date.now() - Date.parse(item.message.createdAt) < 1600 ? " is-arriving" : ""}${deletingMessageIds.has(item.message.id) ? " is-deleting" : ""}${menuMessageId === item.message.id ? " is-menu-open" : ""}${selected.length ? " is-selecting" : ""}${selected.includes(item.message.id) ? " is-selected" : ""}${dragging?.some((moved) => moved.id === item.message.id) ? " is-dragged" : ""}`}
-          onClickCapture={(event) => {
-            if (!selected.length || item.message.id < 0) return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (tap.current.held) tap.current.held = false;
-            else toggleSelected(item.message.id);
-          }}>
-          {selected.length > 0 && <span className="select-circle" aria-hidden="true">{selected.includes(item.message.id) && <Icon name="check" size={14} />}</span>}
-          {isGroup && item.message.author === "them" && <ProfileAvatarButton userId={item.message.senderId ?? chat.id} name={item.message.senderName ?? chat.name} initials={item.message.senderName ? initials(item.message.senderName) : chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={item.message.senderId ? onOpenProfile : () => undefined} />}
-          <div className={`message-bubble ${item.message.author === "me" ? "mine-bubble" : "their-bubble"}${item.message.payload?.kind && item.message.payload.kind !== "text" ? ` has-card is-${item.message.payload.kind}${item.message.payload.kind === "media" && !item.message.text && item.message.payload.files.every((file) => /^(image|video)\//.test(file.mimeType) && !file.name.startsWith("sticker-")) ? " is-picture" : ""}` : " is-text"}`}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              if (tap.current.held || selected.length || item.message.id < 0) return;
-              cancelLongPress();
-              openMenu(item.message.id, event.currentTarget);
-            }}
-            onClick={(event) => {
-              // Touch: one tap opens the menu, two taps react, a long press selects.
-              if (tap.current.held) { tap.current.held = false; return; }
-              if (item.message.id < 0) return;
-              if ((event.nativeEvent as PointerEvent).pointerType !== "touch" || (event.target as Element).closest("button, a, video, audio, input, label, .voice-player")) return;
-              window.clearTimeout(tap.current.timer);
-              const anchor = event.currentTarget;
-              if (event.detail < 2) tap.current.timer = window.setTimeout(() => openMenu(item.message.id, anchor), 250);
-            }}
-            onDoubleClick={(event) => {
-              window.clearTimeout(tap.current.timer);
-              if (!(event.target instanceof Element && event.target.closest("button, a, video, .voice-player"))) { const { quickReaction } = getPrefs(); if (quickReaction) { window.getSelection()?.removeAllRanges(); react(item.message, quickReaction); } }
-            }}
-            onPointerDown={(event) => {
-              cancelLongPress();
-              tap.current.held = false;
-              if (event.pointerType !== "touch" || selected.length || item.message.id < 0) return;
-              const messageId = item.message.id;
-              const anchor = event.currentTarget;
-              longPress.current = { x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
-                tap.current.held = true;
-                openMenu(messageId, anchor);
-                buzz(15);
-              }, 430) };
-            }}
-            onPointerMove={(event) => {
-              if (longPress.current && Math.hypot(event.clientX - longPress.current.x, event.clientY - longPress.current.y) > 10) cancelLongPress();
-            }}
-            onPointerUp={cancelLongPress}
-            onPointerCancel={cancelLongPress}
-          >
-            {isGroup && item.message.author === "them" && startsRun(index) && <strong className="sender-name" data-duo={nameDuo(lookOf(item.message.senderId).color)} style={nameStyle(item.message.senderId)}>{item.message.senderName}</strong>}
-            {item.message.forwardedFrom && (item.message.forwardedId
-              ? <button type="button" className="forwarded-label" onClick={() => onOpenProfile(item.message.forwardedId!)}>Forwarded from {item.message.forwardedFrom}</button>
-              : <small className="forwarded-label">Forwarded from {item.message.forwardedFrom}</small>)}
-            {item.message.automatic && <small className="forwarded-label automatic-label"><Icon name="reply" size={12} /> Automatic reply</small>}
-            {item.message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(lookOf(item.message.replyTo.authorId).color)} style={nameStyle(item.message.replyTo.authorId)} onClick={() => jumpToMessage(item.message.replyTo!.id)}><strong>{item.message.replyTo.authorName}</strong><span>{item.message.replyTo.text}</span>{iconList(lookOf(item.message.replyTo.authorId).icon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
-            {item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)
-              ? <button type="button" className="hidden-word-message" onClick={() => setRevealedIds((ids) => new Set([...ids, item.message.id]))}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
-              : <>
-                {item.message.text && item.message.payload?.kind !== "location" && item.message.payload?.kind !== "media" && <MessageText text={item.message.text} />}
-                <MessageContent message={item.message} me={user.id} chatKind={chat.group?.kind === "group" ? "group" : "private"} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onOpenProfile={onOpenProfile} onCall={chat.group || chat.unavailable ? undefined : (kind) => onCall(chat.id, kind)} />
-                {item.message.text && item.message.payload?.kind === "media" && <MessageText text={item.message.text} />}
-              </>}
-            <span className="message-time" title={item.message.author === "me" && !chat.group && item.message.id > 0 && item.message.id <= peerLastReadMessageId && chat.peerLastReadAt ? `Seen ${new Date(chat.peerLastReadAt).toLocaleString()}` : undefined}>{item.message.pinned && <Icon name="pin" size={11} />}{item.message.editedAt ? "edited · " : ""}{messageTimestamp(item.message.createdAt)}{item.message.author === "me" && (item.message.sending === "queued" ? <Clock /> : item.message.sending === "failed" ? null : <span className={`message-ticks${item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId) ? " is-read" : ""}`} role="img" aria-label={isSaved || (item.message.id > 0 && item.message.id <= peerLastReadMessageId) ? "Seen" : "Sent"}><Icon name={item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId) ? "checkAll" : "check"} size={14} /></span>)}</span>
-            {item.message.sending === "failed" && <span className="message-failed" role="alert">{item.message.error ?? "Not sent"} <button type="button" onClick={() => retryMessage(item.message.clientId!)}>Try again</button><button type="button" onClick={() => discardMessage(item.message.clientId!)}>Remove</button></span>}
-            {Boolean(item.message.reactions?.length) && <span className="message-reactions">{item.message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => react(item.message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
-          </div>
-          {item.message.id > 0 && <div className="message-actions" style={{ order: item.message.author === "me" ? -1 : 1 }}>
-            {!isSupabaseChatMode && item.message.payload?.kind === "media" && <button className="message-forward" type="button" aria-label="Forward" title="Forward" onClick={() => setForwarding([item.message])}><Icon name="forward" size={17} /></button>}
-            <button className="message-more" type="button" aria-label="Message options" aria-haspopup="menu" aria-expanded={menuMessageId === item.message.id} onClick={(event) => menuMessageId === item.message.id ? setMenuMessageId(null) : openMenu(item.message.id, event.currentTarget)}><Icon name="moreVertical" size={15} /></button>
-            {menuMessageId === item.message.id && <div className={`message-menu${menuOpensDown ? " opens-down" : ""}`} role="menu">
-              {!isSupabaseChatMode && <div className="reaction-picker" role="group" aria-label="React">{reactionEmojis.map((emoji) => <button type="button" key={emoji} aria-label={`React ${emoji}`} onClick={() => { setMenuMessageId(null); react(item.message, emoji); }}>{emoji}</button>)}</div>}
-              {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); startReply(item.message); }}><Icon name="reply" size={14} />Reply</button>}
-              {item.message.text && <button type="button" role="menuitem" onClick={() => {
-                setMenuMessageId(null);
-                void navigator.clipboard?.writeText(item.message.text);
-              }}><Icon name="copy" size={14} />Copy</button>}
-              {!isSupabaseChatMode && item.message.author === "me" && item.message.kind === "text" && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setReplyingTo(null); setEditing(item.message); setDraft(item.message.text); composerInputRef.current?.focus(); }}><Icon name="edit" size={14} />Edit</button>}
-              {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); void runAction(() => api.pinMessage(user.id, item.message.id, !item.message.pinned)); }}><Icon name="pin" size={14} />{item.message.pinned ? "Unpin" : "Pin"}</button>}
-              {!isSupabaseChatMode && canMarkAdult(item.message) && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); void runAction(() => api.markAdult(user.id, item.message.id, !item.message.adult)); }}><Icon name="eyeOff" size={14} />{item.message.adult ? "Remove 18+ mark" : "Mark as 18+"}</button>}
-              {!isSupabaseChatMode && canForward(item.message) && <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setForwarding([item.message]); }}><Icon name="forward" size={14} />Forward</button>}
-              <button type="button" role="menuitem" onClick={() => { setMenuMessageId(null); setSelected([item.message.id]); }}><Icon name="check" size={14} />Select</button>
-              {(!isSupabaseChatMode || item.message.author === "me") && <button className="is-danger" type="button" role="menuitem" disabled={deletingMessageIds.has(item.message.id)} onClick={() => {
-                setMenuMessageId(null);
-                requestDelete([item.message]);
-              }}><Icon name="delete" size={14} />Delete</button>}
-            </div>}
-          </div>}
-        </div>
-        : <button
-          type="button"
-          className={`call-history-event call-history-${item.call.status}`}
-          onClick={() => onCall(chat.id, item.call.kind)}
-          disabled={item.call.status === "active" || item.call.status === "ringing"}
-          aria-label={`Call ${chat.name} by ${item.call.kind === "video" ? "video" : "audio"}`}
-          title={`Call ${chat.name} by ${item.call.kind === "video" ? "video" : "audio"}`}
-        >
-          <span className={`call-history-icon status-${item.call.status}`} title={`${item.call.kind === "video" ? "Video" : "Audio"} call ${item.phase === "started" ? "started" : callOutcome(item.call)} · ${item.phase === "ended" ? endedTime(item.timestamp) : item.call.time}`}><Icon name={item.call.kind === "video" ? "video" : "call"} size={17} /></span>
-          <span className="call-history-copy">
-            <strong>{item.call.kind === "video" ? "Video" : "Audio"} call {item.phase === "started" ? "started" : callOutcome(item.call)}</strong>
-            <small>{item.phase === "ended" && item.call.status === "completed" ? `Duration ${durationLabel(item.call.durationSeconds)} · ` : ""}{item.phase === "ended" ? endedTime(item.timestamp) : item.call.time}</small>
-          </span>
-        </button>}
+      {isRefreshingChat && <div className="chat-refresh-indicator" role="status" aria-label="Refreshing"><i /><i /><i /></div>}
+      {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? "Loading older messages…" : "Load older messages"}</button>}
+      {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span></div>}
+      {timeline.slice(first).map((item, index) => <Fragment key={item.key}>
+        {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
+        {item.type === "call"
+          ? <CallRow call={item.call} phase={item.phase} timestamp={item.timestamp} name={chat.name} act={act} />
+          : item.message.kind === "notice"
+            ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? "You" : item.message.senderName ?? chat.name} {item.message.text}</span></div>
+            : <MessageRow
+              message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable}
+              starts={item.starts} ends={item.ends}
+              seen={item.message.author === "me" && item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId)} seenAt={chat.group ? null : chat.peerLastReadAt}
+              menu={menuMessageId === item.message.id ? menuOpensDown ? "down" : "up" : ""}
+              selecting={selected.length > 0} chosen={selected.includes(item.message.id)} deleting={deletingMessageIds.has(item.message.id)} dragged={Boolean(dragging?.some((moved) => moved.id === item.message.id))}
+              covered={item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)}
+              nameTone={isGroup && item.message.author === "them" && item.starts ? lookOf(item.message.senderId).color : ""}
+              quoteTone={item.message.replyTo ? lookOf(item.message.replyTo.authorId).color : ""} quoteIcon={item.message.replyTo ? lookOf(item.message.replyTo.authorId).icon : ""}
+              act={act}
+            />}
       </Fragment>)}
       {isTyping && <div className="message-row theirs typing-row">
         <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />
@@ -972,7 +900,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         <button type="button" onClick={pendingDelete.undo}>Undo <small>{pendingDelete.left}s</small></button>
       </div>}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
-      {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{voiceError || actionError}</div>}
+      {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{shortText(voiceError || actionError)}</div>}
       {(editing || replyingTo) && <div className="compose-context">
         <Icon name={editing ? "edit" : "reply"} size={18} />
         <span><strong>{editing ? "Edit message" : `Reply to ${replyingTo!.author === "me" ? "yourself" : chat.name}`}</strong><small>{snippet(editing ?? replyingTo!)}</small></span>
@@ -1025,7 +953,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       {emojiOpen && !selectedMessages.length && !chat.blocked && !chat.unavailable && !isRecordingVoice && <EmojiPanel
         onPick={(emoji) => updateDraft(`${draft}${emoji}`)}
         onBackspace={() => updateDraft(draft.replace(lastGrapheme, ""))}
-        gifs={chats.flatMap((item) => item.messages).flatMap((message) => message.payload?.kind === "media" && !message.sending ? message.payload.files.filter((file) => file.mimeType === "image/gif") : []).filter((file, place, all) => all.findIndex((other) => other.name === file.name) === place).slice(-40).reverse()}
+        gifs={recentGifs}
         onSticker={isSupabaseChatMode ? undefined : (file) => { setEmojiOpen(false); send([file]); }}
       />}
       {toolsOpen && !selectedMessages.length && canShareFiles && !isRecordingVoice && <AttachTray onFiles={review} onChoose={(choice) => { setToolsOpen(false); setSharing(choice); }} />}

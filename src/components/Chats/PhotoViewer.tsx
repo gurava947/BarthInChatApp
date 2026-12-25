@@ -1,3 +1,4 @@
+import { fittingVideo, stillOf } from "../../utils/speed";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { usePrefs } from "../../utils/prefs";
@@ -147,7 +148,7 @@ export function PhotoViewer({ files, start, onClose }: { files: MediaFile[]; sta
   return createPortal(<div ref={screen} className="photo-viewer" role="dialog" aria-modal="true" aria-label={file.name}
     onClick={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-    <div className="photo-stage">{video ? <video key={file.url} src={file.url} controls autoPlay playsInline /> : <img key={file.url} ref={picture} src={file.url} alt={file.name} draggable={false} />}</div>
+    <div className="photo-stage">{video ? <video key={file.url} src={fittingVideo(file.url)} poster={stillOf(file.url)} controls autoPlay playsInline /> : <img key={file.url} ref={picture} src={file.url} alt={file.name} draggable={false} />}</div>
     <div className="photo-viewer-bar" onClick={(event) => event.stopPropagation()}>
       <button type="button" aria-label="Close photo" onClick={onClose}><Icon name="close" /></button>
       <span>{files.length > 1 ? `${index + 1} of ${files.length}` : file.name}</span>

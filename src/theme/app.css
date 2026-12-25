@@ -2,7 +2,6 @@
 
 /* ---------- Colours ---------- */
 html, body { background: var(--app-bg) !important; color: var(--ink); }
-html.is-changing-theme :is(body, .app-shell, main, section, header, nav, aside, div, button, input, textarea, label, span, strong, small, p, h1, h2) { transition: background-color .4s ease, color .4s ease, border-color .4s ease; }
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 input, textarea { caret-color: var(--accent); accent-color: var(--accent); }
 .app-shell.app-shell { color: var(--ink); }
@@ -87,8 +86,9 @@ html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation
 .message-ticks { display: inline-flex; }
 .message-ticks.is-read { color: color-mix(in srgb, currentColor 22%, #2ea8ff); }
 .mine-bubble .message-ticks.is-read { color: color-mix(in srgb, currentColor 40%, #5fd0ff); }
-.message-clock { opacity: .85; animation: message-clock 1.4s linear infinite; }
-@keyframes message-clock { to { transform: rotate(360deg); } }
+/* It stands still, and shows only when a message takes longer than usual to leave. */
+.message-clock { opacity: .85; animation: message-clock .2s ease-out .7s backwards; }
+@keyframes message-clock { from { opacity: 0; } }
 .message-failed { clear: both; margin-top: 3px; display: block; color: inherit; font-size: 11.5px; opacity: .95; }
 .message-failed button { margin-left: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .app-shell.app-shell .message-bubble .message-reactions { position: absolute; z-index: 1; bottom: -15px; left: 8px; margin: 0; flex-wrap: nowrap; gap: 3px; }
@@ -100,11 +100,11 @@ html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation
 .message-forward { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--field) 88%, transparent); color: var(--muted); cursor: pointer; }
 .message-forward:hover { color: var(--accent); }
 .message-actions { align-self: center; gap: 2px; }
-.app-shell.app-shell .message-row.is-flying .message-bubble { transform-origin: 100% 100%; animation: message-fly .36s cubic-bezier(.22, .8, .24, 1); }
-.app-shell.app-shell .message-row.is-arriving .message-bubble { transform-origin: 0 100%; animation: message-arrive .26s cubic-bezier(.2, .9, .3, 1.25); }
-@keyframes message-fly { from { opacity: .25; transform: translate(-32vw, 62px) scale(1.3, .95); } 55% { opacity: 1; } }
-@keyframes message-arrive { from { opacity: 0; transform: translateY(10px) scale(.86); } }
-@media (min-width: 768px) { @keyframes message-fly { from { opacity: .25; transform: translate(-190px, 62px) scale(1.3, .95); } 55% { opacity: 1; } } }
+.app-shell.app-shell .message-row.is-flying .message-bubble { transform-origin: 100% 100%; animation: message-fly .28s cubic-bezier(.22, .9, .28, 1); }
+.app-shell.app-shell .message-row.is-arriving .message-bubble { transform-origin: 0 100%; animation: message-arrive .28s cubic-bezier(.22, .9, .28, 1); }
+/* It rises out of the writing box with the same movement as the messages above it make room. */
+@keyframes message-fly { from { opacity: 0; transform: translate3d(0, 52px, 0) scale(.94); } 45% { opacity: 1; } }
+@keyframes message-arrive { from { opacity: 0; transform: translate3d(-10px, 24px, 0) scale(.94); } }
 html.no-animations :is(.message-bubble, .message-clock) { animation: none !important; }
 .jump-end { position: absolute; z-index: 3; right: 14px; bottom: 12px; width: 42px; height: 42px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); cursor: pointer; animation: dialog-pop .2s ease-out; }
 .jump-end b { position: absolute; top: -7px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; border-radius: 10px; background: var(--badge); color: #fff; font-size: 11px; box-sizing: border-box; }
@@ -178,9 +178,9 @@ html.no-animations .chat-wall i { animation-play-state: paused; }
 .theme-scope small { color: var(--muted); font-size: 12px; }
 
 /* ---------- Calls ---------- */
-.call-overlay.is-small { inset: auto; min-height: 0; padding: 0; display: block; overflow: hidden; border: 1px solid rgba(255, 255, 255, .22); border-radius: 18px; background: #10171f; box-shadow: 0 14px 40px rgba(0, 0, 0, .42); cursor: grab; touch-action: none; user-select: none; transition: left .28s cubic-bezier(.2, .9, .3, 1.1), top .28s cubic-bezier(.2, .9, .3, 1.1); animation: call-shrink .26s cubic-bezier(.2, .9, .3, 1.1); }
-.call-overlay.is-small.is-moving { cursor: grabbing; transition: none; box-shadow: 0 20px 54px rgba(0, 0, 0, .55); }
-@keyframes call-shrink { from { opacity: 0; transform: scale(1.5); } }
+.call-overlay.is-small { inset: auto; min-height: 0; padding: 0; display: block; overflow: hidden; border: 1px solid rgba(255, 255, 255, .22); border-radius: 18px; background: #10171f; box-shadow: 0 14px 40px rgba(0, 0, 0, .42); cursor: grab; touch-action: none; user-select: none; will-change: transform; contain: layout paint style; animation: call-shrink .22s ease-out; }
+.call-overlay.is-small.is-moving { cursor: grabbing; }
+@keyframes call-shrink { from { opacity: 0; } }
 .call-overlay.is-small .call-window { border-radius: inherit; background: transparent; }
 .call-overlay.is-small .call-stage { border-radius: inherit; }
 .call-overlay.is-small .remote-video { border-radius: inherit; pointer-events: none; }
@@ -255,7 +255,8 @@ html.theme-dark .conversation-presence-label.is-online { color: #4cd388; }
 .app-shell.app-shell .settings-page .setting-copy small { font-size: 12.5px; }
 
 /* ---------- Buttons at work, sign-in, calls ---------- */
-button[aria-busy="true"]::before { content: ""; width: 15px; height: 15px; margin-right: 9px; display: inline-block; vertical-align: -3px; border: 2.2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy-turn .7s linear infinite; box-sizing: border-box; }
+button[aria-busy="true"]::before { content: ""; width: 8px; height: 8px; margin-right: 9px; display: inline-block; vertical-align: 1px; border-radius: 50%; background: currentColor; animation: busy-breath .9s ease-in-out infinite alternate; }
+@keyframes busy-breath { from { opacity: .25; transform: scale(.7); } }
 .login-screen .login-card { align-items: stretch; }
 .login-screen .login-card :is(h1, p) { text-align: center; }
 .login-screen .login-card h1 { margin: 0; }

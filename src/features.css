@@ -263,7 +263,7 @@ button.shared-media-image-link { padding: 0; border: 0; background: transparent;
 
 /* ---------- Theme change and delete effects ---------- */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-new(root) { animation: theme-reveal .45s ease-in; }
+html[data-theme-change]::view-transition-old(root) { z-index: 1; animation: theme-leave .26s linear both; }
 /* The moving pictures let taps and swipes through to the page. */
 ::view-transition { pointer-events: none; }
 html[data-screen]::view-transition-new(root) { animation: screen-over .34s var(--glide, ease-out); }
@@ -271,9 +271,14 @@ html[data-screen]::view-transition-old(root) { animation: screen-under .34s var(
 html[data-screen="out"]::view-transition-old(root) { z-index: 1; animation: screen-off .3s var(--glide, ease-out) both; }
 html[data-screen="out"]::view-transition-new(root) { animation: screen-back .3s var(--glide, ease-out); }
 @keyframes screen-over { from { transform: translateX(100%); } }
-@keyframes screen-under { to { transform: translateX(-24%); filter: brightness(.82); } }
+@keyframes screen-under { to { transform: translateX(-24%); opacity: .82; } }
 @keyframes screen-off { to { transform: translateX(100%); } }
-@keyframes screen-back { from { transform: translateX(-24%); filter: brightness(.82); } }
+@keyframes screen-back { from { transform: translateX(-24%); opacity: .82; } }
+/* The old look fades off the new one: opacity alone, which the graphics chip does by itself at any refresh rate. On a computer the new look opens as a circle. */
+@keyframes theme-leave { to { opacity: 0; } }
+@media (hover: hover) and (pointer: fine) { html[data-theme-change]::view-transition-old(root) { z-index: auto; animation: none; } html[data-theme-change]::view-transition-new(root) { animation: theme-reveal .42s cubic-bezier(.3, 0, .2, 1); } }
+/* Nothing changes colour by itself meanwhile: hundreds of small colour changes at once are what made the switch stutter. */
+html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-change] *::before, html[data-theme-change] *::after { transition: none !important; }
 @keyframes theme-reveal { from { clip-path: circle(0 at var(--reveal-x, 100%) var(--reveal-y, 0)); } to { clip-path: circle(150vmax at var(--reveal-x, 100%) var(--reveal-y, 0)); } }
 
 /* ---------- Tablet: the bottom bar was counted twice, leaving a gap under the chat ---------- */

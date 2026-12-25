@@ -13,6 +13,7 @@ import { createGifs } from "./server/gifs.mjs";
 import { createLinkCheck } from "./server/linkcheck.mjs";
 import { createPlaces } from "./server/places.mjs";
 import { createAutomation } from "./server/automation.mjs";
+import { createRenditions } from "./server/renditions.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store, partSizes } from "./server/media-store.mjs";
@@ -343,6 +344,7 @@ const oldMediaStore = hosted && !forceDisk
 const mediaStore = !s3Missing.length && !forceDisk ? await createS3Store({ ...s3, keepAlive, fallback: oldMediaStore }) : oldMediaStore;
 // Polls answered before several answers were possible.
 database.exec("INSERT OR IGNORE INTO poll_choices (message_id, user_id, option_index) SELECT message_id, user_id, option_index FROM poll_votes");
+const renditions = createRenditions({ database, mediaStore });
 const groups = createGroups({ database });
 const features = createFeatures({ database, mediaStore });
 const gifs = createGifs();
@@ -844,6 +846,7 @@ function removeMedia(mediaId, ownerId) {
   const media = database.prepare("SELECT storage_name FROM media_files WHERE id = ? AND owner_id = ?").get(mediaId, ownerId);
   if (!media) return false;
   mediaStore.remove(media.storage_name);
+  renditions.forget(mediaId);
   database.prepare("DELETE FROM media_files WHERE id = ? AND owner_id = ?").run(mediaId, ownerId);
   return true;
 }
@@ -873,6 +876,8 @@ function publicMedia(media, viewerId = media.owner_id) {
     name: media.original_name,
     mimeType: media.mime_type,
     sizeBytes: media.byte_size,
+    // A still picture of this video is ready (?h=0).
+    ...(media.still ? { still: true } : {}),
   };
 }
 
@@ -896,11 +901,12 @@ function rowsFor(sql, ids) {
   }
   return rows;
 }
+const mediaColumns = "SELECT media_files.*, (SELECT 1 FROM media_sizes WHERE media_sizes.media_id = media_files.id AND media_sizes.height = 0) AS still FROM media_files";
 function mediaById(mediaId, viewerId) {
-  const media = prepared?.media.get(mediaId) ?? database.prepare("SELECT * FROM media_files WHERE id = ?").get(mediaId);
+  const media = prepared?.media.get(mediaId) ?? database.prepare(`${mediaColumns} WHERE id = ?`).get(mediaId);
   return media ? publicMedia(media, viewerId) : null;
 }
-const mediaSql = "SELECT * FROM media_files WHERE id IN (?)";
+const mediaSql = `${mediaColumns} WHERE id IN (?)`;
 const sharedPostQuery = "SELECT posts.id, posts.kind, posts.body AS caption, posts.media_id AS mediaId, users.name AS authorName FROM posts JOIN users ON users.id = posts.author_id WHERE posts.id IN (?)";
 const shareQuery = "SELECT id, sender_id AS senderId, recipient_id AS recipientId, latitude, longitude, accuracy, expires_at AS expiresAt, revoked_at AS revokedAt FROM live_location_shares WHERE id IN (?)";
 const choiceQuery = "SELECT message_id AS messageId, option_index AS optionIndex, user_id AS userId, users.name FROM poll_choices JOIN users ON users.id = poll_choices.user_id WHERE message_id IN (?)";
@@ -1187,6 +1193,7 @@ app.delete("/api/account", (request, response) => {
   }
 
   const ownedMedia = database.prepare("SELECT id, storage_name AS storageName FROM media_files WHERE owner_id = ?").all(userId);
+  const ownedCopies = renditions.copiesOwnedBy(userId);
   const receivedMedia = database.prepare("SELECT id, owner_id AS ownerId FROM media_files WHERE recipient_id = ? AND owner_id != ?").all(userId, userId);
   const activeShares = database.prepare(`
     SELECT id, sender_id AS senderId, recipient_id AS recipientId FROM live_location_shares
@@ -1212,6 +1219,10 @@ app.delete("/api/account", (request, response) => {
     throw error;
   }
 
+  for (const name of ownedCopies) {
+    try { mediaStore.remove(name); }
+    catch (error) { console.warn(`Could not remove a copy of an account's video ${name}:`, error); }
+  }
   for (const media of ownedMedia) {
     try { mediaStore.remove(media.storageName); }
     catch (error) { console.warn(`Could not remove account media ${media.id}:`, error); }
@@ -1329,6 +1340,8 @@ app.get("/api/bootstrap", (request, response) => {
   try {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const scope = request.query.scope === "core" || request.query.scope === "social" ? request.query.scope : "all";
+  // ?recent=20: only the last messages of each chat, for an app that has the others and heard of a new one. A tenth of the data.
+  const perChat = Math.min(100, Math.max(10, Math.trunc(Number(request.query.recent)) || 100));
   const withChats = scope !== "social";
   const withSocial = scope !== "core";
   const nowIso = new Date().toISOString();
@@ -1381,7 +1394,7 @@ app.get("/api/bootstrap", (request, response) => {
             )
         )
         SELECT * FROM visible_messages
-        WHERE conversationRank <= 100
+        WHERE conversationRank <= ${perChat}
         ORDER BY createdAt, id
       `, [userId, userId, userId, userId, userId, userId, userId]]],
       chatThemes: [["SELECT peer_id AS peerId, theme_json AS themeJson, updated_at AS updatedAt FROM chat_preferences WHERE user_id = ? ORDER BY updated_at DESC", [userId]]],
@@ -1503,7 +1516,10 @@ app.get("/api/bootstrap", (request, response) => {
 
   if (withChats) {
     const byChat = new Map();
-    for (const message of messageRows) byChat.set(message.peerId, [...(byChat.get(message.peerId) ?? []), message]);
+    for (const message of messageRows) {
+      const chatRows = byChat.get(message.peerId);
+      if (chatRows) chatRows.push(message); else byChat.set(message.peerId, [message]);
+    }
     const themes = new Map(first.chatThemes.map((row) => [row.peerId, row.themeJson]));
     const myReads = new Map(first.reads.filter((row) => row.userId === userId).map((row) => [row.peerId, row]));
     const theirReads = new Map(first.reads.filter((row) => row.peerId === userId).map((row) => [row.userId, row]));
@@ -1889,6 +1905,7 @@ function saveMediaRow(ownerId, originalName, mimeType, byteSize, storageName) {
     INSERT INTO media_files (id, owner_id, original_name, mime_type, byte_size, storage_name, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, ownerId, originalName, mimeType, byteSize, storageName, new Date().toISOString());
+  if (mimeType.startsWith("video/")) renditions.poke();
   return id;
 }
 
@@ -2049,22 +2066,32 @@ app.get("/api/media/:mediaId", async (request, response) => {
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
     isPublicPostMedia() || isConnectedStoryMedia() || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId)));
   if (!mayRead) return response.status(403).json({ error: "This file is not shared with this account." });
+  // ?h=240, 480 or 720 asks for a lighter copy of a video, ?h=0 for one still picture of it (server/renditions.mjs).
+  // A copy that is not there yet is answered with the original, and a missing still with 404.
+  const wish = request.query.download === "1" ? undefined : request.query.h;
+  const copy = wish === undefined ? null : renditions.copyFor(media, wish);
+  if (wish === "0" && !copy) {
+    response.setHeader("Cache-Control", "private, max-age=120");
+    return response.status(404).json({ error: "There is no picture of this file yet." });
+  }
+  const [storedName, storedBytes, storedType] = copy ? [copy.name, copy.bytes, wish === "0" ? "image/jpeg" : "video/mp4"] : [media.storage_name, media.byte_size, media.mime_type];
   // A function response is limited to about 4.5 MB, so big files are fetched by the browser from
   // the store itself, through a link that is signed for this file and expires within the hour or two.
-  if (typeof mediaStore.urlFor === "function" && media.byte_size > largeFileBytes) {
-    const link = await mediaStore.urlFor(media.storage_name);
+  if (typeof mediaStore.urlFor === "function" && storedBytes > largeFileBytes) {
+    const link = await mediaStore.urlFor(storedName);
     if (link) {
       response.setHeader("Cache-Control", "private, no-store");
       return response.redirect(302, link);
     }
   }
-  const file = await mediaStore.open(media.storage_name, request.headers.range);
+  const file = await mediaStore.open(storedName, request.headers.range);
   if (!file) return response.status(404).json({ error: "This file is no longer available." });
   response.status(file.status);
-  response.setHeader("Content-Type", media.mime_type);
+  response.setHeader("Content-Type", storedType);
   response.setHeader("X-Content-Type-Options", "nosniff");
   // A file never changes once it is uploaded, so the browser may keep its own copy.
-  response.setHeader("Cache-Control", "private, max-age=604800, immutable");
+  // The original sent in place of a copy that is still being made is kept for a few minutes only.
+  response.setHeader("Cache-Control", wish !== undefined && !copy ? "private, max-age=300" : "private, max-age=604800, immutable");
   for (const [name, value] of Object.entries(file.headers)) response.setHeader(name, value);
   const asciiName = media.original_name.replace(/[^ -~]/g, "_").replace(/["\\]/g, "_");
   const encodedName = encodeURIComponent(media.original_name).replace(/'/g, "%27");
@@ -3218,6 +3245,7 @@ if (!process.env.VERCEL) {
   // Staying open longer than Caddy does means Caddy is always the one that closes first.
   httpServer.keepAliveTimeout = 125_000;
   httpServer.headersTimeout = 126_000;
+  renditions.start();
   httpServer.listen(port, listenHost, () => {
     console.log(`INChat listening at http://${listenHost}:${port}`);
     console.log(hosted ? `Postgres database, ${mediaStore.kind} media, broadcast live updates` : `SQLite database: ${databasePath}`);

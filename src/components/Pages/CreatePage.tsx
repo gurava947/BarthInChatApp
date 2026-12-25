@@ -7,7 +7,9 @@ import { PostComposer } from "../Social/PostComposer";
 import { filterCss, filters, recorderType, renderPhoto, renderVideo, videoFile, type FilterId } from "../Social/renderVideo";
 import { Sheet } from "../Chats/Dialogs";
 import { useLayer } from "../../utils/layers";
-import { withRing } from "../../utils/progress";
+import { withRing, type Ring } from "../../utils/progress";
+import { VideoStill } from "../Social/VideoStill";
+import { fittingVideo } from "../../utils/speed";
 import type { FeedPost } from "../../types";
 
 export type CreateOptions = { seconds?: number; audioUrl?: string; audioName?: string };
@@ -192,16 +194,17 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
       if (textStory !== null) await publishStory(null, textStory.trim(), audience);
       else if (captured) {
         const { blob, video } = captured;
-        let file: File;
-        if (!video) file = filter === "normal" && blob instanceof File ? blob : filter === "normal" ? new File([blob], `inchat-${Date.now()}.jpg`, { type: "image/jpeg" }) : await renderPhoto(blob, filter);
-        else if (filter !== "normal" || speed !== 1 || track) {
-          setBusy("Preparing…");
-          file = await withRing("Preparing", (ring) => renderVideo(blob, { filter, speed, audioUrl: track?.url }, (fraction) => ring.set(fraction)), { auto: false, target: ".so-create .so-review video" });
+        const publish = (file: File, ring?: Ring, from?: number) => mode === "reel" ? createPost("reel", file, caption.trim(), ring, from) : publishStory(file, caption.trim(), audience, ring, from);
+        if (!video) await publish(filter === "normal" && blob instanceof File ? blob : filter === "normal" ? new File([blob], `inchat-${Date.now()}.jpg`, { type: "image/jpeg" }) : await renderPhoto(blob, filter));
+        else {
+          // One ring from start to finish: drawing the filter fills its first part, the upload the rest, and 100% is the end.
+          const drawn = filter !== "normal" || speed !== 1 || Boolean(track);
+          const share = drawn ? 0.35 : 0;
+          await withRing(drawn ? "Preparing" : "Uploading", async (ring) => {
+            const file = drawn ? await renderVideo(blob, { filter, speed, audioUrl: track?.url }, (fraction) => ring.set(fraction * share)) : blob instanceof File ? blob : videoFile(blob);
+            await publish(file, ring, share);
+          }, { auto: false, target: ".so-create .so-review video" });
         }
-        else file = blob instanceof File ? blob : videoFile(blob);
-        setBusy("Sharing…");
-        if (mode === "reel") await createPost("reel", file, caption.trim());
-        else await publishStory(file, caption.trim(), audience);
       }
       notify(mode === "reel" ? "Reel shared." : audience === "close" ? "Shared with close friends." : "Story shared.");
       onClose(mode);
@@ -314,14 +317,14 @@ function Templates({ reels, opened, onOpen, onUse, onClose }: { reels: FeedPost[
   const [seconds, setSeconds] = useState(0);
   const saveButton = (post: FeedPost) => <button type="button" className="so-icon" aria-label={post.saved ? "Unsave template" : "Save template"} onClick={(event) => { event.stopPropagation(); void react(post.id, "save", !post.saved).catch((cause: unknown) => notify(errorText(cause))); }}><Glyph name="save" size={22} filled={post.saved} /></button>;
   const row = (title: string, list: FeedPost[]) => list.length > 0 && <section key={title}><h2>{title}</h2><div className="so-template-row">{list.map((post) => <div className="so-template" key={post.id}>
-    <button type="button" aria-label={`Open the template by ${post.authorName}`} onClick={() => onOpen(post)}><video src={`${post.media?.url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} /></button>
+    <button type="button" aria-label={`Open the template by ${post.authorName}`} onClick={() => onOpen(post)}>{post.media && <VideoStill url={post.media.url} />}</button>
     <span><Face id={post.authorId} name={post.authorName} size={26} /><span><strong>{post.authorName}</strong><small>Original audio</small></span></span>
     {saveButton(post)}
   </div>)}</div></section>;
   if (opened) {
     const post = feed.find((item) => item.id === opened.id) ?? opened;
     return <div className="so-template-view">
-      <video src={post.media?.url} autoPlay loop playsInline onLoadedMetadata={(event) => setSeconds(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} aria-label={`Template by ${post.authorName}`} />
+      <video src={post.media ? fittingVideo(post.media.url) : undefined} autoPlay loop playsInline onLoadedMetadata={(event) => setSeconds(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} aria-label={`Template by ${post.authorName}`} />
       <header><button type="button" className="so-icon" aria-label="Back to templates" onClick={onClose}><Glyph name="back" size={26} /></button></header>
       <aside>
         <button type="button" className={`so-reel-action${post.liked ? " is-liked" : ""}`} aria-label={post.liked ? "Unlike" : "Like"} onClick={() => void react(post.id, "like", !post.liked).catch((cause: unknown) => notify(errorText(cause)))}><Glyph name="heart" size={28} filled={post.liked} /><span>{compact(post.likeCount)}</span></button>

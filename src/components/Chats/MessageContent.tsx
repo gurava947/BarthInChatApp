@@ -1,6 +1,8 @@
 import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { VoicePlayer } from "./Voice";
+import { VideoStill } from "../Social/VideoStill";
+import { fittingVideo, stillOf } from "../../utils/speed";
 import { mayMove, usePrefs } from "../../utils/prefs";
 import { isCovered, isVisualFile } from "../../utils/adult";
 import { loadsByItself } from "../../utils/autoDownload";
@@ -18,13 +20,10 @@ import type { EventPayload, MediaFile, Message, Person, PollPayload, SharedConta
 
 const isVisual = isVisualFile;
 
-/** How far a file has gone, with a way to stop it. */
+/** A file on its way: light runs over it, and a small cross stops it. No ring and no figures. */
 function Going({ message }: { message: Message }) {
   if (message.sending !== "queued") return null;
-  const done = Math.round((message.progress ?? 0) * 100);
-  return <button type="button" className="going-ring" aria-label={`Sending, ${done}%. Cancel`} onClick={(event) => { event.stopPropagation(); if (message.clientId) discardMessage(message.clientId); }}>
-    <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" /><circle className="is-done" cx="20" cy="20" r="17" pathLength="100" strokeDasharray={`${Math.max(4, done)} 100`} /></svg><Icon name="close" size={18} />
-  </button>;
+  return <><span className="going-light" aria-hidden="true" /><button type="button" className="going-stop" aria-label="Sending. Cancel" onClick={(event) => { event.stopPropagation(); if (message.clientId) discardMessage(message.clientId); }}><Icon name="close" size={14} /></button></>;
 }
 
 /** A round video message: plays silently, and from the start with sound when tapped. */
@@ -93,8 +92,8 @@ function Media({ message, files, chatKind }: { message: Message; files: MediaFil
           {file.mimeType === "image/gif" && !mayMove("gifs")
             ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} /><b className="album-gif">GIF</b></>
             : file.mimeType.startsWith("image/")
-              ? <img className="shared-media-image" src={file.url} alt={file.name} loading="lazy" />
-              : <><video className="shared-media-video" src={`${file.url}#t=0.1`} muted playsInline preload="metadata" aria-label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
+              ? <img className="shared-media-image" src={file.url} alt={file.name} loading="lazy" decoding="async" />
+              : <><VideoStill className="shared-media-video" url={file.url} label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
           {covered && <span className="adult-cover"><Icon name="eyeOff" size={26} /><strong>18+</strong><small>Tap to show</small></span>}
           {!covered && message.adult && place === 0 && <b className="album-adult">18+</b>}
           {place === 3 && visuals.length > 4 && <b className="album-more">+{visuals.length - 4}</b>}
@@ -250,7 +249,7 @@ export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp,
   if (payload.kind === "feed") return <div className="shared-feed-card">
     {payload.post
       ? <>
-        {payload.post.media?.mimeType.startsWith("video/") && <video className="shared-feed-media" src={payload.post.media.url} controls playsInline preload="metadata" aria-label={`${payload.post.authorName}'s shared ${payload.post.kind}`} />}
+        {payload.post.media?.mimeType.startsWith("video/") && <video className="shared-feed-media" src={fittingVideo(payload.post.media.url)} poster={stillOf(payload.post.media.url)} controls playsInline preload="none" aria-label={`${payload.post.authorName}'s shared ${payload.post.kind}`} />}
         {payload.post.media?.mimeType.startsWith("image/") && <img className="shared-feed-media" src={payload.post.media.url} alt={payload.post.caption || `${payload.post.authorName}'s shared post`} loading="lazy" />}
         <span className="shared-feed-copy">
           <strong>{payload.post.kind === "reel" ? "Reel" : "Post"} · {payload.post.authorName}</strong>

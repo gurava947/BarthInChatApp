@@ -15,6 +15,8 @@ RUN npm run build
 
 FROM node:22-alpine
 WORKDIR /app
+# Makes the lighter copies of videos for slow networks (server/renditions.mjs).
+RUN apk add --no-cache ffmpeg
 ENV NODE_ENV=production INCHAT_PORT=3005 HOST=0.0.0.0
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force

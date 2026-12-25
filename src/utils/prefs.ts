@@ -271,8 +271,6 @@ export const themeOnTrial = () => tryingOn;
 export function tryTheme(id: ThemeId | null) {
   if (tryingOn === id) return;
   tryingOn = id;
-  root.classList.add("is-changing-theme");
-  window.setTimeout(() => root.classList.remove("is-changing-theme"), 450);
   applyPrefs();
   listeners.forEach((listener) => listener());
 }
@@ -332,8 +330,6 @@ function show(next: Prefs) {
   localStorage.setItem(storageKey, JSON.stringify(current));
   if (theme) {
     tryingOn = null;
-    root.classList.add("is-changing-theme");
-    window.setTimeout(() => root.classList.remove("is-changing-theme"), 450);
   }
   applyPrefs();
   listeners.forEach((listener) => listener());
@@ -451,13 +447,20 @@ export function usePrefs() {
   }, getPrefs);
 }
 
-/** Runs a theme change as a circular reveal from the pressed point where the browser supports it. */
+/** Runs a theme change as one picture fading (or, on a computer, opening) into another where the browser supports it. */
 export function revealThemeChange(change: () => void, x = window.innerWidth, y = 0) {
-  const doc = document as Document & { startViewTransition?: (update: () => void) => unknown };
-  if (!doc.startViewTransition || !mayMove("interface")) return change();
-  document.documentElement.style.setProperty("--reveal-x", `${x}px`);
-  document.documentElement.style.setProperty("--reveal-y", `${y}px`);
-  doc.startViewTransition(change);
+  const doc = document as Document & { startViewTransition?: (update: () => void) => { finished: Promise<void> } };
+  // The new colours are put on everything at once, with nothing on the page changing colour by itself.
+  root.dataset.themeChange = "";
+  const done = () => { delete root.dataset.themeChange; };
+  if (!doc.startViewTransition || document.hidden || !mayMove("interface")) {
+    change();
+    window.setTimeout(done, 60);
+    return;
+  }
+  root.style.setProperty("--reveal-x", `${x}px`);
+  root.style.setProperty("--reveal-y", `${y}px`);
+  doc.startViewTransition(change).finished.catch(() => undefined).finally(done);
 }
 
 let audioContext: AudioContext | null = null;

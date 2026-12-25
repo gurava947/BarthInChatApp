@@ -1,10 +1,12 @@
 // One post in a feed: header, media that likes on a double tap, actions, caption.
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Glyph } from "./Glyph";
-import { FaceButton, FollowButton, compact, errorText, postDate, useSocial } from "./context";
+import { FaceButton, FollowButton, compact, errorText, postDate, useSocialCore } from "./context";
 import { markInterest, usePostSheets } from "./PostSheets";
 import type { FeedPost } from "../../types";
 import { mayMove, usePrefs } from "../../utils/prefs";
+import { useVideoSource } from "../../hooks/useVideoSource";
+import { stillOf } from "../../utils/speed";
 
 /** Tells a single tap from a double tap. `onSingle` waits until a second tap is no longer possible. */
 export function useTaps(onSingle: (() => void) | undefined, onDouble: () => void) {
@@ -46,12 +48,22 @@ export function useFeedMuted(): [boolean, (muted: boolean) => void] {
 }
 
 function FeedVideo({ url, label }: { url: string; label: string }) {
-  const { autoplay: allowed } = useSocial();
+  const { autoplay: allowed } = useSocialCore();
   // Where videos may not start by themselves (Power saving), they wait for a tap like with Reels autoplay off.
   usePrefs();
   const autoplay = allowed && mayMove("videos");
   const ref = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useFeedMuted();
+  const [close, setClose] = useState(false);
+  const source = useVideoSource(ref, url, close);
+  // A video far down the page loads nothing; one screen away it gets ready.
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    const observer = new IntersectionObserver(([entry]) => setClose(entry.isIntersecting), { rootMargin: "120% 0px" });
+    observer.observe(video);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => { if (ref.current) ref.current.muted = muted; }, [muted]);
   useEffect(() => {
     const video = ref.current;
@@ -62,15 +74,15 @@ function FeedVideo({ url, label }: { url: string; label: string }) {
     }, { threshold: [0, 0.55] });
     observer.observe(video);
     return () => { observer.disconnect(); video.pause(); };
-  }, [autoplay, url]);
+  }, [autoplay, url, close]);
   return <>
-    <video ref={ref} src={url} muted={muted} loop playsInline preload="metadata" aria-label={label} />
+    <video ref={ref} src={close ? source.src : undefined} poster={stillOf(url)} muted={muted} loop playsInline preload="metadata" aria-label={label} onLoadedMetadata={source.onReady} onWaiting={source.onWaiting} onPlaying={source.onPlaying} />
     <button type="button" className="so-sound" aria-label={muted ? "Turn sound on" : "Turn sound off"} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={14} /></button>
   </>;
 }
 
-export function PostCard({ post, askInterest = false, onAnswered }: { post: FeedPost; askInterest?: boolean; onAnswered?: () => void }) {
-  const { user, react, openReel, openProfile, followState, notify } = useSocial();
+export const PostCard = memo(function PostCard({ post, askInterest = false, onAnswered }: { post: FeedPost; askInterest?: boolean; onAnswered?: () => void }) {
+  const { user, react, openReel, openProfile, followState, notify } = useSocialCore();
   const sheets = usePostSheets();
   const [heart, setHeart] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -91,7 +103,7 @@ export function PostCard({ post, askInterest = false, onAnswered }: { post: Feed
       <button type="button" className="so-icon" aria-label={`More options for this ${post.kind}`} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
     </header>
     <div className={`so-media${post.media ? "" : " is-text"}`} {...taps}>
-      {post.media?.mimeType.startsWith("image/") && <img src={post.media.url} alt={post.caption || `${post.authorName}'s post`} loading="lazy" draggable={false} />}
+      {post.media?.mimeType.startsWith("image/") && <img src={post.media.url} alt={post.caption || `${post.authorName}'s post`} loading="lazy" decoding="async" draggable={false} />}
       {post.media && isVideo && <FeedVideo url={post.media.url} label={`${post.authorName}'s ${post.kind}`} />}
       {!post.media && <p>{post.caption}</p>}
       {heart > 0 && <span className="so-heart" key={heart} aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}
@@ -113,4 +125,4 @@ export function PostCard({ post, askInterest = false, onAnswered }: { post: Feed
       <button type="button" onClick={() => { onAnswered?.(); void markInterest(user.id, post.id, true, notify); }}><Glyph name="check" size={15} />Interested</button>
     </div>}
   </article>;
-}
+});

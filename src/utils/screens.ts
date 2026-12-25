@@ -18,9 +18,11 @@ export function slideScreen(way: "in" | "out", change: () => void) {
 
 /** Lets things that now stand somewhere else glide there from where they were. */
 export function glideFrom(items: Iterable<Element>, x: number, y: number, duration = 280) {
-  for (const item of items) {
+  // Measured first, moved after, so the page is laid out once.
+  const height = window.innerHeight;
+  const shown = [...items].filter((item) => {
     const { top, bottom } = item.getBoundingClientRect();
-    if (bottom + Math.max(0, y) < 0 || top + Math.min(0, y) > window.innerHeight) continue;
-    item.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration, easing: "cubic-bezier(.22, .9, .28, 1)" });
-  }
+    return bottom + Math.max(0, y) >= 0 && top + Math.min(0, y) <= height;
+  });
+  for (const item of shown) item.animate([{ transform: `translate3d(${x}px, ${y}px, 0)` }, { transform: "none" }], { duration, easing: "cubic-bezier(.22, .9, .28, 1)" });
 }

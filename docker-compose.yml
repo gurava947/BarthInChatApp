@@ -1,6 +1,6 @@
 # INChat on one small server with 2 GB of memory. The steps are in docs/DEPLOY-AWS.md.
 # Values come from the file named .env next to this one: copy .env.aws.example to .env and fill it in.
-# The memory limits add up to 1.2 GB, which leaves room for the system and Docker.
+# The memory limits add up to 1.5 GB, which leaves room for the system and Docker.
 name: inchat
 
 services:
@@ -20,7 +20,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    mem_limit: 512m
+    # One video at a time is made smaller here, which needs up to 250 MB for a moment.
+    mem_limit: 768m
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3005/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s

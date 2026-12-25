@@ -5,8 +5,6 @@
 .round-button[aria-pressed="true"] { background: #fff; color: #15171c; }
 .round-button:disabled { opacity: .4; }
 .pill-button { min-height: 38px; padding: 0 18px; border: 0; border-radius: 19px; background: var(--grad); color: #fff; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
-.busy-ring { width: 18px; height: 18px; display: inline-block; border: 2.4px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy-turn .7s linear infinite; }
-@keyframes busy-turn { to { transform: rotate(360deg); } }
 .mini-face { overflow: hidden; }
 
 /* ---------- Tray in the keyboard's place ---------- */
@@ -82,12 +80,15 @@
 .album-play .material-icon { color: #fff; }
 .album-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); color: #fff; font-size: 26px; }
 .photo-viewer video { max-width: 100vw; max-height: 100dvh; }
-.going-ring { position: absolute; z-index: 2; inset: 0; width: 52px; height: 52px; margin: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; }
-.going-ring .material-icon { color: #fff; }
-.going-ring svg { position: absolute; inset: 4px; width: 44px; height: 44px; transform: rotate(-90deg); fill: none; stroke: rgba(255, 255, 255, .25); stroke-width: 2.6; }
-.going-ring .is-done { stroke: #fff; stroke-linecap: round; transition: stroke-dasharray .25s; }
-:is(.shared-media-document, .going-wrap) .going-ring { position: relative; inset: auto; width: 34px; height: 34px; margin: 0; flex: 0 0 auto; }
-:is(.shared-media-document, .going-wrap) .going-ring svg { inset: 2px; width: 30px; height: 30px; }
+/* On its way: a band of light passes over it. Only a transform moves. */
+.going-light { position: absolute; z-index: 2; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.going-light::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 32%, rgba(255, 255, 255, .34) 50%, transparent 68%); transform: translate3d(-100%, 0, 0); animation: going-by 1.25s cubic-bezier(.4, 0, .4, 1) infinite; }
+@keyframes going-by { to { transform: translate3d(100%, 0, 0); } }
+.going-stop { position: absolute; z-index: 3; top: 7px; right: 7px; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff; cursor: pointer; }
+.going-stop::after { content: ""; position: absolute; inset: -8px; }
+.going-stop .material-icon { color: #fff; }
+:is(.shared-media-document, .going-wrap) { position: relative; }
+:is(.shared-media-document, .going-wrap) .going-stop { position: relative; top: auto; right: auto; flex: 0 0 auto; }
 .going-wrap { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
 .app-shell.app-shell .shared-media-document { width: min(290px, 68vw); min-width: 0; padding: 9px 10px; display: flex; align-items: center; gap: 11px; border: 0; border-radius: 13px; background: color-mix(in srgb, currentColor 9%, transparent); color: inherit; text-decoration: none; box-sizing: border-box; }
 .app-shell.app-shell .shared-media-document > span:nth-child(2) { min-width: 0; flex: 1; display: grid; gap: 2px; }

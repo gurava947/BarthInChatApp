@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
@@ -13,7 +13,8 @@ import { carry } from "../../utils/carry";
 import { useDraft } from "../../utils/drafts";
 import { inFolder, putIn } from "../../utils/folders";
 import { animateRemoval } from "../../utils/animateRemoval";
-import { withRing } from "../../utils/progress";
+import { shortText } from "../../utils/shortText";
+import { useStable } from "../../utils/useStable";
 import { useLayer } from "../../utils/layers";
 import { useBars } from "../../utils/useBars";
 import { Glyph } from "../Social/Glyph";
@@ -41,7 +42,7 @@ const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: Ic
   folder: { label: "Add to folder", icon: "folder" },
 };
 
-function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, tags, swipeAction, onOpen, onToggle, onSwipe, onPeek, onDrag, onOpenProfile }: {
+const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, tags, swipeAction, onOpen, onToggle, onSwipe, onPeek, onDrag, onOpenProfile }: {
   chat: Chat;
   selected: boolean;
   checked: boolean;
@@ -173,7 +174,7 @@ function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatu
       </button>
     </div>
   </div>;
-}
+});
 
 const noTags: ChatFolder[] = [];
 
@@ -233,7 +234,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const undoRef = useRef<Undo | null>(null);
   undoRef.current = undo;
 
-  const fail = (cause: unknown) => setError(cause instanceof Error ? cause.message : "That chat could not be updated.");
+  const fail = (cause: unknown) => setError(shortText(cause instanceof Error ? cause.message : "That chat could not be updated."));
   const run = (work: Promise<unknown>) => {
     setError("");
     return work.then(onChanged).catch(fail);
@@ -263,16 +264,24 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       flush();
     };
   }, []);
-  const chats = allChats.filter((chat) => !hiddenIds.includes(chat.id));
+  const chats = useMemo(() => hiddenIds.length ? allChats.filter((chat) => !hiddenIds.includes(chat.id)) : allChats, [allChats, hiddenIds]);
   const folder = prefs.folders.find((item) => item.id === folderId);
   const archived = chats.filter((chat) => chat.archived);
   const viewingArchive = showArchived && archived.length > 0;
   const needle = search.trim().toLowerCase();
-  const place = (id: string) => { const at = prefs.pinnedOrder.indexOf(id); return at < 0 ? 999 : at; };
-  const visible = (needle ? chats : chats.filter((chat) => Boolean(chat.archived) === viewingArchive && (!folder || viewingArchive || inFolder(folder, chat))))
-    .slice().sort((first, second) => Number(Boolean(second.pinned)) - Number(Boolean(first.pinned))
-      || (first.pinned && second.pinned ? place(first.id) - place(second.id) : 0)
-      || (second.messages[second.messages.length - 1]?.createdAt ?? "").localeCompare(first.messages[first.messages.length - 1]?.createdAt ?? ""));
+  const visible = useMemo(() => {
+    const places = new Map(prefs.pinnedOrder.map((id, at) => [id, at]));
+    const place = (id: string) => places.get(id) ?? 999;
+    // What each chat is sorted by is read once, before sorting.
+    const latest = new Map(chats.map((chat) => [chat.id, chat.messages[chat.messages.length - 1]?.createdAt ?? ""]));
+    const when = (chat: Chat) => latest.get(chat.id)!;
+    return (needle ? chats : chats.filter((chat) => Boolean(chat.archived) === viewingArchive && (!folder || viewingArchive || inFolder(folder, chat))))
+      .slice().sort((one, two) => Number(Boolean(two.pinned)) - Number(Boolean(one.pinned))
+        || (one.pinned && two.pinned ? place(one.id) - place(two.id) : 0)
+        || (when(two) < when(one) ? -1 : when(two) > when(one) ? 1 : 0));
+  }, [chats, needle, viewingArchive, folder, prefs.pinnedOrder]);
+  /** The folder names shown on each chat's row. */
+  const tagsOf = useMemo(() => new Map(prefs.folderTags ? chats.map((chat) => [chat.id, prefs.folders.filter((item) => item.id !== folder?.id && inFolder(item, chat))] as const).filter(([, tags]) => tags.length) : []), [chats, prefs.folderTags, prefs.folders, folder]);
   const selection = chats.filter((chat) => checked.includes(chat.id));
 
   const offerUndo = (next: Undo) => {
@@ -305,15 +314,10 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       text: `${targets.length > 1 ? `${targets.length} chats` : "Chat"} deleted.`,
       seconds: 5,
       undo: reveal,
-      // One chat: the ring climbs by itself. Several: it counts the chats that are gone.
-      commit: () => void run(withRing("Deleting", (ring) => {
-        let finished = 0;
-        return Promise.all(targets.map(async (chat) => {
-          if (block && !chat.group) await api.setBlocked(userId, chat.id, true);
-          await api.deleteChat(userId, chat.id);
-          ring.step(++finished, targets.length);
-        }));
-      }, { auto: targets.length < 2 })).then(reveal),
+      commit: () => void run(Promise.all(targets.map(async (chat) => {
+        if (block && !chat.group) await api.setBlocked(userId, chat.id, true);
+        await api.deleteChat(userId, chat.id);
+      }))).then(reveal),
     });
   };
   const swipe = (chat: Chat) => {
@@ -414,10 +418,18 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   useLayer(() => setMenuOpen(""), Boolean(menuOpen));
   useLayer(() => setFabOpen(false), fabOpen);
 
-  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} tags={prefs.folderTags ? prefs.folders.filter((item) => item.id !== folder?.id && inFolder(item, chat)) : noTags} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={open} onToggle={(id) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); }} onSwipe={swipe} onPeek={(item) => { if (!isSupabaseChatMode) { buzz(14); setPeeking(item); } }} onDrag={dragChat} onOpenProfile={onOpenProfile} />;
+  const rowActs = useStable({
+    open,
+    toggle: (id: string) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); },
+    swipe,
+    peek: (chat: Chat) => { if (!isSupabaseChatMode) { buzz(14); setPeeking(chat); } },
+    drag: dragChat,
+    profile: onOpenProfile,
+  });
+  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} tags={tagsOf.get(chat.id) ?? noTags} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={rowActs.open} onToggle={rowActs.toggle} onSwipe={rowActs.swipe} onPeek={rowActs.peek} onDrag={rowActs.drag} onOpenProfile={rowActs.profile} />;
   const lock = useLock();
   const recent = prefs.recentChats.flatMap((id) => everyChat.filter((chat) => chat.id === id));
-  const results = searching ? searchMessages(everyChat, tab, needle) : [];
+  const results = useMemo(() => searching ? searchMessages(everyChat, tab, needle) : [], [searching, everyChat, tab, needle]);
 
   return <aside className="chat-sidebar tg-sidebar" ref={sideRef}>
     <div className="side-top">

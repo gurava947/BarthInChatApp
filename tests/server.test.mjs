@@ -1,0 +1,121 @@
+// The real server on an empty database: sign-in, who can read a chat, deleting, the light refresh and the video copies.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { pick, wanted } from "../server/renditions.mjs";
+import { startAuth, tokenFor } from "./helpers/auth.mjs";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const port = 3400 + (process.pid % 400);
+const base = `http://127.0.0.1:${port}/api`;
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0;
+let folder, auth, server, log = "";
+
+async function call(who, method, path, body, headers = {}) {
+  const raw = Buffer.isBuffer(body);
+  const response = await fetch(`${base}${path}`, { method, headers: { ...(who && { Authorization: `Bearer ${tokenFor(who.email)}` }), ...(!raw && body && { "Content-Type": "application/json" }), ...headers }, body: raw ? body : body && JSON.stringify(body) });
+  const type = response.headers.get("content-type") ?? "";
+  return { status: response.status, headers: response.headers, body: type.includes("json") ? await response.json() : Buffer.from(await response.arrayBuffer()) };
+}
+async function person(name) {
+  const email = `${name}@test.app`;
+  const { status, body } = await call({ email }, "POST", "/login", { name, email });
+  assert.equal(status, 200, JSON.stringify(body));
+  return { ...body.user, email };
+}
+let anil, bhavya, chandu;
+
+before(async () => {
+  folder = await mkdtemp(join(tmpdir(), "inchat-test-"));
+  auth = await startAuth();
+  server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "" } });
+  for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { log += part; });
+  for (let tries = 0; ; tries += 1) {
+    if (await fetch(`${base}/health`).then((answer) => answer.ok, () => false)) break;
+    assert.ok(tries < 60, `The server did not start:\n${log}`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  [anil, bhavya, chandu] = [await person("anil"), await person("bhavya"), await person("chandu")];
+  const asked = await call(anil, "POST", "/connection-requests", { senderId: anil.id, recipientId: bhavya.id });
+  assert.equal(asked.status, 201);
+  const accepted = await call(bhavya, "POST", `/connection-requests/${asked.body.id}/accept`, { userId: bhavya.id });
+  assert.ok(accepted.status < 300, JSON.stringify(accepted.body));
+});
+after(async () => { server?.kill(); auth?.close(); await rm(folder, { recursive: true, force: true }); });
+
+const chatOf = async (who, other, extra = "") => (await call(who, "GET", `/bootstrap?userId=${who.id}${extra}`)).body.chats.find((chat) => chat.id === other.id);
+const say = async (from, to, body) => { const { status, body: answer } = await call(from, "POST", "/messages", { senderId: from.id, recipientId: to.id, body, kind: "text" }); assert.equal(status, 201, JSON.stringify(answer)); return Number(answer.id); };
+
+test("nothing is shown without a sign-in, or to someone else", async () => {
+  assert.equal((await call(null, "GET", `/bootstrap?userId=${anil.id}`)).status, 401);
+  assert.equal((await call(chandu, "GET", `/bootstrap?userId=${anil.id}`)).status, 403);
+  const id = await say(anil, bhavya, "only for Bhavya");
+  assert.ok((await chatOf(bhavya, anil)).messages.some((message) => message.id === id));
+  assert.equal(await chatOf(chandu, anil), undefined);
+  assert.ok((await call(chandu, "POST", "/messages", { senderId: chandu.id, recipientId: anil.id, body: "hi", kind: "text" })).status >= 400, "strangers cannot write");
+});
+
+test("a light refresh brings the last messages only, and says that there are more", async () => {
+  for (let count = 1; count <= 24; count += 1) await say(anil, bhavya, `message ${count}`);
+  const whole = await chatOf(anil, bhavya);
+  const light = await chatOf(anil, bhavya, "&scope=core&recent=10");
+  assert.equal(light.messages.length, 10);
+  assert.equal(light.hasMoreMessages, true);
+  assert.deepEqual(light.messages, whole.messages.slice(-10));
+  assert.equal(whole.hasMoreMessages, false);
+  assert.equal((await chatOf(bhavya, anil, "&scope=core&recent=10")).unread, (await chatOf(bhavya, anil)).unread, "the unread count does not depend on it");
+  assert.equal((await chatOf(anil, bhavya, "&recent=99999;drop")).messages.length, whole.messages.length);
+});
+
+test("a deleted message is gone for both, and only its sender can delete it", async () => {
+  const id = await say(anil, bhavya, "a mistake");
+  assert.equal((await call(bhavya, "DELETE", `/messages/${id}?userId=${bhavya.id}`)).status, 404);
+  assert.equal((await call(anil, "DELETE", `/messages/${id}?userId=${anil.id}`)).status, 200);
+  for (const [who, other] of [[anil, bhavya], [bhavya, anil]]) assert.ok(!(await chatOf(who, other)).messages.some((message) => message.id === id));
+  assert.equal((await call(anil, "DELETE", `/messages/${id}?userId=${anil.id}`)).status, 404, "a second time there is nothing to delete");
+});
+
+test("which copies of a video are worth making", () => {
+  assert.deepEqual(wanted({ short: 1080, kbps: 12_000, codec: "h264" }).map((copy) => copy.height), [240, 480, 720]);
+  assert.deepEqual(wanted({ short: 720, kbps: 2_500, codec: "h264" }).map((copy) => copy.height), [240, 480]);
+  assert.deepEqual(wanted({ short: 720, kbps: 2_500, codec: "hevc" }).map((copy) => copy.height), [240, 480, 720]);
+  assert.deepEqual(wanted({ short: 360, kbps: 280, codec: "h264" }).map((copy) => copy.height), []);
+  const sizes = [{ height: 0, bytes: 9 }, { height: 240, bytes: 100 }, { height: 480, bytes: 300 }];
+  assert.equal(pick(sizes, 480, 1000).height, 480);
+  assert.equal(pick(sizes, 720, 1000).height, 480);
+  assert.equal(pick(sizes, 480, 200).height, 240, "never a copy heavier than the original");
+  assert.equal(pick(sizes, 100, 1000), null);
+});
+
+test("a reel gets lighter copies and a picture, for those who may see it, and loses them with the reel", { skip: !hasFfmpeg && "ffmpeg is not here", timeout: 90_000 }, async () => {
+  const file = join(folder, "reel.mp4");
+  spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=3", "-f", "lavfi", "-i", "sine=duration=3", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", "4M", "-pix_fmt", "yuv420p", "-c:a", "aac", file]);
+  const bytes = await readFile(file);
+  const { body: { media } } = await call(anil, "POST", "/media", bytes, { "Content-Type": "video/mp4", "X-User-Id": anil.id, "X-File-Name": "reel.mp4" });
+  const { body: { post } } = await call(anil, "POST", "/feed", { userId: anil.id, kind: "reel", caption: "My reel", mediaId: media.id });
+  const get = (who, h) => call(who, "GET", `/media/${media.id}?userId=${who.id}${h === undefined ? "" : `&h=${h}`}`);
+  assert.equal((await get(anil, 0)).status, 404, "no picture yet");
+  const early = await get(bhavya, 240);
+  assert.equal(early.body.length, bytes.length, "until there is a copy the original is sent");
+  assert.match(early.headers.get("cache-control"), /max-age=300$/);
+  for (let tries = 0; (await get(anil, 0)).status !== 200; tries += 1) { assert.ok(tries < 120, `No copies were made:\n${log}`); await new Promise((resolve) => setTimeout(resolve, 500)); }
+  const still = await get(bhavya, 0);
+  assert.equal(still.headers.get("content-type"), "image/jpeg");
+  assert.equal(still.body.readUInt16BE(0), 0xffd8);
+  // The answer "no copies" may be remembered for up to a minute; making them forgets it.
+  const [small, middle, large] = [await get(bhavya, 240), await get(bhavya, 480), await get(bhavya, undefined)];
+  assert.ok(small.body.length < middle.body.length && middle.body.length < large.body.length, `${small.body.length} ${middle.body.length} ${large.body.length}`);
+  assert.equal(small.headers.get("content-type"), "video/mp4");
+  assert.equal(large.body.length, bytes.length);
+  const feed = (await call(bhavya, "GET", `/bootstrap?userId=${bhavya.id}`)).body.feed;
+  assert.equal(feed.find((item) => item.id === post.id).media.still, true);
+  assert.ok(readdirSync(join(folder, "uploads")).length >= 4);
+  assert.equal((await call(anil, "DELETE", `/feed/${post.id}?userId=${anil.id}`)).status, 200);
+  assert.equal((await get(anil, 240)).status, 404);
+  assert.deepEqual(readdirSync(join(folder, "uploads")), [], "no copy is left behind");
+});

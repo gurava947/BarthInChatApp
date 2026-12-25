@@ -1,9 +1,11 @@
 // Everything the feed-style pages share: who is signed in, the people they can see, and what they can do.
-import { createContext, useContext } from "react";
+import { createContext, createElement, useContext, useRef, type ReactNode } from "react";
 import { useFace } from "../../utils/faces";
 import { toneOf } from "../../utils/tone";
+import { shortText } from "../../utils/shortText";
+import type { Ring } from "../../utils/progress";
 import { Glyph } from "./Glyph";
-import type { Chat, ConnectionRequest, DirectoryUser, FeedComment, FeedPost, Page, StoryUpdate, User, UserNote } from "../../types";
+import type { Chat, ConnectionRequest, DirectoryUser, FeedComment, FeedPost, FollowRelation, Page, StoryUpdate, User, UserNote } from "../../types";
 
 export type FollowState = "self" | "following" | "requested" | "incoming" | "none";
 export type CreateMode = "post" | "story" | "reel" | "templates";
@@ -18,6 +20,8 @@ export type Social = {
   updates: StoryUpdate[];
   notes: UserNote[];
   requests: ConnectionRequest[];
+  /** Who follows whom; `followState` reads it. */
+  following: FollowRelation[];
   autoplay: boolean;
   loopReels: boolean;
   followState: (id: string) => FollowState;
@@ -39,10 +43,11 @@ export type Social = {
   updatePost: (postId: string, caption: string) => Promise<void>;
   deletePost: (postId: string) => Promise<void>;
   sendText: (chatId: string, text: string) => Promise<void>;
-  publishStory: (file: File | null, caption: string, audience: "all" | "close") => Promise<void>;
+  /** `ring`: a progress ring already on the screen, which the upload fills from `from` on. */
+  publishStory: (file: File | null, caption: string, audience: "all" | "close", ring?: Ring, from?: number) => Promise<void>;
   viewStory: (id: string) => Promise<void>;
   deleteStory: (id: string) => Promise<boolean>;
-  createPost: (kind: "post" | "reel", file: File | null, caption: string) => Promise<void>;
+  createPost: (kind: "post" | "reel", file: File | null, caption: string, ring?: Ring, from?: number) => Promise<void>;
   createNote: (text: string) => Promise<void>;
   deleteNote: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -50,7 +55,42 @@ export type Social = {
 };
 
 const SocialContext = createContext<Social | null>(null);
-export const SocialProvider = SocialContext.Provider;
+const lists = ["feed", "chats", "updates", "notes"] as const;
+/** Everything but the long lists: a post card needs this much, and does not change when another post is liked. */
+export type SocialCore = Omit<Social, (typeof lists)[number]>;
+const CoreContext = createContext<SocialCore | null>(null);
+
+type Call = (...args: unknown[]) => unknown;
+/**
+ * Hands the pages one object that changes only when the data in it does. The app is drawn again for many small reasons (a
+ * toast, a typing friend, a second of a call); without this every post, story and row on the page was drawn again too.
+ * Its functions keep their identity and always run the newest version.
+ */
+export function SocialProvider({ value, children }: { value: Social; children: ReactNode }) {
+  const live = useRef(value);
+  live.current = value;
+  const calls = useRef<Record<string, Call>>({});
+  const shown = useRef<Social | null>(null);
+  const core = useRef<SocialCore | null>(null);
+  const before = shown.current as Record<string, unknown> | null;
+  const now = value as unknown as Record<string, unknown>;
+  const changed = Object.keys(now).filter((key) => typeof now[key] !== "function" && now[key] !== before?.[key]);
+  if (!before || changed.length) {
+    shown.current = Object.fromEntries(Object.entries(now).map(([key, item]) => [key, typeof item === "function"
+      ? calls.current[key] ??= (...args: unknown[]) => (live.current as unknown as Record<string, Call>)[key](...args)
+      : item])) as unknown as Social;
+    if (!core.current || changed.some((key) => !(lists as readonly string[]).includes(key))) {
+      core.current = Object.fromEntries(Object.entries(shown.current).filter(([key]) => !(lists as readonly string[]).includes(key))) as unknown as SocialCore;
+    }
+  }
+  return createElement(SocialContext.Provider, { value: shown.current }, createElement(CoreContext.Provider, { value: core.current }, children));
+}
+
+export function useSocialCore(): SocialCore {
+  const social = useContext(CoreContext);
+  if (!social) throw new Error("This page must be opened inside INChat.");
+  return social;
+}
 
 export function useSocial(): Social {
   const social = useContext(SocialContext);
@@ -58,7 +98,7 @@ export function useSocial(): Social {
   return social;
 }
 
-export const errorText = (cause: unknown, fallback = "Something went wrong. Try again.") => cause instanceof Error ? cause.message : fallback;
+export const errorText = (cause: unknown, fallback = "Something went wrong. Try again.") => shortText(cause instanceof Error ? cause.message : fallback);
 
 export function initialsOf(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -90,17 +130,17 @@ export function postDate(value: string) {
 export function Face({ id, name, size = 40 }: { id: string; name: string; size?: number }) {
   const image = useFace(id);
   return <span className="so-face" data-tone={image ? undefined : toneOf(id)} style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
-    {image ? <img src={image} alt="" /> : toneOf(id) === "saved" ? <Glyph name="save" size={Math.round(size * 0.44)} /> : initialsOf(name)}
+    {image ? <img src={image} alt="" decoding="async" /> : toneOf(id) === "saved" ? <Glyph name="save" size={Math.round(size * 0.44)} /> : initialsOf(name)}
   </span>;
 }
 
 export function FaceButton({ id, name, size = 40, onClick }: { id: string; name: string; size?: number; onClick?: () => void }) {
-  const { openProfile } = useSocial();
+  const { openProfile } = useSocialCore();
   return <button type="button" className="so-face-button" aria-label={`Open ${name}'s profile`} onClick={onClick ?? (() => openProfile(id))}><Face id={id} name={name} size={size} /></button>;
 }
 
 export function FollowButton({ id, name, className = "" }: { id: string; name: string; className?: string }) {
-  const { followState, toggleFollow, requests, answerRequest } = useSocial();
+  const { followState, toggleFollow, requests, answerRequest } = useSocialCore();
   const state = followState(id);
   if (state === "self") return null;
   const request = requests.find((item) => item.senderId === id);

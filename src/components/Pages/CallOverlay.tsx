@@ -23,7 +23,7 @@ type CallOverlayProps = {
     kind: "voice" | "video";
     direction: "incoming" | "outgoing";
     status: "incoming" | "outgoing" | "connecting" | "connected";
-    elapsedSeconds: number;
+    connectedAt: number | null;
   };
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
@@ -83,6 +83,17 @@ function AudioSetting({ title, description, checked, supported, disabled, icon, 
   </div>;
 }
 
+/** Whole seconds since a moment, counted here so that only the call screen is drawn again each second. */
+function useSecondsSince(at: number | null) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (at === null) return;
+    const timer = window.setInterval(() => tick((turn) => turn + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [at]);
+  return at === null ? 0 : Math.max(0, Math.floor((Date.now() - at) / 1000));
+}
+
 export function CallOverlay({
   peerOnline,
   theme,
@@ -119,6 +130,7 @@ export function CallOverlay({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [opened, setOpened] = useState(false);
   const peerPhoto = useFace(call.peerId);
+  const elapsed = useSecondsSince(call.connectedAt);
   // A call that is ringing here shows as a card at the top until it is answered or tapped.
   const ringing = call.status === "incoming" && !opened;
   const small = minimized && call.status !== "incoming";
@@ -129,7 +141,7 @@ export function CallOverlay({
   const night = darkMode || withPicture;
   const skin = useMemo(() => themeVariables(themeById(themeId), night) as CSSProperties, [themeId, night]);
   const ownWall = theme.wallpaper !== "none" || !followsApp(theme);
-  const floating = useFloating(small, withPicture ? 1.36 : 0.5, withPicture ? { start: 148, least: 112, most: 380 } : { start: 196, least: 176, most: 300 });
+  const floating = useFloating(small, withPicture ? 1.36 : 0.5, withPicture ? { start: 148, least: 104, most: 1200 } : { start: 196, least: 176, most: 420 });
   const full = !small && !ringing;
   const popOut = () => {
     const video = remoteVideo.current;
@@ -183,7 +195,7 @@ export function CallOverlay({
     : call.status === "outgoing"
       ? peerOnline || presenceHidden ? "Ringing…" : "Waiting for them to come online…"
       : call.status === "connected"
-        ? formatDuration(call.elapsedSeconds)
+        ? formatDuration(elapsed)
         : "Contacting…";
 
   const dialing = call.status === "outgoing" || call.status === "connecting";
@@ -205,14 +217,14 @@ export function CallOverlay({
       <div onClick={ringing ? () => setOpened(true) : undefined} className={`call-stage${call.kind === "video" ? " video-stage" : " audio-stage"}${remoteStream ? " has-remote-media" : ""}`}>
         {call.kind === "video" && remoteStream
           ? <video ref={remoteVideo} className="remote-video" autoPlay playsInline aria-label={`${call.peerName} video`} />
-          : full && <ChatWall id={ownWall ? theme.wallpaper : prefs.wallpaper} themeId={themeId} night={night} viewerId={viewerId} blur={ownWall ? theme.blur : theme.blur || prefs.wallpaperBlur} motion={theme.motion || !ownWall && prefs.wallpaperMotion} step={Math.floor(call.elapsedSeconds / 6)} />}
+          : full && <ChatWall id={ownWall ? theme.wallpaper : prefs.wallpaper} themeId={themeId} night={night} viewerId={viewerId} blur={ownWall ? theme.blur : theme.blur || prefs.wallpaperBlur} motion={theme.motion || !ownWall && prefs.wallpaperMotion} step={Math.floor(elapsed / 6)} />}
         {!(call.kind === "video" && remoteStream) && <div className="call-peer-placeholder">
           <Avatar id={call.peerId} initials={initials(call.peerName)} imageUrl={peerPhoto} className="call-peer-avatar" />
           <strong>{call.peerName}</strong>
           <small>{status}</small>
         </div>}
         {call.kind === "video" && localStream && <video ref={localVideo} className={`local-video${cameraFacing === "user" ? " is-mirrored" : ""}`} autoPlay muted playsInline aria-label="Your camera preview" />}
-        {full && call.status === "connected" && <div className="call-duration-pill">{formatDuration(call.elapsedSeconds)}</div>}
+        {full && call.status === "connected" && <div className="call-duration-pill">{formatDuration(elapsed)}</div>}
       </div>
       <audio ref={remoteAudio} className="call-audio-sink" autoPlay />
 

@@ -1,0 +1,107 @@
+// The parts of the app that only calculate: npm test runs them in a second, without a browser.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { firstRung, ladder, nextPlace, savingRung, type Place, type Reading } from "../src/services/callLadder.ts";
+import { fit, pinched, restingPlace, springStep, widest } from "../src/utils/floating.ts";
+import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
+import { isProblem, shortText } from "../src/utils/shortText.ts";
+import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
+import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
+
+test("keepSame gives back the old objects where nothing changed", () => {
+  const before = { user: { id: "me" }, chats: [{ id: "a", messages: [{ id: 1, text: "hi" }, { id: 2, text: "ok" }] }, { id: "b", messages: [{ id: 3, text: "yo" }] }] };
+  assert.equal(keepSame(before, structuredClone(before)), before);
+  const after = structuredClone(before);
+  after.chats[0].messages.push({ id: 4, text: "new" });
+  const next = keepSame(before, after);
+  assert.deepEqual(next, after);
+  assert.equal(next.chats[1], before.chats[1], "the other chat is untouched");
+  assert.equal(next.chats[0].messages[1], before.chats[0].messages[1], "older messages are untouched");
+  assert.notEqual(next.chats[0], before.chats[0]);
+});
+test("keepSame follows items that moved, and notices removed keys", () => {
+  const before = [{ id: "a", n: 1 }, { id: "b", n: 2 }];
+  const next = keepSame(before, [{ id: "b", n: 2 }, { id: "a", n: 1 }]);
+  assert.equal(next[0], before[1]);
+  assert.notEqual(next, before);
+  assert.deepEqual(keepSame<object>({ id: 1, draft: "x" }, { id: 1 }), { id: 1 });
+  assert.deepEqual(keepSame<unknown>({ list: [1, 2] }, { list: null }), { list: null });
+});
+test("keepOlder keeps pages in front of a refresh only when they touch", () => {
+  const rows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => ({ id: from + index }));
+  assert.deepEqual(keepOlder(rows(1, 50), rows(31, 51), true), rows(1, 51));
+  assert.deepEqual(keepOlder(rows(1, 20), rows(31, 51), true), rows(31, 51), "a gap is not papered over");
+  assert.deepEqual(keepOlder(rows(1, 50), rows(31, 50), false), rows(31, 50), "nothing older exists any more");
+  assert.deepEqual(keepOlder(rows(1, 5), [], true), []);
+});
+
+test("the timeline merges calls into messages, and groups runs", () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 5, 6, minute)).toISOString();
+  const message = (id: number, minute: number, author = "me") => ({ id, author, kind: "text", createdAt: at(minute) });
+  const items = buildTimeline([message(1, 0), message(2, 2), message(3, 4, "them"), message(4, 30, "them")], [{ id: 9, createdAt: at(3), endedAt: at(10) }]);
+  assert.deepEqual(items.map((item) => item.key), ["message-1", "message-2", "call-9-started", "message-3", "call-9-ended", "message-4"]);
+  assert.deepEqual([items[0].starts, items[0].ends, items[1].starts, items[1].ends], [true, false, false, true]);
+  assert.equal(items.filter((item) => item.newDay).length, 1);
+  assert.equal(indexAt(items, Date.parse(at(4))), 3);
+  assert.equal(indexAt(items, 0), 0);
+  assert.equal(indexAt(items, Infinity), items.length);
+  // Messages that arrive out of order are still put in order.
+  assert.deepEqual(buildTimeline([message(2, 5), message(1, 1)], []).map((item) => item.key), ["message-1", "message-2"]);
+});
+
+test("pop-ups are short", () => {
+  assert.equal(shortText("Post shared."), "Post shared.");
+  assert.equal(shortText("TypeError: Failed to fetch"), "No connection. Try again.");
+  assert.equal(shortText("Cannot read properties of undefined (reading 'x')"), "Something went wrong. Try again.");
+  const long = shortText("The other person is not taking requests from people they do not know at the moment because of their settings. You can ask them to change it. Then try again later.");
+  assert.ok(long.length <= 72 && long.endsWith("…"), long);
+  assert.equal(shortText("Could not send this. Check your connection and then try the whole thing again from the start of the list."), "Could not send this.");
+  assert.equal(shortText("https://example.com/?post=abc"), "https://example.com/?post=abc");
+  assert.ok(isProblem("Could not delete. Try again.") && isProblem("You are offline. Not deleted.") && !isProblem("Reel shared.") && !isProblem("Sent to Anil."));
+});
+
+test("a video copy fits the network and the phone", () => {
+  const phone = { screen: 1080, slow: false };
+  assert.equal(chooseHeight({ kind: "2g", speed: 9 }, phone), 240);
+  assert.equal(chooseHeight({ kind: "3g" }, phone), 240);
+  assert.equal(chooseHeight({}, phone), 480, "nothing measured yet");
+  assert.equal(chooseHeight({ speed: 0.8 }, phone), 240);
+  assert.equal(chooseHeight({ speed: 2.5 }, phone), 480);
+  assert.equal(chooseHeight({ speed: 20, kind: "4g" }, phone), 720);
+  assert.equal(chooseHeight({ speed: 20, saving: true }, phone), 480);
+  assert.equal(chooseHeight({ speed: 20 }, { screen: 1080, slow: true }), 480);
+  assert.deepEqual([lighter(720), lighter(480), lighter(240)], [480, 240, null]);
+  assert.equal(speedOf([]), undefined);
+  assert.equal(speedOf([{ bits: 8e6, ms: 1000 }, { bits: 8e6, ms: 1000 }, { bits: 1e5, ms: 1 }]), 8);
+});
+
+const settle = (reading: Reading, place: Place, turns: number, top?: number) => { for (let turn = 0; turn < turns; turn += 1) place = nextPlace(place, reading, top); return place.rung; };
+test("a call steps down at once and up slowly", () => {
+  const start = { rung: firstRung, good: 0 };
+  assert.equal(nextPlace(start, { loss: 0.3, rtt: 100 }).rung, 0);
+  assert.equal(nextPlace(start, { loss: 0.1, rtt: 100 }).rung, firstRung - 1);
+  assert.equal(nextPlace(start, { loss: 0, rtt: 80, room: 9e6 }).rung, firstRung, "one good look is not enough");
+  assert.equal(settle({ loss: 0, rtt: 80, room: 9e6 }, start, 40), ladder.length - 1);
+  assert.equal(settle({ loss: 0, rtt: 80, room: 150_000 }, start, 40), 0, "a 3G line stays on the lowest step");
+  assert.equal(settle({ loss: 0, rtt: 80, room: 9e6 }, start, 40, savingRung), savingRung, "less data is respected");
+  assert.ok(settle({ loss: 0.03, rtt: 200, room: 9e6 }, start, 40) === firstRung, "a middling line holds");
+  for (let rung = 1; rung < ladder.length; rung += 1) assert.ok(ladder[rung].video > ladder[rung - 1].video && ladder[rung].audio >= ladder[rung - 1].audio);
+});
+
+test("the small call window stays on the screen and goes to a side", () => {
+  const room = { width: 400, height: 800, margin: 10 };
+  const size = { ratio: 1.36, least: 104, most: 1200 };
+  assert.deepEqual(fit({ x: -50, y: 9999, width: 150 }, room, size), { width: 150, x: 10, y: 800 - 150 * 1.36 - 10 });
+  assert.equal(widest(room, size), 380);
+  assert.equal(restingPlace({ x: 120, y: 100, width: 150 }, { x: 0, y: 0 }, room, size).x, 10);
+  assert.equal(restingPlace({ x: 120, y: 100, width: 150 }, { x: 1.5, y: 0 }, room, size).x, 240, "a throw carries it across");
+  // Two fingers move apart: twice the width, and the point between them stays where it is on the window.
+  const from = { x: 100, y: 100, width: 150 };
+  const grown = pinched(from, { x: 175, y: 200, apart: 100 }, { x: 175, y: 200, apart: 200 }, room, size);
+  assert.equal(grown.width, 300);
+  assert.ok(Math.abs((175 - grown.x) / 300 - 0.5) < 1e-9);
+});
+test("the spring ends in the same place at 60, 120 and 165 frames a second", () => {
+  const run = (rate: number) => { let value = 0, speed = 0, highest = 0; for (let time = 0; time < 0.6; time += 1 / rate) { [value, speed] = springStep(value, speed, 100, 1 / rate); highest = Math.max(highest, value); } return { value, highest }; };
+  for (const rate of [30, 60, 90, 120, 165]) { const { value, highest } = run(rate); assert.ok(Math.abs(value - 100) < 0.5 && highest < 103, `${rate}: ${value} ${highest}`); }
+});

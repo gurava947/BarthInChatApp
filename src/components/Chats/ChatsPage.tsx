@@ -1,9 +1,10 @@
+import { useMemo } from "react";
 import { t } from "../../i18n";
 import { ChatSidebar, type ChatListActions } from "./ChatSidebar";
 import { ConversationPanel } from "./ConversationPanel";
-import type { CallEntry, Chat, ChatTheme, EventDraft, User } from "../../types";
+import type { CallEntry, Chat, ChatTheme, EventDraft, Message, User } from "../../types";
 
-export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search, setSearch, draft, setDraft, mobileOpen, pendingRequestCount, chatTheme, showPresenceStatus, typingUserIds, onTypingChange, onCall, onSelect, onBack, onNewMessage, listActions, allChats, onDeleteMessage, onLoadOlderMessages, onRefreshChat, onSend, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onSearchExplore, onOpenProfile }: {
+export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search, setSearch, mobileOpen, pendingRequestCount, chatTheme, showPresenceStatus, typingUserIds, onTypingChange, onCall, onSelect, onBack, onNewMessage, listActions, allChats, onDeleteMessages, onPatchMessage, onLoadOlderMessages, onRefreshChat, onSend, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onSearchExplore, onOpenProfile }: {
   user: User;
   chats: Chat[];
   calls: CallEntry[];
@@ -11,8 +12,6 @@ export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search
   selectedId: string;
   search: string;
   setSearch: (value: string) => void;
-  draft: string;
-  setDraft: (value: string) => void;
   mobileOpen: boolean;
   pendingRequestCount: number;
   chatTheme: ChatTheme;
@@ -25,7 +24,8 @@ export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search
   onNewMessage: () => void;
   listActions: ChatListActions;
   allChats: Chat[];
-  onDeleteMessage: (messageId: number) => Promise<void>;
+  onDeleteMessages: (everyone: number[], mineOnly: number[]) => void;
+  onPatchMessage: (messageId: number, change: (message: Message) => Message) => void;
   onLoadOlderMessages: (contactId: string, beforeMessageId: number) => Promise<number>;
   onRefreshChat: () => Promise<void>;
   onSend: React.FormEventHandler<HTMLFormElement>;
@@ -39,10 +39,12 @@ export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search
   onSearchExplore: (query: string) => void;
   onOpenProfile: (userId: string) => void;
 }) {
+  const openId = selectedChat?.id;
+  const chatCalls = useMemo(() => calls.filter((call) => call.contactId === openId), [calls, openId]);
   return <section className={`chat-workspace${mobileOpen ? " mobile-chat-open" : ""}`} aria-label={t("Chats")}>
     <ChatSidebar covered={mobileOpen && window.matchMedia("(max-width: 767px)").matches} userId={user.id} actions={listActions} allChats={allChats} onChanged={onRefreshChat} chats={chats} selectedId={selectedId} search={search} setSearch={setSearch} pendingRequestCount={pendingRequestCount} typingUserIds={typingUserIds} showPresenceStatus={showPresenceStatus} onSelect={onSelect} onNewMessage={onNewMessage} onSearchExplore={onSearchExplore} onOpenProfile={onOpenProfile} />
     {selectedChat
-      ? <ConversationPanel user={user} chat={selectedChat} chats={allChats} calls={calls.filter((call) => call.contactId === selectedChat.id)} theme={chatTheme} darkMode={listActions.darkMode} showPresenceStatus={showPresenceStatus} draft={draft} setDraft={setDraft} isTyping={typingUserIds.has(selectedChat.id)} onTypingChange={onTypingChange} onCall={onCall} onSend={onSend} onBack={onBack} onDeleteMessage={onDeleteMessage} onLoadOlderMessages={onLoadOlderMessages} onRefreshChat={onRefreshChat} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onShareLocation={onShareLocation} onCreatePoll={onCreatePoll} onCreateEvent={onCreateEvent} onShareContact={onShareContact} onThemeChange={onThemeChange} onOpenProfile={onOpenProfile} />
+      ? <ConversationPanel user={user} chat={selectedChat} chats={allChats} calls={chatCalls} theme={chatTheme} darkMode={listActions.darkMode} showPresenceStatus={showPresenceStatus} isTyping={typingUserIds.has(selectedChat.id)} onTypingChange={onTypingChange} onCall={onCall} onSend={onSend} onBack={onBack} onDeleteMessages={onDeleteMessages} onPatchMessage={onPatchMessage} onLoadOlderMessages={onLoadOlderMessages} onRefreshChat={onRefreshChat} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onShareLocation={onShareLocation} onCreatePoll={onCreatePoll} onCreateEvent={onCreateEvent} onShareContact={onShareContact} onThemeChange={onThemeChange} onOpenProfile={onOpenProfile} />
       : null}
   </section>;
 }

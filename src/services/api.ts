@@ -1,7 +1,10 @@
-import type { AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 import { compressVideo, worthCompressing } from "./compressVideo";
 import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipart";
+import { keepOlder, keepSame } from "../utils/keepSame";
+import { withoutGone } from "../utils/gone";
+import { knowMedia } from "../utils/speed";
 
 const apiBase = "/api";
 export const realtimeUrl = window.location.origin;
@@ -337,7 +340,9 @@ const shrunkVideos = new WeakMap<File, Promise<{ file: File; shrunk: boolean }>>
 const shrinkShare = 0.4;
 
 function absoluteMedia(media: MediaFile): MediaFile {
-  return { ...media, url: new URL(media.url, realtimeUrl).toString() };
+  const url = new URL(media.url, realtimeUrl).toString();
+  knowMedia(url, media);
+  return { ...media, url };
 }
 
 export function normalizeMessage(message: Message): Message {
@@ -370,9 +375,21 @@ export function scopeOfEvent(type = ""): BootstrapScope {
   return "all";
 }
 
-/** Puts a part on top of what is shown. Before anything is shown only a whole answer can start the page. */
+/** Chats from a refresh, with the older pages this person has already scrolled to still in front of them. */
+function withOlderPages(shown: Chat[], fresh: Chat[]): Chat[] {
+  const byId = new Map(shown.map((chat) => [chat.id, chat]));
+  return fresh.map((chat) => {
+    const before = byId.get(chat.id);
+    // Messages that disappear by themselves are only ever taken from the server.
+    if (!before || chat.disappearSeconds) return chat;
+    const messages = keepOlder(before.messages, chat.messages, Boolean(chat.hasMoreMessages));
+    return messages === chat.messages ? chat : { ...chat, messages, hasMoreMessages: before.hasMoreMessages };
+  });
+}
+
+/** Puts a part on top of what is shown, keeping every object that did not change. Before anything is shown only a whole answer can start the page. */
 export function mergeBootstrap(current: BootstrapData | null, part: BootstrapPart): BootstrapData | null {
-  if (current) return { ...current, ...part };
+  if (current) return keepSame(current, withoutGone({ ...current, ...part, ...(part.chats && { chats: withOlderPages(current.chats, part.chats) }) }));
   return [...coreKeys, ...socialKeys].every((key) => part[key] !== undefined) ? part as BootstrapData : null;
 }
 
@@ -436,9 +453,10 @@ export const api = {
     body: JSON.stringify({ userId, confirmationEmail }),
   }),
   /** The account's data. With a scope, only that half: a chat message need not read the feed again. */
-  bootstrap: async (userId: string, scope: BootstrapScope = "all"): Promise<BootstrapPart> => isSupabaseChatMode
+  /** `recent`: only the last messages of each chat; the older ones that are shown already stay (see mergeBootstrap). */
+  bootstrap: async (userId: string, scope: BootstrapScope = "all", recent = 0): Promise<BootstrapPart> => isSupabaseChatMode
     ? await (await import("./supabaseChat")).loadSupabaseChatBootstrap(userId)
-    : normalizeBootstrap(await request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}`)),
+    : normalizeBootstrap(await request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`)),
   loadOlderMessages: async (contactId: string, beforeMessageId: number) => {
     if (isSupabaseChatMode) return (await import("./supabaseChat")).loadOlderSupabaseMessages(contactId, beforeMessageId);
     const result = await request<{ messages: Message[]; hasMore: boolean }>(

@@ -1,0 +1,194 @@
+// One message of a chat. It is drawn again only when something about this very message changes: typing, a new message or an
+// opened menu leaves the others alone, however long the chat is.
+import { memo } from "react";
+import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
+import { Icon } from "../Icon";
+import { MessageContent } from "./MessageContent";
+import { MessageText } from "./MessageText";
+import { isSupabaseChatMode } from "../../services/chatBackend";
+import { canMarkAdult } from "../../utils/adult";
+import { iconList, nameDuo, nameVars } from "../../utils/looks";
+import { discardMessage, justSent, retryMessage } from "../../utils/outbox";
+import { getPrefs, quickReactions } from "../../utils/prefs";
+import { shortText } from "../../utils/shortText";
+import type { CallEntry, Message } from "../../types";
+
+/** What a row can ask the chat to do. The functions keep their identity (see useStable). */
+export type RowActions = {
+  toggle: (id: number) => void;
+  select: (id: number) => void;
+  openMenu: (id: number, anchor: Element) => void;
+  closeMenu: () => void;
+  react: (message: Message, emoji: string) => void;
+  reply: (message: Message) => void;
+  edit: (message: Message) => void;
+  forward: (message: Message) => void;
+  remove: (message: Message) => void;
+  pin: (message: Message) => void;
+  markAdult: (message: Message) => void;
+  reveal: (id: number) => void;
+  jump: (id: number) => void;
+  openProfile: (id: string) => void;
+  call: (kind: "voice" | "video") => void;
+  vote: (pollId: number, optionId: number, selected: boolean) => void;
+  rsvp: (eventId: number, response: "going" | "interested" | "not_going") => void;
+  /** Opens the menu once the finger has rested on the message. */
+  holdLater: (id: number, anchor: Element, x: number, y: number) => void;
+  holdMoved: (x: number, y: number) => void;
+  cancelLongPress: () => void;
+};
+
+/** One finger, one tap: shared by all rows. `held`: the press has already opened a menu, so its click means nothing. */
+export const tap = { timer: 0, held: false };
+
+const noProfile = () => undefined;
+const reactionEmojis = quickReactions;
+export const canForward = (message: Message) => ["text", "media", "feed"].includes(message.kind)
+  || (message.payload?.kind === "location" && !message.payload.liveShareId);
+const timeStyle: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+// One formatter for all rows: making one for each message is most of the cost of showing a time.
+const clock = new Intl.DateTimeFormat([], timeStyle);
+const messageTimestamp = (value: string) => { const at = Date.parse(value); return Number.isNaN(at) ? "" : clock.format(at); };
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+const durationLabel = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+function callOutcome(call: CallEntry) {
+  switch (call.status) {
+    case "completed": return "ended";
+    case "missed": return "missed";
+    case "declined": return "declined";
+    case "cancelled": return "cancelled";
+    case "failed": return "failed";
+    case "active": return "in progress";
+    case "ringing": return "not answered";
+  }
+}
+
+const Clock = () => <svg className="message-clock" viewBox="0 0 24 24" width="12" height="12" role="img" aria-label="Sending" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>;
+
+export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, starts, ends, seen, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteTone, quoteIcon, act }: {
+  message: Message;
+  me: string;
+  chatId: string;
+  chatName: string;
+  chatInitials: string;
+  isGroup: boolean;
+  canCall: boolean;
+  /** The first and the last of a run of messages by one person. */
+  starts: boolean;
+  ends: boolean;
+  seen: boolean;
+  seenAt?: string | null;
+  menu: "" | "up" | "down";
+  selecting: boolean;
+  chosen: boolean;
+  deleting: boolean;
+  dragged: boolean;
+  /** Holds a word this person hides. */
+  covered: boolean;
+  nameTone: string;
+  quoteTone: string;
+  quoteIcon: string;
+  act: RowActions;
+}) {
+  const mine = message.author === "me";
+  return <div data-message-id={message.id} className={`message-row ${mine ? "mine" : "theirs"}${starts ? " starts-run" : ""}${ends ? " ends-run" : ""}${message.reactions?.length ? " has-reactions" : ""}${message.sending ? ` is-${message.sending}` : ""}${justSent(message.clientId) ? " is-flying" : message.author === "them" && Date.now() - Date.parse(message.createdAt) < 1600 ? " is-arriving" : ""}${deleting ? " is-deleting" : ""}${menu ? " is-menu-open" : ""}${selecting ? " is-selecting" : ""}${chosen ? " is-selected" : ""}${dragged ? " is-dragged" : ""}`}
+          onClickCapture={(event) => {
+            if (!selecting || message.id < 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (tap.held) tap.held = false;
+            else act.toggle(message.id);
+          }}>
+          {selecting && <span className="select-circle" aria-hidden="true">{chosen && <Icon name="check" size={14} />}</span>}
+          {isGroup && message.author === "them" && <ProfileAvatarButton userId={message.senderId ?? chatId} name={message.senderName ?? chatName} initials={message.senderName ? initials(message.senderName) : chatInitials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={message.senderId ? act.openProfile : noProfile} />}
+          <div className={`message-bubble ${message.author === "me" ? "mine-bubble" : "their-bubble"}${message.payload?.kind && message.payload.kind !== "text" ? ` has-card is-${message.payload.kind}${message.payload.kind === "media" && !message.text && message.payload.files.every((file) => /^(image|video)\//.test(file.mimeType) && !file.name.startsWith("sticker-")) ? " is-picture" : ""}` : " is-text"}`}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              if (tap.held || selecting || message.id < 0) return;
+              act.cancelLongPress();
+              act.openMenu(message.id, event.currentTarget);
+            }}
+            onClick={(event) => {
+              // Touch: one tap opens the menu, two taps react, a long press selects.
+              if (tap.held) { tap.held = false; return; }
+              if (message.id < 0) return;
+              if ((event.nativeEvent as PointerEvent).pointerType !== "touch" || (event.target as Element).closest("button, a, video, audio, input, label, .voice-player")) return;
+              window.clearTimeout(tap.timer);
+              const anchor = event.currentTarget;
+              if (event.detail < 2) tap.timer = window.setTimeout(() => act.openMenu(message.id, anchor), 250);
+            }}
+            onDoubleClick={(event) => {
+              window.clearTimeout(tap.timer);
+              if (!(event.target instanceof Element && event.target.closest("button, a, video, .voice-player"))) { const { quickReaction } = getPrefs(); if (quickReaction) { window.getSelection()?.removeAllRanges(); act.react(message, quickReaction); } }
+            }}
+            onPointerDown={(event) => {
+              act.cancelLongPress();
+              tap.held = false;
+              if (event.pointerType !== "touch" || selecting || message.id < 0) return;
+              const messageId = message.id;
+              const anchor = event.currentTarget;
+              act.holdLater(messageId, anchor, event.clientX, event.clientY);
+            }}
+            onPointerMove={(event) => act.holdMoved(event.clientX, event.clientY)}
+            onPointerUp={act.cancelLongPress}
+            onPointerCancel={act.cancelLongPress}
+          >
+            {isGroup && !mine && starts && <strong className="sender-name" data-duo={nameDuo(nameTone)} style={nameVars(nameTone)}>{message.senderName}</strong>}
+            {message.forwardedFrom && (message.forwardedId
+              ? <button type="button" className="forwarded-label" onClick={() => act.openProfile(message.forwardedId!)}>Forwarded from {message.forwardedFrom}</button>
+              : <small className="forwarded-label">Forwarded from {message.forwardedFrom}</small>)}
+            {message.automatic && <small className="forwarded-label automatic-label"><Icon name="reply" size={12} /> Automatic reply</small>}
+            {message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(quoteTone)} style={nameVars(quoteTone)} onClick={() => act.jump(message.replyTo!.id)}><strong>{message.replyTo.authorName}</strong><span>{message.replyTo.text}</span>{iconList(quoteIcon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
+            {covered
+              ? <button type="button" className="hidden-word-message" onClick={() => act.reveal(message.id)}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
+              : <>
+                {message.text && message.payload?.kind !== "location" && message.payload?.kind !== "media" && <MessageText text={message.text} />}
+                <MessageContent message={message} me={me} chatKind={isGroup ? "group" : "private"} onPollVote={act.vote} onEventRsvp={act.rsvp} onOpenProfile={act.openProfile} onCall={canCall ? act.call : undefined} />
+                {message.text && message.payload?.kind === "media" && <MessageText text={message.text} />}
+              </>}
+            <span className="message-time" title={seen && seenAt ? `Seen ${new Date(seenAt).toLocaleString()}` : undefined}>{message.pinned && <Icon name="pin" size={11} />}{message.editedAt ? "edited · " : ""}{messageTimestamp(message.createdAt)}{mine && (message.sending === "queued" ? <Clock /> : message.sending === "failed" ? null : <span className={`message-ticks${seen ? " is-read" : ""}`} role="img" aria-label={seen ? "Seen" : "Sent"}><Icon name={seen ? "checkAll" : "check"} size={14} /></span>)}</span>
+            {message.sending === "failed" && <span className="message-failed" role="alert">{shortText(message.error ?? "Not sent")} <button type="button" onClick={() => retryMessage(message.clientId!)}>Try again</button><button type="button" onClick={() => discardMessage(message.clientId!)}>Remove</button></span>}
+            {Boolean(message.reactions?.length) && <span className="message-reactions">{message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => act.react(message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
+          </div>
+          {message.id > 0 && <div className="message-actions" style={{ order: message.author === "me" ? -1 : 1 }}>
+            {!isSupabaseChatMode && message.payload?.kind === "media" && <button className="message-forward" type="button" aria-label="Forward" title="Forward" onClick={() => act.forward(message)}><Icon name="forward" size={17} /></button>}
+            <button className="message-more" type="button" aria-label="Message options" aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={(event) => menu ? act.closeMenu() : act.openMenu(message.id, event.currentTarget)}><Icon name="moreVertical" size={15} /></button>
+            {menu && <div className={`message-menu${menu === "down" ? " opens-down" : ""}`} role="menu">
+              {!isSupabaseChatMode && <div className="reaction-picker" role="group" aria-label="React">{reactionEmojis.map((emoji) => <button type="button" key={emoji} aria-label={`React ${emoji}`} onClick={() => { act.closeMenu(); act.react(message, emoji); }}>{emoji}</button>)}</div>}
+              {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { act.closeMenu(); act.reply(message); }}><Icon name="reply" size={14} />Reply</button>}
+              {message.text && <button type="button" role="menuitem" onClick={() => {
+                act.closeMenu();
+                void navigator.clipboard?.writeText(message.text);
+              }}><Icon name="copy" size={14} />Copy</button>}
+              {!isSupabaseChatMode && message.author === "me" && message.kind === "text" && <button type="button" role="menuitem" onClick={() => { act.closeMenu(); act.edit(message); }}><Icon name="edit" size={14} />Edit</button>}
+              {!isSupabaseChatMode && <button type="button" role="menuitem" onClick={() => { act.closeMenu(); act.pin(message); }}><Icon name="pin" size={14} />{message.pinned ? "Unpin" : "Pin"}</button>}
+              {!isSupabaseChatMode && canMarkAdult(message) && <button type="button" role="menuitem" onClick={() => { act.closeMenu(); act.markAdult(message); }}><Icon name="eyeOff" size={14} />{message.adult ? "Remove 18+ mark" : "Mark as 18+"}</button>}
+              {!isSupabaseChatMode && canForward(message) && <button type="button" role="menuitem" onClick={() => { act.closeMenu(); act.forward(message); }}><Icon name="forward" size={14} />Forward</button>}
+              <button type="button" role="menuitem" onClick={() => { act.closeMenu(); act.select(message.id); }}><Icon name="check" size={14} />Select</button>
+              {(!isSupabaseChatMode || message.author === "me") && <button className="is-danger" type="button" role="menuitem" disabled={deleting} onClick={() => {
+                act.closeMenu();
+                act.remove(message);
+              }}><Icon name="delete" size={14} />Delete</button>}
+            </div>}
+          </div>}
+        </div>;
+});
+
+/** A call between the messages. */
+export const CallRow = memo(function CallRow({ call, phase, timestamp, name, act }: { call: CallEntry; phase: "started" | "ended"; timestamp: string; name: string; act: RowActions }) {
+  return <button
+          type="button"
+          className={`call-history-event call-history-${call.status}`}
+          onClick={() => act.call(call.kind)}
+          disabled={call.status === "active" || call.status === "ringing"}
+          aria-label={`Call ${name} by ${call.kind === "video" ? "video" : "audio"}`}
+          title={`Call ${name} by ${call.kind === "video" ? "video" : "audio"}`}
+        >
+          <span className={`call-history-icon status-${call.status}`} title={`${call.kind === "video" ? "Video" : "Audio"} call ${phase === "started" ? "started" : callOutcome(call)} · ${phase === "ended" ? messageTimestamp(timestamp) : call.time}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
+          <span className="call-history-copy">
+            <strong>{call.kind === "video" ? "Video" : "Audio"} call {phase === "started" ? "started" : callOutcome(call)}</strong>
+            <small>{phase === "ended" && call.status === "completed" ? `Duration ${durationLabel(call.durationSeconds)} · ` : ""}{phase === "ended" ? messageTimestamp(timestamp) : call.time}</small>
+          </span>
+        </button>;
+});

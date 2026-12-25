@@ -1,9 +1,11 @@
 // Reels: full-screen videos that scroll one by one, with everyone's reels or only your friends'.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { Icon } from "../Icon";
 import { Glyph } from "../Social/Glyph";
-import { FaceButton, FollowButton, compact, errorText, useSocial } from "../Social/context";
+import { FaceButton, FollowButton, compact, errorText, useSocial, useSocialCore } from "../Social/context";
+import { useVideoSource } from "../../hooks/useVideoSource";
+import { speedNow, stillOf } from "../../utils/speed";
 import { usePostSheets } from "../Social/PostSheets";
 import { useFeedMuted } from "../Social/PostCard";
 import type { FeedPost } from "../../types";
@@ -13,9 +15,34 @@ import { buzz, usePrefs } from "../../utils/prefs";
 /** Where the person was, so coming back from a profile or another tab continues there. */
 let lastReelId = "";
 
-function ReelCard({ post, isActive, autoplayReels, loopReels, onEnded }: { post: FeedPost; isActive: boolean; autoplayReels: boolean; loopReels: boolean; onEnded: () => void }) {
+/** The thin line along the bottom. On its own, because it is drawn again several times a second and the reel is not. */
+function ReelTime({ video }: { video: RefObject<HTMLVideoElement | null> }) {
+  const [time, setTime] = useState(0);
+  const [length, setLength] = useState(0);
+  useEffect(() => {
+    const player = video.current;
+    if (!player) return;
+    const moved = () => setTime(player.currentTime);
+    const known = () => setLength(Number.isFinite(player.duration) ? player.duration : 0);
+    known();
+    moved();
+    player.addEventListener("timeupdate", moved);
+    player.addEventListener("durationchange", known);
+    return () => { player.removeEventListener("timeupdate", moved); player.removeEventListener("durationchange", known); };
+  }, [video]);
+  if (!length) return null;
+  return <div className="reel-time-range-wrap" onPointerDown={(event) => event.stopPropagation()}>
+    <input className="reel-time-range" type="range" min="0" max={length} step="0.01" value={Math.min(time, length)} style={{ "--played": `${Math.min(100, (time / length) * 100)}%` } as CSSProperties} onChange={(event) => {
+      const next = Number(event.currentTarget.value);
+      setTime(next);
+      if (video.current) video.current.currentTime = next;
+    }} aria-label="Reel playback position" />
+  </div>;
+}
+
+const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, loopReels, onEnded }: { post: FeedPost; isActive: boolean; /** The one before or after: its video is made ready. */ near: boolean; autoplayReels: boolean; loopReels: boolean; onEnded: () => void }) {
   const { reelsAutoScroll } = usePrefs();
-  const { react, notify, openProfile, followState } = useSocial();
+  const { react, notify, openProfile, followState } = useSocialCore();
   const sheets = usePostSheets();
   const videoRef = useRef<HTMLVideoElement>(null);
   const pointerStart = useRef<{ x: number; y: number; at: number } | null>(null);
@@ -36,8 +63,7 @@ function ReelCard({ post, isActive, autoplayReels, loopReels, onEnded }: { post:
   const [likeBusy, setLikeBusy] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
   const [playbackMessage, setPlaybackMessage] = useState("");
-  const [playbackTime, setPlaybackTime] = useState(0);
-  const [playbackDuration, setPlaybackDuration] = useState(0);
+  const source = useVideoSource(videoRef, post.media?.url ?? "", near);
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.muted = muted;
@@ -57,6 +83,8 @@ function ReelCard({ post, isActive, autoplayReels, loopReels, onEnded }: { post:
       .catch(() => { video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
       .catch(() => { setIsPlaying(false); if (video.isConnected) setPlaybackMessage("Tap to start this reel."); });
   }, [autoplayReels, isActive, post.media?.url]);
+  // Without a wait: the picture is there before the swipe ends, unless the network has little to give.
+  const ready = isActive ? "auto" : (speedNow() ?? 3) > 1.5 ? "auto" : "metadata";
 
   useEffect(() => () => {
     if (heartTimer.current !== null) window.clearTimeout(heartTimer.current);
@@ -71,7 +99,7 @@ function ReelCard({ post, isActive, autoplayReels, loopReels, onEnded }: { post:
     try {
       await react(post.id, "like", active);
     } catch (cause) {
-      notify(cause instanceof Error ? cause.message : "Could not update this reel's like.");
+      notify(errorText(cause, "Could not update this like."));
     } finally {
       likeBusyRef.current = false;
       setLikeBusy(false);
@@ -206,18 +234,20 @@ function ReelCard({ post, isActive, autoplayReels, loopReels, onEnded }: { post:
         {post.media && isVideo && <video
           ref={videoRef}
           className={`reel-viewer-media${tall ? " is-tall" : ""}`}
-          src={post.media.url}
+          src={source.src}
+          poster={stillOf(post.media.url)}
           muted={muted}
           loop={loopReels && !reelsAutoScroll}
           onEnded={() => { if (reelsAutoScroll) onEnded(); }}
           playsInline
-          preload={isActive ? "auto" : "metadata"}
+          preload={ready}
           aria-label={`${post.authorName}'s reel`}
           onLoadedMetadata={(event) => {
-            setPlaybackDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0);
             setTall(event.currentTarget.videoHeight >= event.currentTarget.videoWidth * 1.5);
+            source.onReady();
           }}
-          onTimeUpdate={(event) => setPlaybackTime(event.currentTarget.currentTime)}
+          onWaiting={source.onWaiting}
+          onPlaying={source.onPlaying}
           onPlay={() => { setIsPlaying(true); setPlaybackMessage(""); }}
           onPause={() => setIsPlaying(false)}
           onError={() => setPlaybackMessage("This reel could not be loaded.")}
@@ -229,13 +259,7 @@ function ReelCard({ post, isActive, autoplayReels, loopReels, onEnded }: { post:
         {hold === "fast" && <span className="reel-speed-badge" aria-live="polite">2× speed</span>}
       </div>
       <div className="reel-viewer-gradient" aria-hidden="true" />
-      {isVideo && playbackDuration > 0 && <div className="reel-time-range-wrap" onPointerDown={(event) => event.stopPropagation()}>
-        <input className="reel-time-range" type="range" min="0" max={playbackDuration} step="0.01" value={Math.min(playbackTime, playbackDuration)} style={{ "--played": `${Math.min(100, (playbackTime / playbackDuration) * 100)}%` } as CSSProperties} onChange={(event) => {
-          const nextTime = Number(event.currentTarget.value);
-          setPlaybackTime(nextTime);
-          if (videoRef.current) videoRef.current.currentTime = nextTime;
-        }} aria-label="Reel playback position" />
-      </div>}
+      {isVideo && isActive && <ReelTime video={videoRef} />}
       {isVideo && <button type="button" className="so-reel-mute" aria-label={muted ? "Unmute reel" : "Mute reel"} aria-pressed={!muted} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={18} /></button>}
       <div className="so-reel-actions reel-viewer-actions" aria-label="Reel actions">
         <button type="button" className="visually-hidden" aria-label={isPlaying ? "Pause reel" : "Play reel"} onClick={togglePlayback} />
@@ -257,7 +281,7 @@ function ReelCard({ post, isActive, autoplayReels, loopReels, onEnded }: { post:
       </div>
     </div>
   </section>;
-}
+});
 
 export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: string | null; onBack?: () => void }) {
   const { user, feed, followState, autoplay, loopReels, openCreate } = useSocial();
@@ -265,11 +289,13 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
   const [tab, setTab] = useState<"all" | "friends">("all");
   const feedRef = useRef<HTMLDivElement>(null);
   const reelRefs = useRef(new Map<string, HTMLElement>());
-  const all = feed
-    .filter((post) => post.kind === "reel" && (post.authorId === user.id || post.id === initialPostId || !extras.notInterested.includes(post.id)))
-    .map((post, index) => ({ post, index, rank: extras.favorites.includes(post.authorId) ? 0 : 1 }))
-    .sort((a, b) => a.rank - b.rank || a.index - b.index)
-    .map((item) => item.post);
+  const all = useMemo(() => {
+    const hidden = new Set(extras.notInterested);
+    const favorites = new Set(extras.favorites);
+    const shown = feed.filter((post) => post.kind === "reel" && (post.authorId === user.id || post.id === initialPostId || !hidden.has(post.id)));
+    // Favourite people first, each part in the order it had.
+    return [...shown.filter((post) => favorites.has(post.authorId)), ...shown.filter((post) => !favorites.has(post.authorId))];
+  }, [feed, user.id, initialPostId, extras.notInterested, extras.favorites]);
   const friends = all.filter((post) => followState(post.authorId) === "following" || (post.authorId !== user.id && post.connectionStatus === "connected"));
   const reels = tab === "all" ? all : friends;
   const [activeId, setActiveId] = useState(initialPostId ?? lastReelId);
@@ -289,6 +315,8 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
     if (reels[index]) setActiveId(reels[index].id);
   };
   const scrollBy = (step: number) => feedRef.current?.scrollBy({ top: step * (feedRef.current.clientHeight || window.innerHeight), behavior: "smooth" });
+  const showNext = useCallback(() => feedRef.current?.scrollBy({ top: feedRef.current.clientHeight || window.innerHeight, behavior: "smooth" }), []);
+  const activeAt = reels.findIndex((post) => post.id === active);
 
   return <section className="page-section feed-page reels-mode">
     <div className="reel-viewer-backdrop reel-page-mode" role="region" aria-label="Reels feed">
@@ -307,8 +335,11 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
           event.preventDefault();
           scrollBy(event.key === "ArrowDown" ? 1 : -1);
         }}>
-          {reels.map((post) => <div key={post.id} ref={(element) => { if (element) reelRefs.current.set(post.id, element); else reelRefs.current.delete(post.id); }} data-reel-id={post.id} data-post-id={post.id}>
-            <ReelCard post={post} isActive={active === post.id} autoplayReels={autoplay} loopReels={loopReels} onEnded={() => scrollBy(1)} />
+          {/* Only the reel on the screen and its neighbours hold a video; the others keep their place and wait. */}
+          {reels.map((post, index) => <div key={post.id} ref={(element) => { if (element) reelRefs.current.set(post.id, element); else reelRefs.current.delete(post.id); }} data-reel-id={post.id} data-post-id={post.id}>
+            {Math.abs(index - activeAt) <= 1
+              ? <ReelCard post={post} isActive={index === activeAt} near={Math.abs(index - activeAt) === 1} autoplayReels={autoplay} loopReels={loopReels} onEnded={showNext} />
+              : <section className="reel-viewer-item" aria-label={`Reel by ${post.authorName}`} />}
           </div>)}
         </div>
         : <div className="so-empty so-reel-empty"><span><Glyph name={tab === "friends" ? "users" : "reels"} size={38} /></span>
