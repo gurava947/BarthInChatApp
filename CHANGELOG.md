@@ -2,6 +2,24 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.11.0 (2026-12-26)
+
+- Deleting shows its animation and nothing else. The ring with 100% is gone from messages, chats, stories, notes, posts, reels, themes, profiles and captions. The item leaves at once and the server is told behind the scenes; if the server refuses, it comes back with one short line.
+- The ring is for reels and story videos on their way up only. One ring runs from start to finish (filter, shrinking, upload, saving), never falls back, and 100% means the reel is there.
+- Photos, files and voice messages on their way have a band of light over them and a small cross, not a ring. A sent message rises out of the writing box with the same movement that makes room for it.
+- Chats draw only the messages near the screen, and a message is drawn again only when it changes itself. Typing no longer draws the whole app. Older messages load as the top gets near, and stay when a new one arrives.
+- A new message fetches the last 20 messages of each chat, not 100.
+- Follows, reactions, pins, edits, captions and shared reels show at the tap. The share sheet closes at once and sends to everyone chosen at the same time.
+- Reels hold three videos at most, the one on the screen and its neighbours. Grids show still pictures in place of videos.
+- Video quality follows the measured speed, the phone and data saving: 240p, 480p or 720p. A video that keeps stopping goes on in a lighter copy from the same moment. On slow networks a video is shrunk to 480p before it goes up. The copies are made by the AWS server.
+- Calls look at the connection every two seconds and move between six steps of quality. Sound comes first, and can repair lost packets. A short gap in the network no longer ends a call: a new path is looked for during 25 seconds.
+- The small call window follows the finger with no redrawing, grows and shrinks between two fingers up to the width of the screen, and glides to the nearer side.
+- Day and night change as one fade. Nothing on the page changes colour by itself meanwhile.
+- Pop-ups are one short sentence, two lines at most, and show a cross when something did not work.
+- Movements use only what the graphics chip does by itself, so they run at the rate of the screen (90, 120, 165 Hz) where the browser allows it. A phone that falls behind gets a page without blur and soft shadows.
+- A setting opens at its top, and going back returns to the same place in the list.
+- `npm test`: 14 tests, also run before a deploy to AWS.
+
 ## 1.10.2 (2026-12-17)
 
 - Videos from a phone upload faster. A video of 6 MB or more is shrunk to 720p on the phone before it goes up: a 30 second clip from a phone camera drops from about 45 MB to about 10 MB. When the phone cannot shrink a video, the original goes up as before.

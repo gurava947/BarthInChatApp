@@ -17,17 +17,22 @@ export const savingRung = 1;
 
 /** `loss`: share of packets lost (0 to 1). `rtt`: there and back in milliseconds. `room`: what the browser thinks fits, in bits a second. */
 export type Reading = { loss: number; rtt: number; room?: number; busy?: boolean };
-export type Place = { rung: number; good: number };
+/** `good`: how many good looks in a row; below zero while a step that failed is left alone. `falls`: how often it had to step down. */
+export type Place = { rung: number; good: number; falls?: number };
 
-export function nextPlace({ rung, good }: Place, { loss, rtt, room, busy }: Reading, top = ladder.length - 1): Place {
-  if (rung > top) return { rung: top, good: 0 };
+export function nextPlace(place: Place, { loss, rtt, room, busy }: Reading, top = ladder.length - 1): Place {
+  const { rung, good, falls = 0 } = place;
+  if (rung > top) return { rung: top, good: 0, falls };
   const here = ladder[rung];
-  if (loss > 0.2 || (room !== undefined && room < here.video * 0.45)) return { rung: Math.max(0, rung - 2), good: 0 };
-  if (loss > 0.07 || rtt > 650 || busy || (room !== undefined && room < here.video * 0.8)) return { rung: Math.max(0, rung - 1), good: 0 };
-  if (rung === top) return { rung, good: 0 };
-  // Fine means little loss, a quick answer, and room for the next step with something to spare.
-  const fine = loss < 0.025 && rtt < 400 && (room === undefined || room > ladder[rung + 1].video * 1.2);
-  if (!fine) return { rung, good: 0 };
-  // The lower rungs are left quickly; near the top it waits longer, so the picture does not go up and down.
-  return good + 1 >= (rung < 3 ? 2 : 5) ? { rung: rung + 1, good: 0 } : { rung, good: good + 1 };
+  // A step that was too much is left alone for ten seconds, then twenty, then forty: the picture must not swing up and down.
+  const down = (steps: number): Place => ({ rung: Math.max(0, rung - steps), good: -5 * 2 ** Math.min(falls, 4), falls: falls + 1 });
+  if (loss > 0.2 || (room !== undefined && room < here.video * 0.45)) return down(2);
+  if (loss > 0.07 || rtt > 650 || busy || (room !== undefined && room < here.video * 0.8)) return down(1);
+  if (rung === top) return { rung, good: 0, falls };
+  // Fine means little loss, a quick answer, and a line that carries all of what is sent now. Browsers never report much more
+  // room than a call may use, so there is no figure that promises the next step: it is tried, and taken back if it was too much.
+  const fine = loss < 0.025 && rtt < 400 && (room === undefined || room >= here.video);
+  if (!fine) return { rung, good: Math.min(good, 0), falls };
+  // The lower rungs are left quickly; near the top it waits longer.
+  return good + 1 >= (rung < 3 ? 2 : 5) ? { rung: rung + 1, good: 0, falls } : { rung, good: good + 1, falls };
 }

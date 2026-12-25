@@ -14,6 +14,8 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const port = 3400 + (process.pid % 400);
 const base = `http://127.0.0.1:${port}/api`;
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0;
+// TEST_DATABASE_URL=postgres://… npm test runs the same tests the way the hosted server runs: on Postgres.
+const onPostgres = process.env.TEST_DATABASE_URL ? { INCHAT_HOSTED: "1", DATABASE_URL: process.env.TEST_DATABASE_URL, INCHAT_DB_SCHEMA: `test_${process.pid}`, INCHAT_MEDIA: "disk", INCHAT_REALTIME_SECRET: "only-for-tests" } : {};
 let folder, auth, server, log = "";
 
 async function call(who, method, path, body, headers = {}) {
@@ -33,7 +35,7 @@ let anil, bhavya, chandu;
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "inchat-test-"));
   auth = await startAuth();
-  server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "" } });
+  server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", ...onPostgres } });
   for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { log += part; });
   for (let tries = 0; ; tries += 1) {
     if (await fetch(`${base}/health`).then((answer) => answer.ok, () => false)) break;
@@ -87,8 +89,8 @@ test("which copies of a video are worth making", () => {
   assert.deepEqual(wanted({ short: 360, kbps: 280, codec: "h264" }).map((copy) => copy.height), []);
   const sizes = [{ height: 0, bytes: 9 }, { height: 240, bytes: 100 }, { height: 480, bytes: 300 }];
   assert.equal(pick(sizes, 480, 1000).height, 480);
-  assert.equal(pick(sizes, 720, 1000).height, 480);
-  assert.equal(pick(sizes, 480, 200).height, 240, "never a copy heavier than the original");
+  assert.equal(pick(sizes, 720, 1000), null, "a fast line gets the original when that is 720p already");
+  assert.equal(pick(sizes, 480, 200), null, "never a copy heavier than the original");
   assert.equal(pick(sizes, 100, 1000), null);
 });
 

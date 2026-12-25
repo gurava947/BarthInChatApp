@@ -31,6 +31,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://example.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci
+      - name: Tests
+        run: npm test
       - name: Server files parse
         run: for file in server.mjs account.mjs features.mjs groups.mjs server/*.mjs; do node --check "$file"; done
       - name: Server starts and answers its health check

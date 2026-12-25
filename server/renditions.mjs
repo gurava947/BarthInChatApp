@@ -31,10 +31,12 @@ export function wanted({ short, kbps, codec }) {
     : copy.height <= short + 40 && (kbps > copy.video * 1.6 || !playsEverywhere));
 }
 
-/** The best copy for what was asked: the tallest that is not taller, or null for the original. */
+/**
+ * The copy for what was asked, or null for the original. A copy is only left out when the original is as light itself (see
+ * wanted), so where the one that was asked for is missing the original is the right answer, never a smaller copy.
+ */
 export function pick(sizes, asked, originalBytes) {
-  const fitting = sizes.filter((size) => size.height !== stillHeight && size.height <= asked && size.bytes < originalBytes).sort((one, two) => two.height - one.height);
-  return fitting[0] ?? null;
+  return sizes.find((size) => size.height !== stillHeight && size.height === asked && size.bytes < originalBytes) ?? null;
 }
 
 const run = (command, args, limit = 15 * 60_000) => new Promise((resolve, reject) => {

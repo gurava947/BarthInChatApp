@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useLayoutEffect, useRef } from "react";
 import type { FormEvent } from "react";
 import { Avatar } from "../Avatar/Avatar";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
@@ -409,7 +409,21 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   // Back goes from one setting to the list of settings first.
   const [cameFrom, setCameFrom] = useState<Section | null>(null);
   const openSub = (next: Section) => { setCameFrom(section); setSection(next); };
-  const goUp = () => { setSection(cameFrom); setCameFrom(null); };
+  const goUp = () => { goingUp.current = true; setSection(cameFrom); setCameFrom(null); };
+  // A setting opens at its top; going back continues where the list was.
+  const pageRef = useRef<HTMLElement>(null);
+  const goingUp = useRef(false);
+  const places = useRef(new Map<Section | null, number>());
+  useLayoutEffect(() => {
+    const box = pageRef.current?.closest<HTMLElement>(".main-content");
+    if (!box || wide) return;
+    if (goingUp.current || section === null) box.scrollTop = places.current.get(section) ?? 0;
+    else box.scrollTop = 0;
+    goingUp.current = false;
+    const keep = () => places.current.set(section, box.scrollTop);
+    box.addEventListener("scroll", keep, { passive: true });
+    return () => box.removeEventListener("scroll", keep);
+  }, [section, wide]);
   useLayer(goUp, (cameFrom !== null || !wide) && section !== null && section !== startSection);
   const [privacy, setPrivacy] = useState<PrivacySettings | null>(null);
   const [usage, setUsage] = useState<StorageUsage | null>(null);
@@ -458,7 +472,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const listed = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
   const { username: handle } = useSocial();
 
-  return <section className={`page-section settings-page tg-settings${wide ? " is-wide" : ""}`}>
+  return <section ref={pageRef} className={`page-section settings-page tg-settings${wide ? " is-wide" : ""}`}>
     {(!current || wide) && <div className="settings-screen is-root">
       <div className="tg-head">
         {onBack && <button type="button" className="icon-button" aria-label="Back" onClick={onBack}><Icon name="back" /></button>}

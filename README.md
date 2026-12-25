@@ -100,6 +100,14 @@ The bucket stays private. Browsers upload big files straight to it with a link t
 - Open **Reels → Posts** to create a text-only thought or image post with a caption. Image posts and profile photos can be zoomed and reframed before saving; image posts also support square, portrait, and landscape crops. Animated GIF uploads keep their original framing. Video creation remains under Reels. Image uploads use the existing local API limit of 25 MB per file.
 - **Updates → Text story** publishes a text-only story for 24 hours; it uses the same server-side expiry and deletion behavior as media stories. Viewing a connected user's story records a per-account seen state.
 
+## Tests
+
+`npm test` runs in a few seconds: the parts that only calculate (`tests/unit.test.ts`) and the real server on an empty database with a stand-in for Supabase sign-in (`tests/server.test.mjs`). With `TEST_DATABASE_URL=postgres://...` the server tests run on Postgres, the way the hosted server does. The video test needs ffmpeg and is skipped without it.
+
+## Lighter copies of videos
+
+A server that has ffmpeg (the AWS image does) makes 240p, 480p and 720p copies and one still picture of each video, one video at a time and at the lowest priority (`server/renditions.mjs`). Videos from before are done too, newest first. The app asks for a copy with `?h=240`, `480` or `720` by the speed it measures, and for the picture with `?h=0`; until a copy exists the original is sent. Vercel cannot make copies, but it hands out those the AWS server made when both use the same database and bucket. `INCHAT_RENDITIONS=off` turns it off.
+
 ## Build
 
 ```bash

@@ -83,6 +83,13 @@ test("a call steps down at once and up slowly", () => {
   assert.equal(nextPlace(start, { loss: 0, rtt: 80, room: 9e6 }).rung, firstRung, "one good look is not enough");
   assert.equal(settle({ loss: 0, rtt: 80, room: 9e6 }, start, 40), ladder.length - 1);
   assert.equal(settle({ loss: 0, rtt: 80, room: 150_000 }, start, 40), 0, "a 3G line stays on the lowest step");
+  // Browsers cap their estimate at about what they may send: that must not keep a fast line on a low step.
+  let capped: Place = start;
+  for (let turn = 0; turn < 40; turn += 1) capped = nextPlace(capped, { loss: 0, rtt: 30, room: ladder[capped.rung].video * 1.04 });
+  assert.equal(capped.rung, ladder.length - 1);
+  let swings = 0;
+  for (let turn = 0, place: Place = { rung: 3, good: 0 }; turn < 60; turn += 1) { const next = nextPlace(place, { loss: place.rung >= 4 ? 0.12 : 0, rtt: 80, room: 5e6 }); if (next.rung > place.rung) swings += 1; place = next; }
+  assert.ok(swings <= 4, `it tried a step that is too much ${swings} times in two minutes`);
   assert.equal(settle({ loss: 0, rtt: 80, room: 9e6 }, start, 40, savingRung), savingRung, "less data is respected");
   assert.ok(settle({ loss: 0.03, rtt: 200, room: 9e6 }, start, 40) === firstRung, "a middling line holds");
   for (let rung = 1; rung < ladder.length; rung += 1) assert.ok(ladder[rung].video > ladder[rung - 1].video && ladder[rung].audio >= ladder[rung - 1].audio);

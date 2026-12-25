@@ -2,26 +2,32 @@
 // A 30 second clip from a phone camera is 40 MB or more; at 720p it is about 10 MB, so it goes up four times faster.
 // Anything that cannot be shrunk (no WebCodecs, a format the browser cannot read, an error) is sent as it was.
 
+import { speedNow } from "../utils/speed";
+
 const MiB = 1024 * 1024;
-/** The long side of the picture: a 720p video held upright is 720 by 1280. */
-const longSide = 1280;
-/** Bits a second for the video of a 720 by 1280 picture. Other sizes get the same bits for each pixel. */
-const targetBitrate = 2_500_000;
-/** A video that is already this small, or this thin, is sent as it is. */
-const leaveAloneBelow = 6 * MiB;
-const leaveAloneAtBitrate = 3_500_000;
+/**
+ * How small a video is made before it goes up. `longSide`: 1280 is a 720p video held upright. `bitrate`: bits a second for a
+ * 720 by 1280 picture; other sizes get the same bits for each pixel. A video below `leaveBelow` bytes, or thinner than
+ * `leaveAt` bits a second, is sent as it is.
+ */
+const usual = { longSide: 1280, bitrate: 2_500_000, leaveBelow: 6 * MiB, leaveAt: 3_500_000 };
+/** On a slow network (3G, a weak signal) a 480p picture that arrives is worth more than a 720p one that does not. */
+const light = { longSide: 854, bitrate: 2_500_000, leaveBelow: 2 * MiB, leaveAt: 1_500_000 };
+const plan = () => {
+  const { effectiveType, saveData } = (navigator as Navigator & { connection?: { effectiveType?: string; saveData?: boolean } }).connection ?? {};
+  return saveData || /2g|3g/.test(effectiveType ?? "") || (speedNow() ?? 10) < 1.5 ? light : usual;
+};
 
 /** Whether this browser can shrink videos at all. Safari before 16.4 and some Firefox versions cannot. */
 export const canCompressVideo = () => typeof VideoEncoder !== "undefined" && typeof VideoDecoder !== "undefined";
 
 /** Whether this file is worth a try: a video of some size. */
-export const worthCompressing = (file: File) => file.type.startsWith("video/") && file.size >= leaveAloneBelow && canCompressVideo();
+export const worthCompressing = (file: File) => file.type.startsWith("video/") && file.size >= plan().leaveBelow && canCompressVideo();
 
 /** The network's upload speed in bits a second, as well as the browser can tell. Half the download speed, or 8 Mbit/s when it does not say. */
 function uploadGuess(): number {
-  const link = (navigator as Navigator & { connection?: { downlink?: number } }).connection;
-  const down = link?.downlink;
-  return Math.min(50, Math.max(0.5, typeof down === "number" && down > 0 ? down / 2 : 8)) * 1_000_000;
+  const down = speedNow();
+  return Math.min(50, Math.max(0.5, down && down > 0 ? down / 2 : 8)) * 1_000_000;
 }
 
 /**
@@ -30,6 +36,7 @@ function uploadGuess(): number {
  */
 export async function compressVideo(file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<File> {
   if (!worthCompressing(file)) return file;
+  const { longSide, bitrate: targetBitrate, leaveAt } = plan();
   const aborted = () => new DOMException("Cancelled.", "AbortError");
   if (signal?.aborted) throw aborted();
   let conversion: { cancel: () => Promise<void> } | null = null;
@@ -43,7 +50,7 @@ export async function compressVideo(file: File, onProgress?: (fraction: number) 
     const seconds = Math.max(1, await input.computeDuration());
     const sourceBitrate = (file.size * 8) / seconds;
     const long = Math.max(track.displayWidth, track.displayHeight);
-    if (long <= longSide && sourceBitrate <= leaveAloneAtBitrate) return file;
+    if (long <= longSide && sourceBitrate <= leaveAt) return file;
 
     const scale = long > longSide ? longSide / long : 1;
     const even = (value: number) => Math.max(2, Math.round(value / 2) * 2);

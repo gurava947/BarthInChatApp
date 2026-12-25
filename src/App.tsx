@@ -946,7 +946,8 @@ function App() {
   const resetSwipe = (animate: boolean) => {
     const main = mainRef.current;
     if (!main) return;
-    main.style.transition = animate ? "transform .22s cubic-bezier(.2, .8, .2, 1), opacity .22s" : "";
+    main.style.transition = animate ? "transform .26s cubic-bezier(.22, .9, .28, 1), opacity .26s" : "";
+    main.classList.remove("is-swiped");
     main.style.transform = "";
     main.style.opacity = "";
   };
@@ -963,6 +964,7 @@ function App() {
       start.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
     }
     if (start.axis !== "x") return;
+    main.classList.add("is-swiped");
     const index = swipePages.indexOf(page);
     // Right from Home opens the camera.
     const atEdge = start.back ? dx < 0 : dx > 0 ? index < 0 : index >= swipePages.length - 1;
