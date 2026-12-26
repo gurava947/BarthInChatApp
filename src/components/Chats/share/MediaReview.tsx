@@ -24,8 +24,15 @@ export function FileBadge({ name }: { name: string }) {
   return <span className={`file-badge is-${kind}`} aria-hidden="true">{kind === "file" ? name.slice(name.lastIndexOf(".") + 1, name.lastIndexOf(".") + 5).toUpperCase() : { pdf: "PDF", word: "DOC", excel: "XLS", slides: "PPT", zip: "ZIP" }[kind]}</span>;
 }
 
-/** A photo made ready to travel: HD keeps the detail, otherwise it is made small enough to arrive at once. */
-export async function readyPhoto(file: File, hd: boolean): Promise<File> {
+/** A photo made ready to travel: HD keeps the detail, otherwise it is made small enough to arrive at once. Done once for each file. */
+const prepared = [new WeakMap<File, Promise<File>>(), new WeakMap<File, Promise<File>>()];
+export function readyPhoto(file: File, hd: boolean): Promise<File> {
+  const known = prepared[Number(hd)];
+  let job = known.get(file);
+  if (!job) { job = shrinkPhoto(file, hd); known.set(file, job); }
+  return job;
+}
+async function shrinkPhoto(file: File, hd: boolean): Promise<File> {
   if (!isPhoto(file)) return file;
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -87,6 +94,13 @@ export function MediaReview({ files: first, to, asDocument = false, onSend, onCl
     setFiles((all) => all.filter((_, place) => place !== position));
     setIndex((place) => Math.max(0, place > position || place === files.length - 1 ? place - 1 : place));
   };
+  // The photos are made ready while they are looked at, one after the other, so that Send does not have to wait for it.
+  useEffect(() => {
+    if (asDocument) return;
+    let live = true;
+    void (async () => { for (const item of files) { if (!live) return; await readyPhoto(item, hd); } })();
+    return () => { live = false; };
+  }, [files, hd, asDocument]);
   const send = async () => {
     if (busy) return;
     setBusy(true);
