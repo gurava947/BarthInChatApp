@@ -187,6 +187,16 @@ export function createRenditions({ database, mediaStore, every = 60_000 }) {
       const sizes = sizesOf(media.id);
       return Number(asked) === stillHeight ? sizes.find((size) => size.height === stillHeight) ?? null : pick(sizes, Number(asked), Number(media.byte_size));
     },
+    /** A copy that a phone made of its own video (see /api/media/:id/copy). False when there is one already. */
+    async add(media, height, bytes, type) {
+      if (list.all(media.id).some((row) => Number(row.height) === height)) return false;
+      const name = `${media.storage_name.replace(/\.[a-z0-9]+$/i, "")}-${height || "still"}-${randomUUID().slice(0, 8)}${height ? ".mp4" : ".jpg"}`;
+      await mediaStore.put(name, bytes, type);
+      const { changes } = database.prepare("INSERT OR IGNORE INTO media_sizes (media_id, height, byte_size, storage_name) VALUES (?, ?, ?, ?)").run(media.id, height, bytes.length, name);
+      known.delete(media.id);
+      if (!changes) mediaStore.remove(name);
+      return Boolean(changes);
+    },
     /** The stored names of all copies of one person's videos, for when the account is deleted. */
     copiesOwnedBy: (userId) => database.prepare("SELECT media_sizes.storage_name AS name FROM media_sizes JOIN media_files ON media_files.id = media_sizes.media_id WHERE media_files.owner_id = ?").all(userId).map((row) => row.name),
     /** Before a video is deleted: its copies leave the store too. */

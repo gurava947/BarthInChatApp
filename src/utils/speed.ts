@@ -8,19 +8,20 @@ const connection = () => (navigator as Navigator & { connection?: Connection }).
 const samples: Sample[] = [];
 /** The size of each photo by its address; a download from the bucket does not tell the page how big it was. */
 const sizes = new Map<string, number>();
-/** Videos that have a still picture on the server. */
-const stills = new Set<string>();
-export function knowMedia(url: string, { sizeBytes, mimeType, still }: { sizeBytes: number; mimeType: string; still?: boolean }) {
-  if (still) stills.add(url);
+/** Which copies the server has of each video: 0 is a still picture, 240, 480 and 720 are lighter videos. */
+const copies = new Map<string, number[]>();
+export function knowMedia(url: string, { sizeBytes, mimeType, copies: ready }: { sizeBytes: number; mimeType: string; copies?: number[] }) {
+  if (ready) copies.set(url, ready);
   if (sizeBytes < 40_000 || !mimeType.startsWith("image/")) return;
   if (sizes.size > 600) sizes.clear();
   sizes.set(url, sizeBytes);
 }
 /** The address of the still picture of a video, or undefined while there is none. */
-export const stillOf = (url: string) => stills.has(url) ? videoCopy(url, 0) : undefined;
+export const stillOf = (url: string) => copies.get(url)?.includes(0) ? withQuery(url, "h", 0) : undefined;
 
 function learn(entry: PerformanceResourceTiming) {
-  const bytes = sizes.get(entry.name) ?? (/\/api\/bootstrap/.test(entry.name) ? entry.transferSize : 0);
+  // The small copy of a photo (?w=) is not listed; the browser knows how big it was.
+  const bytes = sizes.get(entry.name) ?? (/\/api\/bootstrap/.test(entry.name) ? entry.transferSize : /\/api\/media\/.*[?&]w=/.test(entry.name) ? entry.encodedBodySize : 0);
   // The time to the first byte is the server thinking; without it (another origin) the whole time counts.
   const from = entry.responseStart || entry.startTime;
   const ms = entry.responseEnd - from;
@@ -56,12 +57,40 @@ export function heightNow(): VideoHeight {
   return ceiling && ceiling.until > Date.now() && ceiling.height < best ? ceiling.height : best;
 }
 
-/** The address of one copy of a video. Files that are still on this device (blob:) have only themselves. */
-export function videoCopy(url: string, height: VideoHeight | 0) {
-  if (!/\/api\/media\//.test(url)) return url;
+const onServer = (url: string) => /\/api\/media\//.test(url);
+function withQuery(url: string, name: "h" | "w", value: number) {
   const address = new URL(url, window.location.origin);
-  address.searchParams.set("h", String(height));
+  address.searchParams.set(name, String(value));
   return address.toString();
+}
+/**
+ * The address of one copy of a video, or of the video itself while there is no such copy. Every address is loaded on its own,
+ * so asking for a copy that is not there would load the same file a second time.
+ */
+export const videoCopy = (url: string, height: VideoHeight) => copies.get(url)?.includes(height) ? withQuery(url, "h", height) : url;
+
+/** Files this device has just sent, by the id the server gave them: they are shown from here, not loaded back. */
+const mine = new Map<string, string>();
+const idOf = (url: string) => /\/api\/media\/([^/?]+)/.exec(url)?.[1] ?? "";
+export function keepMine(id: string, local: string) {
+  mine.set(id, local);
+  if (mine.size <= 60) return;
+  const [oldest, address] = mine.entries().next().value!;
+  mine.delete(oldest);
+  URL.revokeObjectURL(address);
+}
+/** The file on this device when it was sent from here, otherwise the address on the server. */
+export const nearest = (url: string) => mine.get(idOf(url)) ?? url;
+
+const photoWidths = [160, 480, 1080];
+/** A photo for a place this many CSS pixels wide: a small copy for a small place (server/photos.mjs). */
+export function photoCopy(url: string, width: number) {
+  if (!url || !onServer(url)) return url;
+  const here = mine.get(idOf(url));
+  if (here) return here;
+  // More than two and a half pixels for each one of the page cannot be told apart at arm's length.
+  const pixels = width * Math.min(2.5, window.devicePixelRatio || 1);
+  return withQuery(url, "w", photoWidths.find((size) => size >= pixels * 0.9) ?? 1080);
 }
 /** A video as it should be shown right now, for players that do not change while they play. */
 export const fittingVideo = (url: string) => videoCopy(url, heightNow());

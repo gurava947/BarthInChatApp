@@ -57,7 +57,11 @@ export async function createBlobStore({ keepAlive }) {
 
   return {
     kind: "blob",
-    urlFor: readUrl,
+    /** A link a browser can use without a key, and for how many seconds it is sure to work. */
+    async urlFor(name) {
+      const url = await readUrl(name);
+      return { url, seconds: Math.max(0, Math.floor((readToken.validUntil - Date.now()) / 1000) - 60) };
+    },
     async put(name, bytes, mimeType) {
       await blob.put(pathOf(name), bytes, { access: "private", contentType: mimeType, addRandomSuffix: false });
     },
@@ -151,21 +155,32 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
   const readUrl = (name) => link(name, { seconds: 2 * 3600, steady: true, query: { "response-cache-control": keepForever } });
   const read = (name, range) => send(urlOf(name), { headers: range ? { Range: range } : {} });
   const drop = (response) => response.body?.cancel().catch(() => {});
+  /** Files that are surely in the bucket: a file there never moves, and one that is deleted is forgotten. */
+  const here = new Set();
+  const remember = (name) => { if (here.size > 20_000) here.clear(); here.add(name); };
 
   return {
     kind: "s3",
-    /** Null when the file is not in the bucket and the old store cannot hand out a link either. */
+    /**
+     * { url, seconds }: a link and how long it is sure to work. A steady link is signed for two hours at the start of the hour,
+     * so there is always one hour left. Null when the file is not in the bucket and the old store cannot hand out a link either.
+     * The bucket is asked once for each file whether it is there: asking every time cost a trip to it before each video.
+     */
     async urlFor(name) {
-      const head = await send(urlOf(name), { method: "HEAD" });
-      await drop(head);
-      if (head.status === 404) return fallback?.urlFor ? fallback.urlFor(name) : null;
-      if (!head.ok) throw new Error(`Stored file could not be checked (${head.status}).`);
-      return readUrl(name);
+      if (!here.has(name)) {
+        const head = await send(urlOf(name), { method: "HEAD" });
+        await drop(head);
+        if (head.status === 404) return fallback?.urlFor ? fallback.urlFor(name) : null;
+        if (!head.ok) throw new Error(`Stored file could not be checked (${head.status}).`);
+        remember(name);
+      }
+      return { url: await readUrl(name), seconds: 3000 };
     },
     async put(name, bytes, mimeType) {
       const response = await send(urlOf(name), { method: "PUT", headers: { "Content-Type": mimeType }, body: bytes });
       await drop(response);
       if (!response.ok) throw new Error(`The file could not be stored (${response.status}).`);
+      remember(name);
     },
     async copy(from, to, mimeType) {
       const response = await send(urlOf(to), { method: "PUT", headers: { "x-amz-copy-source": `/${bucket}/${keyOf(from).split("/").map(encodeURIComponent).join("/")}` } });
@@ -174,6 +189,7 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
       if (!response.ok || answer.includes("<Error>")) throw new Error(`The file could not be copied (${response.status}).`);
     },
     remove(name) {
+      here.delete(name);
       keepAlive(send(urlOf(name), { method: "DELETE" })
         .then(async (response) => {
           await drop(response);

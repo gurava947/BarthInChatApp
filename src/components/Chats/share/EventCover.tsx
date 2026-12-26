@@ -1,8 +1,9 @@
+import { photoCopy } from "../../../utils/speed";
 export const eventCovers = ["party", "meal", "music", "travel", "sport", "study"] as const;
 
 /** A little drawn scene for the top of an event. */
 export function EventCover({ name, picture }: { name?: string | null; picture?: string | null }) {
-  if (picture) return <span className="event-cover"><img src={picture} alt="" /></span>;
+  if (picture) return <span className="event-cover"><img src={photoCopy(picture, 300)} alt="" decoding="async" /></span>;
   const scene = eventCovers.find((item) => item === name) ?? "party";
   return <span className={`event-cover is-${scene}`} aria-hidden="true"><svg viewBox="0 0 240 110" preserveAspectRatio="xMidYMid slice">
     {scene === "party" && <><g fill="none" stroke="#fff" strokeOpacity=".55" strokeWidth="1.5"><path d="M60 62c-4 16 6 22 0 48M118 52c5 20-6 30 2 58M176 66c-3 14 6 22 0 44" /></g><ellipse cx="60" cy="40" rx="18" ry="22" fill="#ffd166" /><ellipse cx="118" cy="30" rx="19" ry="23" fill="#fff" fillOpacity=".92" /><ellipse cx="176" cy="44" rx="18" ry="22" fill="#7bdff2" /><g fill="#fff" fillOpacity=".8"><rect x="22" y="18" width="7" height="3" transform="rotate(30 25 20)" /><rect x="90" y="70" width="7" height="3" transform="rotate(-40 93 71)" /><rect x="148" y="16" width="7" height="3" transform="rotate(65 151 17)" /><rect x="212" y="30" width="7" height="3" transform="rotate(-20 215 31)" /><circle cx="36" cy="78" r="2.5" /><circle cx="206" cy="82" r="2.5" /></g></>}

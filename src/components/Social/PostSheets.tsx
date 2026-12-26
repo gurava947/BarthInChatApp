@@ -7,6 +7,7 @@ import { Face, FaceButton, ago, errorText, useSocial } from "./context";
 import { api } from "../../services/api";
 import { hasHiddenWord, saveExtras, toggleInList, useExtras } from "../../services/extras";
 import { playSound, setPrefs, usePrefs } from "../../utils/prefs";
+import { photoCopy } from "../../utils/speed";
 import type { FeedComment, FeedPost } from "../../types";
 
 type Kind = "comments" | "share" | "save" | "more" | "edit";
@@ -156,7 +157,7 @@ function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) 
 export function Thumb({ post, size = 48 }: { post?: Pick<FeedPost, "media" | "caption">; size?: number }) {
   const type = post?.media?.mimeType ?? "";
   return <span className="so-thumb" style={{ width: size, height: size }} aria-hidden="true">
-    {type.startsWith("image/") ? <img src={post?.media?.url} alt="" loading="lazy" /> : post?.media && type.startsWith("video/") ? <VideoStill url={post.media.url} /> : <small>{post?.caption ?? ""}</small>}
+    {type.startsWith("image/") ? <img src={photoCopy(post!.media!.url, size)} alt="" loading="lazy" decoding="async" /> : post?.media && type.startsWith("video/") ? <VideoStill url={post.media.url} /> : <small>{post?.caption ?? ""}</small>}
   </span>;
 }
 

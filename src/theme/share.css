@@ -69,13 +69,15 @@
 .app-shell.app-shell .message-bubble.has-card > p { margin-top: 5px; }
 .app-shell.app-shell .shared-media-list { min-width: 0; gap: 4px; }
 .album { position: relative; width: min(300px, 70vw); display: grid; gap: 3px; overflow: hidden; border-radius: 13px; }
-.album.is-2, .album.is-4 { grid-template-columns: 1fr 1fr; }
-.album.is-3 { grid-template-columns: 2fr 1fr; }
-.album.is-3 > :first-child { grid-row: span 2; }
+/* Several photos share one shape and each fills its place in it, whatever its own shape: no gaps, and nothing moves when they load. */
+.album:is(.is-2, .is-3, .is-4) { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); aspect-ratio: 3 / 2; }
+.album:is(.is-3, .is-4) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); aspect-ratio: 1; }
+.album.is-3 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.album.is-3 > .shared-media-image-link:first-child { grid-row: span 2; }
 .app-shell.app-shell .album .shared-media-image-link { position: relative; max-width: none; padding: 0; display: block; overflow: hidden; border: 0; border-radius: 0; background: #14171d; }
 .app-shell.app-shell .album :is(.shared-media-image, .shared-media-video) { width: 100%; height: 100%; max-height: 380px; min-height: 90px; display: block; border-radius: 0; object-fit: cover; }
-.album:is(.is-2, .is-3, .is-4) .shared-media-image-link { aspect-ratio: 1; }
-.album.is-3 > .shared-media-image-link:first-child { aspect-ratio: auto; }
+.app-shell.app-shell .album:is(.is-2, .is-3, .is-4) .shared-media-image-link { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.app-shell.app-shell .album:is(.is-2, .is-3, .is-4) :is(.shared-media-image, .shared-media-video) { position: absolute; inset: 0; min-height: 0; max-height: none; }
 .album-play { position: absolute; inset: 0; margin: auto; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff; }
 .album-play .material-icon { color: #fff; }
 .album-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); color: #fff; font-size: 26px; }

@@ -2,12 +2,13 @@
 import { useSyncExternalStore } from "react";
 import { api, OfflineError } from "../services/api";
 import { playSound } from "./prefs";
+import { keepMine } from "./speed";
 import type { Chat, MediaFile, Message } from "../types";
 
 type Quote = NonNullable<Message["replyTo"]>;
 type Waiting = { id: number; clientId: string; chatId: string; text: string; createdAt: string; replyTo?: Quote; state: "sending" | "queued" | "failed" | "sent"; error?: string; files?: MediaFile[]; progress?: number };
 /** The files themselves stay in memory: they cannot be kept after the app is closed. */
-const loads = new Map<string, { files: File[]; uploaded: string[]; stop: AbortController; running: boolean; transcript?: string }>();
+const loads = new Map<string, { files: File[]; /** The id of each file that has arrived, by its place. */ uploaded: (string | undefined)[]; stop: AbortController; running: boolean; transcript?: string }>();
 
 let account = "";
 let items: Waiting[] = [];
@@ -75,24 +76,37 @@ async function runFiles(clientId: string) {
   let shown = item.progress ?? 0;
   patch(clientId, { state: "sending" });
   try {
-    for (let place = load.uploaded.length; place < load.files.length; place += 1) {
-      const saved = await api.uploadMedia(owner, load.files[place], (fraction) => {
-        const progress = (place + fraction) / load.files.length;
-        if (progress - shown < 0.03) return;
-        shown = progress;
-        patch(clientId, { progress });
-      }, load.stop.signal);
-      load.uploaded.push(saved.id);
-    }
+    // Three photos go up side by side; a video is shrunk on the way, and one at a time is enough for any phone.
+    const parts = load.files.map((_, place): number => load.uploaded[place] ? 1 : 0);
+    let turn = 0;
+    const worker = async () => {
+      for (let place = turn++; place < load.files.length; place = turn++) {
+        if (load.uploaded[place]) continue;
+        const saved = await api.uploadMedia(owner, load.files[place], (fraction) => {
+          parts[place] = fraction;
+          const progress = parts.reduce((sum, part) => sum + part, 0) / parts.length;
+          if (progress - shown < 0.03) return;
+          shown = progress;
+          patch(clientId, { progress });
+        }, load.stop.signal);
+        load.uploaded[place] = saved.id;
+      }
+    };
+    const workers = await Promise.allSettled(Array.from({ length: load.files.some((file) => file.type.startsWith("video/")) ? 1 : Math.min(3, load.files.length) }, worker));
+    const failed = workers.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
     if (load.stop.signal.aborted) throw new Error("Cancelled");
     patch(clientId, { progress: 0.99 });
-    await api.sendMessage(owner, item.chatId, item.text, "media", { mediaIds: load.uploaded, ...(load.transcript ? { transcript: load.transcript } : {}) }, { clientId, ...(item.replyTo ? { replyToId: item.replyTo.id } : {}) });
+    const mediaIds = load.uploaded as string[];
+    // The saved message shows the files that are here already instead of loading them back.
+    load.files.forEach((file, place) => { if (/^(image|video)\//.test(file.type)) keepMine(mediaIds[place], URL.createObjectURL(file)); });
+    await api.sendMessage(owner, item.chatId, item.text, "media", { mediaIds, ...(load.transcript ? { transcript: load.transcript } : {}) }, { clientId, ...(item.replyTo ? { replyToId: item.replyTo.id } : {}) });
     if (owner !== account) return;
     patch(clientId, { state: "sent" });
     void afterSend().catch(() => undefined).then(() => forget(clientId));
   } catch (error) {
     if (load.stop.signal.aborted) {
-      for (const id of load.uploaded) void api.deleteMedia(id, owner).catch(() => undefined);
+      for (const id of load.uploaded) if (id) void api.deleteMedia(id, owner).catch(() => undefined);
       return;
     }
     if (owner !== account) return;
@@ -148,7 +162,7 @@ export const discardMessage = (clientId: string) => {
   const load = loads.get(clientId);
   load?.stop.abort();
   // A failed upload is over already, so its files are cleared here.
-  if (load && !load.running) for (const id of load.uploaded) void api.deleteMedia(id, account).catch(() => undefined);
+  if (load && !load.running) for (const id of load.uploaded) if (id) void api.deleteMedia(id, account).catch(() => undefined);
   forget(clientId);
 };
 

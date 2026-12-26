@@ -35,6 +35,7 @@ import { EmojiPanel } from "./EmojiPanel";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
+import { photoCopy } from "../../utils/speed";
 import type { CallEntry, Chat, ChatTheme, EventDraft, MediaFile, Message, User } from "../../types";
 
 /** How many rows of a chat are drawn at first, and how many more each time the top comes near. */
@@ -1038,7 +1039,7 @@ function MediaLinksDocs({ chat, tab, onTab, onClose, onJump }: {
       {(["media", "links", "docs"] as const).map((name) => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "selected" : ""} onClick={() => onTab(name)}>{name === "media" ? "Media" : name === "links" ? "Links" : "Docs"} <small>{counts[name]}</small></button>)}
     </div>
     {tab === "media" && (media.length ? <div className="mld-grid">{media.map(({ file, message }) => <button type="button" key={file.id} className={isCovered(message) ? "is-covered" : undefined} aria-label={isCovered(message) ? "Photo or video marked 18+" : `Open ${file.name}`} onClick={() => onJump(message.id)}>
-      {file.mimeType.startsWith("image/") ? <img src={file.url} alt={file.name} loading="lazy" /> : <span className="mld-video"><Icon name="play" size={22} /></span>}
+      {file.mimeType.startsWith("image/") ? <img src={photoCopy(file.url, 130)} alt={file.name} loading="lazy" decoding="async" /> : <span className="mld-video"><Icon name="play" size={22} /></span>}
       {isCovered(message) && <span className="adult-cover is-small"><Icon name="eyeOff" size={20} /><strong>18+</strong></span>}
     </button>)}</div> : <p className="mld-empty">No photos or videos in this chat yet.</p>)}
     {tab === "links" && (links.length ? <div className="mld-list">{links.map(({ url, message }, index) => <div key={`${message.id}-${index}`} className="mld-row">

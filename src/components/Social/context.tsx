@@ -5,6 +5,7 @@ import { toneOf } from "../../utils/tone";
 import { shortText } from "../../utils/shortText";
 import type { Ring } from "../../utils/progress";
 import { Glyph } from "./Glyph";
+import { photoCopy } from "../../utils/speed";
 import type { Chat, ConnectionRequest, DirectoryUser, FeedComment, FeedPost, FollowRelation, Page, StoryUpdate, User, UserNote } from "../../types";
 
 export type FollowState = "self" | "following" | "requested" | "incoming" | "none";
@@ -130,7 +131,7 @@ export function postDate(value: string) {
 export function Face({ id, name, size = 40 }: { id: string; name: string; size?: number }) {
   const image = useFace(id);
   return <span className="so-face" data-tone={image ? undefined : toneOf(id)} style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
-    {image ? <img src={image} alt="" decoding="async" /> : toneOf(id) === "saved" ? <Glyph name="save" size={Math.round(size * 0.44)} /> : initialsOf(name)}
+    {image ? <img src={photoCopy(image, size)} alt="" decoding="async" /> : toneOf(id) === "saved" ? <Glyph name="save" size={Math.round(size * 0.44)} /> : initialsOf(name)}
   </span>;
 }
 

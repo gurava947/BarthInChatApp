@@ -9,6 +9,7 @@ import { useExtras } from "../../services/extras";
 import { useLayer } from "../../utils/layers";
 import { Icon } from "../Icon";
 import { PeopleSkeleton, PersonCard, PhoneContacts, ScanPerson, usePeopleSearch } from "../Social/People";
+import { photoCopy } from "../../utils/speed";
 import type { FeedPost } from "../../types";
 
 function readRecent(userId: string): string[] {
@@ -23,7 +24,7 @@ function readRecent(userId: string): string[] {
 export function PostTile({ post, onOpen }: { post: FeedPost; onOpen: () => void }) {
   const type = post.media?.mimeType ?? "";
   return <button type="button" className="so-tile" data-post-id={post.id} aria-label={t("Open {kind} by {author}: {caption}", { kind: t(post.kind), author: post.authorName, caption: post.caption || t("No caption") })} onClick={onOpen}>
-    {type.startsWith("image/") ? <img src={post.media?.url} alt="" loading="lazy" decoding="async" /> : post.media && type.startsWith("video/") ? <VideoStill url={post.media.url} /> : <span className="so-tile-text">{post.caption}</span>}
+    {type.startsWith("image/") ? <img src={photoCopy(post.media!.url, 140)} alt="" loading="lazy" decoding="async" /> : post.media && type.startsWith("video/") ? <VideoStill url={post.media.url} /> : <span className="so-tile-text">{post.caption}</span>}
     {post.kind === "reel" && <i className="so-tile-kind"><Glyph name="reels" size={17} filled /></i>}
     {post.likeCount > 0 && <small><Glyph name="heart" size={12} filled />{compact(post.likeCount)}</small>}
   </button>;

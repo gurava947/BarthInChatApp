@@ -1,6 +1,6 @@
 // The stories row on Home and the full-screen story viewer.
 import { useMemo, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { fittingVideo, stillOf } from "../../utils/speed";
+import { fittingVideo, photoCopy, stillOf } from "../../utils/speed";
 import { Glyph } from "./Glyph";
 import { Face, FaceButton, ago, errorText, useSocial } from "./context";
 import { useLayer } from "../../utils/layers";
@@ -166,7 +166,7 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
     <div className="so-story-card" ref={card} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={settle} onContextMenu={(event) => event.preventDefault()}>
       <div className={`so-story-body${story.media ? "" : " is-text"}`} key={story.id}>
         {story.media && isVideo && <video ref={video} src={shownVideo} playsInline autoPlay poster={stillOf(story.media.url)} onEnded={() => go(1)} />}
-        {story.media?.mimeType.startsWith("image/") && <img src={story.media.url} alt={story.caption || `${story.authorName}'s story`} draggable={false} />}
+        {story.media?.mimeType.startsWith("image/") && <img src={photoCopy(story.media.url, 420)} alt={story.caption || `${story.authorName}'s story`} draggable={false} />}
         {story.caption && <p>{story.caption}</p>}
       </div>
       <div className="so-story-top">

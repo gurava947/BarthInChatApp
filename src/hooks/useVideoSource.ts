@@ -25,7 +25,8 @@ export function useVideoSource(video: RefObject<HTMLVideoElement | null>, url: s
       if (!player || player.readyState >= 3 || player.paused) return;
       setHeight((current) => {
         const less = lighter(current);
-        if (!less || !videoCopy(url, less).includes("h=")) return current;
+        // No lighter copy: loading the same file again from the start would only take longer.
+        if (!less || videoCopy(url, less) === videoCopy(url, current)) return current;
         goOn.current = { at: player.currentTime, playing: !player.paused };
         videoStalled(less);
         return less;

@@ -13,6 +13,7 @@ import { createGifs } from "./server/gifs.mjs";
 import { createLinkCheck } from "./server/linkcheck.mjs";
 import { createPlaces } from "./server/places.mjs";
 import { createAutomation } from "./server/automation.mjs";
+import { createPhotoCopies } from "./server/photos.mjs";
 import { createRenditions } from "./server/renditions.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
@@ -345,6 +346,7 @@ const mediaStore = !s3Missing.length && !forceDisk ? await createS3Store({ ...s3
 // Polls answered before several answers were possible.
 database.exec("INSERT OR IGNORE INTO poll_choices (message_id, user_id, option_index) SELECT message_id, user_id, option_index FROM poll_votes");
 const renditions = createRenditions({ database, mediaStore });
+const photos = createPhotoCopies({ database, mediaStore, keepAlive });
 const groups = createGroups({ database });
 const features = createFeatures({ database, mediaStore });
 const gifs = createGifs();
@@ -847,6 +849,7 @@ function removeMedia(mediaId, ownerId) {
   if (!media) return false;
   mediaStore.remove(media.storage_name);
   renditions.forget(mediaId);
+  photos.forget(mediaId);
   database.prepare("DELETE FROM media_files WHERE id = ? AND owner_id = ?").run(mediaId, ownerId);
   return true;
 }
@@ -876,8 +879,8 @@ function publicMedia(media, viewerId = media.owner_id) {
     name: media.original_name,
     mimeType: media.mime_type,
     sizeBytes: media.byte_size,
-    // A still picture of this video is ready (?h=0).
-    ...(media.still ? { still: true } : {}),
+    // The copies of this video that are ready: 0 is a still picture, 240, 480 and 720 are lighter videos (?h=).
+    ...(Number(media.copies) ? { copies: [0, 240, 480, 720].filter((_, place) => Number(media.copies) & 1 << place) } : {}),
   };
 }
 
@@ -901,7 +904,9 @@ function rowsFor(sql, ids) {
   }
   return rows;
 }
-const mediaColumns = "SELECT media_files.*, (SELECT 1 FROM media_sizes WHERE media_sizes.media_id = media_files.id AND media_sizes.height = 0) AS still FROM media_files";
+// "copies" has a bit for each copy that is lighter than the original: 1 still picture, 2 for 240, 4 for 480, 8 for 720.
+const mediaColumns = `SELECT media_files.*, (SELECT SUM(CASE media_sizes.height WHEN 0 THEN 1 WHEN 240 THEN 2 WHEN 480 THEN 4 WHEN 720 THEN 8 ELSE 0 END) FROM media_sizes
+  WHERE media_sizes.media_id = media_files.id AND media_sizes.byte_size < media_files.byte_size) AS copies FROM media_files`;
 function mediaById(mediaId, viewerId) {
   const media = prepared?.media.get(mediaId) ?? database.prepare(`${mediaColumns} WHERE id = ?`).get(mediaId);
   return media ? publicMedia(media, viewerId) : null;
@@ -1140,8 +1145,10 @@ app.get("/api/health", async (request, response) => {
   // "multipart": a big file may go up in parts (the bucket takes them in parallel and a failed part is sent again on its own).
   // Left out once the bucket has refused the check (see multipartAllowed), so that pages do not try it.
   const parts = typeof mediaStore.startMultipart === "function" && (multipartState.checkedAt === 0 || multipartState.ok) ? { multipart: true } : {};
-  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch, ...store, ...parts });
-  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, ...store, ...parts, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
+  // "copies": this server cannot make lighter videos itself, so the phone that sent one makes them (see /api/media/:id/copy).
+  const copies = { ...(renditions.canMake ? {} : { copies: "device" }), ...(request.query.photos === "1" ? { photos: await photos.works() } : {}) };
+  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch, ...store, ...parts, ...copies });
+  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, ...store, ...parts, ...copies, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
   // Deploy check: with the right token, also write and read a file and send a live update.
   const expected = Buffer.from(process.env.INCHAT_HEALTH_TOKEN ?? "");
   const given = Buffer.from(request.get("x-health-token") ?? "");
@@ -1193,7 +1200,7 @@ app.delete("/api/account", (request, response) => {
   }
 
   const ownedMedia = database.prepare("SELECT id, storage_name AS storageName FROM media_files WHERE owner_id = ?").all(userId);
-  const ownedCopies = renditions.copiesOwnedBy(userId);
+  const ownedCopies = [...renditions.copiesOwnedBy(userId), ...photos.copiesOwnedBy(userId)];
   const receivedMedia = database.prepare("SELECT id, owner_id AS ownerId FROM media_files WHERE recipient_id = ? AND owner_id != ?").all(userId, userId);
   const activeShares = database.prepare(`
     SELECT id, sender_id AS senderId, recipient_id AS recipientId FROM live_location_shares
@@ -1221,7 +1228,7 @@ app.delete("/api/account", (request, response) => {
 
   for (const name of ownedCopies) {
     try { mediaStore.remove(name); }
-    catch (error) { console.warn(`Could not remove a copy of an account's video ${name}:`, error); }
+    catch (error) { console.warn(`Could not remove a copy of an account's file ${name}:`, error); }
   }
   for (const media of ownedMedia) {
     try { mediaStore.remove(media.storageName); }
@@ -1899,13 +1906,15 @@ function checkUpload(mimeType, originalName) {
   return { extension: expectedExtension };
 }
 
-function saveMediaRow(ownerId, originalName, mimeType, byteSize, storageName) {
+function saveMediaRow(ownerId, originalName, mimeType, byteSize, storageName, bytes = null) {
   const id = randomUUID();
   database.prepare(`
     INSERT INTO media_files (id, owner_id, original_name, mime_type, byte_size, storage_name, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(id, ownerId, originalName, mimeType, byteSize, storageName, new Date().toISOString());
   if (mimeType.startsWith("video/")) renditions.poke();
+  // A photo that came through here is still in memory: its small copies are made at once.
+  else if (bytes) photos.prepare({ id, mime_type: mimeType, byte_size: byteSize, storage_name: storageName }, bytes);
   return id;
 }
 
@@ -1930,7 +1939,7 @@ app.post("/api/media", express.raw({ type: () => true, limit: maximumUploadBytes
   await mediaStore.put(storageName, request.body, mimeType);
   let id;
   try {
-    id = saveMediaRow(ownerId, originalName, mimeType, request.body.length, storageName);
+    id = saveMediaRow(ownerId, originalName, mimeType, request.body.length, storageName, request.body);
   } catch (error) {
     mediaStore.remove(storageName);
     throw error;
@@ -2066,32 +2075,48 @@ app.get("/api/media/:mediaId", async (request, response) => {
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
     isPublicPostMedia() || isConnectedStoryMedia() || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId)));
   if (!mayRead) return response.status(403).json({ error: "This file is not shared with this account." });
-  // ?h=240, 480 or 720 asks for a lighter copy of a video, ?h=0 for one still picture of it (server/renditions.mjs).
-  // A copy that is not there yet is answered with the original, and a missing still with 404.
-  const wish = request.query.download === "1" ? undefined : request.query.h;
-  const copy = wish === undefined ? null : renditions.copyFor(media, wish);
+  // ?h=240, 480 or 720 asks for a lighter copy of a video and ?h=0 for one still picture of it (server/renditions.mjs);
+  // ?w=160, 480 or 1080 asks for a smaller copy of a photo (server/photos.mjs).
+  // A copy that is not there is answered with the original, and a missing still with 404.
+  const whole = request.query.download === "1";
+  const wish = whole ? undefined : request.query.h;
+  const isVideo = media.mime_type.startsWith("video/");
+  const copy = wish !== undefined ? renditions.copyFor(media, wish) : !whole && request.query.w !== undefined ? await photos.copyFor(media, request.query.w) : null;
   if (wish === "0" && !copy) {
     response.setHeader("Cache-Control", "private, max-age=120");
     return response.status(404).json({ error: "There is no picture of this file yet." });
   }
-  const [storedName, storedBytes, storedType] = copy ? [copy.name, copy.bytes, wish === "0" ? "image/jpeg" : "video/mp4"] : [media.storage_name, media.byte_size, media.mime_type];
-  // A function response is limited to about 4.5 MB, so big files are fetched by the browser from
-  // the store itself, through a link that is signed for this file and expires within the hour or two.
-  if (typeof mediaStore.urlFor === "function" && storedBytes > largeFileBytes) {
+  const [storedName, storedBytes, storedType] = copy
+    ? [copy.name, copy.bytes ?? copy.body?.length, !isVideo ? "image/webp" : wish === "0" ? "image/jpeg" : "video/mp4"]
+    : [media.storage_name, media.byte_size, media.mime_type];
+  // A file never changes once it is uploaded, so the browser may keep its own copy, and a video that is watched again or
+  // moved forward goes on from the parts it already has: for those the browser needs a name for the exact bytes (ETag).
+  // The original sent in place of a copy that is still being made is kept for a few minutes only.
+  const tag = `"${copy && !isVideo ? `${media.id}-w${request.query.w}` : storedName}"`;
+  const keepFor = wish !== undefined && !copy ? "private, max-age=300" : "private, max-age=604800, immutable";
+  if (request.get("if-none-match") === tag) {
+    response.setHeader("ETag", tag);
+    response.setHeader("Cache-Control", keepFor);
+    return response.status(304).end();
+  }
+  const range = request.get("if-range") && request.get("if-range") !== tag ? undefined : request.headers.range;
+  // A video that is played, and any file too big for one answer of a function (about 4.5 MB), is fetched by the browser from
+  // the store itself, through a link that is signed for this file and expires. It comes from nearer by, and moving
+  // forward in it no longer asks this server. The browser may use the same link again while it is sure to work.
+  if (typeof mediaStore.urlFor === "function" && !copy?.body && (storedBytes > largeFileBytes || (isVideo && wish !== "0" && !whole && request.headers.range))) {
     const link = await mediaStore.urlFor(storedName);
     if (link) {
-      response.setHeader("Cache-Control", "private, no-store");
-      return response.redirect(302, link);
+      response.setHeader("Cache-Control", wish !== undefined && !copy ? "private, no-store" : `private, max-age=${link.seconds}`);
+      return response.redirect(302, link.url);
     }
   }
-  const file = await mediaStore.open(storedName, request.headers.range);
+  const file = copy?.body ? { status: 200, headers: { "Content-Length": copy.body.length }, body: copy.body } : await mediaStore.open(storedName, range);
   if (!file) return response.status(404).json({ error: "This file is no longer available." });
   response.status(file.status);
   response.setHeader("Content-Type", storedType);
   response.setHeader("X-Content-Type-Options", "nosniff");
-  // A file never changes once it is uploaded, so the browser may keep its own copy.
-  // The original sent in place of a copy that is still being made is kept for a few minutes only.
-  response.setHeader("Cache-Control", wish !== undefined && !copy ? "private, max-age=300" : "private, max-age=604800, immutable");
+  response.setHeader("ETag", tag);
+  response.setHeader("Cache-Control", keepFor);
   for (const [name, value] of Object.entries(file.headers)) response.setHeader(name, value);
   const asciiName = media.original_name.replace(/[^ -~]/g, "_").replace(/["\\]/g, "_");
   const encodedName = encodeURIComponent(media.original_name).replace(/'/g, "%27");
@@ -2101,6 +2126,18 @@ app.get("/api/media/:mediaId", async (request, response) => {
     // The browser stopped reading, e.g. while seeking or when the player was closed.
     if (!["ERR_STREAM_PREMATURE_CLOSE", "ERR_STREAM_UNABLE_TO_PIPE"].includes(error.code)) throw error;
   });
+});
+
+// Where the server cannot make lighter copies of videos (a Vercel function has no ffmpeg), the phone that sent the video makes
+// them after the upload and brings them here: ?h=240 or 480 for a video, ?h=0 for one picture of it.
+app.put("/api/media/:mediaId/copy", express.raw({ type: () => true, limit: largeFileBytes }), async (request, response) => {
+  const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(request.params.mediaId);
+  if (!media || media.owner_id !== request.authenticatedLocalUserId) return response.status(404).json({ error: "Media file not found." });
+  const height = Number(request.query.h);
+  const type = height === 0 ? "image/jpeg" : "video/mp4";
+  if (renditions.canMake || !media.mime_type.startsWith("video/") || !["0", "240", "480"].includes(request.query.h)) return response.status(409).json({ error: "This copy is not needed." });
+  if (!Buffer.isBuffer(request.body) || request.body.length < 200 || request.body.length >= Number(media.byte_size) || !mediaSignatureMatches(type, request.body)) return response.status(415).json({ error: "This copy cannot be used." });
+  response.status(201).json({ kept: await renditions.add(media, height, request.body, type) });
 });
 
 app.delete("/api/media/:mediaId", (request, response) => {

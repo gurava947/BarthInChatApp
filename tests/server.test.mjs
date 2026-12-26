@@ -115,7 +115,7 @@ test("a reel gets lighter copies and a picture, for those who may see it, and lo
   assert.equal(small.headers.get("content-type"), "video/mp4");
   assert.equal(large.body.length, bytes.length);
   const feed = (await call(bhavya, "GET", `/bootstrap?userId=${bhavya.id}`)).body.feed;
-  assert.equal(feed.find((item) => item.id === post.id).media.still, true);
+  assert.deepEqual(feed.find((item) => item.id === post.id).media.copies.slice(0, 2), [0, 240]);
   assert.ok(readdirSync(join(folder, "uploads")).length >= 4);
   assert.equal((await call(anil, "DELETE", `/feed/${post.id}?userId=${anil.id}`)).status, 200);
   assert.equal((await get(anil, 240)).status, 404);

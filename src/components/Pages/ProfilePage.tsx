@@ -20,6 +20,7 @@ import { PostTile } from "./ExplorePage";
 import { api, ApiError } from "../../services/api";
 import { setPrefs, usePrefs, type SetupTip } from "../../utils/prefs";
 import { t } from "../../i18n";
+import { photoCopy } from "../../utils/speed";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -253,7 +254,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       <FaceButton id={person.id} name={person.name} size={78} /><strong>{person.name}</strong><small>{handle(person)}</small><FollowButton id={person.id} name={person.name} />
     </article>)}</div>
   </section>;
-  const photo = (size: number) => fields.avatarUrl ? <span className="so-face" style={{ width: size, height: size }}><img src={fields.avatarUrl} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
+  const photo = (size: number) => fields.avatarUrl ? <span className="so-face" style={{ width: size, height: size }}><img src={photoCopy(fields.avatarUrl, size)} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
 
   return <section className={`so-page so-profile profile-page${isOwnProfile ? "" : " profile-readonly"}`} ref={root} aria-label={isOwnProfile ? "Your profile" : `${fields.name}'s profile`}>
     <header className={`so-bar so-profile-bar${isOwnProfile ? "" : " is-left"}`}>

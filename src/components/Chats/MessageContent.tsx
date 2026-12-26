@@ -2,7 +2,7 @@ import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { VoicePlayer } from "./Voice";
 import { VideoStill } from "../Social/VideoStill";
-import { fittingVideo, stillOf } from "../../utils/speed";
+import { fittingVideo, photoCopy, stillOf } from "../../utils/speed";
 import { mayMove, usePrefs } from "../../utils/prefs";
 import { isCovered, isVisualFile } from "../../utils/adult";
 import { loadsByItself } from "../../utils/autoDownload";
@@ -88,11 +88,12 @@ function Media({ message, files, chatKind }: { message: Message; files: MediaFil
     {visuals.length > 0 && (held
       ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />Load {visuals.length > 1 ? `${visuals.length} items` : visuals[0].mimeType.startsWith("image/") ? "photo" : "video"} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
       : <div className={`album is-${Math.min(visuals.length, 4)}`}>
-        {visuals.slice(0, 4).map((file, place) => <button type="button" key={file.id} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? "Photo or video marked 18+. Tap to show" : `Open ${file.name}`} onClick={() => covered ? setShown(true) : open(place)}>
+        {/* By place: a photo that has just been sent keeps its picture when the saved message takes over. */}
+        {visuals.slice(0, 4).map((file, place) => <button type="button" key={place} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? "Photo or video marked 18+. Tap to show" : `Open ${file.name}`} onClick={() => covered ? setShown(true) : open(place)}>
           {file.mimeType === "image/gif" && !mayMove("gifs")
             ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} /><b className="album-gif">GIF</b></>
             : file.mimeType.startsWith("image/")
-              ? <img className="shared-media-image" src={file.url} alt={file.name} loading="lazy" decoding="async" />
+              ? <img className="shared-media-image" src={photoCopy(file.url, visuals.length === 1 ? 300 : 190)} alt={file.name} loading="lazy" decoding="async" />
               : <><VideoStill className="shared-media-video" url={file.url} label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
           {covered && <span className="adult-cover"><Icon name="eyeOff" size={26} /><strong>18+</strong><small>Tap to show</small></span>}
           {!covered && message.adult && place === 0 && <b className="album-adult">18+</b>}
@@ -250,7 +251,7 @@ export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp,
     {payload.post
       ? <>
         {payload.post.media?.mimeType.startsWith("video/") && <video className="shared-feed-media" src={fittingVideo(payload.post.media.url)} poster={stillOf(payload.post.media.url)} controls playsInline preload="none" aria-label={`${payload.post.authorName}'s shared ${payload.post.kind}`} />}
-        {payload.post.media?.mimeType.startsWith("image/") && <img className="shared-feed-media" src={payload.post.media.url} alt={payload.post.caption || `${payload.post.authorName}'s shared post`} loading="lazy" />}
+        {payload.post.media?.mimeType.startsWith("image/") && <img className="shared-feed-media" src={photoCopy(payload.post.media.url, 280)} alt={payload.post.caption || `${payload.post.authorName}'s shared post`} loading="lazy" />}
         <span className="shared-feed-copy">
           <strong>{payload.post.kind === "reel" ? "Reel" : "Post"} · {payload.post.authorName}</strong>
           {payload.post.caption && <small>{payload.post.caption}</small>}

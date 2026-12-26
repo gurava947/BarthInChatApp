@@ -104,9 +104,16 @@ The bucket stays private. Browsers upload big files straight to it with a link t
 
 `npm test` runs in a few seconds: the parts that only calculate (`tests/unit.test.ts`) and the real server on an empty database with a stand-in for Supabase sign-in (`tests/server.test.mjs`). With `TEST_DATABASE_URL=postgres://...` the server tests run on Postgres, the way the hosted server does. The video test needs ffmpeg and is skipped without it.
 
-## Lighter copies of videos
+## Smaller copies of photos and videos
 
-A server that has ffmpeg (the AWS image does) makes 240p, 480p and 720p copies and one still picture of each video, one video at a time and at the lowest priority (`server/renditions.mjs`). Videos from before are done too, newest first. The app asks for a copy with `?h=240`, `480` or `720` by the speed it measures, and for the picture with `?h=0`; until a copy exists the original is sent. Vercel cannot make copies, but it hands out those the AWS server made when both use the same database and bucket. `INCHAT_RENDITIONS=off` turns it off.
+Photos: the app asks for the width it shows (`?w=160` for a face, `480` for a tile, `1080` for one photo in a chat), and the server makes that copy once with sharp and keeps it in the store (`server/photos.mjs`). The whole photo is loaded when it is opened. This works on Vercel and on AWS. `/api/health?photos=1` shows `"photos":true` when the server can make them.
+
+Videos: 480p and 240p copies and one still picture, asked for with `?h=480`, `240` and `0`. The app only asks for copies that exist (`copies` of a file). Who makes them:
+
+- A server with ffmpeg (the AWS image) makes them itself, 720p too, for older videos as well (`server/renditions.mjs`). `INCHAT_RENDITIONS=off` turns it off.
+- On Vercel (`"copies":"device"` in `/api/health`) the phone that sent the video makes them after the upload, a few seconds later, behind the scenes (`src/services/lighterCopies.ts`). Videos from before keep only their original.
+
+A video that plays is loaded straight from the bucket through a link that the browser may use again for 50 minutes.
 
 ## Build
 

@@ -5,7 +5,7 @@ import { Icon } from "../Icon";
 import { Glyph } from "../Social/Glyph";
 import { FaceButton, FollowButton, compact, errorText, useSocial, useSocialCore } from "../Social/context";
 import { useVideoSource } from "../../hooks/useVideoSource";
-import { speedNow, stillOf } from "../../utils/speed";
+import { photoCopy, speedNow, stillOf } from "../../utils/speed";
 import { usePostSheets } from "../Social/PostSheets";
 import { useFeedMuted } from "../Social/PostCard";
 import type { FeedPost } from "../../types";
@@ -252,7 +252,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
           onPause={() => setIsPlaying(false)}
           onError={() => setPlaybackMessage("This reel could not be loaded.")}
         />}
-        {post.media?.mimeType.startsWith("image/") && <img className="reel-viewer-media" src={post.media.url} alt={post.caption || `${post.authorName}'s reel`} />}
+        {post.media?.mimeType.startsWith("image/") && <img className="reel-viewer-media" src={photoCopy(post.media.url, 420)} alt={post.caption || `${post.authorName}'s reel`} />}
         {!post.media && <div className="reel-viewer-unavailable">This reel has no media.</div>}
         {heartBurst && <span className="reel-viewer-heart-burst" aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}
         {flash && <span key={flash.key} className={`reel-gesture-flash is-${flash.kind}`} aria-hidden="true">{flash.kind === "back" ? "« 5s" : flash.kind === "forward" ? "5s »" : <Icon name={flash.kind} size={40} />}</span>}

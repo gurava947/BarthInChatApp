@@ -1,4 +1,4 @@
-import { fittingVideo, stillOf } from "../../utils/speed";
+import { fittingVideo, nearest, photoCopy, stillOf } from "../../utils/speed";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { usePrefs } from "../../utils/prefs";
@@ -78,6 +78,16 @@ export function PhotoViewer({ files, start, onClose }: { files: MediaFile[]; sta
 
   const file = files[index];
   const video = file.mimeType.startsWith("video/");
+  // The copy that the chat already shows is there at once; the whole photo takes its place when it has arrived.
+  const [whole, setWhole] = useState("");
+  useEffect(() => {
+    if (video || window.innerWidth > 700) { setWhole(file.url); return; }
+    let live = true;
+    const loading = new Image();
+    loading.src = nearest(file.url);
+    void loading.decode().catch(() => undefined).then(() => { if (live) setWhole(file.url); });
+    return () => { live = false; };
+  }, [file.url, video]);
   const spread = () => {
     const [one, two] = [...fingers.current.values()];
     return { size: Math.hypot(one.x - two.x, one.y - two.y), x: (one.x + two.x) / 2, y: (one.y + two.y) / 2 };
@@ -148,7 +158,7 @@ export function PhotoViewer({ files, start, onClose }: { files: MediaFile[]; sta
   return createPortal(<div ref={screen} className="photo-viewer" role="dialog" aria-modal="true" aria-label={file.name}
     onClick={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-    <div className="photo-stage">{video ? <video key={file.url} src={fittingVideo(file.url)} poster={stillOf(file.url)} controls autoPlay playsInline /> : <img key={file.url} ref={picture} src={file.url} alt={file.name} draggable={false} />}</div>
+    <div className="photo-stage">{video ? <video key={file.url} src={fittingVideo(file.url)} poster={stillOf(file.url)} controls autoPlay playsInline /> : <img key={file.url} ref={picture} src={whole === file.url ? nearest(file.url) : photoCopy(file.url, files.length === 1 ? 300 : 190)} alt={file.name} draggable={false} />}</div>
     <div className="photo-viewer-bar" onClick={(event) => event.stopPropagation()}>
       <button type="button" aria-label="Close photo" onClick={onClose}><Icon name="close" /></button>
       <span>{files.length > 1 ? `${index + 1} of ${files.length}` : file.name}</span>

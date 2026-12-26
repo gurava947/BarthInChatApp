@@ -76,6 +76,8 @@ export interface ServerInfo {
   directTo: "s3" | "blob";
   /** The bucket takes a big file in parts, several at a time, and the upload can carry on after a lost connection. */
   multipart: boolean;
+  /** "device": the server cannot make lighter copies of videos, so the phone that sent one does. */
+  copies?: "device";
 }
 /** One online GIF: a small moving picture to look at, a still of it, and the file to send. */
 export type GifResult = { id: string; title: string; preview: string; still: string; file: string; width: number; height: number };
@@ -86,7 +88,7 @@ let serverInfoRequest: Promise<ServerInfo> | null = null;
 export function serverInfo(): Promise<ServerInfo> {
   serverInfoRequest ??= fetch(`${apiBase}/health`)
     .then((response): Promise<Partial<ServerInfo> & { media?: string }> | Partial<ServerInfo> => response.ok ? response.json() : {})
-    .then((info) => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024, gifs: info.gifs === true, directTo: "media" in info && info.media === "s3" ? "s3" : "blob", multipart: info.multipart === true } as const))
+    .then((info): ServerInfo => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024, gifs: info.gifs === true, directTo: "media" in info && info.media === "s3" ? "s3" : "blob", multipart: info.multipart === true, ...(info.copies === "device" ? { copies: "device" } : {}) }))
     .catch((error: unknown) => {
       serverInfoRequest = null;
       throw new OfflineError("You are offline. Check your connection and try again.");
@@ -339,6 +341,17 @@ const shrunkVideos = new WeakMap<File, Promise<{ file: File; shrunk: boolean }>>
 /** The share of the ring that shrinking a video takes. Sending the rest takes about as long on a 4G phone line. */
 const shrinkShare = 0.4;
 
+/** Lighter copies of a video that has just arrived, made here when the server cannot (see lighterCopies.ts). */
+function lighten(media: MediaFile, file: File, info: { copies?: string } | null) {
+  if (info?.copies !== "device" || !file.type.startsWith("video/")) return;
+  void import("./lighterCopies").then(({ makeLighterCopies }) => makeLighterCopies(media, file, async (mediaId, height, body) => {
+    const headers = await authorizationHeaders();
+    headers.set("Content-Type", body.type);
+    const answer = await fetch(`${apiBase}/media/${encodeURIComponent(mediaId)}/copy?h=${height}`, { method: "PUT", headers, body });
+    if (!answer.ok) throw new Error("The copy was not kept.");
+  })).catch(() => undefined);
+}
+
 function absoluteMedia(media: MediaFile): MediaFile {
   const url = new URL(media.url, realtimeUrl).toString();
   knowMedia(url, media);
@@ -492,7 +505,11 @@ export const api = {
       if (file.size > limit) throw tooBig(file.size);
     }
     const send = onProgress ? (fraction: number, phase: UploadPhase = "uploading") => show(from + fraction * (1 - from), phase) : undefined;
-    if (file.size > largeFileBytes && info?.uploads === "direct") return uploadToStorage(userId, original, file, info, send, signal);
+    if (file.size > largeFileBytes && info?.uploads === "direct") {
+      const media = await uploadToStorage(userId, original, file, info, send, signal);
+      lighten(media, file, info);
+      return media;
+    }
     const headers = await authorizationHeaders();
     headers.set("Content-Type", file.type);
     headers.set("X-User-Id", userId);
@@ -519,7 +536,9 @@ export const api = {
     if (result.status < 200 || result.status >= 300) throw refusal(result.status, result.body, "The file could not be uploaded. Try again.");
     if (!result.body.media) throw new Error("The file could not be uploaded. Try again.");
     send?.(1);
-    return absoluteMedia(result.body.media);
+    const media = absoluteMedia(result.body.media);
+    lighten(media, file, info);
+    return media;
   },
   sendMessage: async (senderId: string, recipientId: string, body: string, kind: MessageKind = "text", payload?: MessagePayloadInput, extra: { clientId?: string; replyToId?: number } = {}) =>
     isSupabaseChatMode

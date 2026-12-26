@@ -28,7 +28,7 @@ export type Automation = { enabled: boolean; message: string; mode: "always" | "
 export type Device = { id: string; name: string; place: string; phone: boolean; linked: boolean; confirmed: boolean; calls: boolean; current: boolean; createdAt: string; seenAt: string };
 export type DeviceList = { devices: Device[]; unusedDays: number };
 
-export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string; /** The server has a still picture of this video. */ still?: boolean };
+export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string; /** The copies of this video that the server has: 0 is a still picture, 240, 480 and 720 lighter videos. */ copies?: number[] };
 /** Where a file that a device keeps came from: a chat, a story or post, or a profile photo (Settings › Storage usage). */
 export type StoragePlace = { kind: "private" | "group" | "story" | "profile"; type: "photo" | "sticker" | "voice" | "video" | "file"; chatId?: string; chatName?: string };
 export type MessageKind = "text" | "media" | "contact" | "poll" | "event" | "location" | "feed" | "notice";

@@ -2,6 +2,17 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.12.0 (2026-12-26)
+
+- Several photos in one message fill one shape without gaps, and nothing moves while they load.
+- Photos come in the size they are shown in: about a sixth of the bytes in a chat. The whole photo loads when it is opened.
+- Three photos of one message go up at the same time. A photo or video that was sent from this phone is shown from it, not loaded back.
+- On a server without ffmpeg (Vercel) the phone that sends a video also makes its 480p and 240p copies and its picture, after the upload. So the quality follows the network there too.
+- Fixed: on Vercel a video that stopped to load was started again as the same big file, and every video was loaded again after five minutes. Copies are asked for only where they exist.
+- A video that plays comes straight from the bucket. The bucket is no longer asked before each part, and parts that were loaded once are used again.
+- No bright scroll bar at the edge of a chat on phones.
+- Pushing to main also deploys to AWS when the three secrets are there; without them that step is skipped.
+
 ## 1.11.0 (2026-12-26)
 
 - Deleting shows its animation and nothing else. The ring with 100% is gone from messages, chats, stories, notes, posts, reels, themes, profiles and captions. The item leaves at once and the server is told behind the scenes; if the server refuses, it comes back with one short line.

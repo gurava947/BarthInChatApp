@@ -309,7 +309,7 @@ docker compose up -d --build
 
 App container మళ్ళీ మొదలయ్యే వరకు 1 నిమిషం site ఆగుతుంది.
 
-GitHub Actions తో (`.github/workflows/deploy-aws.yml`, Actions tab > **Deploy to AWS** > Run workflow): repo Settings > Secrets and variables > Actions లో `EC2_HOST`, `EC2_USER` (`ubuntu`), `EC2_SSH_KEY` (private key లోని text) add చేయాలి. GitHub IP లు మారుతూ ఉంటాయి కాబట్టి దీనికి SSH port 22 అందరికీ తెరవాలి. 20 మందికి అది అవసరం లేదు: పైన manual commands చాలు.
+GitHub Actions తో (`.github/workflows/deploy-aws.yml`, main కి push చేసిన ప్రతిసారీ దానంతట అదే నడుస్తుంది; చేత్తో అయితే Actions tab > **Deploy to AWS** > Run workflow): repo Settings > Secrets and variables > Actions లో `EC2_HOST`, `EC2_USER` (`ubuntu`), `EC2_SSH_KEY` (private key లోని text) add చేయాలి. GitHub IP లు మారుతూ ఉంటాయి కాబట్టి దీనికి SSH port 22 అందరికీ తెరవాలి. 20 మందికి అది అవసరం లేదు: పైన manual commands చాలు.
 
 ## 16. Credits తర్వాత ఖర్చు (సుమారు, నెలకి)
 

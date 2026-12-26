@@ -6,7 +6,7 @@ import { markInterest, usePostSheets } from "./PostSheets";
 import type { FeedPost } from "../../types";
 import { mayMove, usePrefs } from "../../utils/prefs";
 import { useVideoSource } from "../../hooks/useVideoSource";
-import { stillOf } from "../../utils/speed";
+import { photoCopy, stillOf } from "../../utils/speed";
 
 /** Tells a single tap from a double tap. `onSingle` waits until a second tap is no longer possible. */
 export function useTaps(onSingle: (() => void) | undefined, onDouble: () => void) {
@@ -103,7 +103,7 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
       <button type="button" className="so-icon" aria-label={`More options for this ${post.kind}`} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
     </header>
     <div className={`so-media${post.media ? "" : " is-text"}`} {...taps}>
-      {post.media?.mimeType.startsWith("image/") && <img src={post.media.url} alt={post.caption || `${post.authorName}'s post`} loading="lazy" decoding="async" draggable={false} />}
+      {post.media?.mimeType.startsWith("image/") && <img src={photoCopy(post.media.url, 420)} alt={post.caption || `${post.authorName}'s post`} loading="lazy" decoding="async" draggable={false} />}
       {post.media && isVideo && <FeedVideo url={post.media.url} label={`${post.authorName}'s ${post.kind}`} />}
       {!post.media && <p>{post.caption}</p>}
       {heart > 0 && <span className="so-heart" key={heart} aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}

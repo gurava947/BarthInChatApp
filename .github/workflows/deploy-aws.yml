@@ -1,12 +1,14 @@
-# Deploys INChat to the AWS server (docs/DEPLOY-AWS.md). It runs only when you start it by hand:
-# GitHub > Actions > Deploy to AWS > Run workflow. Because nothing else starts it, it never fails for lack of secrets.
-# It needs three repository secrets (Settings > Secrets and variables > Actions):
+# Deploys INChat to the AWS server (docs/DEPLOY-AWS.md) after every push to main, or by hand:
+# GitHub > Actions > Deploy to AWS > Run workflow. The tests run every time. The server is updated only when the three
+# repository secrets are there (Settings > Secrets and variables > Actions); without them that step is skipped, not failed:
 #   EC2_HOST     the Elastic IP of the server
 #   EC2_USER     ubuntu
 #   EC2_SSH_KEY  the text of the private key (.pem file) of the server
 name: Deploy to AWS
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -53,6 +55,10 @@ jobs:
           LOGIN: ${{ secrets.EC2_USER }}
           KEY: ${{ secrets.EC2_SSH_KEY }}
         run: |
+          if [ -z "$HOST" ] || [ -z "$LOGIN" ] || [ -z "$KEY" ]; then
+            echo "::warning title=AWS server not updated::Add the secrets EC2_HOST, EC2_USER and EC2_SSH_KEY to this repository to deploy to AWS."
+            exit 0
+          fi
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
