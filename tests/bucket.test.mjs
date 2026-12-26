@@ -73,8 +73,8 @@ test("a photo has small copies, made once, that go with it", async () => {
   await soon(() => files.size === 0, "No copy is left behind");
 });
 
-test("a video that plays comes from the bucket, through a link that is asked for once", async () => {
-  const video = Buffer.concat([Buffer.from("00000018667479706d703432", "hex"), randomBytes(900_000)]);
+test("a big video comes from the bucket, through a link that is asked for once, and a small one through the server", async () => {
+  const video = Buffer.concat([Buffer.from("00000018667479706d703432", "hex"), randomBytes(4_300_000)]);
   const { body: { media } } = await upload("video/mp4", "reel.mp4", video);
   const get = (query = "", headers = { Range: "bytes=0-" }) => call("GET", `/media/${media.id}?userId=${me.id}${query}`, undefined, headers);
   asked.length = 0;
@@ -86,17 +86,13 @@ test("a video that plays comes from the bucket, through a link that is asked for
   const part = await fetch(first.headers.get("location"), { headers: { Range: "bytes=500-599" } });
   assert.equal(part.status, 206);
   assert.deepEqual(Buffer.from(await part.arrayBuffer()), video.subarray(500, 600));
-  // Without a range it is a download of a small file: it keeps its name, so it comes through this server.
-  const whole = await get("", {});
-  assert.equal(whole.status, 200);
-  assert.match(whole.headers.get("content-disposition"), /reel\.mp4/);
 
   // The phone that sent it brings lighter copies; anything that is not one is refused.
   assert.equal((await (await fetch(`${base}/health`)).json()).copies, "device");
   const { body: { post } } = await call("POST", "/feed", { userId: me.id, kind: "reel", caption: "", mediaId: media.id });
   const bring = (height, body) => call("PUT", `/media/${media.id}/copy?h=${height}`, body, { "Content-Type": "application/octet-stream" });
   assert.equal((await bring(480, randomBytes(5000))).status, 415);
-  assert.equal((await bring(480, Buffer.concat([video, video]))).status, 415);
+  assert.equal((await bring(480, Buffer.concat([video, video]))).status, 413);
   assert.equal((await bring(720, video.subarray(0, 5000))).status, 409);
   assert.deepEqual((await bring(480, video.subarray(0, 300_000))).body, { kept: true });
   assert.deepEqual((await bring(480, video.subarray(0, 300_000))).body, { kept: false });
@@ -105,7 +101,12 @@ test("a video that plays comes from the bucket, through a link that is asked for
   const shown = (await call("GET", `/bootstrap?userId=${me.id}`)).body.feed.find((item) => item.id === post.id).media;
   assert.deepEqual(shown.copies, [0, 480]);
   const light = await get("&h=480");
-  assert.equal((await fetch(light.headers.get("location"))).headers.get("content-length"), "300000");
+  // Small ones come through the server, which has no limit of six lines, and name their bytes so that a part is kept.
+  assert.equal(light.status, 206);
+  assert.equal(light.body.length, 300_000);
+  const tag = light.headers.get("etag");
+  assert.equal((await get("&h=480", { Range: "bytes=100-199", "If-Range": tag })).body.length, 100);
+  assert.equal((await get("&h=480", { Range: "bytes=100-199", "If-Range": '"another"' })).status, 200);
   assert.deepEqual((await get("&h=0", {})).body, picture);
   assert.equal((await get("&h=240")).headers.get("cache-control"), "private, no-store", "the original in place of a missing copy is not kept as that copy");
   assert.equal((await call("DELETE", `/feed/${post.id}?userId=${me.id}`)).status, 200);

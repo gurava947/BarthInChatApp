@@ -2,6 +2,11 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.13.3 (2026-12-26)
+
+- Fixed: reels, videos and voice messages waited up to 20 seconds after a page with many videos (Search, a profile). Every video of the grid held a line to the server, and since 1.12.0 all of them were read from the bucket, which gives a browser six. Now a grid reads two at a time, each only until its first picture, and lets go when it leaves the screen.
+- Videos up to 4 MB come through INChat's own server again, as before 1.12.0.
+
 ## 1.13.2 (2026-12-26)
 
 - Fixed the rest of the same fault: the wrong answer for a file was also marked to be kept for a year, so the browser itself held on to it after the service worker let go. The app's files have a new folder (`/app/`), are checked with the server, and are never marked for a year again. The service worker keeps them on the phone as before.

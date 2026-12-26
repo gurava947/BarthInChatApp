@@ -188,7 +188,7 @@ span.so-media.skeleton-block { display: block; height: 340px; }
 /* ---------- Grids ---------- */
 .so-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
 .so-tile { position: relative; display: block; aspect-ratio: 3 / 4; overflow: hidden; padding: 0; border: 0; background: var(--green-faint); color: #fff; cursor: pointer; }
-.so-tile > :is(img, video) { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.so-tile > :is(img, video, canvas) { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .so-tile > video { background: #000; }
 .so-tile:active { opacity: .75; }
 .so-tile-text { display: -webkit-box; width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; padding: 12px 10px; background: var(--grad); font-size: 13px; font-weight: 600; line-height: 1.35; text-align: left; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 7; }
@@ -212,7 +212,7 @@ span.so-media.skeleton-block { display: block; height: 340px; }
 .so-notice-reply { min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 650; cursor: pointer; }
 .so-notice-thumb { flex: 0 0 auto; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .so-thumb { display: grid; flex: 0 0 auto; overflow: hidden; place-items: center; border-radius: 8px; background: var(--field); }
-.so-thumb :is(img, video) { width: 100%; height: 100%; object-fit: cover; }
+.so-thumb :is(img, video, canvas) { width: 100%; height: 100%; object-fit: cover; }
 .so-thumb small { width: 100%; height: 100%; overflow: hidden; box-sizing: border-box; padding: 5px; background: var(--grad); color: #fff; font-size: 11px; line-height: 1.2; overflow-wrap: anywhere; }
 .so-show-more { display: flex; min-height: 46px; align-items: center; gap: 6px; margin: 0 auto; padding: 0 16px; border: 0; background: transparent; color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
 .so-setting { display: flex; width: 100%; min-height: 60px; align-items: center; gap: 14px; box-sizing: border-box; padding: 8px 16px; border: 0; background: transparent; color: var(--ink); font-size: 15px; text-align: left; }
@@ -511,7 +511,7 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
 .so-template-row { display: flex; gap: 10px; overflow-x: auto; padding: 0 16px 8px; scrollbar-width: none; }
 .so-template { position: relative; width: 210px; flex: 0 0 auto; }
 .so-template > button:first-child { display: block; width: 100%; height: 330px; overflow: hidden; padding: 0; border: 0; border-radius: 14px; background: #000; cursor: pointer; }
-.so-template :is(video, img) { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.so-template :is(video, img, canvas) { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .so-template > span { position: absolute; right: 8px; bottom: 8px; left: 10px; display: flex; align-items: center; gap: 8px; text-shadow: 0 1px 4px rgba(0, 0, 0, .8); pointer-events: none; }
 .so-template > span > span, .so-template-info > span:last-child { display: grid; min-width: 0; }
 .so-template strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }

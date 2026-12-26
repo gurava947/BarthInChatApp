@@ -2135,10 +2135,10 @@ app.get("/api/media/:mediaId", async (request, response) => {
     return response.status(304).end();
   }
   const range = request.get("if-range") && request.get("if-range") !== tag ? undefined : request.headers.range;
-  // A video that is played, and any file too big for one answer of a function (about 4.5 MB), is fetched by the browser from
-  // the store itself, through a link that is signed for this file and expires. It comes from nearer by, and moving
-  // forward in it no longer asks this server. The browser may use the same link again while it is sure to work.
-  if (typeof mediaStore.urlFor === "function" && !copy?.body && (storedBytes > largeFileBytes || (isVideo && wish !== "0" && !whole && request.headers.range))) {
+  // A file too big for one answer of a function (about 4.5 MB) is fetched by the browser from the store itself, through a link
+  // that is signed for this file and expires. The browser may use the same link again while it is sure to work.
+  // Smaller ones come through here: a bucket gives a browser six lines at most, and videos keep theirs open.
+  if (typeof mediaStore.urlFor === "function" && !copy?.body && storedBytes > largeFileBytes) {
     const link = await mediaStore.urlFor(storedName);
     if (link) {
       response.setHeader("Cache-Control", wish !== undefined && !copy ? "private, no-store" : `private, max-age=${link.seconds}`);

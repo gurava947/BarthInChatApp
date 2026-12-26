@@ -53,3 +53,8 @@ html.is-slow .call-overlay.is-dialing .call-peer-avatar { animation: none; }
 .app-shell .so-media.is-text .so-word { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .so-mentions { padding: 6px 12px; }
 .so-more-below { height: 1px; display: block; }
+
+/* A video in a grid, before and after its first picture is read. */
+.first-picture { display: block; background: linear-gradient(160deg, #2a2f3a, #14171d); }
+.first-picture.is-shown { animation: first-picture-in .22s ease-out; }
+@keyframes first-picture-in { from { opacity: 0; } }
