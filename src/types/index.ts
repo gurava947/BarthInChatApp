@@ -185,7 +185,7 @@ export type FolderInvite = { code: string; name: string; icon: string; color: st
 export type ProfileLook = { nameColor?: string; coverColor?: string; replyIcon?: string; birthday?: string; phone?: string };
 export type NotificationItem = {
   id: string;
-  type: "like" | "repost" | "comment" | "reply" | "follow" | "accepted";
+  type: "like" | "repost" | "comment" | "reply" | "mention" | "follow" | "accepted";
   actorId: string;
   actorName: string;
   postId?: string;
@@ -234,6 +234,8 @@ export type FeedPost = {
   authorName: string;
   kind: "post" | "reel";
   media: MediaFile | null;
+  /** All photos of a post that has more than one; the first is `media` too. */
+  gallery?: MediaFile[];
   caption: string;
   createdAt: string;
   likeCount: number;
@@ -308,7 +310,10 @@ export type StorageInfo = {
   stories?: number;
   notes?: number;
 };
+/** The last post that is loaded without a gap; older ones come after it (GET /api/feed). */
+export type FeedPlace = { before: string; beforeId: string };
 export type BootstrapData = {
+  feedNext?: FeedPlace | null;
   user: User;
   chats: Chat[];
   calls: CallEntry[];

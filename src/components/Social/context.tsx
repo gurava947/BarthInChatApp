@@ -34,6 +34,12 @@ export type Social = {
   openProfile: (id: string) => void;
   openPosts: (title: string, ids: string[], startId?: string, saved?: boolean) => void;
   openReel: (id: string) => void;
+  /** Opens Explore with these words, such as a #tag. */
+  openSearch: (words: string) => void;
+  /** When the oldest post is from that is loaded without a gap; "" when there are no older ones. */
+  feedEnd: string;
+  loadOlderPosts: (authorId?: string) => Promise<boolean>;
+  loadPost: (postId: string) => Promise<boolean>;
   openChat: (id: string) => void;
   openCreate: (mode: CreateMode, options?: { seconds?: number; audioUrl?: string; audioName?: string }) => void;
   openStory: (authorId: string) => void;
@@ -48,7 +54,8 @@ export type Social = {
   publishStory: (file: File | null, caption: string, audience: "all" | "close", ring?: Ring, from?: number) => Promise<void>;
   viewStory: (id: string) => Promise<void>;
   deleteStory: (id: string) => Promise<boolean>;
-  createPost: (kind: "post" | "reel", file: File | null, caption: string, ring?: Ring, from?: number) => Promise<void>;
+  /** Several photos make one post to swipe through. */
+  createPost: (kind: "post" | "reel", file: File | File[] | null, caption: string, ring?: Ring, from?: number) => Promise<void>;
   createNote: (text: string) => Promise<void>;
   deleteNote: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -56,7 +63,7 @@ export type Social = {
 };
 
 const SocialContext = createContext<Social | null>(null);
-const lists = ["feed", "chats", "updates", "notes"] as const;
+const lists = ["feed", "feedEnd", "chats", "updates", "notes"] as const;
 /** Everything but the long lists: a post card needs this much, and does not change when another post is liked. */
 export type SocialCore = Omit<Social, (typeof lists)[number]>;
 const CoreContext = createContext<SocialCore | null>(null);

@@ -1,9 +1,10 @@
-import type { AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote } from "../types";
+import type { AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 import { compressVideo, worthCompressing } from "./compressVideo";
 import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipart";
 import { keepOlder, keepSame } from "../utils/keepSame";
 import { withoutGone } from "../utils/gone";
+import { withOlderPosts } from "../utils/olderPosts";
 import { knowMedia } from "../utils/speed";
 
 const apiBase = "/api";
@@ -402,14 +403,16 @@ function withOlderPages(shown: Chat[], fresh: Chat[]): Chat[] {
 
 /** Puts a part on top of what is shown, keeping every object that did not change. Before anything is shown only a whole answer can start the page. */
 export function mergeBootstrap(current: BootstrapData | null, part: BootstrapPart): BootstrapData | null {
-  if (current) return keepSame(current, withoutGone({ ...current, ...part, ...(part.chats && { chats: withOlderPages(current.chats, part.chats) }) }));
+  if (current) return keepSame(current, withoutGone({ ...current, ...part, ...(part.chats && { chats: withOlderPages(current.chats, part.chats) }), ...(part.feed && withOlderPosts(current, part.feed, part.feedNext ?? null)) }));
   return [...coreKeys, ...socialKeys].every((key) => part[key] !== undefined) ? part as BootstrapData : null;
 }
+
+const normalizePost = (post: FeedPost): FeedPost => ({ ...post, media: post.media ? absoluteMedia(post.media) : null, ...(post.gallery ? { gallery: post.gallery.map(absoluteMedia) } : {}) });
 
 function normalizeBootstrap(data: BootstrapPart): BootstrapPart {
   const next = { ...data };
   if (data.chats) next.chats = data.chats.map((chat) => ({ ...chat, messages: chat.messages.map(normalizeMessage) }));
-  if (data.feed) next.feed = data.feed.map((post) => ({ ...post, media: post.media ? absoluteMedia(post.media) : null }));
+  if (data.feed) next.feed = data.feed.map(normalizePost);
   if (data.updates) next.updates = data.updates.map((update) => ({ ...update, media: update.media ? absoluteMedia(update.media) : null }));
   return next;
 }
@@ -608,10 +611,15 @@ export const api = {
   claimLink: (id: string, secret: string) => ask<{ token?: string; waiting?: boolean }>(`/link/${encodeURIComponent(id)}/claim`, { secret }),
   linkInfo: (id: string) => request<{ name: string; place: string; choices: number[] }>(`/link/${encodeURIComponent(id)}`),
   approveLink: (id: string, number: number) => request<{ approved: boolean }>(`/link/${encodeURIComponent(id)}/approve`, { method: "POST", body: JSON.stringify({ number }) }),
-  createFeedPost: (userId: string, kind: "post" | "reel", mediaId: string | null, caption: string) => request<{ post: FeedPost }>("/feed", {
+  createFeedPost: (userId: string, kind: "post" | "reel", mediaIds: string[], caption: string) => request<{ post: FeedPost }>("/feed", {
     method: "POST",
-    body: JSON.stringify({ userId, kind, mediaId, caption }),
+    body: JSON.stringify({ userId, kind, mediaIds, caption }),
   }),
+  /** Older posts below a place, or one post by its id. */
+  olderPosts: async (userId: string, ask: FeedPlace | { postId: string }, authorId = "") => {
+    const result = await request<{ posts: FeedPost[]; next: FeedPlace | null }>(`/feed?${new URLSearchParams({ userId, ...ask, ...(authorId ? { authorId } : {}) })}`);
+    return { ...result, posts: result.posts.map(normalizePost) };
+  },
   updateFeedPost: (postId: string, userId: string, caption: string) => request<{ updated: boolean; caption: string }>(`/feed/${encodeURIComponent(postId)}`, {
     method: "PATCH",
     body: JSON.stringify({ userId, caption }),

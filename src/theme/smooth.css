@@ -34,3 +34,22 @@ html.is-slow .call-overlay.is-dialing .call-peer-avatar { animation: none; }
 
 /* Waiting inside a button: a small light that breathes. Turning rings are for reels on their way up, and nothing else. */
 .busy-ring { width: 9px; height: 9px; display: inline-block; border-radius: 50%; background: currentColor; animation: busy-breath .7s ease-in-out infinite alternate; }
+
+/* ---------- Posts with several photos ---------- */
+.so-gallery { width: 100%; display: flex; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x pan-y; outline-offset: -3px; }
+.so-gallery::-webkit-scrollbar { display: none; }
+.so-gallery > img { width: 100%; max-height: min(125vw, 780px); flex: 0 0 100%; display: block; object-fit: cover; scroll-snap-align: center; scroll-snap-stop: always; }
+.so-gallery-count { position: absolute; top: 12px; right: 12px; padding: 3px 9px; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.so-gallery-dots { position: absolute; right: 0; bottom: 10px; left: 0; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
+.so-gallery-dots i { width: 6px; height: 6px; border-radius: 50%; background: #fff; opacity: .5; box-shadow: 0 0 3px rgba(0, 0, 0, .4); transition: opacity .2s, transform .2s; }
+.so-gallery-dots i.is-on { opacity: 1; transform: scale(1.25); }
+.so-chosen { padding: 8px 16px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.so-chosen button { width: 56px; height: 56px; padding: 0; flex: 0 0 56px; overflow: hidden; border: 2px solid transparent; border-radius: 10px; background: var(--green-faint); }
+.so-chosen button[aria-pressed="true"] { border-color: var(--green); }
+.so-chosen img { width: 100%; height: 100%; display: block; object-fit: cover; }
+
+/* ---------- @names and #tags ---------- */
+.app-shell .so-word { display: inline; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; color: var(--green); font: inherit; font-weight: 600; letter-spacing: inherit; cursor: pointer; }
+.app-shell .so-media.is-text .so-word { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.so-mentions { padding: 6px 12px; }
+.so-more-below { height: 1px; display: block; }

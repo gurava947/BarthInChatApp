@@ -41,6 +41,7 @@ import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
 import { withRing, type Ring } from "./utils/progress";
+import { keepMine } from "./utils/speed";
 import { bringBack, markGone, withoutGone, type GoneKind } from "./utils/gone";
 import { isProblem, shortText } from "./utils/shortText";
 import { ProgressHost } from "./components/ProgressRing";
@@ -105,7 +106,12 @@ type Place = { page: Page; profileId: string; selectedId: string; reelId: string
 const startPage: Page = isSupabaseChatMode ? "Chats" : "Home";
 /** Pages in the bottom bar; every other page opens on top of one of these. */
 const rootPages: Page[] = isSupabaseChatMode ? ["Chats", "Settings"] : ["Home", "Reels", "Chats", "Explore", "Profile"];
-const alertText: Record<string, [NotificationKind, string]> = { "feed:like": ["likes", "liked your post."], "feed:comment": ["comments", "commented on your post."], "feed:repost": ["reposts", "reposted your post."] };
+const alertText: Record<string, [NotificationKind, string]> = { "feed:like": ["likes", "liked your post."], "feed:comment": ["comments", "commented on your post."], "feed:repost": ["reposts", "reposted your post."], "feed:mention": ["comments", "mentioned you."] };
+/** Posts put in their place, newest first; one that is there already stays as it is. */
+const addPosts = (feed: FeedPost[], more: FeedPost[]) => {
+  const have = new Set(feed.map((post) => post.id));
+  return [...feed, ...more.filter((post) => !have.has(post.id))].sort((one, two) => two.createdAt.localeCompare(one.createdAt) || two.id.localeCompare(one.id));
+};
 const seenKey = (userId: string) => `inchat-notif-seen-${userId}`;
 
 function currentPosition(): Promise<GeolocationPosition> {
@@ -1587,16 +1593,45 @@ function App() {
     if (go) dropNow("note", [noteId], () => api.deleteNote(noteId, user.id), "social", "Could not delete this note.");
   };
 
-  const createFeedPost = async (kind: "post" | "reel", file: File | null, caption: string, ring?: Ring, from?: number) => {
+  const createFeedPost = async (kind: "post" | "reel", file: File | File[] | null, caption: string, ring?: Ring, from?: number) => {
     if (!user) throw new Error("Sign in before sharing a post.");
-    const media = file ? await uploadWithProgress(user.id, file, ring, from) : null;
+    const files = Array.isArray(file) ? file : file ? [file] : [];
+    const sent = await Promise.allSettled(files.map((item) => uploadWithProgress(user.id, item, ring, from)));
+    const media = sent.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    const failed = sent.find((result) => result.status === "rejected");
     try {
-      await api.createFeedPost(user.id, kind, media?.id ?? null, caption);
+      if (failed) throw failed.reason;
+      await api.createFeedPost(user.id, kind, media.map((item) => item.id), caption);
     } catch (error) {
-      if (media) return cleanupUploadedMedia(user.id, [media.id], error);
+      if (media.length) return cleanupUploadedMedia(user.id, media.map((item) => item.id), error);
       throw error;
     }
+    files.forEach((item, place) => keepMine(media[place].id, URL.createObjectURL(item)));
     await refresh(user.id, "social");
+  };
+
+  const loadingPosts = useRef(new Set<string>());
+  /** Older posts below the ones that are loaded: everyone's, or one person's for their profile. True when there is more. */
+  const loadOlderPosts = async (authorId = "") => {
+    const key = authorId || "all";
+    const known = data?.feed.filter((post) => post.authorId === authorId).pop();
+    const place = authorId ? { before: known?.createdAt ?? new Date().toISOString(), beforeId: known?.id ?? "" } : data?.feedNext;
+    if (!user || !place || loadingPosts.current.has(key)) return Boolean(place);
+    loadingPosts.current.add(key);
+    try {
+      const { posts, next } = await api.olderPosts(user.id, place, authorId);
+      setData((current) => current && withoutGone({ ...current, feed: addPosts(current.feed, posts), ...(authorId ? {} : { feedNext: next }) }));
+      return Boolean(next) && (!authorId || posts.length > 0);
+    } finally {
+      loadingPosts.current.delete(key);
+    }
+  };
+  /** One post that is older than what is loaded, from a link, a notice or a saved list. False when it is gone. */
+  const loadPost = async (postId: string) => {
+    if (!user) return false;
+    const { posts } = await api.olderPosts(user.id, { postId });
+    if (posts.length) setData((current) => current && withoutGone({ ...current, feed: addPosts(current.feed, posts) }));
+    return posts.length > 0;
   };
 
   const shareFeedPost = async (postId: string, contactId: string) => {
@@ -1870,6 +1905,7 @@ function App() {
     else if (asked.get("link")) setLinking(asked.get("link")!);
     else if (asked.get("call") && asked.get("answer") === "1") setAnswering(asked.get("call")!);
     else if (target === "calls") openPage("Calls");
+    else if (target === "notifications") openPage("Notifications");
     else if (target === "messages") openPage("Chats");
     else if (target === "settings") openPage("Settings");
     else if (target === "search") openPage("Explore");
@@ -1981,7 +2017,8 @@ function App() {
     toggleFollow: (id) => toggleProfileFollow(id, acceptedFollows.current.has(id)),
     connect: sendConnectionRequest,
     answerRequest: (id, accept) => accept ? acceptConnectionRequest(id, false) : declineConnectionRequest(id),
-    openPage, openProfile, openPosts, openReel, openChat,
+    openPage, openProfile, openPosts, openReel, openChat, openSearch: openSearchResults,
+    feedEnd: data.feedNext?.before ?? "", loadOlderPosts, loadPost,
     openCreate: (mode, options) => { if (isSupabaseChatMode) notify("Sharing posts is not available in hosted Supabase chat."); else setCreating({ mode, options }); },
     openStory: setStoryAuthor,
     react: feedAction, comment: addFeedComment, loadComments: loadFeedComments, sharePost: shareFeedPost, updatePost: updateFeedPost, deletePost: deleteFeedPost,

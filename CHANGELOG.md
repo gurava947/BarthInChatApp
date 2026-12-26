@@ -2,6 +2,13 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.13.0 (2026-12-26)
+
+- The feed goes on: older posts and reels come in pages of 40 on the way down, and a profile shows all posts of its person. A post from a notice, a link or a list opens even when it is an old one.
+- Home draws six posts at first and more on the way down. Before, a hundred were drawn each time it opened.
+- A post can have up to 10 photos to swipe through (`post_media`). They share one shape, and each has its own crop.
+- @username and #tag in posts and comments can be tapped. Typing @ shows people to choose from. Someone who is named gets a notice (`post_mentions`), under Comments in the notification settings.
+
 ## 1.12.0 (2026-12-26)
 
 - Several photos in one message fill one shape without gaps, and nothing moves while they load.

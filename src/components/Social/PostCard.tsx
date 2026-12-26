@@ -6,6 +6,8 @@ import { markInterest, usePostSheets } from "./PostSheets";
 import type { FeedPost } from "../../types";
 import { mayMove, usePrefs } from "../../utils/prefs";
 import { useVideoSource } from "../../hooks/useVideoSource";
+import { Caption } from "./Caption";
+import { Gallery } from "./Gallery";
 import { photoCopy, stillOf } from "../../utils/speed";
 
 /** Tells a single tap from a double tap. `onSingle` waits until a second tap is no longer possible. */
@@ -103,9 +105,9 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
       <button type="button" className="so-icon" aria-label={`More options for this ${post.kind}`} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
     </header>
     <div className={`so-media${post.media ? "" : " is-text"}`} {...taps}>
-      {post.media?.mimeType.startsWith("image/") && <img src={photoCopy(post.media.url, 420)} alt={post.caption || `${post.authorName}'s post`} loading="lazy" decoding="async" draggable={false} />}
+      {post.gallery ? <Gallery files={post.gallery} label={post.caption || `${post.authorName}'s post`} /> : post.media?.mimeType.startsWith("image/") && <img src={photoCopy(post.media.url, 420)} alt={post.caption || `${post.authorName}'s post`} loading="lazy" decoding="async" draggable={false} />}
       {post.media && isVideo && <FeedVideo url={post.media.url} label={`${post.authorName}'s ${post.kind}`} />}
-      {!post.media && <p>{post.caption}</p>}
+      {!post.media && <p><Caption text={post.caption} /></p>}
       {heart > 0 && <span className="so-heart" key={heart} aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}
     </div>
     <div className="so-actions">
@@ -115,7 +117,7 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
       <button type="button" aria-label={`Share ${post.kind} by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="send" /></button>
       <button type="button" className="so-action-save" aria-label={post.saved ? "Unsave post" : "Save post"} aria-pressed={post.saved} onClick={() => { toggle("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" filled={post.saved} /></button>
     </div>
-    {post.media && post.caption && <p className={`so-caption${expanded ? " is-open" : ""}`}><span><button type="button" onClick={() => openProfile(post.authorId)}>{post.authorName}</button> {post.caption}</span>{long && !expanded && <button type="button" className="so-caption-more" onClick={() => setExpanded(true)}>more</button>}</p>}
+    {post.media && post.caption && <p className={`so-caption${expanded ? " is-open" : ""}`}><span><button type="button" onClick={() => openProfile(post.authorId)}>{post.authorName}</button> <Caption text={post.caption} /></span>{long && !expanded && <button type="button" className="so-caption-more" onClick={() => setExpanded(true)}>more</button>}</p>}
     {post.commentCount > 0 && <button type="button" className="so-view-comments" onClick={() => sheets.comments(post)}>{post.commentCount === 1 ? "View 1 comment" : `View all ${post.commentCount} comments`}</button>}
     <small className="so-date">{postDate(post.createdAt)}</small>
     {askInterest && <div className="so-interest" role="group" aria-label="Are you interested in this post?">

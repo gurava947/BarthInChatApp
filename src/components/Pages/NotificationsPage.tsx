@@ -9,7 +9,7 @@ import { useLayer } from "../../utils/layers";
 import { setPrefs, usePrefs, type NotificationKind, type NotificationPrefs } from "../../utils/prefs";
 import type { NotificationItem } from "../../types";
 
-const kindOf: Record<NotificationItem["type"], NotificationKind> = { like: "likes", repost: "reposts", comment: "comments", reply: "comments", follow: "follows", accepted: "requests" };
+const kindOf: Record<NotificationItem["type"], NotificationKind> = { like: "likes", repost: "reposts", comment: "comments", reply: "comments", mention: "comments", follow: "follows", accepted: "requests" };
 type Group = NotificationItem & { others: NotificationItem[] };
 
 /** Several likes or reposts of one post become a single line. */
@@ -68,7 +68,7 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
       : item.others.length === 1 ? <><strong>{item.actorName}</strong> and <strong>{item.others[0].actorName}</strong></>
         : <><strong>{item.actorName}</strong>, <strong>{item.others[0].actorName}</strong> and {item.others.length - 1} other{item.others.length > 2 ? "s" : ""}</>;
     const what = item.postKind === "reel" ? "reel" : "post";
-    return <>{who} {item.type === "like" ? `liked your ${what}.` : item.type === "repost" ? `reposted your ${what}.` : item.type === "comment" ? `commented: ${item.text}` : item.type === "reply" ? `replied to your comment: ${item.text}` : item.type === "follow" ? "started following you." : "accepted your request."}</>;
+    return <>{who} {item.type === "like" ? `liked your ${what}.` : item.type === "repost" ? `reposted your ${what}.` : item.type === "comment" ? `commented: ${item.text}` : item.type === "reply" ? `replied to your comment: ${item.text}` : item.type === "mention" ? `mentioned you${item.text ? `: ${item.text}` : "."}` : item.type === "follow" ? "started following you." : "accepted your request."}</>;
   };
   return <section className="so-page so-notifications" aria-label="Notifications">
     <header className="so-bar is-left">
@@ -92,7 +92,7 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
           {item.type === "like" && <i><Glyph name="heart" size={11} filled /></i>}
         </span>
         <div><button type="button" className="so-notice-text" onClick={() => open(item)}>{sentence(item)} <time>{ago(item.createdAt)}</time></button>
-          {(item.type === "comment" || item.type === "reply") && <button type="button" className="so-notice-reply" onClick={() => reply(item)}>Reply</button>}</div>
+          {(item.type === "comment" || item.type === "reply" || item.type === "mention") && <button type="button" className="so-notice-reply" onClick={() => reply(item)}>Reply</button>}</div>
         {item.type === "follow" ? <FollowButton id={item.actorId} name={item.actorName} /> : item.postId && <button type="button" className="so-notice-thumb" aria-label="Open the post" onClick={() => open(item)}><Thumb post={{ media: item.media, caption: item.caption ?? "" }} size={46} /></button>}
       </div>)}
     </div>)}

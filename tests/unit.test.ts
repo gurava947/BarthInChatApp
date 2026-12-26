@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { firstRung, ladder, nextPlace, savingRung, type Place, type Reading } from "../src/services/callLadder.ts";
 import { fit, pinched, restingPlace, springStep, widest } from "../src/utils/floating.ts";
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
+import { withOlderPosts } from "../src/utils/olderPosts.ts";
 import { isProblem, shortText } from "../src/utils/shortText.ts";
 import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
@@ -111,4 +112,17 @@ test("the small call window stays on the screen and goes to a side", () => {
 test("the spring ends in the same place at 60, 120 and 165 frames a second", () => {
   const run = (rate: number) => { let value = 0, speed = 0, highest = 0; for (let time = 0; time < 0.6; time += 1 / rate) { [value, speed] = springStep(value, speed, 100, 1 / rate); highest = Math.max(highest, value); } return { value, highest }; };
   for (const rate of [30, 60, 90, 120, 165]) { const { value, highest } = run(rate); assert.ok(Math.abs(value - 100) < 0.5 && highest < 103, `${rate}: ${value} ${highest}`); }
+});
+
+test("a refresh keeps the older posts that were loaded, unless too much came between", () => {
+  const post = (number: number) => ({ id: `p${number}`, createdAt: `2026-01-01T00:00:${String(number).padStart(2, "0")}Z` }) as never;
+  const list = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, index) => post(from - index));
+  const place = (number: number) => ({ before: `2026-01-01T00:00:${String(number).padStart(2, "0")}Z`, beforeId: `p${number}` });
+  const shown = { feed: list(20, 5), feedNext: place(5) };
+  const next = withOlderPosts(shown, list(21, 12), place(12));
+  assert.deepEqual(next.feed.map((item: { id: string }) => item.id), list(21, 5).map((item: { id: string }) => item.id));
+  assert.deepEqual(next.feedNext, place(5));
+  assert.deepEqual(withOlderPosts({ feed: list(20, 1), feedNext: null }, list(21, 12), place(12)).feedNext, null, "all were loaded");
+  assert.deepEqual(withOlderPosts(shown, list(40, 31), place(31)).feedNext, place(31), "a gap is filled again on the way down");
+  assert.deepEqual(withOlderPosts(shown, list(6, 5), null), { feed: list(6, 5), feedNext: null });
 });

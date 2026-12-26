@@ -34,4 +34,5 @@
 - [x] **Posts creation initial slice:** Posts view can create a caption-only or image+caption post; image preview, remove-image action, caption counter/max, client 25 MB guard, publish/error state, and empty-state create button; reuses existing upload and SQLite post APIs.
 - [x] **Story creation and seen state:** Updates can publish text-only stories (up to 1,000 characters); connected viewers' seen state is saved per account, with server-side 24-hour expiry and owner deletion.
 - [x] **Chat history pagination:** bootstrap bounds message history to the latest 100 per conversation; connected chat history can load older messages in cursor-based pages.
-- [ ] **Next code increment:** feed pagination and message unsend improvements. Do not call the email-only local demo production authentication.
+- [x] **Feed pagination, posts with several photos, @mentions (2026-12-26, 1.13.0):** older posts load in pages; a post holds up to 10 photos; people named with @username get a notice. Message delete shows at once and can be undone.
+- [ ] **Next code increment:** reactions and stickers on stories, photos that can be viewed once, alt text. Do not call the email-only local demo production authentication.

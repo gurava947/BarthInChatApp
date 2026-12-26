@@ -121,3 +121,40 @@ test("a reel gets lighter copies and a picture, for those who may see it, and lo
   assert.equal((await get(anil, 240)).status, 404);
   assert.deepEqual(readdirSync(join(folder, "uploads")), [], "no copy is left behind");
 });
+
+test("older posts come in pages, one post may hold several photos, and people who are named hear of it", async () => {
+  const png = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000 1f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082".replace(/\s/g, ""), "hex");
+  const send = async (who) => (await call(who, "POST", "/media", png, { "Content-Type": "image/png", "X-User-Id": who.id, "X-File-Name": "a.png" })).body.media.id;
+  for (let number = 0; number < 145; number += 1) assert.equal((await call(anil, "POST", "/feed", { userId: anil.id, kind: "post", caption: `Post ${number}` })).status, 201);
+  const start = (await call(bhavya, "GET", `/bootstrap?userId=${bhavya.id}`)).body;
+  assert.equal(start.feed.length, 100);
+  const page = (await call(bhavya, "GET", `/feed?${new URLSearchParams({ userId: bhavya.id, ...start.feedNext })}`)).body;
+  assert.equal(page.posts.length, 40);
+  const last = (await call(bhavya, "GET", `/feed?${new URLSearchParams({ userId: bhavya.id, ...page.next })}`)).body;
+  assert.equal(last.next, null);
+  const captions = [...start.feed, ...page.posts, ...last.posts].map((post) => post.caption).filter((text) => text.startsWith("Post "));
+  assert.deepEqual(captions, Array.from({ length: 145 }, (_, index) => `Post ${144 - index}`), "each post once, newest first, none missing");
+  const one = (await call(bhavya, "GET", `/feed?userId=${bhavya.id}&postId=${last.posts[0].id}`)).body.posts;
+  assert.equal(one[0].id, last.posts[0].id);
+
+  const mediaIds = [await send(anil), await send(anil), await send(anil)];
+  assert.equal((await call(bhavya, "POST", "/feed", { userId: bhavya.id, kind: "post", caption: "", mediaIds })).status, 404, "someone else's photos");
+  assert.equal((await call(anil, "POST", "/feed", { userId: anil.id, kind: "post", caption: "", mediaIds: Array(11).fill(mediaIds[0]) })).status, 400);
+  const name = start.user.username;
+  const { body: { post } } = await call(anil, "POST", "/feed", { userId: anil.id, kind: "post", caption: `Trip with @${name}. And @nobody_here`, mediaIds });
+  assert.deepEqual(post.gallery.map((file) => file.id), mediaIds);
+  const seen = (await call(bhavya, "GET", `/bootstrap?userId=${bhavya.id}`)).body.feed[0];
+  assert.deepEqual(seen.gallery.map((file) => file.id), mediaIds);
+  assert.equal((await call(bhavya, "GET", `/media/${mediaIds[2]}?userId=${bhavya.id}`)).status, 200, "the third photo can be seen by those who see the post");
+  assert.equal((await call(anil, "DELETE", `/media/${mediaIds[2]}?userId=${anil.id}`)).status, 409, "and cannot be taken out from under it");
+  const notices = async (who) => (await call(who, "GET", "/notifications")).body.items.filter((item) => item.type === "mention");
+  assert.deepEqual((await notices(bhavya)).map((item) => item.postId), [post.id]);
+  assert.equal((await notices(anil)).length, 0);
+  assert.equal((await call(bhavya, "POST", `/feed/${post.id}/comments`, { userId: bhavya.id, body: `nice @${name}` })).status, 201);
+  assert.equal((await notices(bhavya)).length, 1, "naming oneself is not news");
+
+  const files = readdirSync(join(folder, "uploads")).length;
+  assert.equal((await call(anil, "DELETE", `/feed/${post.id}?userId=${anil.id}`)).status, 200);
+  assert.equal(readdirSync(join(folder, "uploads")).length, files - 3, "all three photos go with the post");
+  assert.equal((await notices(bhavya)).length, 0);
+});

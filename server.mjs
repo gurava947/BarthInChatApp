@@ -190,6 +190,14 @@ database.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS posts_created_idx ON posts(created_at DESC);
+  CREATE INDEX IF NOT EXISTS posts_author_idx ON posts(author_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS post_media (
+    post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    place INTEGER NOT NULL,
+    media_id TEXT NOT NULL,
+    PRIMARY KEY (post_id, place)
+  );
+  CREATE INDEX IF NOT EXISTS post_media_media_idx ON post_media(media_id);
   CREATE TABLE IF NOT EXISTS post_likes (
     post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -205,6 +213,15 @@ database.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS post_comments_post_idx ON post_comments(post_id, created_at);
+  CREATE TABLE IF NOT EXISTS post_mentions (
+    post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    comment_id TEXT NOT NULL DEFAULT '',
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (post_id, comment_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS post_mentions_user_idx ON post_mentions(user_id, created_at DESC);
   CREATE TABLE IF NOT EXISTS post_reposts (
     post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -862,7 +879,7 @@ function wearsPhoto(wallpaper, userId) {
 }
 
 function mediaIsReferenced(mediaId) {
-  if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId) || Boolean(account.avatarOwner(mediaId))) return true;
+  if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM post_media WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId, mediaId) || Boolean(account.avatarOwner(mediaId))) return true;
   if (wearsPhoto(`photo-${mediaId}`)) return true;
   return database.prepare("SELECT metadata_json FROM messages WHERE metadata_json IS NOT NULL")
     .all().some((row) => (parseJson(row.metadata_json, {}).mediaIds ?? []).includes(mediaId));
@@ -1342,6 +1359,47 @@ const unreadSql = {
  *   scope=social  the rest: feed, stories, notes, people and the storage figures
  *   (no scope)    both, as before
  */
+/** Posts with their counts and what this person did with them. The first three values are the account's own id. */
+const feedSelect = `
+  SELECT posts.id, posts.author_id AS authorId, users.name AS authorName, posts.kind, posts.body,
+    posts.media_id AS mediaId, posts.created_at AS createdAt,
+    (SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id) AS likeCount,
+    (SELECT COUNT(*) FROM post_comments WHERE post_id = posts.id) AS commentCount,
+    (SELECT COUNT(*) FROM post_reposts WHERE post_id = posts.id) AS repostCount,
+    EXISTS(SELECT 1 FROM post_likes WHERE post_id = posts.id AND user_id = ?) AS liked,
+    EXISTS(SELECT 1 FROM saved_posts WHERE post_id = posts.id AND user_id = ?) AS saved,
+    EXISTS(SELECT 1 FROM post_reposts WHERE post_id = posts.id AND user_id = ?) AS reposted
+  FROM posts JOIN users ON users.id = posts.author_id`;
+/** How many of the newest posts come with the app's data; older ones come in pages (GET /api/feed). */
+const feedPage = 100;
+/** A post with several photos lists all of them, in order; the first is also the post's own media. */
+const galleryQuery = "SELECT post_id AS postId, media_id AS mediaId FROM post_media WHERE post_id IN (?) ORDER BY post_id, place";
+const galleriesOf = (rows) => {
+  const byPost = new Map();
+  for (const { postId, mediaId } of rows) byPost.set(postId, [...(byPost.get(postId) ?? []), mediaId]);
+  return byPost;
+};
+function publicPost(post, viewerId, galleries, connectionStatus) {
+  const gallery = (galleries.get(post.id) ?? []).map((id) => mediaById(id, viewerId)).filter(Boolean);
+  return {
+    id: post.id,
+    authorId: post.authorId,
+    authorName: post.authorName,
+    initials: initials(post.authorName),
+    connectionStatus,
+    kind: post.kind,
+    caption: post.body,
+    media: post.mediaId ? mediaById(post.mediaId, viewerId) : null,
+    ...(gallery.length > 1 ? { gallery } : {}),
+    createdAt: post.createdAt,
+    likeCount: Number(post.likeCount),
+    commentCount: Number(post.commentCount),
+    repostCount: Number(post.repostCount),
+    liked: Boolean(post.liked),
+    saved: Boolean(post.saved),
+    reposted: Boolean(post.reposted),
+  };
+}
 app.get("/api/bootstrap", (request, response) => {
   // Everything below runs in one go, without a pause, so the prepared rows can never mix with another request.
   try {
@@ -1437,18 +1495,7 @@ app.get("/api/bootstrap", (request, response) => {
   }
   if (withSocial) {
     Object.assign(plan, {
-      feed: [[`
-        SELECT posts.id, posts.author_id AS authorId, users.name AS authorName, posts.kind, posts.body,
-          posts.media_id AS mediaId, posts.created_at AS createdAt,
-          (SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id) AS likeCount,
-          (SELECT COUNT(*) FROM post_comments WHERE post_id = posts.id) AS commentCount,
-          (SELECT COUNT(*) FROM post_reposts WHERE post_id = posts.id) AS repostCount,
-          EXISTS(SELECT 1 FROM post_likes WHERE post_id = posts.id AND user_id = ?) AS liked,
-          EXISTS(SELECT 1 FROM saved_posts WHERE post_id = posts.id AND user_id = ?) AS saved,
-          EXISTS(SELECT 1 FROM post_reposts WHERE post_id = posts.id AND user_id = ?) AS reposted
-        FROM posts JOIN users ON users.id = posts.author_id
-        ORDER BY posts.created_at DESC LIMIT 100
-      `, [userId, userId, userId]]],
+      feed: [[`${feedSelect} ORDER BY posts.created_at DESC, posts.id DESC LIMIT ${feedPage}`, [userId, userId, userId]]],
       stories: [[`
         SELECT stories.id, stories.author_id AS authorId, users.name AS authorName, stories.body, stories.audience,
           stories.media_id AS mediaId, stories.created_at AS createdAt, stories.expires_at AS expiresAt,
@@ -1493,6 +1540,7 @@ app.get("/api/bootstrap", (request, response) => {
   const second = readRound({
     ...features.messageQueries(messageRows.map((message) => message.id)),
     media: chunked(mediaSql, uniqueIds([...feedRows, ...storyRows].map((row) => row.mediaId).concat(parsed.flatMap(({ payload }) => Array.isArray(payload.mediaIds) ? payload.mediaIds : [])))),
+    gallery: chunked(galleryQuery, feedRows.map((row) => row.id)),
     choices: chunked(choiceQuery, ofKind("poll")),
     rsvps: chunked(rsvpQuery, ofKind("event")),
     posts: chunked(sharedPostQuery, uniqueIds(parsed.filter(({ message }) => message.kind === "feed").map(({ payload }) => payload.postId))),
@@ -1502,7 +1550,7 @@ app.get("/api/bootstrap", (request, response) => {
   const known = new Set(second.media.map((row) => row.id));
   const third = readRound({
     ...features.replyQueries(second.boxMeta),
-    media: chunked(mediaSql, uniqueIds(second.posts.map((post) => post.mediaId)).filter((id) => !known.has(id))),
+    media: chunked(mediaSql, uniqueIds([...second.posts, ...second.gallery].map((row) => row.mediaId)).filter((id) => !known.has(id))),
   });
   prepared = {
     media: new Map([...second.media, ...third.media].map((row) => [row.id, row])),
@@ -1643,23 +1691,8 @@ app.get("/api/bootstrap", (request, response) => {
     for (const person of directory) person.private = !canSeePostsOf(person.id);
     const directoryById = new Map(directory.map((contact) => [contact.id, contact]));
     const connectionStatusFor = (authorId) => authorId === userId ? "self" : directoryById.get(authorId)?.status ?? "available";
-    const feed = feedRows.filter((post) => canSeePostsOf(post.authorId)).map((post) => ({
-      id: post.id,
-      authorId: post.authorId,
-      authorName: post.authorName,
-      initials: initials(post.authorName),
-      connectionStatus: connectionStatusFor(post.authorId),
-      kind: post.kind,
-      caption: post.body,
-      media: post.mediaId ? mediaById(post.mediaId, userId) : null,
-      createdAt: post.createdAt,
-      likeCount: post.likeCount,
-      commentCount: post.commentCount,
-      repostCount: post.repostCount,
-      liked: Boolean(post.liked),
-      saved: Boolean(post.saved),
-      reposted: Boolean(post.reposted),
-    }));
+    const galleries = galleriesOf(second.gallery ?? []);
+    const feed = feedRows.filter((post) => canSeePostsOf(post.authorId)).map((post) => publicPost(post, userId, galleries, connectionStatusFor(post.authorId)));
     const visibleIds = new Set([userId, ...contacts.map((contact) => contact.id)]);
     const updates = storyRows.filter((story) => visibleIds.has(story.authorId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
       audience: story.audience === "close" ? "close" : "all",
@@ -1686,6 +1719,8 @@ app.get("/api/bootstrap", (request, response) => {
       directory: directory.map((person) => features.decoratePerson(person, userId)),
       storage: first.storage[0],
       feed,
+      // Where the older posts begin (GET /api/feed); null when these are all.
+      feedNext: feedRows.length === feedPage ? { before: feedRows.at(-1).createdAt, beforeId: feedRows.at(-1).id } : null,
       updates,
       notes,
       followRequests: first.followRequests,
@@ -2066,7 +2101,7 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(request.params.mediaId);
   if (!media) return response.status(404).json({ error: "Media file not found." });
   // Each check asks the database something, and a far-away database makes each question slow: ask the likeliest first and stop at the first yes.
-  const isPublicPostMedia = () => isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ?").get(media.id)) && canSeePosts(media.owner_id, userId);
+  const isPublicPostMedia = () => isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM post_media WHERE media_id = ?").get(media.id, media.id)) && canSeePosts(media.owner_id, userId);
   const isConnectedStoryMedia = () => userId &&
     database.prepare("SELECT author_id AS authorId, audience FROM stories WHERE media_id = ? AND expires_at > ?").all(media.id, new Date().toISOString())
       .some((story) => isConnected(media.owner_id, userId) && features.canSeeStory(story.authorId, userId, story.audience));
@@ -2156,25 +2191,73 @@ function notifyPost(postId, actorId, type) {
   emitUserChange([post.authorId, actorId, ...followers.map((row) => row.id)], type, { postId, actorId, actorName: userById.get(actorId)?.name ?? "", authorId: post.authorId });
 }
 
+/** Older posts, a page at a time: ?before= and ?beforeId= name the last one that is shown, ?authorId= keeps to one person. ?postId= brings one post. */
+app.get("/api/feed", (request, response) => {
+  const text = (name) => typeof request.query[name] === "string" ? request.query[name] : "";
+  const [userId, before, beforeId, authorId, postId] = ["userId", "before", "beforeId", "authorId", "postId"].map(text);
+  if (!isValidUser(userId) || (!postId && !Number.isFinite(Date.parse(before)))) return response.status(400).json({ error: "A valid account and time are required." });
+  const size = 40;
+  const rows = postId ? database.prepare(`${feedSelect} WHERE posts.id = ?`).all(userId, userId, userId, postId) : database.prepare(`${feedSelect} WHERE (posts.created_at < ? OR (posts.created_at = ? AND posts.id < ?))${authorId ? " AND posts.author_id = ?" : ""} ORDER BY posts.created_at DESC, posts.id DESC LIMIT ${size + 1}`)
+    .all(userId, userId, userId, before, before, beforeId, ...(authorId ? [authorId] : []));
+  const page = rows.slice(0, size);
+  const allowed = new Map();
+  const maySee = (id) => { if (!allowed.has(id)) allowed.set(id, canSeePosts(id, userId)); return allowed.get(id); };
+  const shown = page.filter((post) => maySee(post.authorId));
+  const galleryRows = rowsFor(galleryQuery, shown.map((post) => post.id));
+  const ids = [...new Set([...shown, ...galleryRows].map((row) => row.mediaId).filter(Boolean))];
+  prepared = { media: new Map(rowsFor(mediaSql, ids).map((row) => [row.id, row])) };
+  try {
+    const galleries = galleriesOf(galleryRows);
+    const last = page.at(-1);
+    response.json({
+      posts: shown.map((post) => publicPost(post, userId, galleries, post.authorId === userId ? "self" : isConnected(post.authorId, userId) ? "connected" : "available")),
+      // Where to go on, also when every post of this page is one this person may not see.
+      next: rows.length > size ? { before: last.createdAt, beforeId: last.id } : null,
+    });
+  } finally {
+    prepared = null;
+  }
+});
+
+/** The people named with @username in a text, who may see the post and are not its writer. */
+function tellMentioned(text, actorId, postId, commentId = "") {
+  const names = [...new Set([...text.matchAll(/(?<![\p{L}\p{N}@._])@([\p{L}\p{M}\p{N}._]{1,30})/gu)].map(([, name]) => name.toLowerCase().replace(/\.+$/, "")))].slice(0, 10);
+  if (!names.length) return;
+  const post = database.prepare("SELECT author_id AS authorId FROM posts WHERE id = ?").get(postId);
+  const now = new Date().toISOString();
+  for (const { userId } of rowsFor("SELECT user_id AS userId FROM profiles WHERE username IN (?)", names)) {
+    if (userId === actorId || !canSeePosts(post.authorId, userId) || features.hasBlocked(userId, actorId)) continue;
+    const { changes } = database.prepare("INSERT OR IGNORE INTO post_mentions (post_id, comment_id, user_id, actor_id, created_at) VALUES (?, ?, ?, ?, ?)").run(postId, commentId, userId, actorId, now);
+    if (!changes) continue;
+    const actorName = userById.get(actorId)?.name ?? "";
+    emitUserChange([userId], "feed:mention", { postId, actorId, actorName, authorId: userId });
+    account.notify(userId, "comments", { title: actorName || "INChat", body: commentId ? "mentioned you in a comment." : "mentioned you in a post.", tag: `mention-${postId}`, url: "/?open=notifications" });
+  }
+}
+
 app.post("/api/feed", (request, response) => {
   const { userId } = request.body;
   const kind = request.body.kind ?? "post";
   const caption = typeof request.body.caption === "string" ? request.body.caption.trim() : "";
-  const mediaId = typeof request.body.mediaId === "string" ? request.body.mediaId : null;
-  if (!isValidUser(userId) || !["post", "reel"].includes(kind) || (!caption && !mediaId) || caption.length > 2000) {
+  // A post may have up to ten photos; a reel has its one video.
+  const mediaIds = Array.isArray(request.body.mediaIds) ? request.body.mediaIds : typeof request.body.mediaId === "string" ? [request.body.mediaId] : [];
+  if (!isValidUser(userId) || !["post", "reel"].includes(kind) || (!caption && !mediaIds.length) || caption.length > 2000) {
     return response.status(400).json({ error: "A valid account, post or reel, and caption or media are required." });
   }
-  if (mediaId && !database.prepare("SELECT 1 FROM media_files WHERE id = ? AND owner_id = ?").get(mediaId, userId)) {
-    return response.status(404).json({ error: "The attached media file was not found for this account." });
-  }
+  if (mediaIds.length > (kind === "post" ? 10 : 1) || new Set(mediaIds).size !== mediaIds.length || mediaIds.some((id) => typeof id !== "string")) return response.status(400).json({ error: "A post can have up to 10 photos." });
+  const files = mediaIds.length ? rowsFor("SELECT id, mime_type AS type, owner_id AS ownerId FROM media_files WHERE id IN (?)", mediaIds).filter((file) => file.ownerId === userId) : [];
+  if (files.length !== mediaIds.length) return response.status(404).json({ error: "The attached media file was not found for this account." });
+  if (mediaIds.length > 1 && files.some((file) => !file.type.startsWith("image/"))) return response.status(400).json({ error: "Only photos can be shared together in one post." });
+  const [mediaId = null] = mediaIds;
   const id = randomUUID();
   const createdAt = new Date().toISOString();
   database.prepare("INSERT INTO posts (id, author_id, kind, body, media_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run(id, userId, kind, caption, mediaId, createdAt);
+  if (mediaIds.length > 1) mediaIds.forEach((item, place) => database.prepare("INSERT INTO post_media (post_id, place, media_id) VALUES (?, ?, ?)").run(id, place, item));
   emitUserChange([userId], "feed", { postId: id });
-  response.status(201).json({
-    post: { id, authorId: userId, authorName: userById.get(userId).name, initials: initials(userById.get(userId).name), connectionStatus: "self", kind, caption, media: mediaId ? mediaById(mediaId) : null, createdAt, likeCount: 0, commentCount: 0, repostCount: 0, liked: false, saved: false, reposted: false },
-  });
+  tellMentioned(caption, userId, id);
+  const authorName = userById.get(userId).name;
+  response.status(201).json({ post: publicPost({ id, authorId: userId, authorName, kind, body: caption, mediaId, createdAt, likeCount: 0, commentCount: 0, repostCount: 0 }, userId, new Map([[id, mediaIds]]), "self") });
 });
 
 app.patch("/api/feed/:postId", (request, response) => {
@@ -2224,6 +2307,7 @@ app.post("/api/feed/:postId/comments", (request, response) => {
   database.prepare("INSERT INTO post_comments (id, post_id, author_id, parent_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run(id, request.params.postId, userId, parentId, body, createdAt);
   notifyPost(request.params.postId, userId, "feed:comment");
+  tellMentioned(body, userId, request.params.postId, id);
   response.status(201).json({ comment: { id, postId: request.params.postId, authorId: userId, authorName: userById.get(userId).name, parentId, body, text: body, createdAt, time: displayTime(createdAt) } });
 });
 
@@ -2287,6 +2371,14 @@ app.get("/api/notifications", (request, response) => {
       WHERE (posts.author_id = ? OR parents.author_id = ?) AND notes.author_id != ?
       ORDER BY notes.created_at DESC LIMIT 100
     `, [userId, userId, userId]]],
+    mentions: [[`
+      SELECT post_mentions.actor_id AS actorId, users.name AS actorName, posts.id AS postId, posts.kind AS postKind, posts.media_id AS mediaId,
+        posts.body AS caption, post_comments.id AS commentId, COALESCE(post_comments.body, posts.body) AS text, post_mentions.created_at AS createdAt
+      FROM post_mentions JOIN posts ON posts.id = post_mentions.post_id JOIN users ON users.id = post_mentions.actor_id
+        LEFT JOIN post_comments ON post_comments.id = post_mentions.comment_id
+      WHERE post_mentions.user_id = ? AND (post_mentions.comment_id = '' OR post_comments.id IS NOT NULL)
+      ORDER BY post_mentions.created_at DESC LIMIT 100
+    `, [userId]]],
     follows: [[`
       SELECT follows.follower_id AS actorId, users.name AS actorName, COALESCE(follows.handled_at, follows.created_at) AS createdAt
       FROM follows JOIN users ON users.id = follows.follower_id
@@ -2300,7 +2392,11 @@ app.get("/api/notifications", (request, response) => {
       ORDER BY requests.handled_at DESC LIMIT 50
     `, [userId]]],
   });
+  // Someone who is named in a comment on their own post reads it once, as a mention.
+  const named = new Set(first.mentions.map((row) => row.commentId).filter(Boolean));
+  first.comments = first.comments.filter((row) => !named.has(row.commentId));
   const listed = [
+    ...first.mentions.map(({ commentId, ...row }) => ({ ...row, ...(commentId ? { commentId } : {}), type: "mention" })),
     ...first.likes.map((row) => ({ ...row, type: "like" })),
     ...first.reposts.map((row) => ({ ...row, type: "repost" })),
     ...first.comments.map(({ parentAuthorId, ...row }) => ({ ...row, type: parentAuthorId === userId ? "reply" : "comment" })),
@@ -2352,8 +2448,9 @@ app.delete("/api/feed/:postId", (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const post = database.prepare("SELECT media_id AS mediaId FROM posts WHERE id = ? AND author_id = ?").get(request.params.postId, userId);
   if (!post) return response.status(404).json({ error: "Post not found for this account." });
+  const files = new Set([post.mediaId, ...database.prepare("SELECT media_id AS mediaId FROM post_media WHERE post_id = ?").all(request.params.postId).map((row) => row.mediaId)].filter(Boolean));
   database.prepare("DELETE FROM posts WHERE id = ?").run(request.params.postId);
-  if (post.mediaId) cleanupMediaIfUnreferenced(post.mediaId, userId);
+  for (const mediaId of files) cleanupMediaIfUnreferenced(mediaId, userId);
   emitUserChange([userId], "feed", { postId: request.params.postId });
   response.json({ deleted: true });
 });

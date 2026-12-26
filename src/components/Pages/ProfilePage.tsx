@@ -17,6 +17,7 @@ import { groupStories } from "../Social/Stories";
 import { PullToRefresh } from "../Social/usePull";
 import { Sheet } from "../Chats/Dialogs";
 import { PostTile } from "./ExplorePage";
+import { MoreBelow } from "../Social/MoreBelow";
 import { api, ApiError } from "../../services/api";
 import { setPrefs, usePrefs, type SetupTip } from "../../utils/prefs";
 import { t } from "../../i18n";
@@ -64,7 +65,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   onMessage: () => void;
   onSaveProfile: (fields: ProfileFields) => Promise<void>;
 }) {
-  const { user: viewer, feed, updates, notes, people, followState, openPosts, openReel, openCreate, openStory, refresh, notify } = useSocial();
+  const { user: viewer, feedEnd, loadOlderPosts, feed, updates, notes, people, followState, openPosts, openReel, openCreate, openStory, refresh, notify } = useSocial();
   const [modal, setModal] = useState<ProfileModal>(null);
   const [tab, setTab] = useState<ProfileTab>("posts");
   const [info, setInfo] = useState<ProfileInfo | null>(null);
@@ -86,6 +87,10 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const [usernameError, setUsernameError] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
   const myPosts = feed.filter((post) => post.authorId === user.id);
+  // This person's posts from before the ones that everyone's feed holds.
+  const [older, setOlder] = useState(true);
+  useEffect(() => setOlder(true), [user.id]);
+  const moreOfThem = feedEnd && older ? <MoreBelow near="60% 0px" onNear={() => void loadOlderPosts(user.id).then(setOlder, () => setOlder(false))} /> : null;
   const posts = myPosts.filter((post) => post.kind === "post");
   const reels = myPosts.filter((post) => post.kind === "reel");
   const state = followState(user.id);
@@ -308,7 +313,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       <div className="so-pager" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
         <div className="so-track" ref={track}>
           {tabs.map((item, index) => <div className={`so-panel${item.id === tab ? " is-active" : ""}`} role="tabpanel" aria-label={item.label} aria-hidden={item.id !== tab} key={item.id} ref={(element) => { panels.current[index] = element; }}>
-            {item.id === "posts" && (myPosts.length ? grid(myPosts) : isOwnProfile
+            {item.id === "posts" && (myPosts.length ? <>{grid(myPosts)}{moreOfThem}</> : moreOfThem ? moreOfThem : isOwnProfile
               ? empty("gallery", "Create your first post", "Share your point of view.", <button type="button" className="so-primary" onClick={() => openCreate("post")}>Create</button>)
               : empty("gallery", "No posts yet", ""))}
             {item.id === "reels" && (reels.length ? grid(reels) : empty("reels", isOwnProfile ? "Create your first reel" : "No reels yet", isOwnProfile ? "Share a short video." : "", isOwnProfile ? <button type="button" className="so-primary" onClick={() => openCreate("reel")}>Create</button> : undefined))}

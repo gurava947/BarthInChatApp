@@ -7,6 +7,7 @@ import { Face, FaceButton, ago, errorText, useSocial } from "./context";
 import { api } from "../../services/api";
 import { hasHiddenWord, saveExtras, toggleInList, useExtras } from "../../services/extras";
 import { playSound, setPrefs, usePrefs } from "../../utils/prefs";
+import { Caption, MentionHints } from "./Caption";
 import { photoCopy } from "../../utils/speed";
 import type { FeedComment, FeedPost } from "../../types";
 
@@ -81,7 +82,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
       <p><strong>{item.authorName}</strong> <time>{ago(item.createdAt)}{item.authorId === post.authorId ? " · Author" : ""}</time></p>
       {item.authorId !== user.id && hasHiddenWord(item.text, extras.hiddenWords)
         ? <p className="hidden-word-comment">Hidden by your hidden words</p>
-        : <p>{item.text}</p>}
+        : <p><Caption text={item.text} onLeave={onClose} /></p>}
       <button type="button" onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>Reply</button>
     </div>
   </div>;
@@ -96,6 +97,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
     </div>
     <div className="so-emoji-row" aria-label="Quick emojis">{emojis.map((emoji) => <button type="button" key={emoji} aria-label={`Add ${emoji}`} onClick={() => setText((value) => (value + emoji).slice(0, 500))}>{emoji}</button>)}</div>
     {replyTo && <p className="so-reply-to">Replying to {replyTo.authorName}<button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><Glyph name="close" size={14} /></button></p>}
+    <MentionHints text={text} onPick={(value) => { setText(value.slice(0, 500)); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }} />
     <form className="so-comment-form" onSubmit={(event) => void submit(event)}>
       <Face id={user.id} name={user.name} size={34} />
       <label><input value={text} maxLength={500} placeholder={comments?.length ? "Join the conversation…" : "What do you think of this?"} aria-label="Write a comment" onChange={(event) => setText(event.target.value)} />

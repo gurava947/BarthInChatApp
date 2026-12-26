@@ -530,5 +530,5 @@ export function createFeatures({ database, mediaStore }) {
     return Boolean(flags?.muted) && (!flags.mutedUntil || flags.mutedUntil > new Date().toISOString());
   };
 
-  return { register, boxQueries, messageQueries, replyQueries, openBox, openBoxFor, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireStatement, expireDisappearing, startTimer };
+  return { register, boxQueries, messageQueries, replyQueries, openBox, openBoxFor, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, hasBlocked, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireStatement, expireDisappearing, startTimer };
 }

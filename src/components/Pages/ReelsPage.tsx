@@ -284,7 +284,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
 });
 
 export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: string | null; onBack?: () => void }) {
-  const { user, feed, followState, autoplay, loopReels, openCreate } = useSocial();
+  const { user, feed, feedEnd, followState, autoplay, loopReels, openCreate, loadOlderPosts } = useSocial();
   const extras = useExtras();
   const [tab, setTab] = useState<"all" | "friends">("all");
   const feedRef = useRef<HTMLDivElement>(null);
@@ -317,6 +317,8 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
   const scrollBy = (step: number) => feedRef.current?.scrollBy({ top: step * (feedRef.current.clientHeight || window.innerHeight), behavior: "smooth" });
   const showNext = useCallback(() => feedRef.current?.scrollBy({ top: feedRef.current.clientHeight || window.innerHeight, behavior: "smooth" }), []);
   const activeAt = reels.findIndex((post) => post.id === active);
+  // Older reels are asked for before the last one is reached.
+  useEffect(() => { if (feedEnd && activeAt >= reels.length - 4) void loadOlderPosts().catch(() => undefined); }, [feedEnd, activeAt, reels.length, loadOlderPosts]);
 
   return <section className="page-section feed-page reels-mode">
     <div className="reel-viewer-backdrop reel-page-mode" role="region" aria-label="Reels feed">
