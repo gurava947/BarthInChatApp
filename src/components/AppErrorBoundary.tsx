@@ -14,6 +14,11 @@ export class AppErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("INChat could not render this screen:", error, info.componentStack);
+    // A page that this version loads only when it is opened is gone once a newer version is live: the newer one is opened then.
+    if (!/dynamically imported module|module script failed|preload CSS/i.test(error.message)) return;
+    let last = Date.now();
+    try { last = Number(sessionStorage.getItem("inchat-renewed") ?? 0); sessionStorage.setItem("inchat-renewed", String(Date.now())); } catch { /* not kept: the button is there */ }
+    if (Date.now() - last > 60_000) window.location.reload();
   }
 
   render() {

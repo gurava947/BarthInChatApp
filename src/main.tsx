@@ -34,6 +34,11 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
   });
 }
 
+// The page in index.html stops watching: the app has started.
+(window as Window & { __inchatStarted?: boolean }).__inchatStarted = true;
+document.getElementById("app-stuck")?.remove();
+try { sessionStorage.removeItem("inchat-repaired"); } catch { /* not kept */ }
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <AppErrorBoundary>

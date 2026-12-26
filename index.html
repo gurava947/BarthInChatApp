@@ -30,7 +30,46 @@
       @keyframes splash-fade { from { opacity: 0; transform: translateY(6px); } }
       @keyframes splash-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
       @media (prefers-reduced-motion: reduce) { #app-splash * { animation: none !important; } }
+      #app-stuck { position: fixed; z-index: 10000; right: 16px; bottom: 40px; left: 16px; text-align: center; color: #777; font: 16px/1.4 system-ui, sans-serif; }
+      #app-stuck p { margin: 0 0 12px; }
+      #app-stuck button { padding: 12px 28px; border: 0; border-radius: 999px; background: #2f86e6; color: #fff; font: 600 16px system-ui, sans-serif; }
     </style>
+    <script>
+      // If a file of the app cannot be loaded, what this browser kept of it is thrown away and the page opens once more.
+      (function () {
+        var busy = false;
+        function forget() {
+          if (!("caches" in window)) return Promise.resolve();
+          return caches.keys().then(function (names) {
+            return Promise.all(names.filter(function (name) { return name.indexOf("inchat-shell-") === 0; }).map(function (name) { return caches.delete(name); }));
+          });
+        }
+        function again() {
+          if (busy) return;
+          busy = true;
+          var go = function () { location.reload(); };
+          forget().then(go, go);
+          setTimeout(go, 2500);
+        }
+        function ask() {
+          if (window.__inchatStarted || document.getElementById("app-stuck")) return;
+          var box = document.createElement("div");
+          box.id = "app-stuck";
+          box.setAttribute("role", "alert");
+          box.innerHTML = "<p>INChat is not opening.</p><button type=\"button\">Try again</button>";
+          box.lastChild.onclick = again;
+          document.body.appendChild(box);
+        }
+        window.addEventListener("error", function (event) {
+          var file = event.target && (event.target.src || event.target.href) || "";
+          if (window.__inchatStarted || navigator.onLine === false || !/\/assets\//.test(file)) return;
+          var tried = "1";
+          try { tried = sessionStorage.getItem("inchat-repaired"); sessionStorage.setItem("inchat-repaired", "1"); } catch (e) {}
+          if (tried) ask(); else again();
+        }, true);
+        setTimeout(ask, 15000);
+      })();
+    </script>
     <title>INChat — Your conversations, closer</title>
   </head>
   <body>

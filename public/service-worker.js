@@ -1,4 +1,7 @@
-const CACHE_NAME = "inchat-shell-v7";
+const CACHE_NAME = "inchat-shell-v8";
+// Right after a new version goes live a file can be answered with the page itself. Kept under the name of a script, that page
+// stopped INChat from opening on this device, every time.
+const isPage = (response) => /text\/html/.test(response.headers.get("content-type") || "");
 const MEDIA_CACHE = "inchat-media";
 const APP_SHELL = ["/", "/index.html", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=115", "/brand/mark.svg", "/brand/logo.svg", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
 
@@ -118,10 +121,11 @@ self.addEventListener("fetch", (event) => {
 
   if (!/^\/(assets|fonts|brand)\//.test(url.pathname) && !APP_SHELL.includes(url.pathname)) return;
 
+  const page = url.pathname === "/" || url.pathname.endsWith(".html");
   event.respondWith(caches.match(request).then((cached) => {
-    if (cached) return cached;
+    if (cached && (page || !isPage(cached))) return cached;
     return fetch(request).then((response) => {
-      if (!response.ok) return response;
+      if (!response.ok || (!page && isPage(response))) return response;
       const copy = response.clone();
       void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
       return response;

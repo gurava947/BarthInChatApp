@@ -3345,6 +3345,8 @@ if (!process.env.VERCEL) {
   const distDirectory = resolve("dist");
   app.use(express.static(distDirectory));
   app.use((request, response, next) => {
+    // A file of an earlier version is gone: saying so is right, the page in its place would be kept as that file.
+    if (request.method === "GET" && /^\/(assets|fonts|brand)\//.test(request.path)) return response.status(404).type("text").send("Not found");
     if (request.method === "GET" && !request.path.startsWith("/api/") && !request.path.startsWith("/socket.io")) {
       return response.sendFile(resolve(distDirectory, "index.html"), (error) => {
         if (error) next(error);

@@ -2,6 +2,12 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.13.1 (2026-12-26)
+
+- Fixed: INChat could stop opening on a phone after a new version. A file of another version was answered with the page itself, and the service worker kept that page under the name of a script. Missing files now answer 404, a page is never kept as a script, and what was kept wrongly is thrown away.
+- When a file cannot be loaded at the start, the page clears what it kept and opens once more by itself. After that, or after 15 seconds, it shows "Try again" in place of a white screen.
+- A phone that still runs an older version goes to the new one when it opens a page that the old version no longer has.
+
 ## 1.13.0 (2026-12-26)
 
 - The feed goes on: older posts and reels come in pages of 40 on the way down, and a profile shows all posts of its person. A post from a notice, a link or a list opens even when it is an old one.
