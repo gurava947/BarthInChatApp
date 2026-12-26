@@ -45,6 +45,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     define,
+    // Not "assets": until 1.13.1 a missing file there was answered with something else to be kept for a year, and phones
+    // that asked at the wrong moment still hold that answer under the name of a real file.
+    build: { assetsDir: "app" },
     server: {
       host: "0.0.0.0",
       port: 3001,

@@ -2,6 +2,11 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.13.2 (2026-12-26)
+
+- Fixed the rest of the same fault: the wrong answer for a file was also marked to be kept for a year, so the browser itself held on to it after the service worker let go. The app's files have a new folder (`/app/`), are checked with the server, and are never marked for a year again. The service worker keeps them on the phone as before.
+- The repair at the start asks the server for every file again. If INChat still does not open, the screen says which file it was and what came for it.
+
 ## 1.13.1 (2026-12-26)
 
 - Fixed: INChat could stop opening on a phone after a new version. A file of another version was answered with the page itself, and the service worker kept that page under the name of a script. Missing files now answer 404, a page is never kept as a script, and what was kept wrongly is thrown away.

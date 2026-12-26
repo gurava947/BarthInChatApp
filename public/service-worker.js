@@ -1,4 +1,4 @@
-const CACHE_NAME = "inchat-shell-v8";
+const CACHE_NAME = "inchat-shell-v9";
 // Right after a new version goes live a file can be answered with the page itself. Kept under the name of a script, that page
 // stopped INChat from opening on this device, every time.
 const isPage = (response) => /text\/html/.test(response.headers.get("content-type") || "");
@@ -119,12 +119,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (!/^\/(assets|fonts|brand)\//.test(url.pathname) && !APP_SHELL.includes(url.pathname)) return;
+  if (!/^\/(app|fonts|brand)\//.test(url.pathname) && !APP_SHELL.includes(url.pathname)) return;
 
   const page = url.pathname === "/" || url.pathname.endsWith(".html");
   event.respondWith(caches.match(request).then((cached) => {
     if (cached && (page || !isPage(cached))) return cached;
-    return fetch(request).then((response) => {
+    // Asked of the server, not of what the browser keeps by itself: a wrong answer there would be found again and again.
+    return fetch(new Request(request, { cache: "no-cache" })).then((response) => {
       if (!response.ok || (!page && isPage(response))) return response;
       const copy = response.clone();
       void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
