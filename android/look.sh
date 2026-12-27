@@ -18,3 +18,46 @@ cat screens/channels.txt screens/link.txt screens/crashes.txt
 grep -o "text=\"[^\"]*\"" screens/setup.xml
 test "$(adb shell pidof com.gurava947.inchat)" != ""
 ! grep -q FATAL screens/crashes.txt
+
+# Past the first page, INChat opens in the browser, also when the browser does not answer.
+front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"; }
+adb shell am force-stop com.gurava947.inchat
+adb shell am start -W -n com.gurava947.inchat/.SetupActivity
+sleep 2
+# The test phone has a small screen, so the swipe follows its size.
+size=$(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+"); w=${size%x*}; h=${size#*x}
+for i in 1 2 3; do adb shell input swipe $((w / 2)) $((h * 7 / 10)) $((w / 2)) $((h / 5)) 300; sleep 1; done
+adb shell uiautomator dump /sdcard/setup.xml && adb pull /sdcard/setup.xml screens/setup-end.xml
+adb shell input tap $(grep -o 'resource-id="com.gurava947.inchat:id/done"[^>]*bounds="[^"]*"' screens/setup-end.xml | sed -E 's/.*\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\].*/\1 \2 \3 \4/' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+sleep 10
+adb exec-out screencap -p > screens/opened.png
+echo "opened: $(front)"
+adb shell pm list packages | grep -iE "chrome|webview|browser" || echo "no browser on this phone"
+adb logcat -d -v brief -s INChat:* TWALauncherActivity:* TwaLauncher:* AndroidRuntime:E ActivityTaskManager:I | tail -60
+front | grep -q com.android.chrome
+adb root && sleep 3 && adb wait-for-device
+adb shell input keyevent HOME
+adb shell am force-stop com.gurava947.inchat
+adb shell am force-stop com.android.chrome
+adb logcat -c
+# Chrome is held still every time it starts, so its answer never comes.
+adb shell 'end=$(($(date +%s) + 17)); while [ $(date +%s) -lt $end ]; do p=$(pidof com.android.chrome) && kill -STOP $p; sleep 0.05; done' &
+sleep 1
+adb shell am start -n com.gurava947.inchat/.StartActivity
+sleep 5
+adb exec-out screencap -p > screens/waiting.png
+sleep 1
+adb exec-out screencap -p > screens/waiting-2.png
+echo "while waiting: $(front)"
+front | grep -q com.gurava947.inchat/.StartActivity
+wait
+adb shell 'p=$(pidof com.android.chrome) && kill -CONT $p' || true
+sleep 12
+echo "after no answer: $(front)"
+adb logcat -d -s INChat:W AndroidRuntime:E | tee screens/no-answer.txt
+ls -l screens
+grep -q "opening a page" screens/no-answer.txt
+! grep -q FATAL screens/no-answer.txt
+front | grep -q com.android.chrome
+# The logo moves.
+! cmp -s screens/waiting.png screens/waiting-2.png

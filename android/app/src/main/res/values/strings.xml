@@ -11,12 +11,13 @@
     <string name="battery_title">Run in the background</string>
     <string name="battery_text">No battery limit for INChat</string>
     <string name="autostart_title">Auto start</string>
-    <string name="autostart_text">Find INChat in the list and turn it on</string>
+    <string name="autostart_text">Find INChat and Chrome in the list and turn both on. INChat opens and gets its messages through Chrome</string>
     <string name="sound_title">Message sound</string>
     <string name="sound_text">Choose another tone, or silence it</string>
     <string name="allow">Allow</string>
     <string name="ready">Done</string>
     <string name="change">Change</string>
+    <string name="no_browser">INChat needs Chrome. Install or turn on Chrome, then open INChat again.</string>
     <string name="open">Open INChat</string>
     <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://barth-in-chat-app.vercel.app\" } }]</string>
 </resources>
