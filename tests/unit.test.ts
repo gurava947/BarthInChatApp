@@ -153,7 +153,7 @@ test("the words of encrypted chats have their Telugu", async () => {
   const { teSealed } = await import("../src/i18n/teSealed.ts");
   const { te } = await import("../src/i18n/te.ts");
   const { teMore } = await import("../src/i18n/teMore.ts");
-  const source = readFileSync(new URL("../src/components/Chats/Sealed.tsx", import.meta.url), "utf8");
+  const source = ["Sealed", "SealedSheets"].map((name) => readFileSync(new URL(`../src/components/Chats/${name}.tsx`, import.meta.url), "utf8")).join("\n");
   const said = [...source.matchAll(/\bt\("([^"]+)"/g)].map((match) => match[1]);
   assert.ok(said.length > 40);
   assert.deepEqual(said.filter((text) => !(text in { ...teMore, ...te, ...teSealed })), []);

@@ -1,7 +1,6 @@
 // Encrypted chats, seen from the page (docs/e2ee.md). It is loaded only when the server or this device knows of any.
 // The keys and the library live in a Web Worker; this file asks it to seal and open, and keeps what is open in memory.
 // It never sends a plain message in the place of one that could not be sealed: it throws, and the message waits or fails.
-import { useSyncExternalStore } from "react";
 import type { Chat, EventDraft, FeedPost, LiveLocationShare, MediaFile, Message, MessageKind, MessagePayloadInput, SealedFile } from "../types";
 import type { Json, Opened, OpenItem, Sealed, Status } from "../e2ee/engine";
 import { fileFrom, previewOf, toMessage, withNotes, type Content, type Context, type Note, type SentFile } from "../e2ee/contents";

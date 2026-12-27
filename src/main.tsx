@@ -9,6 +9,7 @@ import { watchDataUsage } from "./utils/dataUsage";
 import { sweepOldFiles } from "./utils/deviceStorage";
 import { watchBattery } from "./utils/battery";
 import { watchFrames } from "./utils/frames";
+import { watchSpeed } from "./utils/speedLog";
 import { watchDialogs } from "./utils/ghosts";
 import { watchKeyboard, watchTabKey } from "./utils/keyboard";
 import { onAndroid, onHomeScreen } from "./utils/push";
@@ -18,6 +19,7 @@ watchDialogs();
 watchKeyboard();
 watchTabKey();
 watchFrames(applyPrefs);
+watchSpeed();
 watchBattery(applyPrefs);
 watchDataUsage();
 // Old files leave the cache by the rules of Settings › Storage usage, a few seconds after INChat opens and someone is signed in.

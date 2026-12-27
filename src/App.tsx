@@ -79,6 +79,8 @@ import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { forgetKept } from "./services/keptChats";
 import { useCover } from "./utils/playing";
+import { markStarted } from "./utils/speedLog";
+import { follow, isFlick, paceOf, settleTime } from "./utils/fling";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
 import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
@@ -231,7 +233,7 @@ function App() {
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const toastTimerRef = useRef<number | null>(null);
   const deleteConfirmationResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
-  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; at: number } | null>(null);
+  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; at: number; points: { at: number; place: number }[] } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [slideFrom, setSlideFrom] = useState<"" | "left" | "right">("");
   /** The tab that was tapped, while its page is still being drawn. */
@@ -271,7 +273,7 @@ function App() {
     if (idle) idle(preloadPages); else window.setTimeout(preloadPages, 1500);
   }, [Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
   // The "IN" splash in index.html stays until we know what to show: sign-in, or the loaded app.
-  useEffect(() => { if (authReady && (!user || data)) (window as Window & { __hideSplash?: () => void }).__hideSplash?.(); }, [authReady, user, data]);
+  useEffect(() => { if (authReady && (!user || data)) { (window as Window & { __hideSplash?: () => void }).__hideSplash?.(); markStarted(); } }, [authReady, user, data]);
   useEffect(() => {
     if (themeMode !== "system" && (user || themeMode)) return;
     const query = window.matchMedia("(prefers-color-scheme: dark)");
@@ -1023,7 +1025,7 @@ function App() {
     // To the left, a chat has its own action, a reel opens its author, and a profile goes to its next tab.
     const rightOnly = !back && (page === "Profile" || Boolean(target.closest(".reel-viewer-feed")) || (Boolean(target.closest(".chat-list")) && getPrefs().swipeAction !== "off"));
     if (!back && target.closest(".chat-list") && document.querySelector(".tg-chat-row.is-checked")) return;
-    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, at: Date.now() };
+    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, at: Date.now(), points: [] };
   };
   const swipePages: Page[] = ["Home", "Reels", "Chats", "Explore", "Profile"];
   const resetSwipe = (animate: boolean) => {
@@ -1048,6 +1050,7 @@ function App() {
       if (start.rightOnly && (dx < 0 || event.defaultPrevented || Date.now() - start.at > 280)) { pageSwipeStart.current = null; return; }
     }
     if (start.axis !== "x") return;
+    follow(start.points, touch.clientX, event.timeStamp);
     main.classList.add("is-swiped");
     const index = swipePages.indexOf(page);
     // Right from Home opens the camera.
@@ -1063,7 +1066,10 @@ function App() {
     const touch = event.changedTouches[0];
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
-    if (start.axis !== "x" || Math.abs(deltaX) < 70 || Math.abs(deltaX) < Math.abs(deltaY) * 1.35) {
+    // A flick is enough; a finger that turned back before it let go changes nothing.
+    const pace = paceOf(start.points, event.timeStamp);
+    const turnedBack = Math.abs(pace) > 0.3 && Math.sign(pace) !== Math.sign(deltaX);
+    if (start.axis !== "x" || turnedBack || (Math.abs(deltaX) < 70 && !isFlick(deltaX, pace)) || Math.abs(deltaX) < Math.abs(deltaY) * 1.35) {
       resetSwipe(true);
       return;
     }
@@ -1086,7 +1092,7 @@ function App() {
     // The old page goes on in the direction of the finger until the new one is there.
     const main = mainRef.current;
     if (main) {
-      main.style.transition = "transform .2s cubic-bezier(.3, .6, .4, 1)";
+      main.style.transition = `transform ${settleTime(main.clientWidth - Math.abs(deltaX) * 0.6, pace, 200)}ms cubic-bezier(.3, .6, .4, 1)`;
       main.style.transform = `translate3d(${deltaX < 0 ? -100 : 100}%, 0, 0)`;
     }
     openPage(swipePages[nextIndex], deltaX < 0 ? "right" : "left");

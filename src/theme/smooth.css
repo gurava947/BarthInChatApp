@@ -32,7 +32,7 @@ html.is-slow { --frost: none; --frost-deep: none; }
 html.is-slow :is(.app-shell, .theme-dark, .skin) { --bar-bg: var(--app-bg); --bar-fx: none; --pop-fx: none; --box-fx: none; --pop-bg: var(--sheet); --card-bg: var(--sheet); }
 html.is-slow :is(.message-bubble, .so-post, .tg-chat-row, .so-tile, .wall-tile) { box-shadow: none; }
 html.is-slow .skeleton-block { animation: none; }
-html.is-slow .call-overlay.is-dialing .call-peer-avatar { animation: none; }
+html.is-slow .call-overlay.is-dialing .call-peer-avatar::before, html.is-slow .call-overlay.is-dialing .call-peer-avatar::after { animation: none; opacity: 0; }
 
 /* Waiting inside a button: a small light that breathes. Turning rings are for reels on their way up, and nothing else. */
 .busy-ring { width: 9px; height: 9px; display: inline-block; border-radius: 50%; background: currentColor; animation: busy-breath .7s ease-in-out infinite alternate; }
@@ -60,3 +60,18 @@ html.is-slow .call-overlay.is-dialing .call-peer-avatar { animation: none; }
 .first-picture { display: block; background: linear-gradient(160deg, #2a2f3a, #14171d); }
 .first-picture.is-shown { animation: first-picture-in .22s ease-out; }
 @keyframes first-picture-in { from { opacity: 0; } }
+
+/* ---------- Speed on this device (Settings › Power saving) ---------- */
+.speed-list { margin: 0; padding: 4px 16px; border-radius: 18px; background: var(--card); }
+.speed-list > div { min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.speed-list > div + div { border-top: 1px solid var(--line); }
+.speed-list dt { color: var(--ink); font-size: 15px; }
+.speed-list dd { margin: 0; color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; text-align: right; }
+
+/* ---------- High contrast: chosen in Settings › Chat settings, or asked for by the phone ---------- */
+html.more-contrast .app-shell :is(input:not([type="range"], [type="checkbox"]), textarea, .search-box, .modal-search, .so-field) { border-color: var(--line); }
+html.more-contrast .app-shell :is(.message-time, .message-forward) { opacity: 1; }
+html.more-contrast .app-shell .message-bubble.their-bubble { outline: 1px solid var(--line); }
+html.more-contrast .app-shell :is(button, a, input, textarea, [tabindex]):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+html.more-contrast .app-shell button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+html.more-contrast .app-shell button:disabled { opacity: .65; }

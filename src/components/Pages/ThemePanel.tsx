@@ -6,6 +6,7 @@ import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { getPrefs, setPrefs, tryTheme, usePrefs, type GlassPart, type Prefs } from "../../utils/prefs";
 import { ColorPicker } from "../Form/ColorPicker";
 import { Icon } from "../Icon";
+import { t } from "../../i18n";
 import { LookPreview } from "./WallpaperGallery";
 
 /** A theme shown as a small chat in its own colours. */
@@ -147,6 +148,7 @@ export function StyleSettings() {
       <label className="settings-label">Transparency · {Math.round(prefs.glassClear * 100)}%<input type="range" min={0} max={0.9} step={0.05} value={prefs.glassClear} onChange={(event) => setPrefs({ glassClear: Number(event.target.value) })} /></label>
       {(Object.keys(glassNames) as GlassPart[]).map((id) => row(glassNames[id], prefs.glassOn.includes(id), () => part(id)))}
     </>}
+    {row(t("High contrast"), prefs.highContrast, () => setPrefs({ highContrast: !prefs.highContrast }))}
     {row("Floating bottom bar", prefs.floatBar, () => setPrefs({ floatBar: !prefs.floatBar }))}
     <span className="settings-label">Icons</span>
     <div className="icon-cards" role="group" aria-label="Icons">{iconStyles.map(({ id, label }) => <button type="button" key={id} aria-pressed={prefs.iconStyle === id} data-icons={id} onClick={() => setPrefs({ iconStyle: id })}><span aria-hidden="true"><Icon name="heart" size={22} /><Icon name="chat" size={22} /><Icon name="bell" size={22} /></span><small>{label}</small></button>)}</div>

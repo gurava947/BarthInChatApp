@@ -54,7 +54,7 @@ export const contrast = (one: string, two: string) => {
 };
 
 /** The colour made lighter or darker until it can be read on the background. */
-function readable([hue, saturation, lightness]: Hsl, background: string, way: 1 | -1, enough = 4.6): Hsl {
+export function readable([hue, saturation, lightness]: Hsl, background: string, way: 1 | -1, enough = 4.6): Hsl {
   let light = lightness;
   while (light > 2 && light < 98 && contrast(fromHsl([hue, saturation, light]), background) < enough) light += way;
   return [hue, saturation, light];

@@ -2,6 +2,18 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.23.0 (not live yet)
+
+Speed and movement. Pages, names and features stay as they are. Some of it is speed work from 1.22.0, which was taken back; nothing else of that version is in here.
+
+- Less to load at the start: parts of the app (codes, statuses, photos, QR, Telugu words) load when they are used, and unused code and styles are gone.
+- Chats open from the device first, and are read once at the start instead of twice.
+- Like, comment and connect answer at once. Only the video that shows the most plays. Long lists of saved posts are drawn a few at a time.
+- Page swipes and sheets follow the speed of the finger: a short flick is enough, and turning back cancels it.
+- Ringing, dialling, the stars wallpaper and the light on a found message move without drawing the screen again.
+- New: High contrast in the theme settings. It also follows the phone's own contrast setting.
+- New: Settings › Power saving › Speed on this device shows what INChat measured there. The numbers stay on the device.
+
 ## 1.19.1 (2026-12-27)
 
 - Opening INChat shows only the logo on a white page, on the web and in the Android app (1.6). The village film is gone.
