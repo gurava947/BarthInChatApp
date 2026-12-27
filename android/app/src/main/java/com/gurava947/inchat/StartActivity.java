@@ -2,6 +2,7 @@ package com.gurava947.inchat;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,6 +12,7 @@ import android.widget.Toast;
 import androidx.browser.customtabs.CustomTabsIntent;
 
 import com.google.androidbrowserhelper.trusted.LauncherActivity;
+import com.google.androidbrowserhelper.trusted.LauncherActivityMetadata;
 import com.google.androidbrowserhelper.trusted.TwaLauncher;
 
 /**
@@ -30,6 +32,8 @@ public class StartActivity extends LauncherActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        // Without an address the helper closes this page at once while an older one is still around, and nothing opens.
+        if (getIntent().getData() == null) setIntent(new Intent(getIntent()).setData(Uri.parse(LauncherActivityMetadata.parse(this).defaultUrl)));
         super.onCreate(state);
         if (!SetupActivity.isDone(this) && !isFinishing()) {
             startActivity(new Intent(this, SetupActivity.class));

@@ -49,7 +49,7 @@ public class SetupActivity extends Activity {
         findViewById(R.id.sound).setOnClickListener((view) -> openSound());
         findViewById(R.id.done).setOnClickListener((view) -> {
             getSharedPreferences(STORE, MODE_PRIVATE).edit().putBoolean("done", true).apply();
-            startActivity(new Intent(this, StartActivity.class));
+            startActivity(new Intent(this, StartActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             finish();
         });
     }

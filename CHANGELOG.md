@@ -5,6 +5,7 @@ Newest first. Each version number matches the one shown at the bottom of Setting
 ## 1.17.1 (2026-12-27)
 
 - Android app 1.2. Fixed: after the recent apps were cleared, tapping INChat could show nothing at all. The app waited, see-through, for an answer of Chrome that some phones hold back. It shows the logo now, asks again after 2 seconds, and after 4.5 seconds opens INChat as a page in Chrome.
+- Fixed: "Open INChat" at the end of the permission page could close the app instead of opening INChat.
 - The auto start step says to turn on Chrome as well, because INChat opens and gets its messages through it.
 
 ## 1.17.0 (2026-12-27)
