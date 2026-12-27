@@ -340,3 +340,13 @@ test("the download page names the version of the Android app", async () => {
   const [page, build] = await Promise.all(["public/get/index.html", "android/app/build.gradle"].map((file) => readFile(join(root, file), "utf8")));
   assert.equal(/var version = "([^"]+)"/.exec(page)[1], /versionName "([^"]+)"/.exec(build)[1]);
 });
+
+test("live location lasts up to seven days, and the server ends it", async () => {
+  const start = (durationMinutes) => call(anil, "POST", "/location-shares", { userId: anil.id, recipientId: bhavya.id, consent: true, coords: { latitude: 17, longitude: 78, accuracy: 5 }, durationMinutes });
+  for (const wrong of [0, 7 * 1440 + 1, 1.5]) assert.equal((await start(wrong)).status, 400);
+  const { status, body } = await start(1440);
+  assert.equal(status, 201, JSON.stringify(body));
+  const hours = (Date.parse((body.share ?? body).expiresAt) - Date.now()) / 3_600_000;
+  assert.ok(hours > 23.9 && hours <= 24, String(hours));
+  assert.equal((await call(anil, "DELETE", `/location-shares/${(body.share ?? body).id ?? body.shareId}`, { userId: anil.id })).status, 200);
+});
