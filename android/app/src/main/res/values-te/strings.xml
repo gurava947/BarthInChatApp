@@ -18,4 +18,10 @@
     <string name="change">మార్చు</string>
     <string name="no_browser">INChat‌కు Chrome కావాలి. Chrome ఇన్‌స్టాల్ చేసి లేదా ఆన్ చేసి, మళ్లీ INChat తెరవండి.</string>
     <string name="open">INChat తెరవండి</string>
+    <string name="once_title">ఒక్కసారి చూసే ఫోటో</string>
+    <string name="once_close">మూసివేయి</string>
+    <string name="once_note">ఈ ఫోటో మూసేస్తే మళ్లీ తెరవలేరు.</string>
+    <string name="once_failed">ఫోటో లోడ్ కాలేదు.</string>
+    <string name="once_gone">ఈ ఫోటోను ఇక తెరవలేరు.</string>
+    <string name="once_again">మళ్లీ ప్రయత్నించండి</string>
 </resources>

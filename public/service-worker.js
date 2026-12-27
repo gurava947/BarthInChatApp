@@ -1,9 +1,9 @@
-const CACHE_NAME = "inchat-shell-v12";
+const CACHE_NAME = "inchat-shell-v13";
 // Right after a new version goes live a file can be answered with the page itself. Kept under the name of a script, that page
 // stopped INChat from opening on this device, every time.
 const isPage = (response) => /text\/html/.test(response.headers.get("content-type") || "");
 const MEDIA_CACHE = "inchat-media";
-const APP_SHELL = ["/", "/index.html", "/boot.js", "/opening.js", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=115", "/brand/mark.svg", "/brand/logo.svg", "/brand/open-mark.webp", "/brand/opening.webp", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
+const APP_SHELL = ["/", "/index.html", "/boot.js", "/opening.js", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=116", "/brand/mark.svg", "/brand/logo.svg", "/brand/open-mark.webp", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -185,7 +185,7 @@ async function notify(note) {
     requireInteraction: ringing,
     // The phone plays its own notification sound, unless Message sound is off in INChat. A silent notice may not ask to vibrate.
     ...(note.silent ? { silent: true } : { silent: false, vibrate: ringing ? [400, 200, 400, 200, 400, 200, 400] : [120, 60, 120] }),
-    actions: ringing ? [{ action: "accept", title: "Accept" }, { action: "decline", title: "Decline" }] : [],
+    actions: ringing ? [{ action: "accept", title: "Accept" }, { action: "decline", title: "Decline" }] : note.kind === "messages" && note.url ? [{ action: "reply", title: "Reply" }] : [],
   });
 }
 
@@ -206,7 +206,7 @@ self.addEventListener("notificationclick", (event) => {
     }).catch(() => undefined));
     return;
   }
-  const link = (note.url || "/") + (event.action === "accept" ? "&answer=1" : "");
+  const link = (note.url || "/") + (event.action === "accept" ? "&answer=1" : event.action === "reply" ? "&reply=1" : "");
   event.waitUntil(pageToOpen().then((page) => {
     if (!page) return self.clients.openWindow(link);
     page.postMessage({ type: "inchat:open", url: link });

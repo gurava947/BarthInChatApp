@@ -5,7 +5,7 @@
   font-style: normal;
   font-weight: 300 700;
   font-display: block;
-  src: url('/fonts/material-symbols-rounded.woff2?v=115') format('woff2');
+  src: url('/fonts/material-symbols-rounded.woff2?v=116') format('woff2');
 }
 
 :root {
@@ -27,7 +27,10 @@ button { color: inherit; }
 html { -webkit-tap-highlight-color: transparent; }
 :where(:focus, :focus-visible) { outline: none; }
 html.by-tab :focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 50%, transparent); outline-offset: 2px; }
-:where(button, [role="button"], label, nav, summary, img, svg) { -webkit-user-select: none; user-select: none; }
+/* Nothing in INChat can be selected or copied by holding a finger or dragging over it, except what is typed and the few
+   things shown to be copied: keys, codes and links (their own rules say user-select: all). */
+:root { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+:where(input, textarea, [contenteditable="true"]) { -webkit-user-select: text; user-select: text; }
 :where(input, textarea) { caret-color: var(--accent); }
 button:disabled { cursor: not-allowed; }
 
@@ -172,7 +175,7 @@ button:disabled { cursor: not-allowed; }
 .totp-setup { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 0; }
 .totp-setup p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .totp-qr { width: min(180px, 100%); aspect-ratio: 1; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-.totp-secret { max-width: 100%; padding: 8px 10px; overflow-wrap: anywhere; border-radius: 8px; background: var(--green-faint); color: var(--ink); font-size: 11px; }
+.totp-secret { -webkit-user-select: all; user-select: all; max-width: 100%; padding: 8px 10px; overflow-wrap: anywhere; border-radius: 8px; background: var(--green-faint); color: var(--ink); font-size: 11px; }
 .totp-setup label, .totp-code-label { width: 100%; display: flex; flex-direction: column; gap: 6px; color: var(--ink); font-size: 11px; font-weight: 650; }
 .totp-setup input, .totp-code-label input { width: 100%; min-height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--app-bg); color: var(--ink); font: inherit; letter-spacing: .15em; }
 .security-actions { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -209,9 +212,6 @@ button:disabled { cursor: not-allowed; }
 .toast-check { width: 23px; height: 23px; display: grid; place-items: center; border-radius: 8px; background: var(--green-soft); color: var(--green); }
 .modal-search { height: 41px; padding: 0 11px; display: flex; align-items: center; gap: 8px; }
 .modal-search input { min-width: 0; width: 100%; border: 0; background: transparent; color: var(--ink); font-size: 11.5px; }
-.request-actions { display: flex; align-items: center; gap: 6px; }
-.request-decline { border: 0; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
-.request-decline:hover { color: #b54747; }
 .call-overlay { position: fixed; inset: 0; place-items: center; }
 .call-window { overflow: hidden; animation: dialog-card-in .2s cubic-bezier(.2,.8,.2,1); }
 .call-presence { min-height: 31px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 8px; background: #0e1711; color: #b7c8bc; font-size: 11px; }
@@ -788,13 +788,7 @@ html.theme-dark, body.theme-dark {
   white-space: nowrap;
 }
 .request-accept:hover:not(:disabled) { background: linear-gradient(135deg, #0d794b, #176f80); }
-.request-accept:disabled { opacity: .58; }
-.request-decline { min-height: 36px; padding: 0 9px; border-radius: 9px; }
-.request-decline:disabled { opacity: .5; cursor: wait; }
-.request-actions { flex: 0 0 auto; }
 @media (max-width: 720px) {
-  .request-actions { gap: 4px; }
-  .request-accept { min-width: 76px; min-height: 36px; height: 36px; padding: 0 10px; }
 }
 
 .voice-message-status { margin: 0 0 7px; padding: 5px 9px; border-radius: 8px; background: var(--green-faint); color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }

@@ -68,9 +68,10 @@ function callOutcome(call: CallEntry) {
 
 const Clock = () => <svg className="message-clock" viewBox="0 0 24 24" width="12" height="12" role="img" aria-label="Sending" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>;
 
-export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteTone, quoteIcon, act }: {
+export const MessageRow = memo(function MessageRow({ message, me, myName, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteTone, quoteIcon, act }: {
   message: Message;
   me: string;
+  myName: string;
   chatId: string;
   chatName: string;
   chatInitials: string;
@@ -96,6 +97,10 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
   act: RowActions;
 }) {
   const mine = message.author === "me";
+  // Both people have their picture beside their words; it opens their profile. Only the last of a run shows it (app.css).
+  const name = mine ? myName : message.senderName ?? chatName;
+  const owner = mine ? me : message.senderId ?? (isGroup ? "" : chatId);
+  const face = <ProfileAvatarButton userId={owner || chatId} name={name} initials={mine || message.senderName ? initials(name) : chatInitials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={owner ? act.openProfile : noProfile} />;
   return <div data-message-id={message.id} className={`message-row ${mine ? "mine" : "theirs"}${starts ? " starts-run" : ""}${ends ? " ends-run" : ""}${message.reactions?.length ? " has-reactions" : ""}${message.sending ? ` is-${message.sending}` : ""}${justSent(message.clientId) ? " is-flying" : message.author === "them" && Date.now() - Date.parse(message.createdAt) < 1600 ? " is-arriving" : ""}${deleting ? " is-deleting" : ""}${menu ? " is-menu-open" : ""}${selecting ? " is-selecting" : ""}${chosen ? " is-selected" : ""}${dragged ? " is-dragged" : ""}`}
           onClickCapture={(event) => {
             if (!selecting || message.id < 0) return;
@@ -105,7 +110,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
             else act.toggle(message.id);
           }}>
           {selecting && <span className="select-circle" aria-hidden="true">{chosen && <Icon name="check" size={14} />}</span>}
-          {isGroup && message.author === "them" && <ProfileAvatarButton userId={message.senderId ?? chatId} name={message.senderName ?? chatName} initials={message.senderName ? initials(message.senderName) : chatInitials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={message.senderId ? act.openProfile : noProfile} />}
+          {!mine && face}
           <div className={`message-bubble ${message.author === "me" ? "mine-bubble" : "their-bubble"}${message.payload?.kind && message.payload.kind !== "text" ? ` has-card is-${message.payload.kind}${message.payload.kind === "media" && !message.text && message.payload.files.length > 0 && message.payload.files.every((file) => /^(image|video)\//.test(file.mimeType) && !file.name.startsWith("sticker-")) ? " is-picture" : ""}` : " is-text"}`}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -178,6 +183,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
               }}><Icon name="delete" size={14} />Delete</button>}
             </div>}
           </div>}
+          {mine && face}
         </div>;
 });
 

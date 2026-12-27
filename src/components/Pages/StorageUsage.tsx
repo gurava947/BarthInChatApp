@@ -85,7 +85,7 @@ export function StorageUsageScreen({ userId, chats }: { userId: string; chats: C
     setBusy(false);
   };
   const clearRow = async (row: Row) => {
-    await forgetFiles(row.files).catch(() => undefined);
+    try { await forgetFiles(row.files); } catch { setNote("Could not clear. Try again."); return; }
     await read();
     setNote(`${row.name}: ${formatBytes(row.bytes)} cleared.`);
   };

@@ -5,6 +5,7 @@ A small app that opens https://barth-in-chat-app.vercel.app full screen through 
 - `StartActivity` opens INChat, also when Chrome does not answer (phones that limit auto start). The first time, `SetupActivity` asks for notifications, no battery limit and auto start.
 - `NoticeService` shows the notifications that Chrome receives, in the channels of `Channels` (messages, messages without sound, calls).
 - `ContactsActivity` reads the numbers and email addresses of the phone's contacts when INChat asks (`inchat://contacts`) and gives them to INChat's page.
+- `OnceActivity` shows a view-once photo (`inchat://once`) on a screen that the phone keeps out of screenshots and recordings. INChat's page gives it a pass for one minute and, in an encrypted chat, the photo's key (`src/utils/once.ts`).
 
 New version: raise `versionCode` and `versionName` in `app/build.gradle` and `version` in `public/get/index.html`, then
 

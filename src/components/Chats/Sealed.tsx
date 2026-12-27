@@ -5,7 +5,7 @@ import { sealingNow, useSealingView, type Sealing } from "../../services/sealing
 import type { Chat, Message } from "../../types";
 import { Scanner } from "../Form/Scanner";
 import { Icon } from "../Icon";
-import { GradientQr } from "../Pages/SettingsSections";
+import { GradientQr } from "../Form/GradientQr";
 import { ConfirmSheet, Sheet } from "./Dialogs";
 import "./sealed.css";
 

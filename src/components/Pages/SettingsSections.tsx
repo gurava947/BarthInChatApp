@@ -1,5 +1,5 @@
+import { t } from "../../i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import QRCode from "qrcode";
 import { Icon } from "../Icon";
 import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { api } from "../../services/api";
@@ -21,20 +21,25 @@ export function Toggle({ checked, onClick, label }: { checked: boolean; onClick:
 export function ToggleRow({ icon, title, description, checked, onClick }: { icon: IconName; title: string; description: string; checked: boolean; onClick: () => void }) {
   return <div className="setting-row" onClick={onClick}>
     <span className="setting-icon"><Icon name={icon} size={19} /></span>
-    <span className="setting-copy"><strong>{title}</strong><small>{description}</small></span>
-    <Toggle checked={checked} onClick={onClick} label={title} />
+    <span className="setting-copy"><strong>{t(title)}</strong><small>{t(description)}</small></span>
+    <Toggle checked={checked} onClick={onClick} label={t(title)} />
   </div>;
 }
 
 export function SettingRow({ icon, title, description, trailing, onClick }: { icon: IconName; title: string; description: string; trailing?: ReactNode; onClick?: () => void }) {
   const contents = <>
     <span className="setting-icon"><Icon name={icon} size={19} /></span>
-    <span className="setting-copy"><strong>{title}</strong><small>{description}</small></span>
+    <span className="setting-copy"><strong>{t(title)}</strong><small>{t(description)}</small></span>
     {trailing ?? <Icon name="chevron" size={18} className="setting-chevron" />}
   </>;
   return onClick
     ? <button className="setting-row setting-row-action" type="button" onClick={onClick}>{contents}</button>
     : <div className="setting-row">{contents}</div>;
+}
+
+/** A list or a card that did not load: what went wrong, and a button that asks again. */
+export function TryAgain({ problem, onAgain }: { problem: string; onAgain: () => void }) {
+  return <div className="load-problem" role="alert"><p className="feed-error">{problem}</p><button type="button" className="row-button" onClick={onAgain}>{t("Try again")}</button></div>;
 }
 
 /** A modern dropdown: the current choice on a pill, options in a floating list with a check mark. */
@@ -61,19 +66,19 @@ export function Choices<Value extends string | number>({ label, value, options, 
   useLayer(() => setOpen(false), open);
   const current = options.find(([option]) => option === value)?.[1] ?? "";
   return <div className={`select-row${open ? " is-open" : ""}${up ? " opens-up" : ""}`} ref={box}>
-    <span className="select-row-label">{label}</span>
-    <button type="button" className="select-trigger" aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${current}`} onClick={toggle}>
-      <span>{current}</span><Icon name="down" size={18} />
+    <span className="select-row-label">{t(label)}</span>
+    <button type="button" className="select-trigger" aria-haspopup="listbox" aria-expanded={open} aria-label={`${t(label)}: ${t(current)}`} onClick={toggle}>
+      <span>{t(current)}</span><Icon name="down" size={18} />
     </button>
     {open && <div className="select-menu" role="listbox" aria-label={label}>
       {options.map(([option, text]) => <button type="button" role="option" aria-selected={value === option} key={option} className={value === option ? "is-selected" : ""} onClick={() => { onChange(option); setOpen(false); }}>
-        <span>{text}</span>{value === option && <Icon name="check" size={17} />}
+        <span>{t(text)}</span>{value === option && <Icon name="check" size={17} />}
       </button>)}
     </div>}
   </div>;
 }
 
-export const Heading = ({ children }: { children: ReactNode }) => <h2 className="settings-subheading">{children}</h2>;
+export const Heading = ({ children }: { children: ReactNode }) => <h2 className="settings-subheading">{typeof children === "string" ? t(children) : children}</h2>;
 
 export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, darkMode, onThemeMode, onToggleTheme }: {
   userId: string;
@@ -103,36 +108,36 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
   const themeMode = prefs.themeMode || (darkMode ? "dark" : "light");
 
   return <div className="appearance-block">
-    <span className="settings-label">Theme</span>
+    <span className="settings-label">{t("Theme")}</span>
     <ThemeSettings darkMode={darkMode} userId={userId} />
     <StyleSettings />
-    <label className="settings-label">Message text size · {prefs.textSize}<input type="range" min={12} max={22} value={prefs.textSize} onChange={(event) => setPrefs({ textSize: Number(event.target.value) })} /></label>
+    <label className="settings-label">{t("Message text size")} · {prefs.textSize}<input type="range" min={12} max={22} value={prefs.textSize} onChange={(event) => setPrefs({ textSize: Number(event.target.value) })} /></label>
     <div className="chat-preview-sample" aria-hidden="true">
       <p className="sample-theirs"><span className="sample-quote"><b>You</b>What time is it?</span>It’s morning here ☀️</p>
       <p className="sample-mine">Looks good 👌</p>
     </div>
 
-    <span className="settings-label">Chat wallpaper</span>
+    <span className="settings-label">{t("Chat wallpaper")}</span>
     <WallpaperGallery value={{ id: prefs.wallpaper, blur: prefs.wallpaperBlur, motion: prefs.wallpaperMotion }} plainId="none" plainLabel="None" themeId={prefs.colorTheme} night={darkMode} viewerId={userId} onChange={({ id, blur, motion }) => setPrefs({ wallpaper: id, wallpaperBlur: blur, wallpaperMotion: motion })} />
-    <label className="settings-label">Darken wallpaper · {Math.round(prefs.wallpaperDim * 100)}%<input type="range" min={0} max={0.7} step={0.05} value={prefs.wallpaperDim} onChange={(event) => setPrefs({ wallpaperDim: Number(event.target.value) })} /></label>
-    <p className="settings-hint">A single chat can use its own wallpaper from its ⋮ menu → Chat theme.</p>
+    <label className="settings-label">{t("Darken wallpaper")} · {Math.round(prefs.wallpaperDim * 100)}%<input type="range" min={0} max={0.7} step={0.05} value={prefs.wallpaperDim} onChange={(event) => setPrefs({ wallpaperDim: Number(event.target.value) })} /></label>
+    <p className="settings-hint">{t("A single chat can use its own wallpaper from its ⋮ menu → Chat theme.")}</p>
 
-    <span className="settings-label">Name colour</span>
+    <span className="settings-label">{t("Name colour")}</span>
     <div className="accent-row" role="group" aria-label="Name colour">{nameColors.map((color, index) => <button type="button" key={color} aria-label={`Name colour ${index + 1}`} aria-pressed={prefs.nameColor === color} style={{ background: color }} onClick={() => { setPrefs({ nameColor: color }); void api.saveProfile(userId, { nameColor: color }).catch(() => undefined); }} />)}</div>
-    {user && <button type="button" className="colours-open" onClick={() => setColours(true)}><Icon name="palette" size={17} />More colours and icons</button>}
+    {user && <button type="button" className="colours-open" onClick={() => setColours(true)}><Icon name="palette" size={17} />{t("More colours and icons")}</button>}
     {colours && user && <ColoursSheet user={user} avatarUrl={avatarUrl} start="name" onClose={() => setColours(false)} onSaved={() => onChanged?.()} onUser={onUser} />}
 
-    <button type="button" className="tg-row" onClick={(event) => onToggleTheme(event.clientX, event.clientY)}><Icon name={darkMode ? "sun" : "moon"} size={19} /><span>Switch to {darkMode ? "day" : "night"} mode</span></button>
+    <button type="button" className="tg-row" onClick={(event) => onToggleTheme(event.clientX, event.clientY)}><Icon name={darkMode ? "sun" : "moon"} size={19} /><span>{t(darkMode ? "Switch to day mode" : "Switch to night mode")}</span></button>
 
     <Choices label="Auto-night mode" value={themeMode} options={[["light", "Light"], ["dark", "Dark"], ["system", "System"], ["schedule", "7pm–7am"]]} onChange={onThemeMode} />
-    <label className="settings-label">Message corners · {prefs.bubbleRadius}<input type="range" min={4} max={17} value={prefs.bubbleRadius} onChange={(event) => setPrefs({ bubbleRadius: Number(event.target.value) })} /></label>
+    <label className="settings-label">{t("Message corners")} · {prefs.bubbleRadius}<input type="range" min={4} max={17} value={prefs.bubbleRadius} onChange={(event) => setPrefs({ bubbleRadius: Number(event.target.value) })} /></label>
     <Choices label="Chat list view" value={prefs.chatListLines} options={[[2, "Two lines"], [3, "Three lines"]]} onChange={(chatListLines) => setPrefs({ chatListLines })} />
-    <button type="button" className="tg-row" onClick={() => setResetting(true)}><Icon name="refresh" size={19} /><span>Reset chat settings</span></button>
-    {resetting && <ConfirmSheet title="Reset settings" message="Are you sure you want to reset text size and colour settings?" action="Reset" icon="refresh" danger={false} onConfirm={reset} onClose={() => setResetting(false)} />}
+    <button type="button" className="tg-row" onClick={() => setResetting(true)}><Icon name="refresh" size={19} /><span>{t("Reset chat settings")}</span></button>
+    {resetting && <ConfirmSheet title={t("Reset settings")} message={t("Are you sure you want to reset text size and colour settings?")} action={t("Reset")} icon="refresh" danger={false} onConfirm={reset} onClose={() => setResetting(false)} />}
 
-    <span className="settings-label">App icon</span>
+    <span className="settings-label">{t("App icon")}</span>
     <div className="app-icon-row" role="group" aria-label="App icon">{appIcons.map((icon) => <button type="button" key={icon.id} aria-pressed={prefs.appIcon === icon.id} onClick={() => setPrefs({ appIcon: icon.id })}><i style={{ background: icon.tile }}><img src="/brand/symbol.webp" alt="" /></i><small>{icon.label}</small></button>)}</div>
-    <p className="settings-hint">Changes the browser tab icon.</p>
+    <p className="settings-hint">{t("Changes the browser tab icon.")}</p>
 
     <SwipeWheel />
 
@@ -141,8 +146,8 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
     <ToggleRow icon="volumeUp" title="App sounds" description="Small sounds for sending and deleting" checked={prefs.appSounds} onClick={() => setPrefs({ appSounds: !prefs.appSounds })} />
     <ToggleRow icon="touchUp" title="Vibration" description="A short buzz on phones" checked={prefs.vibration} onClick={() => setPrefs({ vibration: !prefs.vibration })} />
 
-    <span className="settings-label">Double tap on a message</span>
-    <div className="quick-reactions" role="group" aria-label="Double tap reaction">{[...quickReactions, ""].map((emoji) => <button type="button" key={emoji} aria-label={emoji ? `React with ${emoji}` : "No reaction"} aria-pressed={prefs.quickReaction === emoji} onClick={(event) => { setPrefs({ quickReaction: emoji }); if (emoji) burst(emoji, event.currentTarget); }}>{emoji || "Off"}</button>)}</div>
+    <span className="settings-label">{t("Double tap on a message")}</span>
+    <div className="quick-reactions" role="group" aria-label="Double tap reaction">{[...quickReactions, ""].map((emoji) => <button type="button" key={emoji} aria-label={emoji ? `React with ${emoji}` : "No reaction"} aria-pressed={prefs.quickReaction === emoji} onClick={(event) => { setPrefs({ quickReaction: emoji }); if (emoji) burst(emoji, event.currentTarget); }}>{emoji || t("Off")}</button>)}</div>
 
     <Heading>Media and sound</Heading>
     <ToggleRow icon="image" title="Tap to show next media" description="Tap the sides of an open photo" checked={prefs.tapNextMedia} onClick={() => setPrefs({ tapNextMedia: !prefs.tapNextMedia })} />
@@ -166,6 +171,7 @@ function useOverview(userId: string) {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let active = true;
+    setError("");
     api.accountOverview(userId).then((next) => { if (active) setOverview(next); })
       .catch((cause: unknown) => { if (active) setError(errorText(cause, "Could not load these settings.")); });
     return () => { active = false; };
@@ -174,31 +180,16 @@ function useOverview(userId: string) {
     setError("");
     return work.then(() => setVersion((value) => value + 1)).catch((cause: unknown) => setError(errorText(cause, "That change could not be saved.")));
   };
-  return { overview, error, run };
+  return { overview, error, run, again: () => setVersion((value) => value + 1) };
 }
 
 export function BlockedUsers({ userId, onChanged }: { userId: string; onChanged: () => void }) {
-  const { overview, error, run } = useOverview(userId);
+  const { overview, error, run, again } = useOverview(userId);
   return <>
     <Heading>Blocked users</Heading>
-    {overview?.blocked.map((person) => <div className="tg-row" key={person.id}><Icon name="block" size={18} /><span>{person.name}</span><button type="button" onClick={() => void run(api.setBlocked(userId, person.id, false)).then(onChanged)}>Unblock</button></div>)}
-    {overview && !overview.blocked.length && <p className="settings-hint">Nobody is blocked.</p>}
-    {error && <p className="feed-error" role="alert">{error}</p>}
+    {overview?.blocked.map((person) => <div className="tg-row" key={person.id}><Icon name="block" size={18} /><span>{person.name}</span><button type="button" onClick={() => void run(api.setBlocked(userId, person.id, false)).then(onChanged)}>{t("Unblock")}</button></div>)}
+    {!overview && !error && <p className="tg-empty" role="status">{t("Loading…")}</p>}
+    {overview && !overview.blocked.length && <p className="settings-hint">{t("Nobody is blocked.")}</p>}
+    {error && (overview ? <p className="feed-error" role="alert">{error}</p> : <TryAgain problem={error} onAgain={again} />)}
   </>;
-}
-
-/** A QR code painted with the INChat gradient, on a white card so every scanner can read it. */
-export function GradientQr({ value, label, name }: { value: string; label: string; name?: string }) {
-  const [mask, setMask] = useState("");
-  useEffect(() => {
-    let active = true;
-    void QRCode.toDataURL(value, { width: 520, margin: 1, errorCorrectionLevel: "H", color: { dark: "#000000ff", light: "#00000000" } })
-      .then((url) => { if (active) setMask(url); }).catch(() => { if (active) setMask(""); });
-    return () => { active = false; };
-  }, [value]);
-  const initials = (name ?? "").trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
-  return <div className="gradient-qr" role="img" aria-label={label}>
-    {mask ? <span className="gradient-qr-code" style={{ WebkitMaskImage: `url(${mask})`, maskImage: `url(${mask})` }} /> : <span className="gradient-qr-loading">Preparing QR code…</span>}
-    {mask && <span className="gradient-qr-badge">{initials || "IN"}</span>}
-  </div>;
 }

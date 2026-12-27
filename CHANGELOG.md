@@ -2,6 +2,43 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.22.0
+
+Faster opening, simpler moves, INChat's own names. Android app 1.4.
+
+- The chats show at once from this device and then update. Nothing of chats with disappearing messages is kept, and signing out removes it all.
+- One swipe is one page. A left swipe on a Reel no longer jumps to the profile.
+- Only the Reel that shows the most plays; a status or a call pauses it.
+- Live location for 15 minutes, 1 hour, 8 hours, 1 day or a chosen end, with the time left.
+- Photos of people on both sides of a chat; pinned chats as one block; chosen photos can be put in order.
+- Connect, Connected and Circle in place of Follow, Following and Followers.
+- A short logo in place of the opening film. One icon set. Profiles without a top bar. Notes as cards.
+- Reply in message notifications. A notification no longer carries the words of a message.
+- INChat opens where it was left. An error stops only its own part. Sign out always asks.
+- The Settings pages speak Telugu when Telugu is chosen; many rows were still in English.
+- Swiping a chat row to archive is off at first; Chat settings turns it on.
+
+## 1.21.0 (went live with 1.22.0)
+
+Bug fixes, a lighter start, and INChat's own shapes. Android app 1.3.
+
+- View-once photos open on a screen of the Android app that the phone does not let anyone capture. They no longer open in a browser, on an iPhone or in an older Android app; there the photo stays unopened.
+- Text in the app cannot be selected or copied by holding a finger on it. Fields, the recovery key and Copy in the message menu still work.
+- Fixed: hidden words, close friends, favorites and collections could be wiped when one was added before the account's own lists had loaded.
+- Fixed: "Sign it out" on a new sign-in looked done when it had failed.
+- Fixed: a change that was saved was reported as failed when only the reading after it failed.
+- Fixed: comments, replies, posts, hidden words and collection names keep what was typed when sending fails.
+- Fixed: comments, notifications, profiles, devices, blocked people, the story archive and other settings can be loaded again after an error.
+- Fixed: Back in the camera and in Settings › Close friends and lists goes one step.
+- Folders, collections and archived stories ask before they are deleted, as "Ask before deleting" says.
+- Small buttons answer a finger a little outside their edge.
+- Lighter: the JavaScript read before the first screen went from 782 kB to 656 kB. Saved posts are drawn a few at a time.
+- Look: soft square stories, posts as cards, names under the tabs, a bell and a create button at the top right, and a profile with its photo on the right.
+
+## 1.19.1 (not released yet)
+
+- INChat opens faster with encrypted chats: the chats are no longer fetched twice at every start, and the keys start opening while the chats are still on their way.
+
 ## 1.19.0 (2026-12-27)
 
 End-to-end encryption, behind the server setting `INCHAT_E2EE=1`. It is off by default, and with it off nothing changes. How it works and what is checked: `docs/e2ee.md`.

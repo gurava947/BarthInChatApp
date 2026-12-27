@@ -1,4 +1,5 @@
 // One post in a feed: header, media that likes on a double tap, actions, caption.
+import { enough, leavesNow, showsNow } from "../../utils/playing";
 import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Glyph } from "./Glyph";
 import { FaceButton, FollowButton, compact, errorText, postDate, useSocialCore } from "./context";
@@ -70,12 +71,9 @@ function FeedVideo({ url, label }: { url: string; label: string }) {
   useEffect(() => {
     const video = ref.current;
     if (!video || !autoplay) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio >= 0.55) void video.play().catch(() => undefined);
-      else video.pause();
-    }, { threshold: [0, 0.55] });
+    const observer = new IntersectionObserver((entries) => showsNow(video, entries[entries.length - 1].intersectionRatio), { threshold: [0, 0.3, enough, 0.7, 0.85, 1] });
     observer.observe(video);
-    return () => { observer.disconnect(); video.pause(); };
+    return () => { observer.disconnect(); leavesNow(video); };
   }, [autoplay, url, close]);
   return <>
     <video ref={ref} src={close ? source.src : undefined} poster={stillOf(url)} muted={muted} loop playsInline preload="metadata" aria-label={label} onLoadedMetadata={source.onReady} onWaiting={source.onWaiting} onPlaying={source.onPlaying} />
@@ -100,7 +98,7 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
   return <article className="so-post" data-post-id={post.id}>
     <header>
       <FaceButton id={post.authorId} name={post.authorName} size={34} />
-      <button type="button" className="so-post-author" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small>{state === "none" ? "Suggested for you" : post.kind === "reel" ? "Reel" : postDate(post.createdAt)}</small></button>
+      <button type="button" className="so-post-author" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small>{state === "none" ? "New to you" : post.kind === "reel" ? "Reel" : postDate(post.createdAt)}</small></button>
       {state !== "following" && state !== "self" && <FollowButton id={post.authorId} name={post.authorName} className="is-outline" />}
       <button type="button" className="so-icon" aria-label={`More options for this ${post.kind}`} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
     </header>
@@ -114,8 +112,8 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
       <button type="button" className={post.liked ? "is-liked" : ""} aria-label={post.liked ? "Unlike post" : "Like post"} aria-pressed={post.liked} onClick={() => toggle("like", !post.liked)}><Glyph name="heart" filled={post.liked} />{post.likeCount > 0 && <span>{compact(post.likeCount)}</span>}</button>
       <button type="button" aria-label={`View ${post.commentCount} comments`} onClick={() => sheets.comments(post)}><Glyph name="comment" />{post.commentCount > 0 && <span>{compact(post.commentCount)}</span>}</button>
       <button type="button" className={post.reposted ? "is-on" : ""} aria-label={post.reposted ? "Undo repost" : "Repost"} aria-pressed={post.reposted} onClick={() => toggle("repost", !post.reposted)}><Glyph name="repost" />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
-      <button type="button" aria-label={`Share ${post.kind} by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="send" /></button>
       <button type="button" className="so-action-save" aria-label={post.saved ? "Unsave post" : "Save post"} aria-pressed={post.saved} onClick={() => { toggle("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" filled={post.saved} /></button>
+      <button type="button" className="so-action-share" aria-label={`Share ${post.kind} by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="share" /></button>
     </div>
     {post.media && post.caption && <p className={`so-caption${expanded ? " is-open" : ""}`}><span><button type="button" onClick={() => openProfile(post.authorId)}>{post.authorName}</button> <Caption text={post.caption} /></span>{long && !expanded && <button type="button" className="so-caption-more" onClick={() => setExpanded(true)}>more</button>}</p>}
     {post.commentCount > 0 && <button type="button" className="so-view-comments" onClick={() => sheets.comments(post)}>{post.commentCount === 1 ? "View 1 comment" : `View all ${post.commentCount} comments`}</button>}

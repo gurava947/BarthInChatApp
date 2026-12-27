@@ -1,4 +1,5 @@
 // Create: post, story and reel in one full-screen place, with a camera, effects and templates.
+import { t } from "../../i18n";
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
 import { buzz } from "../../utils/prefs";
 import { Glyph, type GlyphName } from "../Social/Glyph";
@@ -98,7 +99,8 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
-  useLayer(() => onClose());
+  // Back does what the buttons on the screen do: nothing while it is being shared, then to the camera, then away.
+  useLayer(() => { if (busy) return; if (captured || textStory !== null) reset(); else onClose(); });
   useEffect(() => {
     if (!recording) { setElapsed(0); return; }
     const from = Date.now();
@@ -295,7 +297,7 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
         </div>
       </footer>
     </div>}
-    {!editing && !recording && !template && <nav className="so-modes" aria-label="What to create">{order.map((item) => <button type="button" key={item} aria-pressed={mode === item} onClick={() => switchMode(item)}>{item.toUpperCase()}</button>)}</nav>}
+    {!editing && !recording && !template && <nav className="so-modes" aria-label="What to create">{order.map((item) => <button type="button" key={item} aria-pressed={mode === item} onClick={() => switchMode(item)}>{t(item[0].toUpperCase() + item.slice(1))}</button>)}</nav>}
     {panel === "audio" && <Sheet title="Add audio" onClose={() => setPanel("")} className="so-sheet so-audio-sheet">
       <button type="button" className="tg-row" onClick={() => audioInput.current?.click()}><Glyph name="music" size={21} /><span>Choose a song from this device</span></button>
       {track && <button type="button" className="tg-row is-danger" onClick={() => { setTrack(null); setPanel(""); }}><Glyph name="close" size={21} /><span>Remove “{track.name}”</span></button>}

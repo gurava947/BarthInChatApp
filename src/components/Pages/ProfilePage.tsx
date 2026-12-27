@@ -1,3 +1,4 @@
+import { labels } from "../../i18n/labels";
 import { birthdayText } from "./ProfileLook";
 import { ChannelLink } from "./PersonalChannel";
 import { coverVars, iconList, readCover } from "../../utils/looks";
@@ -9,7 +10,8 @@ import { getImageCropGeometry } from "../../utils/cropImage";
 import type { ImageCropSettings } from "../../utils/cropImage";
 import { cleanUsername, handle } from "../../utils/username";
 import { ProfileOptions } from "./ProfileOptions";
-import { GradientQr } from "./SettingsSections";
+import { GradientQr } from "../Form/GradientQr";
+import { TryAgain } from "./SettingsSections";
 import { ThemeToggle } from "../Layout/ThemeToggle";
 import { Glyph, type GlyphName } from "../Social/Glyph";
 import { Face, FaceButton, FollowButton, useSocial } from "../Social/context";
@@ -102,10 +104,23 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const reposts = (info?.repostedIds ?? feed.filter((post) => isOwnProfile && post.reposted).map((post) => post.id)).flatMap((id) => feed.filter((post) => post.id === id));
   const stories = groupStories(updates, viewer.id).find((group) => group.authorId === user.id);
   const note = notes.find((item) => item.authorId === user.id);
-  const loadInfo = () => api.profileInfo(user.id, viewer.id).then(setInfo).catch(() => undefined);
+  const [infoProblem, setInfoProblem] = useState("");
+  const loadInfo = () => api.profileInfo(user.id, viewer.id).then((found) => { setInfo(found); setInfoProblem(""); })
+    .catch((cause: unknown) => setInfoProblem(cause instanceof Error ? cause.message : "This profile did not load."));
   const statsKey = `${user.id}:${state}:${myPosts.length}`;
   useEffect(() => { void loadInfo(); }, [statsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Once the big button has scrolled away, a small one shows in the top bar.
+  // On a phone a swipe from the edge or the phone's own Back leaves; on a computer the cross or Escape. Open sheets close first (layers.ts).
+  const leave = useRef(onGoBack);
+  leave.current = onGoBack;
+  useEffect(() => {
+    if (isOwnProfile) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !(event.target instanceof HTMLElement && event.target.closest("input, textarea"))) leave.current?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOwnProfile]);
+  // Once the big button has scrolled away, a small one shows in the corner.
   useEffect(() => {
     const page = root.current?.closest<HTMLElement>(".main-content");
     if (!page) return;
@@ -182,7 +197,9 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   };
   const finishCropDrag = () => { cropDrag.current = null; };
   const selectPhoto = (file: File | undefined) => {
-    if (!file || !file.type.startsWith("image/") || file.size > 8 * 1024 * 1024) return;
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { setProfileSaveError("Choose a JPG, PNG or WebP photo."); return; }
+    if (file.size > 8 * 1024 * 1024) { setProfileSaveError("This photo is over 8 MB. Choose a smaller one."); return; }
     const reader = new FileReader();
     reader.onload = () => { setPhotoDraft(typeof reader.result === "string" ? reader.result : ""); setPhotoDimensions(null); setCropZoom(1); setCropOffset({ x: 0, y: 0 }); setProfileSaveError(""); };
     reader.readAsDataURL(file);
@@ -245,8 +262,8 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const suggestions = directory.filter((person) => person.id !== user.id && followState(person.id) === "none" && !hiddenSuggestions.includes(person.id))
     .sort((a, b) => Number(Boolean(b.contact)) - Number(Boolean(a.contact))).slice(0, 12);
   const cards: { id: SetupTip; glyph: GlyphName; title: string; text: string; action: string; done: boolean; run: () => void }[] = [
-    { id: "bio", glyph: "comment", title: "Add bio", text: "Tell your followers a little bit about yourself.", action: "Add bio", done: Boolean(fields.bio), run: () => setModal("edit") },
-    { id: "find", glyph: "users", title: "Find people to follow", text: "Follow people and interests you care about.", action: "Find people", done: (info?.followingCount ?? 0) > 0, run: () => setModal("discover") },
+    { id: "bio", glyph: "comment", title: "Add bio", text: "Tell your circle a little about yourself.", action: "Add bio", done: Boolean(fields.bio), run: () => setModal("edit") },
+    { id: "find", glyph: "users", title: "Find your people", text: "Connect with people you know.", action: "Find people", done: (info?.followingCount ?? 0) > 0, run: () => setModal("discover") },
     { id: "photo", glyph: "person", title: "Add profile photo", text: "Choose a photo that looks like you.", action: "Add photo", done: Boolean(fields.avatarUrl), run: () => setModal("edit") },
     { id: "post", glyph: "gallery", title: "Share your first post", text: "Add a photo or a thought.", action: "Create", done: myPosts.length > 0, run: () => openCreate("post") },
   ];
@@ -265,15 +282,13 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const photo = (size: number) => fields.avatarUrl ? <span className="so-face" style={{ width: size, height: size }}><img src={photoCopy(fields.avatarUrl, size)} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
 
   return <section className={`so-page so-profile profile-page${isOwnProfile ? "" : " profile-readonly"}`} ref={root} aria-label={isOwnProfile ? "Your profile" : `${fields.name}'s profile`}>
-    <header className={`so-bar so-profile-bar${isOwnProfile ? "" : " is-left"}`}>
+    {/* No bar: the page fills the screen, and its few buttons lie over the top right corner. */}
+    <div className={`so-profile-corner${scrolled ? " is-scrolled" : ""}`}>
       {isOwnProfile
-        ? <button type="button" className="so-icon" aria-label="Create" onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
-        : <button type="button" className="so-icon" aria-label="Back" onClick={onGoBack}><Glyph name="back" /></button>}
-      <h1>{(info?.private ?? false) && <Glyph name="lock" size={15} />}<span>{fields.username}</span></h1>
-      {isOwnProfile
-        ? <><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button type="button" className="so-icon" aria-label="Settings" onClick={onOpenSettings}><Glyph name="bars" size={26} /></button></>
-        : <>{scrolled && state !== "following" && <FollowButton id={user.id} name={fields.name} className="is-small" />}<ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} username={fields.username} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} /></>}
-    </header>
+        ? <><button type="button" className="so-icon" aria-label="Create" onClick={() => openCreate("post")}><Glyph name="plus" size={24} /></button><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button type="button" className="so-icon" aria-label="Settings" onClick={onOpenSettings}><Glyph name="bars" size={24} /></button></>
+        : <>{scrolled && state !== "following" && <FollowButton id={user.id} name={fields.name} className="is-small" />}<ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} username={fields.username} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} />
+          <button type="button" className="so-icon so-profile-close" aria-label="Close profile" title="Close (Esc)" onClick={onGoBack}><Glyph name="close" size={20} /></button></>}
+    </div>
     <PullToRefresh onRefresh={async () => { await Promise.all([refresh(), loadInfo()]); }} />
     <div className={`so-profile-top${cover.colour ? " has-cover" : ""}`} style={cover.colour ? coverVars(look.coverColor) : undefined}>
       {coverIcons.length > 0 && <span className="cover-icons" aria-hidden="true">{coverIcons.map((icon, at) => <i key={at}>{icon}</i>)}</span>}
@@ -283,11 +298,11 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
         {isOwnProfile && <button type="button" className="so-story-add" aria-label="Create a story" onClick={() => openCreate("story")}><Glyph name="plus" size={14} /></button>}
       </div>
       <div className="so-profile-numbers">
-        <strong>{fields.name}{fields.pronouns && <small>{fields.pronouns}</small>}</strong>
+        <strong>{fields.name}<small>{(info?.private ?? false) && <Glyph name="lock" size={13} />}@{fields.username.replace(/^@/, "")}{fields.pronouns && ` · ${fields.pronouns}`}</small></strong>
         <div aria-label="Activity totals">
           <button type="button" onClick={() => root.current?.querySelector(".so-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })}><b>{info?.posts ?? myPosts.length}</b>posts</button>
-          <button type="button" disabled={!info?.visible} onClick={() => setModal("followers")}><b>{info?.followerCount ?? 0}</b>followers</button>
-          <button type="button" disabled={!info?.visible} onClick={() => setModal("following")}><b>{info?.followingCount ?? 0}</b>following</button>
+          <button type="button" disabled={!info?.visible} onClick={() => setModal("followers")}><b>{info?.followerCount ?? "–"}</b>{labels.circle}</button>
+          <button type="button" disabled={!info?.visible} onClick={() => setModal("following")}><b>{info?.followingCount ?? "–"}</b>{labels.connected}</button>
         </div>
       </div>
     </div>
@@ -296,6 +311,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       {look.birthday && <span><Icon name="cake" size={15} />{birthdayText(look.birthday)}</span>}
       {look.phone && <a href={`tel:${look.phone.replace(/[^\d+]/g, "")}`}><span><Icon name="phone" size={15} />{look.phone}</span></a>}
     </p>}
+    {infoProblem && !info && <TryAgain problem={infoProblem} onAgain={() => { setInfoProblem(""); void loadInfo(); }} />}
     <ChannelLink title={info?.channelTitle} url={info?.channelUrl} />
     <div className="so-profile-actions">
       {isOwnProfile
@@ -304,7 +320,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       <button type="button" className="is-square" aria-label="Find people" onClick={() => setModal("discover")}><Glyph name="addUser" size={18} /></button>
     </div>
     {locked ? <>
-      <div className="so-private"><span><Glyph name="lock" size={22} /></span><div><strong>This account is private</strong><p>Follow this profile to see their photos and videos.</p></div></div>
+      <div className="so-private"><span><Glyph name="lock" size={22} /></span><div><strong>This account is private</strong><p>Connect to see their photos and videos.</p></div></div>
       {suggestionRow}
     </> : <>
       {(isOwnProfile || stories) && <div className="so-highlights" aria-label="Highlights">
@@ -336,9 +352,9 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
     </>}
 
     {noteShown && note && <Sheet title={isOwnProfile ? "Your note" : `${fields.name}'s note`} onClose={() => setNoteShown(false)} className="so-sheet"><p className="so-note-full">{note.text}</p></Sheet>}
-    {(modal === "followers" || modal === "following") && <Sheet title={modal === "followers" ? "Followers" : "Following"} onClose={() => setModal(null)} className="so-sheet so-people-sheet">
+    {(modal === "followers" || modal === "following") && <Sheet title={modal === "followers" ? labels.circle : labels.connected} onClose={() => setModal(null)} className="so-sheet so-people-sheet">
       {(info?.[modal] ?? []).map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={44} onClick={() => { setModal(null); onOpenProfile(person.id); }} /><button type="button" className="so-row-main" onClick={() => { setModal(null); onOpenProfile(person.id); }}><span><strong>{person.name}</strong></span></button><FollowButton id={person.id} name={person.name} /></div>)}
-      {!(info?.[modal] ?? []).length && <p className="so-hint">{modal === "followers" ? "No followers yet." : "Not following anyone yet."}</p>}
+      {!(info?.[modal] ?? []).length && <p className="so-hint">{modal === "followers" ? t("Nobody in this circle yet.") : t("Not connected with anyone yet.")}</p>}
     </Sheet>}
     {modal === "discover" && <Sheet title="Discover people" onClose={() => setModal(null)} className="so-sheet so-people-sheet">
       {directory.filter((person) => person.id !== user.id).map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={44} onClick={() => { setModal(null); onOpenProfile(person.id); }} /><button type="button" className="so-row-main" onClick={() => { setModal(null); onOpenProfile(person.id); }}><span><strong>{person.name}</strong><small>{handle(person)}</small></span></button><FollowButton id={person.id} name={person.name} /></div>)}

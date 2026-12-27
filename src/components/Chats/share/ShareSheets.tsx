@@ -5,6 +5,7 @@ import { Sheet } from "../Dialogs";
 import { EventCover, eventCovers } from "./EventCover";
 import { ShareIcon } from "./ShareIcons";
 import { TileMap, type Spot } from "./TileMap";
+import { lengthText, liveChoices, longestLive, minutesUntil } from "../../../utils/livePlace";
 import type { Chat, EventDraft } from "../../../types";
 
 const problem = (cause: unknown) => cause instanceof Error ? cause.message : "That could not be sent. Try again.";
@@ -69,6 +70,8 @@ export function PollSheet({ onSend, onClose }: { onSend: (question: string, opti
 }
 
 const dateText = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+/** A moment as a date and time field wants it, in this phone's time. */
+const localInput = (at: number) => { const date = new Date(at); return new Date(at - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const timeText = (date: Date) => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 
 export function EventSheet({ group, onSend, onClose }: { group: boolean; onSend: (event: EventDraft, cover: File | null) => Promise<void>; onClose: () => void }) {
@@ -158,13 +161,15 @@ export function ContactsSheet({ contacts, me, onSend, onClose }: { contacts: Cha
 
 export function LocationSheet({ onSend, onLive, onClose }: {
   onSend: (spot: Spot, accuracy: number | null, label: string) => Promise<void>;
-  onLive: (minutes: 5 | 10 | 15) => Promise<void>;
+  onLive: (minutes: number) => Promise<void>;
   onClose: () => void;
 }) {
   const [me, setMe] = useState<(Spot & { accuracy: number }) | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const [label, setLabel] = useState("");
-  const [minutes, setMinutes] = useState<5 | 10 | 15>(15);
+  const [length, setLength] = useState<number | "until">(15);
+  const [until, setUntil] = useState(() => localInput(Date.now() + 2 * 3_600_000));
+  const minutes = length === "until" ? minutesUntil(Date.parse(until)) : length;
   const [trouble, setTrouble] = useState("");
   const { busy, error, send } = useSend(onClose);
   const find = (move: boolean) => {
@@ -186,8 +191,10 @@ export function LocationSheet({ onSend, onLive, onClose }: {
     <form onSubmit={(event) => { event.preventDefault(); if (spot) void send(() => onSend(spot, here ? me!.accuracy : null, label.trim())); }}>
       <label className="share-field"><input value={label} maxLength={120} placeholder="Name this place (optional)" aria-label="Name this place" onChange={(event) => setLabel(event.target.value)} /></label>
       <button type="submit" className="location-choice" disabled={busy || !spot}><span className="is-here"><Icon name="location" size={21} /></span><span><strong>{here || !spot ? "Send where I am" : "Send the pinned place"}</strong><small>{here && me ? `Right to about ${Math.max(1, Math.round(me.accuracy))} m` : "Drag the map to move the pin"}</small></span></button>
-      <button type="button" className="location-choice" disabled={busy || !me} onClick={() => void send(() => onLive(minutes))}><span className="is-live"><ShareIcon name="timer" size={21} /></span><span><strong>Share live location</strong><small>They see you move for {minutes} minutes</small></span></button>
-      <div className="share-pick"><span>Live for</span><div>{([5, 10, 15] as const).map((value) => <button type="button" key={value} aria-pressed={minutes === value} onClick={() => setMinutes(value)}>{value} min</button>)}</div></div>
+      <button type="button" className="location-choice" disabled={busy || !me || minutes === null} onClick={() => { const chosen = length === "until" ? minutesUntil(Date.parse(until)) : length; if (chosen) void send(() => onLive(chosen)); }}><span className="is-live"><ShareIcon name="timer" size={21} /></span><span><strong>Share live location</strong><small>{minutes === null ? "Choose a time within 7 days" : length === "until" ? `Until ${new Date(until).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : `They see you move for ${lengthText(length)}`}</small></span></button>
+      <div className="share-pick"><span>Live for</span><div>{liveChoices.map((value) => <button type="button" key={value} aria-pressed={length === value} onClick={() => setLength(value)}>{lengthText(value)}</button>)}<button type="button" aria-pressed={length === "until"} onClick={() => setLength("until")}>Choose end</button></div>
+        {length === "until" && <input type="datetime-local" className="share-until" aria-label="Share until" value={until} min={localInput(Date.now() + 60_000)} max={localInput(Date.now() + longestLive * 60_000)} onChange={(event) => setUntil(event.target.value)} />}
+        <small className="share-note">Sharing pauses while INChat is closed.</small></div>
       {error && <p className="share-error" role="alert">{error}</p>}
     </form>
   </Sheet>;

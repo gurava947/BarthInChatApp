@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
@@ -8,7 +8,7 @@ import { Logo } from "../Brand/Logo";
 import { ChatPeek } from "./ChatPeek";
 import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
-import { buzz, getPrefs, setPrefs, usePrefs, type ChatFolder, type SwipeAction } from "../../utils/prefs";
+import { buzz, getPrefs, mayMove, setPrefs, usePrefs, type ChatFolder, type SwipeAction } from "../../utils/prefs";
 import { carry } from "../../utils/carry";
 import { useDraft } from "../../utils/drafts";
 import { inFolder, putIn } from "../../utils/folders";
@@ -34,7 +34,7 @@ type Flags = { muted?: boolean; muteSeconds?: number; pinned?: boolean; archived
 type Undo = { text: string; seconds: number; undo: () => void; commit?: () => void };
 
 const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: IconName }> = {
-  archive: { label: "Archive", icon: "archive" },
+  store: { label: "Archive", icon: "archive" },
   pin: { label: "Pin", icon: "pin" },
   mute: { label: "Mute", icon: "mute" },
   delete: { label: "Delete", icon: "delete" },
@@ -124,7 +124,7 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
   const sender = chat.group?.kind === "group" && last ? (last.author === "me" ? "You" : last.senderName) : "";
   const action = swipeAction === "off" ? null : swipeLabels[swipeAction];
 
-  return <div className={`tg-chat-row${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id} data-drop={`chat:${chat.id}`}>
+  return <div className={`tg-chat-row${chat.pinned ? " is-pinned" : ""}${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id} data-drop={`chat:${chat.id}`}>
     {action && <div className={`tg-swipe-under is-${swipeAction}`} aria-hidden="true"><Icon name={action.icon} size={20} /><span>{action.label}</span></div>}
     <div className="tg-chat-content" ref={contentRef}>
       <span className="peek-hold" onPointerDown={(event) => {
@@ -235,9 +235,12 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   undoRef.current = undo;
 
   const fail = (cause: unknown) => setError(shortText(cause instanceof Error ? cause.message : "That chat could not be updated."));
-  const run = (work: Promise<unknown>) => {
+  /** False when the server did not take it. A list that could not be read again afterwards does not make it a failure. */
+  const run = async (work: Promise<unknown>) => {
     setError("");
-    return work.then(onChanged).catch(fail);
+    try { await work; } catch (cause) { fail(cause); return false; }
+    try { await onChanged(); } catch { /* the next update brings it */ }
+    return true;
   };
 
   // A pending delete is committed when its countdown ends or the list goes away.
@@ -288,16 +291,29 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     undoRef.current?.commit?.();
     setUndo(next);
   };
+  // Pinned and unpinned chats glide to their new place: where each row stood is kept, and the next order starts from there.
+  const stood = useRef<Map<string, number> | null>(null);
+  const rowsNow = () => [...(sideRef.current?.querySelectorAll<HTMLElement>("[data-chat-item-id]") ?? [])];
+  const pinnedNow = visible.filter((chat) => chat.pinned).map((chat) => chat.id).join(" ");
+  useLayoutEffect(() => {
+    const before = stood.current;
+    stood.current = null;
+    if (!before || !mayMove("interface")) return;
+    const moves = rowsNow().map((element) => ({ element, by: (before.get(element.dataset.chatItemId!) ?? element.offsetTop) - element.offsetTop })).filter(({ by }) => by);
+    for (const { element, by } of moves) element.animate([{ transform: `translate3d(0, ${by}px, 0)` }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)" });
+  }, [pinnedNow]);
   const setFlags = async (targets: Chat[], flags: Flags) => {
+    if (flags.pinned !== undefined) stood.current = new Map(rowsNow().map((element) => [element.dataset.chatItemId!, element.offsetTop]));
     setChecked([]);
     setMenuOpen("");
-    await run(Promise.all(targets.map((chat) => api.setChatFlags(userId, chat.id, flags))));
+    return run(Promise.all(targets.map((chat) => api.setChatFlags(userId, chat.id, flags))));
   };
   const archive = async (targets: Chat[], archived: boolean) => {
     const selector = targets.map((chat) => `[data-chat-item-id="${chat.id}"]`).join(",");
     const restore = await animateRemoval(selector);
-    await setFlags(targets, { archived });
+    const done = await setFlags(targets, { archived });
     restore();
+    if (!done) return;
     offerUndo({ text: `${targets.length > 1 ? `${targets.length} chats` : "Chat"} ${archived ? "archived" : "unarchived"}.`, seconds: 5, undo: () => void setFlags(targets, { archived: !archived }) });
   };
   const markRead = (targets: Chat[]) => {
@@ -322,7 +338,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   };
   const swipe = (chat: Chat) => {
     if (isSupabaseChatMode) return;
-    if (prefs.swipeAction === "archive") void archive([chat], !chat.archived);
+    if (prefs.swipeAction === "store") void archive([chat], !chat.archived);
     else if (prefs.swipeAction === "pin") void setFlags([chat], { pinned: !chat.pinned });
     else if (prefs.swipeAction === "mute") void setFlags([chat], { muted: !chat.muted });
     else if (prefs.swipeAction === "read") markRead([chat]);

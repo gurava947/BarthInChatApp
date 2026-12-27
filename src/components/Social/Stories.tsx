@@ -153,13 +153,27 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
     const box = event.currentTarget.getBoundingClientRect();
     go((event.clientX - box.left) / box.width < 0.33 ? -1 : 1);
   };
-  const say = (text: string, done: string) => void sendText(story.authorId, text).then(() => notify(done)).catch((cause: unknown) => notify(errorText(cause)));
+  const saying = useRef(false);
+  /** False when it did not go. A second tap while the first is on its way does nothing. */
+  const say = async (text: string, done: string) => {
+    if (saying.current) return false;
+    saying.current = true;
+    try {
+      await sendText(story.authorId, text);
+      notify(done);
+      return true;
+    } catch (cause) {
+      notify(errorText(cause));
+      return false;
+    } finally { saying.current = false; }
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const text = reply.trim();
-    if (!text) return;
+    if (!text || saying.current) return;
     setReply("");
-    say(text, `Sent to ${story.authorName}.`);
+    // What did not go comes back, unless something new was typed meanwhile.
+    void say(text, `Sent to ${story.authorName}.`).then((sent) => { if (!sent) setReply((current) => current || text); });
   };
   const canReply = story.authorId !== user.id && chats.some((chat) => chat.id === story.authorId);
   return <div className="so-story-viewer theme-dark" role="dialog" aria-modal="true" aria-label={`${story.authorName}'s story`}>
@@ -187,7 +201,7 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
       <input value={reply} maxLength={1000} placeholder={`Reply to ${story.authorName.split(" ")[0]}…`} aria-label="Reply to this story" onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onChange={(event) => setReply(event.target.value)} />
       {reply.trim()
         ? <button type="submit" className="so-icon" aria-label="Send reply"><Glyph name="send" /></button>
-        : <button type="button" className="so-icon" aria-label="Send a heart" onClick={() => say("❤️", "❤️ sent.")}><Glyph name="heart" /></button>}
+        : <button type="button" className="so-icon" aria-label="Send a heart" onClick={() => void say("❤️", "❤️ sent.")}><Glyph name="heart" /></button>}
     </form>}
   </div>;
 }

@@ -46,32 +46,43 @@ export function PostSheets({ children }: { children: ReactNode }) {
   </SheetContext.Provider>;
 }
 
+/** Marks a comment that the server has not taken yet. */
+const goingId = "going:";
+
 function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: () => void; onVisit: (id: string) => void }) {
   const { user, loadComments, comment, notify } = useSocial();
   const extras = useExtras();
   const [comments, setComments] = useState<FeedComment[] | null>(null);
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<FeedComment | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let active = true;
-    loadComments(post.id).then((items) => { if (active) setComments(items); })
-      .catch((cause: unknown) => { if (active) { setComments([]); notify(errorText(cause, "Could not load comments.")); } });
+    setProblem("");
+    // One written while they were loading stays at the end.
+    loadComments(post.id).then((items) => { if (active) setComments((current) => [...items, ...(current ?? []).filter((mine) => !items.some((item) => item.id === mine.id))]); })
+      .catch((cause: unknown) => { if (active) setProblem(errorText(cause, "Could not load comments.")); });
     return () => { active = false; };
-  }, [post.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [post.id, tries]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
+    const words = text.trim();
+    if (!words) return;
+    // It stands in the list at once. When it is refused it goes, and its words come back to be sent again.
+    const parentId = replyTo?.parentId ?? replyTo?.id ?? null;
+    const own: FeedComment = { id: `${goingId}${crypto.randomUUID()}`, authorId: user.id, authorName: user.name, text: words, createdAt: new Date().toISOString(), parentId };
+    setComments((current) => [...(current ?? []), own]);
+    setText("");
+    setReplyTo(null);
     try {
-      const added = await comment(post.id, text.trim(), replyTo?.parentId ?? replyTo?.id ?? null);
-      setComments((current) => [...(current ?? []), added]);
-      setText("");
-      setReplyTo(null);
+      const added = await comment(post.id, words, parentId);
+      setComments((current) => (current ?? []).some((item) => item.id === added.id) ? current!.filter((item) => item.id !== own.id) : (current ?? []).map((item) => item.id === own.id ? added : item));
     } catch (cause) {
+      setComments((current) => (current ?? []).filter((item) => item.id !== own.id));
+      setText((now) => now || words);
+      setReplyTo((now) => now ?? replyTo);
       notify(errorText(cause, "Could not add your comment."));
-    } finally {
-      setBusy(false);
     }
   };
   const shown = (comments ?? []).filter((item) => item.authorId === user.id || !extras.restricted.includes(item.authorId));
@@ -83,13 +94,14 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
       {item.authorId !== user.id && hasHiddenWord(item.text, extras.hiddenWords)
         ? <p className="hidden-word-comment">Hidden by your hidden words</p>
         : <p><Caption text={item.text} onLeave={onClose} /></p>}
-      <button type="button" onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>Reply</button>
+      <button type="button" disabled={item.id.startsWith(goingId)} onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>Reply</button>
     </div>
   </div>;
   return <Sheet title="Comments" onClose={onClose} className="so-sheet so-comments">
     <div className="so-comment-list">
-      {comments === null && Array.from({ length: 5 }, (_, index) => <div className="so-comment is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
-      {comments !== null && !shown.length && <div className="so-empty is-small"><strong>No comments yet</strong><p>Start the conversation.</p></div>}
+      {problem && <div className="so-empty is-small" role="alert"><strong>Comments did not load</strong><p>{problem}</p><button type="button" className="so-quiet" onClick={() => setTries(tries + 1)}>Try again</button></div>}
+      {comments === null && !problem && Array.from({ length: 5 }, (_, index) => <div className="so-comment is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
+      {comments !== null && !problem && !shown.length && <div className="so-empty is-small"><strong>No comments yet</strong><p>Start the conversation.</p></div>}
       {shown.filter((item) => !item.parentId || !ids.has(item.parentId)).map((item) => <div key={item.id}>
         {row(item)}
         {shown.filter((reply) => reply.parentId === item.id).map((reply) => row(reply, true))}
@@ -101,7 +113,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
     <form className="so-comment-form" onSubmit={(event) => void submit(event)}>
       <Face id={user.id} name={user.name} size={34} />
       <label><input value={text} maxLength={500} placeholder={comments?.length ? "Join the conversation…" : "What do you think of this?"} aria-label="Write a comment" onChange={(event) => setText(event.target.value)} />
-        {text.trim() && <button type="submit" disabled={busy} aria-label="Send comment"><Glyph name="send" size={18} filled /></button>}</label>
+        {text.trim() && <button type="submit" aria-label="Send comment"><Glyph name="send" size={18} filled /></button>}</label>
     </form>
   </Sheet>;
 }
@@ -142,7 +154,7 @@ function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) 
     <label className="so-field"><Glyph name="search" size={18} /><input value={query} placeholder="Search" aria-label="Search chats to share with" onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="so-share-grid">
       {people.map((chat) => <ShareTarget key={chat.id} id={chat.id} name={chat.name} picked={picked.has(chat.id)} onPick={pick} />)}
-      {!people.length && <p className="so-hint">{chats.length ? "No chat matches this search." : "Follow people and accept requests to share posts in a chat."}</p>}
+      {!people.length && <p className="so-hint">{chats.length ? "No chat matches this search." : "Connect with people to share posts in a chat."}</p>}
     </div>
     {picked.size > 0
       ? <button type="button" className="so-primary so-share-send" onClick={send}>{picked.size > 1 ? "Send separately" : "Send"}</button>
@@ -174,7 +186,7 @@ function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
     const target = extras.collections.find((item) => item.id === id);
     if (!target) return;
     const added = !target.postIds.includes(post.id);
-    saveExtras(user.id, { collections: extras.collections.map((item) => item.id !== id ? item : { ...item, postIds: added ? [post.id, ...item.postIds] : item.postIds.filter((other) => other !== post.id) }) })
+    saveExtras(user.id, (now) => ({ collections: now.collections.map((item) => item.id !== id ? item : { ...item, postIds: added ? [post.id, ...item.postIds.filter((other) => other !== post.id)] : item.postIds.filter((other) => other !== post.id) }) }))
       .then(() => notify(added ? `Saved to ${target.name}` : `Removed from ${target.name}`)).catch(fail);
   };
   const create = async (event: FormEvent) => {
@@ -183,7 +195,7 @@ function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
     setBusy(true);
     try {
       const id = `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      await saveExtras(user.id, { collections: [...extras.collections, { id, name: name.trim(), postIds: [post.id] }] });
+      await saveExtras(user.id, (now) => ({ collections: [...now.collections, { id, name: name.trim(), postIds: [post.id] }] }));
       notify(`Saved to ${name.trim()}`);
       onClose();
     } catch (cause) {

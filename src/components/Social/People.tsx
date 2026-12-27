@@ -1,4 +1,5 @@
 // Finding people: the same card and the same button wherever someone can be found.
+import { labels } from "../../i18n/labels";
 import { useEffect, useMemo, useState } from "react";
 import { Scanner } from "../Form/Scanner";
 import { Icon } from "../Icon";
@@ -17,7 +18,7 @@ export function ConnectButton({ person }: { person: DirectoryUser }) {
   const [busy, setBusy] = useState(false);
   const request = requests.find((item) => item.senderId === person.id);
   const step = person.status === "connected" ? "message" : person.status === "outgoing" ? "requested" : request ? "accept" : "connect";
-  const label = { message: "Message", requested: "Requested", accept: "Accept", connect: "Connect" }[step];
+  const label = { message: t("Message"), requested: labels.requested, accept: labels.accept, connect: labels.connect }[step];
   const go = async () => {
     if (step === "message") { openChat(person.id); return; }
     if (busy || step === "requested") return;
@@ -25,7 +26,7 @@ export function ConnectButton({ person }: { person: DirectoryUser }) {
     try { await (step === "accept" ? answerRequest(request!.id, true) : connect(person.id)); } finally { setBusy(false); }
   };
   return <button type="button" className="connect-button" data-step={step} aria-busy={busy} disabled={step === "requested"} aria-label={`${label} ${person.name}`} onClick={() => void go()}>
-    <span key={busy ? "busy" : step}>{busy ? <i className="spin" /> : <>{step === "requested" && <Icon name="check" size={16} />}{label}</>}</span>
+    <span key={busy && step === "accept" ? "busy" : step}>{busy && step === "accept" ? <i className="spin" /> : <>{step === "requested" && <Icon name="check" size={16} />}{label}</>}</span>
   </button>;
 }
 
