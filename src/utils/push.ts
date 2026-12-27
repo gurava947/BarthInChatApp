@@ -65,3 +65,21 @@ export async function turnOffPush(userId: string) {
   await api.unsubscribePush(userId, subscription.endpoint).catch(() => undefined);
   await subscription.unsubscribe().catch(() => undefined);
 }
+
+/** Shows a notification from the page itself. Phones only allow it through the service worker. */
+export async function showNotice(title: string, { body = "", tag, url, silent = false }: { body?: string; tag: string; url: string; silent?: boolean }) {
+  const options = { body, tag, renotify: true, silent, icon: "/icon-192.png", badge: "/badge.png", data: { url } };
+  try {
+    const registration = await worker();
+    if (registration) await registration.showNotification(title, options);
+    else new Notification(title, { body, tag, silent });
+  } catch {
+    // No notification then; the message is in the chat.
+  }
+}
+
+/** A chat that is being read needs no notification any more. */
+export async function closeChatNotices(chatId: string) {
+  const shown = await (await worker())?.getNotifications({ tag: `chat-${chatId}` }).catch(() => []);
+  shown?.forEach((notice) => notice.close());
+}

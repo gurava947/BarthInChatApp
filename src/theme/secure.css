@@ -42,6 +42,18 @@ a.primary-button { text-decoration: none; }
 .news-card > div { margin-left: auto; display: flex; gap: 8px; }
 .news-card button { min-height: 38px; padding: 0 14px; border-radius: 99px; background: var(--wash); color: var(--ink); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
 .news-card .is-danger { background: var(--danger); color: #fff; }
+.news-card .is-main { background: var(--accent); color: var(--on-accent); }
+
+/* A new message while another page is open. */
+.message-banner { position: fixed; z-index: 1190; top: max(10px, env(safe-area-inset-top)); left: 50%; width: min(440px, calc(100% - 20px)); display: flex; align-items: center; border-radius: 22px; background: var(--sheet); color: var(--ink); box-shadow: var(--lift-2); transform: translateX(-50%); animation: message-banner-in .28s var(--ease) backwards; }
+.message-banner-open { min-width: 0; padding: 10px 0 10px 12px; display: flex; flex: 1; align-items: center; gap: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.message-banner-open > .avatar { flex: 0 0 auto; }
+.message-banner-open > span:last-child { min-width: 0; display: grid; gap: 2px; }
+.message-banner strong, .message-banner small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-banner strong { font-size: 15px; }
+.message-banner small { color: var(--muted); font-size: 13.5px; }
+.message-banner-close { width: 44px; height: 44px; margin-right: 6px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 99px; background: none; color: var(--muted); cursor: pointer; }
+@keyframes message-banner-in { from { opacity: 0; transform: translate(-50%, -24px); } }
 
 /* Signing in on a computer with the phone */
 .link-sign-in { display: grid; justify-items: center; gap: 18px; }

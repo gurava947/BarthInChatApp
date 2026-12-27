@@ -1,6 +1,9 @@
 // The real server on an empty database: sign-in, who can read a chat, deleting, the light refresh and the video copies.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { runInNewContext } from "node:vm";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +19,9 @@ const base = `http://127.0.0.1:${port}/api`;
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0;
 // TEST_DATABASE_URL=postgres://… npm test runs the same tests the way the hosted server runs: on Postgres.
 const onPostgres = process.env.TEST_DATABASE_URL ? { INCHAT_HOSTED: "1", DATABASE_URL: process.env.TEST_DATABASE_URL, INCHAT_DB_SCHEMA: `test_${process.pid}`, INCHAT_MEDIA: "disk", INCHAT_REALTIME_SECRET: "only-for-tests" } : {};
-let folder, auth, server, log = "";
+let folder, auth, server, pushService, log = "";
+/** What reached the stand-in for the browsers' push service. */
+const pushed = [];
 
 async function call(who, method, path, body, headers = {}) {
   const raw = Buffer.isBuffer(body);
@@ -35,7 +40,13 @@ let anil, bhavya, chandu;
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "inchat-test-"));
   auth = await startAuth();
-  server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", ...onPostgres } });
+  pushService = createServer((request, response) => {
+    const parts = [];
+    request.on("data", (part) => parts.push(part));
+    request.on("end", () => { pushed.push({ headers: request.headers, body: Buffer.concat(parts) }); response.writeHead(201).end(); });
+  });
+  await new Promise((resolve) => pushService.listen(0, "127.0.0.1", resolve));
+  server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_PUSH_TEST_ORIGIN: `http://127.0.0.1:${pushService.address().port}`, INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", ...onPostgres } });
   for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { log += part; });
   for (let tries = 0; ; tries += 1) {
     if (await fetch(`${base}/health`).then((answer) => answer.ok, () => false)) break;
@@ -48,7 +59,7 @@ before(async () => {
   const accepted = await call(bhavya, "POST", `/connection-requests/${asked.body.id}/accept`, { userId: bhavya.id });
   assert.ok(accepted.status < 300, JSON.stringify(accepted.body));
 });
-after(async () => { server?.kill(); auth?.close(); await rm(folder, { recursive: true, force: true }); });
+after(async () => { server?.kill(); auth?.close(); pushService?.close(); await rm(folder, { recursive: true, force: true }); });
 
 const chatOf = async (who, other, extra = "") => (await call(who, "GET", `/bootstrap?userId=${who.id}${extra}`)).body.chats.find((chat) => chat.id === other.id);
 const say = async (from, to, body) => { const { status, body: answer } = await call(from, "POST", "/messages", { senderId: from.id, recipientId: to.id, body, kind: "text" }); assert.equal(status, 201, JSON.stringify(answer)); return Number(answer.id); };
@@ -223,4 +234,57 @@ test("a view-once photo opens one time, for the other person only", async () => 
   assert.equal((await call(anil, "GET", url.replace("/api", "").replace(encodeURIComponent(bhavya.id), encodeURIComponent(anil.id)))).status, 403);
   assert.equal((await seenBy(bhavya, anil)).payload.once.opened, true);
   assert.equal((await seenBy(anil, bhavya)).payload.once.opened, true);
+});
+
+/** Reads a push the way the browser it was meant for does (RFC 8291). */
+function opened(body, browser, secret) {
+  const serverKey = body.subarray(21, 21 + body[20]);
+  const shared = Buffer.from(hkdfSync("sha256", browser.computeSecret(serverKey), secret, Buffer.concat([Buffer.from("WebPush: info\0"), browser.getPublicKey(), serverKey]), 32));
+  const part = (info, size) => Buffer.from(hkdfSync("sha256", shared, body.subarray(0, 16), info, size));
+  const cipher = createDecipheriv("aes-128-gcm", part("Content-Encoding: aes128gcm\0", 16), part("Content-Encoding: nonce\0", 12));
+  const sealed = body.subarray(21 + body[20]);
+  cipher.setAuthTag(sealed.subarray(-16));
+  const text = Buffer.concat([cipher.update(sealed.subarray(0, -16)), cipher.final()]);
+  return JSON.parse(text.subarray(0, text.lastIndexOf(2)).toString());
+}
+/** What the real service worker shows for a push, with INChat closed or in use. */
+async function shownFor(note, inUse = false) {
+  const handlers = {}, shown = [];
+  const self = {
+    addEventListener: (name, handler) => { handlers[name] = handler; },
+    clients: { matchAll: async () => inUse ? [{ focused: true, visibilityState: "visible" }] : [] },
+    registration: { getNotifications: async () => [], showNotification: async (title, options) => { shown.push({ title, ...options }); } },
+  };
+  runInNewContext(await readFile(join(root, "public/service-worker.js"), "utf8"), { self, URL, caches: { open: async () => ({ match: async () => undefined }) } });
+  let work;
+  handlers.push({ data: { json: () => note }, waitUntil: (promise) => { work = promise; } });
+  await work;
+  return shown;
+}
+
+test("a message rings on the other person's phone while INChat is closed", async () => {
+  const browser = createECDH("prime256v1");
+  browser.generateKeys();
+  const secret = randomBytes(16);
+  const subscription = { endpoint: `http://127.0.0.1:${pushService.address().port}/bhavya`, keys: { p256dh: browser.getPublicKey("base64url"), auth: secret.toString("base64url") } };
+  const subscribed = await call(bhavya, "POST", "/push/subscribe", { userId: bhavya.id, subscription, timeZone: "Asia/Kolkata" });
+  assert.ok(subscribed.status < 300, JSON.stringify(subscribed.body));
+  const next = async () => { for (let tries = 0; !pushed.length && tries < 50; tries += 1) await new Promise((resolve) => setTimeout(resolve, 50)); assert.equal(pushed.length, 1); const { headers, body } = pushed.pop(); assert.equal(headers.urgency, "high"); return opened(body, browser, secret); };
+
+  await say(anil, bhavya, "are you there?");
+  const note = await next();
+  assert.deepEqual([note.title, note.body, note.kind, note.silent], ["anil", "are you there?", "messages", undefined]);
+  const [shown] = await shownFor(note);
+  assert.deepEqual([shown.title, shown.body, shown.silent, shown.renotify], ["anil", "are you there?", false, true]);
+  assert.equal(shown.data.url, `/?chat=${encodeURIComponent(anil.id)}`);
+  assert.equal((await shownFor(note, true)).length, 0, "INChat itself makes the sound while it is in use");
+
+  assert.ok((await call(bhavya, "PUT", "/prefs", { userId: bhavya.id, prefs: { messageSound: false } })).status < 300);
+  await say(anil, bhavya, "quietly");
+  const [quiet] = await shownFor(await next());
+  assert.deepEqual([quiet.silent, quiet.vibrate], [true, undefined], "a silent notice that asks to vibrate is refused by browsers");
+
+  await say(bhavya, anil, "my own message");
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(pushed.length, 0, "nobody is told about their own message");
 });

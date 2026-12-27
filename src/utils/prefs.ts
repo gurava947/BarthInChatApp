@@ -465,15 +465,41 @@ export function revealThemeChange(change: () => void, x = window.innerWidth, y =
 
 let audioContext: AudioContext | null = null;
 
-/** Plays one short tone; sound is optional, and browsers may block it before the first tap. */
-function tone(from: number, to: number, seconds: number, volume: number, type: OscillatorType = "sine") {
+/** Runs `play` once sound may be heard. A sound that had to wait for a later tap is dropped, so an old one never surprises. */
+function withSound(play: (context: AudioContext) => void) {
   try {
     audioContext ??= new AudioContext();
     const context = audioContext;
-    if (context.state === "suspended") void context.resume();
+    if (context.state === "running") { play(context); return; }
+    const asked = Date.now();
+    void context.resume().then(() => { if (Date.now() - asked < 1000) play(context); }).catch(() => undefined);
+  } catch {
+    // No sound then.
+  }
+}
+
+/** Browsers keep a page silent until it is touched, and phones again after a call or a while away: every touch makes sure sound is on. */
+export function keepSoundReady() {
+  const wake = () => {
+    if (audioContext?.state === "running") return;
+    try {
+      audioContext ??= new AudioContext();
+      void audioContext.resume().catch(() => undefined);
+    } catch {
+      // No sound then.
+    }
+  };
+  const touches = ["pointerup", "touchend", "keydown"] as const;
+  touches.forEach((name) => window.addEventListener(name, wake, { capture: true, passive: true }));
+  return () => touches.forEach((name) => window.removeEventListener(name, wake, { capture: true }));
+}
+
+/** Plays one short tone, `after` seconds from now. */
+function tone(from: number, to: number, seconds: number, volume: number, type: OscillatorType = "sine", after = 0) {
+  withSound((context) => {
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    const start = context.currentTime;
+    const start = context.currentTime + after;
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(from, start);
     oscillator.frequency.exponentialRampToValueAtTime(to, start + seconds * 0.6);
@@ -482,17 +508,12 @@ function tone(from: number, to: number, seconds: number, volume: number, type: O
     oscillator.connect(gain).connect(context.destination);
     oscillator.start(start);
     oscillator.stop(start + seconds);
-  } catch {
-    // No sound then.
-  }
+  });
 }
 
 /** A soft rush of air, for things that fly away or crumble. */
 function hush(seconds: number, volume: number, pitch: number) {
-  try {
-    audioContext ??= new AudioContext();
-    const context = audioContext;
-    if (context.state === "suspended") void context.resume();
+  withSound((context) => {
     const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * seconds), context.sampleRate);
     const data = buffer.getChannelData(0);
     for (let index = 0; index < data.length; index += 1) data[index] = (Math.random() * 2 - 1) * (1 - index / data.length) ** 2;
@@ -505,12 +526,14 @@ function hush(seconds: number, volume: number, pitch: number) {
     source.buffer = buffer;
     source.connect(filter).connect(gain).connect(context.destination);
     source.start();
-  } catch {
-    // No sound then.
-  }
+  });
 }
 
-export const playMessageSound = () => tone(880, 1320, 0.2, 0.08);
+/** The two notes of a new message, loud enough to be heard with the phone on a table. */
+export function playMessageSound() {
+  tone(1047, 1047, 0.22, 0.3);
+  tone(1568, 1568, 0.45, 0.3, "sine", 0.11);
+}
 
 /** The app's own little sounds. Off in Settings › Look and feel › Sounds. */
 export function playSound(kind: "send" | "dust" | "glass" | "paper" | "pop" | "lock") {

@@ -2611,7 +2611,8 @@ app.post("/api/location-shares", (request, response) => {
     INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
   `).run(senderId, recipientId, messageId, createdAt.toISOString());
-  emitUserChange([senderId, recipientId], "message", { messageId, senderId, recipientId, body: "Live location shared", kind: "location" });
+  emitUserChange([senderId, recipientId], "message", { messageId, senderId, recipientId, body: "Live location shared", summary: "📍 Live location", senderName: userById.get(senderId)?.name, kind: "location" });
+  pushMessage({ id: messageId, senderId, recipientId, kind: "location", body: "", payload: { shareId: id } });
   io.to(`user:${recipientId}`).emit("location:shared", { id, senderId, expiresAt });
   emitUserChange([senderId, recipientId], "location-share", { shareId: id });
   response.status(201).json({ share: { id, senderId, recipientId, latitude: hasCoordinates ? latitude : null, longitude: hasCoordinates ? longitude : null, accuracy: hasCoordinates ? (accuracy ?? null) : null, createdAt: createdAt.toISOString(), updatedAt: hasCoordinates ? createdAt.toISOString() : null, expiresAt } });
@@ -2748,7 +2749,7 @@ function saveMessage({ senderId, recipientId, kind, body, payload, clientId = nu
     database.prepare("UPDATE media_files SET recipient_id = ? WHERE id = ? AND owner_id = ?").run(recipientId, mediaId, senderId);
   }
   if (kind === "event" && payload.remindMinutes) account.setReminder(id, senderId, reminderTime(payload));
-  emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, recipientId, body, kind, createdAt, clientId });
+  emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, senderName: userById.get(senderId)?.name, recipientId, body, summary: String(messageSummary(kind, body, payload) ?? "").slice(0, 180), kind, createdAt, clientId });
   pushMessage({ id, senderId, recipientId, kind, body, payload });
   automation.answer(senderId, recipientId);
   return { id, createdAt };

@@ -1,6 +1,15 @@
 // More of INChat's own words in Telugu, added in the night pass. te.ts wins when both files have the same sentence.
 // ‌ is the joiner-breaker that keeps an English word and its Telugu ending apart, as in te.ts.
 export const teMore: Record<string, string> = {
+  // Notifications
+  "New message": "కొత్త మెసేజ్",
+  "Turn on notifications": "నోటిఫికేషన్లు ఆన్ చేయండి",
+  "Hear a sound when a message comes, also while INChat is closed.": "INChat మూసి ఉన్నా, మెసేజ్ రాగానే సౌండ్ వస్తుంది.",
+  "On iPhone: tap Share, choose “Add to Home Screen”, then open INChat from there.": "iPhone‌లో: Share నొక్కి “Add to Home Screen” ఎంచుకోండి, తర్వాత అక్కడి నుంచి INChat తెరవండి.",
+  "Turn on": "ఆన్ చేయండి",
+  "OK": "సరే",
+  "Close": "మూసివేయండి",
+
   // Home
   "Create": "సృష్టించండి",
   "Notifications, new": "నోటిఫికేషన్లు, కొత్తవి ఉన్నాయి",

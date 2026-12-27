@@ -6,6 +6,7 @@ import { fit, pinched, restingPlace, springStep, widest } from "../src/utils/flo
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
 import { withOlderPosts } from "../src/utils/olderPosts.ts";
 import { isProblem, shortText } from "../src/utils/shortText.ts";
+import { alertPlan } from "../src/utils/messageAlert.ts";
 import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
 
@@ -125,4 +126,16 @@ test("a refresh keeps the older posts that were loaded, unless too much came bet
   assert.deepEqual(withOlderPosts({ feed: list(20, 1), feedNext: null }, list(21, 12), place(12)).feedNext, null, "all were loaded");
   assert.deepEqual(withOlderPosts(shown, list(40, 31), place(31)).feedNext, place(31), "a gap is filled again on the way down");
   assert.deepEqual(withOlderPosts(shown, list(6, 5), null), { feed: list(6, 5), feedNext: null });
+});
+
+test("a new message makes one sound, in INChat or from the phone, never both and never none", () => {
+  const base = { hidden: false, focused: true, chatOpen: false, locked: false, pushOn: true, noticesAllowed: true, sound: true };
+  assert.deepEqual(alertPlan(base), { tone: true, banner: true, notice: false });
+  assert.deepEqual(alertPlan({ ...base, chatOpen: true }), { tone: true, banner: false, notice: false });
+  assert.deepEqual(alertPlan({ ...base, hidden: true, focused: false }), { tone: false, banner: false, notice: false }, "the server's notification rings");
+  assert.equal(alertPlan({ ...base, focused: false }).tone, false, "a window beside another one gets the notification");
+  assert.deepEqual(alertPlan({ ...base, hidden: true, focused: false, pushOn: false }), { tone: false, banner: false, notice: true });
+  assert.equal(alertPlan({ ...base, hidden: true, focused: false, pushOn: false, noticesAllowed: false }).tone, true);
+  assert.equal(alertPlan({ ...base, sound: false }).tone, false);
+  assert.equal(alertPlan({ ...base, locked: true }).banner, false);
 });

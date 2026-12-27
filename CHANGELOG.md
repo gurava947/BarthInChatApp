@@ -2,6 +2,15 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.15.0 (2026-12-27)
+
+- INChat asks once, on a card at the top, whether this device may show notifications. Until now they stayed off unless someone found the switch in Settings, so messages came in silence. "Not now" asks again after a week.
+- A message that comes while another page of INChat is open shows at the top with the sender and the words; a tap opens the chat.
+- The message sound is two clear notes, louder than before. It also plays on phones that kept the page silent: every touch makes sure sound is allowed.
+- With INChat closed or in the background, the phone plays its own notification sound. Message sound off in Settings makes those notifications silent too (`silent`).
+- Fixed: on Android, a notification made by the page itself failed. It goes through the service worker now.
+- Starting a live location sends a notification like any other message. Notifications of a chat go away once it is read.
+
 ## 1.14.0 (2026-12-27)
 
 - Schedule a message: hold Send, or tap the clock beside it, and choose the day and time on wheels. "1 scheduled message" stands above the writing box; a tap on it shows what waits, to send now, move or delete. The server sends it, so INChat can be closed (`scheduled_messages`, `/api/scheduled`).
