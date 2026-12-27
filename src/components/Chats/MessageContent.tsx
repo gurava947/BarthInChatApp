@@ -15,7 +15,7 @@ import { Sheet } from "./Dialogs";
 import { OncePhoto } from "./OncePhoto";
 import { PhotoViewer } from "./PhotoViewer";
 import { EventCover } from "./share/EventCover";
-import { FileBadge, fileSize } from "./share/MediaReview";
+import { FileBadge, fileSize } from "./share/FileBadge";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { sealingNow } from "../../services/sealing";
 import { mapLink, TileMap, type Spot } from "./share/TileMap";

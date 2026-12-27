@@ -4,8 +4,6 @@ import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { BottomNav } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
-import { CallOverlay } from "./components/Pages/CallOverlay";
-import { LoginPage } from "./components/Pages/LoginPage";
 import { saveNewPassword } from "./services/password";
 import { nameFrom, readLinkProblem, sendPhoneCode, signInWith, verifyPhoneCode } from "./services/auth";
 import { HomePage } from "./components/Pages/HomePage";
@@ -28,14 +26,23 @@ const SettingsPage = lazy(() => import("./components/Pages/SettingsPage").then((
 const NotificationsPage = lazy(() => import("./components/Pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })));
 const PostsPage = lazy(() => import("./components/Pages/PostsPage").then((module) => ({ default: module.PostsPage })));
 const CreatePage = lazy(() => import("./components/Pages/CreatePage").then((module) => ({ default: module.CreatePage })));
+const CallOverlay = part(() => import("./components/Pages/CallOverlay").then((module) => module.CallOverlay));
+const LinkSheet = part(() => import("./components/Pages/Devices").then((module) => module.LinkSheet));
+const NewSignIn = part(() => import("./components/Pages/Devices").then((module) => module.NewSignIn));
+const ThemeOffer = part(() => import("./components/Pages/ThemePanel").then((module) => module.ThemeOffer));
+const FolderInviteSheet = part(() => import("./components/Pages/FolderLink").then((module) => module.FolderInviteSheet));
+const loadLogin = () => import("./components/Pages/LoginPage").then((module) => ({ default: module.LoginPage }));
+const LoginPage = lazy(loadLogin);
 // Warm the other pages in the background once the app is idle, so switching tabs stays instant.
 const preloadPages = () => {
   void import("./components/Pages/ContactsPage"); void import("./components/Pages/ExplorePage");
   void import("./components/Pages/NotificationsPage"); void import("./components/Pages/PostsPage"); void import("./components/Pages/CreatePage");
   void import("./components/Pages/ReelsPage"); void import("./components/Pages/CallsPage");
   void import("./components/Pages/SettingsPage"); void import("./components/Pages/ProfilePage");
+  void loadParts();
 };
 import { Icon } from "./components/Icon";
+import { loadParts, part } from "./utils/part";
 import { api, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
 import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
@@ -51,15 +58,12 @@ import { closeTopLayer } from "./utils/layers";
 import { ConfirmSheet } from "./components/Chats/Dialogs";
 import { LockScreen } from "./components/Security/Passcode";
 import { isLocked, keepOpenWhile, removePasscode, useLock } from "./utils/lock";
-import { LinkSheet, NewSignIn } from "./components/Pages/Devices";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
 import { isThemeId, type ThemeId } from "./theme/themes";
-import { ThemeOffer } from "./components/Pages/ThemePanel";
 import { openOutbox, sendFiles, useOutbox, withOutbox } from "./utils/outbox";
 import { ShareIntoSheet, takeShared, type Shared } from "./components/Chats/ShareInto";
-import { FolderInviteSheet } from "./components/Pages/FolderLink";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { closeChatNotices, showNotice, turnOffPush, turnOnPush } from "./utils/push";
@@ -79,6 +83,8 @@ import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPos
 import { loadExtras } from "./services/extras";
 
 const userStorageKey = "inchat-local-user";
+// Nobody is signed in: the sign-in page is what comes next.
+try { if (!localStorage.getItem(userStorageKey)) void loadLogin().catch(() => undefined); } catch { /* it loads when it is shown */ }
 /** Settings earlier versions kept on the device under their own names. */
 function adoptOldSettings(userId: string) {
   for (const [name, key] of [["show-presence", "showPresence"], ["reels-autoplay", "reelsAutoplay"], ["reels-loop", "loopReels"]] as const) {
@@ -2039,7 +2045,7 @@ function App() {
   }, [data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">Checking your secure session…</section></div>;
-  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
+  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<Suspense fallback={null}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></Suspense></div>;
   const callScreen = callSession.activeCall && <CallOverlay
       theme={data?.chatPreferences.find((preference) => preference.contactId === callSession.activeCall?.peerId)?.theme ?? defaultChatTheme}
       darkMode={darkMode}
