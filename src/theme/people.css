@@ -26,7 +26,10 @@
 .connect-button > span { height: 100%; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; animation: connect-swap .32s var(--ease); }
 .connect-button[data-step="requested"] { background: var(--wash); color: var(--muted); cursor: default; }
 .connect-button[data-step="message"] { background: var(--accent-soft); color: var(--accent); }
-.connect-button .spin { width: 17px; height: 17px; }
+.connect-button .spin { width: 18px; height: 18px; flex: 0 0 auto; }
+/* The ring turns in the middle of the button from its first frame; it does not slide in like the words do. */
+.connect-button > span:has(> .spin) { animation-name: connect-fade; }
+@keyframes connect-fade { from { opacity: 0; } }
 @keyframes connect-swap { from { opacity: 0; transform: translateY(14px) scale(.9); } }
 
 .person-card.is-empty > i { width: 54px; height: 54px; border-radius: 50%; background: var(--wash); }
