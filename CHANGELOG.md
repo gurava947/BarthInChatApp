@@ -15,6 +15,7 @@ Faster opening, simpler moves, INChat's own names. Android app 1.4.
 - A short logo in place of the opening film. One icon set. Profiles without a top bar. Notes as cards.
 - Reply in message notifications. A notification no longer carries the words of a message.
 - INChat opens where it was left. An error stops only its own part. Sign out always asks.
+- The Settings pages speak Telugu when Telugu is chosen; many rows were still in English.
 - Swiping a chat row to archive is off at first; Chat settings turns it on.
 
 ## 1.21.0 (not live yet)
