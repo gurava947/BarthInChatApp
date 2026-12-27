@@ -58,8 +58,6 @@ sleep 1
 adb shell am start -n com.gurava947.inchat/.StartActivity
 sleep 5
 adb exec-out screencap -p > screens/waiting.png
-sleep 1
-adb exec-out screencap -p > screens/waiting-2.png
 echo "while waiting: $(front)"
 front | grep -q com.gurava947.inchat/.StartActivity
 wait
@@ -71,5 +69,6 @@ ls -l screens
 grep -q "opening a page" screens/no-answer.txt
 ! grep -q FATAL screens/no-answer.txt
 front | grep -q com.android.chrome
-# The logo moves.
-! cmp -s screens/waiting.png screens/waiting-2.png
+# The logo comes in once and then rests (1.22.0), so two pictures of it are alike. What counts is that it is there:
+# a white page alone makes a picture of a few kB.
+test "$(wc -c < screens/waiting.png)" -gt 20000
