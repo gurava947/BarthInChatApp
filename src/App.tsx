@@ -38,7 +38,7 @@ import { Icon } from "./components/Icon";
 import { api, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
 import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
-import { alertAllowed, getPrefs, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
+import { alertAllowed, buzz, getPrefs, keepSoundReady, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
 import { withRing, type Ring } from "./utils/progress";
 import { keepMine } from "./utils/speed";
@@ -61,12 +61,14 @@ import { ShareIntoSheet, takeShared, type Shared } from "./components/Chats/Shar
 import { FolderInviteSheet } from "./components/Pages/FolderLink";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
-import { turnOffPush, turnOnPush } from "./utils/push";
+import { closeChatNotices, showNotice, turnOffPush, turnOnPush } from "./utils/push";
+import { alertPlan } from "./utils/messageAlert";
+import { AskForAlerts, MessageBanner, type Banner } from "./components/Layout/MessageAlerts";
 import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
 import { armStartup, openStartup } from "./services/startup";
-import { markLanguage } from "./i18n";
+import { markLanguage, t } from "./i18n";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
@@ -233,12 +235,19 @@ function App() {
   useEffect(() => { if (themeMode === "dark" || themeMode === "light") setDarkMode(themeMode === "dark"); }, [themeMode, user?.id]);
   /** This device is told about messages by the server even while the page is hidden. */
   const pushOn = useRef(false);
+  useEffect(keepSoundReady, []);
+  /** The new message shown at the top while another page is open. */
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const lastTone = useRef(0);
+  /** The conversation on screen, if any. */
+  const openChatId = useRef("");
   const [secondStep, setSecondStep] = useState(false);
   /** Which of the account's signed-in devices this one is. */
   const deviceId = useRef("");
   const [newDevice, setNewDevice] = useState<{ id: string; name: string; place: string } | null>(null);
   const [linking, setLinking] = useState("");
   const groupChatIds = useRef<Set<string>>(new Set());
+  const chatNames = useRef<Map<string, string>>(new Map());
   const mutedChatIds = useRef<Set<string>>(new Set());
   mutedChatIds.current = new Set(data?.chats.filter((chat) => chat.muted).map((chat) => chat.id));
   useEffect(() => { if (user?.id) loadExtras(user.id); }, [user?.id]);
@@ -257,6 +266,7 @@ function App() {
     query.addEventListener("change", follow);
     return () => query.removeEventListener("change", follow);
   }, [themeMode, user]);
+  chatNames.current = new Map(data?.chats.map((chat) => [chat.id, chat.name]));
   groupChatIds.current = new Set(data?.chats.filter((chat) => chat.group?.kind === "group").map((chat) => chat.id));
   useEffect(() => {
     if (themeMode !== "schedule") return;
@@ -701,7 +711,7 @@ function App() {
         typingExpiryTimersRef.current.set(senderId, timer);
       }
     });
-    socket.on("data:changed", (event: { type?: string; source?: string; messageId?: number; senderId?: string; recipientId?: string; body?: string; actorId?: string; actorName?: string; authorId?: string }) => {
+    socket.on("data:changed", (event: { type?: string; source?: string; messageId?: number; senderId?: string; senderName?: string; recipientId?: string; body?: string; summary?: string; kind?: string; actorId?: string; actorName?: string; authorId?: string }) => {
       // Another device of this person changed a setting.
       if (event.type === "prefs") { if (event.source !== prefsSource) void pullPrefs().catch(() => undefined); return; }
       if (event.type === "scheduled") { window.dispatchEvent(new Event("inchat:scheduled")); return; }
@@ -715,17 +725,28 @@ function App() {
       const alert = alertText[event.type ?? ""];
       if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsOn && !pushOn.current
         && "Notification" in window && Notification.permission === "granted" && alertAllowed(alert[0], acceptedFollows.current.has(event.actorId))) {
-        new Notification(isLocked() ? "New activity in INChat" : `${event.actorName ?? "Someone"} ${alert[1]}`);
+        void showNotice(isLocked() ? "New activity in INChat" : `${event.actorName ?? "Someone"} ${alert[1]}`, { tag: event.type ?? "activity", url: "/?open=notifications" });
       }
-      if (event.type !== "message" || !event.senderId || event.senderId === user.id) return;
+      if (event.type !== "message" || !event.senderId || event.senderId === user.id || event.kind === "notice") return;
       const chatId = event.recipientId === user.id ? event.senderId : event.recipientId ?? "";
       if ((event.recipientId !== user.id && !groupChatIds.current.has(chatId)) || mutedChatIds.current.has(chatId)) return;
       const prefs = getPrefs();
       if (!alertAllowed("messages", acceptedFollows.current.has(event.senderId))) return;
-      if (prefs.messageSound) playMessageSound();
-      if (document.hidden && notificationsOn && !pushOn.current && "Notification" in window && Notification.permission === "granted") {
-        new Notification("New INChat message", { body: isLocked() ? "" : prefs.messagePreview ? event.body ?? "" : "" });
+      const plan = alertPlan({
+        hidden: document.hidden, focused: document.hasFocus(), chatOpen: openChatId.current === chatId, locked: isLocked(), pushOn: pushOn.current,
+        noticesAllowed: notificationsOn && "Notification" in window && Notification.permission === "granted", sound: prefs.messageSound,
+      });
+      // Several messages at once ring one time.
+      if (plan.tone && Date.now() - lastTone.current > 700) {
+        lastTone.current = Date.now();
+        playMessageSound();
+        buzz([120, 60, 120]);
       }
+      const group = chatId === event.recipientId ? chatNames.current.get(chatId) : undefined;
+      const title = isLocked() ? "INChat" : [event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat", group].filter(Boolean).join(" · ");
+      const text = isLocked() || !prefs.messagePreview ? t("New message") : event.summary || event.body || t("New message");
+      if (plan.banner) setBanner({ key: event.messageId ?? Date.now(), chatId, senderId: event.senderId, title, text });
+      if (plan.notice) void showNotice(title, { body: text, tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, silent: !prefs.messageSound });
     });
     socket.on("device:new", (device?: { id?: string; name?: string; place?: string }) => {
       window.dispatchEvent(new Event("inchat:devices"));
@@ -1017,10 +1038,12 @@ function App() {
   const selectedChat = shownChats.find((chat) => chat.id === selectedId);
   const selectedChatLastMessageId = selectedChat?.messages[selectedChat.messages.length - 1]?.id;
   const selectedChatTheme: ChatTheme = data?.chatPreferences.find((preference) => preference.contactId === selectedId)?.theme ?? defaultChatTheme;
+  openChatId.current = page === "Chats" && selectedChat && (mobileChatOpen || !window.matchMedia("(max-width: 767px)").matches) ? selectedChat.id : "";
   const unreadMessageCount = data?.chats.reduce((total, chat) => total + chat.unread, 0) ?? 0;
   useEffect(() => {
     // On narrow screens the conversation is only visible once it has been opened.
     if (!user || page !== "Chats" || !selectedChat || (!mobileChatOpen && window.matchMedia("(max-width: 767px)").matches)) return;
+    void closeChatNotices(selectedChat.id);
     void api.markChatRead(user.id, selectedChat.id)
       .then(() => isSupabaseChatMode ? refresh(user.id) : undefined)
       .catch((error: unknown) => {
@@ -1056,7 +1079,8 @@ function App() {
     armStartup(authenticatedUser.id);
     deviceId.current = device ?? "";
     localStorage.setItem(userStorageKey, JSON.stringify(authenticatedUser));
-    setNotificationsOn(localStorage.getItem(`inchat-notifications-${authenticatedUser.id}`) === "true");
+    // A permission taken back in the browser means that nothing would arrive, so the switch says so.
+    setNotificationsOn(localStorage.getItem(`inchat-notifications-${authenticatedUser.id}`) === "true" && "Notification" in window && Notification.permission === "granted");
     setDarkMode(localStorage.getItem(`inchat-theme-${authenticatedUser.id}`) === "dark");
     if (getPrefs().themeMode === "dark") setDarkMode(true);
     setDraftsAccount(authenticatedUser.id);
@@ -1709,6 +1733,11 @@ function App() {
       void turnOffPush(user.id);
       return;
     }
+    await turnOnNotifications();
+  };
+
+  const turnOnNotifications = async () => {
+    if (!user) return;
     if (!("Notification" in window)) {
       notify("This browser cannot show notifications. On iPhone, add INChat to the Home Screen first.");
       return;
@@ -2049,6 +2078,8 @@ function App() {
     {serverError && <div className="connection-banner" role="alert">{shortText(serverError)}</div>}
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
     {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
+    {!isSupabaseChatMode && !notificationsOn && !isMobileChat && page !== "Reels" && <AskForAlerts key={`ask-${user.id}`} userId={user.id} onTurnOn={turnOnNotifications} />}
+    {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}
     <ProgressHost />
     {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>} until {new Date(liveLocation.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}
     <main ref={mainRef} key={screenKey} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>

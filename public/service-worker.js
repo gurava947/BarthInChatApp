@@ -157,7 +157,8 @@ async function notify(note) {
     badge: "/badge.png",
     data: note,
     requireInteraction: ringing,
-    vibrate: ringing ? [400, 200, 400, 200, 400, 200, 400] : [120, 60, 120],
+    // The phone plays its own notification sound, unless Message sound is off in INChat. A silent notice may not ask to vibrate.
+    ...(note.silent ? { silent: true } : { silent: false, vibrate: ringing ? [400, 200, 400, 200, 400, 200, 400] : [120, 60, 120] }),
     actions: ringing ? [{ action: "accept", title: "Accept" }, { action: "decline", title: "Decline" }] : [],
   });
 }

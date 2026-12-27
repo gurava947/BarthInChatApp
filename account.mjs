@@ -194,7 +194,7 @@ export function createAccount({ database, keepAlive }) {
 
   /** Sends a notification to every device of an account, unless that person switched this kind off. */
   function notify(userId, kind, payload, options = {}) {
-    const { notifications = {}, messagePreview } = prefsOf(userId);
+    const { notifications = {}, messagePreview, messageSound } = prefsOf(userId);
     const important = kind === "call" || kind === "security";
     if (notifications.paused && !important) return;
     if (Array.isArray(notifications.off) && notifications.off.includes(kind)) return;
@@ -205,7 +205,7 @@ export function createAccount({ database, keepAlive }) {
     if (kind === "call") {
       try { quiet = new Set(database.prepare("SELECT id FROM sign_ins WHERE user_id = ? AND calls = 0").all(userId).map((row) => row.id)); } catch { /* no device list yet */ }
     }
-    push.send(userId, { ...payload, kind, body: String(body ?? "").slice(0, 180) }, {
+    push.send(userId, { ...payload, kind, body: String(body ?? "").slice(0, 180), ...(kind === "messages" && messageSound === false && { silent: true }) }, {
       ...options,
       allow: (target) => {
         if (target.deviceId && quiet.has(target.deviceId)) return false;
