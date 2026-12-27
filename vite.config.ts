@@ -48,6 +48,9 @@ export default defineConfig(({ mode }) => {
     // Not "assets": until 1.13.1 a missing file there was answered with something else to be kept for a year, and phones
     // that asked at the wrong moment still hold that answer under the name of a real file.
     build: { assetsDir: "app" },
+    // The encryption library runs in a module worker and finds its .wasm file next to itself.
+    worker: { format: "es" },
+    optimizeDeps: { exclude: ["@matrix-org/matrix-sdk-crypto-wasm"] },
     server: {
       host: "0.0.0.0",
       port: 3001,

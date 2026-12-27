@@ -74,11 +74,13 @@ export function createDevices({ database }) {
 
   const rowOf = database.prepare("SELECT id, seen_at AS seenAt, ended_at AS endedAt, confirmed, calls FROM sign_ins WHERE user_id = ? AND session_id = ?");
   const unusedDays = (userId) => Number(database.prepare("SELECT unused_days AS days FROM device_rules WHERE user_id = ?").get(userId)?.days ?? 180);
+  let ended = () => undefined;
   const end = (id) => {
-    const row = database.prepare("SELECT session_id AS sessionId FROM sign_ins WHERE id = ?").get(id);
+    const row = database.prepare("SELECT session_id AS sessionId, user_id AS userId FROM sign_ins WHERE id = ?").get(id);
     database.prepare("UPDATE sign_ins SET ended_at = ? WHERE id = ? AND ended_at IS NULL").run(now(), id);
     // A sign-in made by scanning has its own key, which is of no use any more.
     if (row?.sessionId.startsWith("link:")) database.prepare("DELETE FROM device_tokens WHERE id = ?").run(row.sessionId.slice(5));
+    if (row) ended(row.userId, id);
   };
   const endUnused = (userId) => {
     const limit = new Date(Date.now() - unusedDays(userId) * day).toISOString();
@@ -271,5 +273,5 @@ export function createDevices({ database }) {
     });
   }
 
-  return { register, use, isEnded, end, isOwnToken, personOf, isOpenPath };
+  return { register, onEnd: (handler) => { ended = handler; }, use, isEnded, end, isOwnToken, personOf, isOpenPath };
 }

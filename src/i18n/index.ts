@@ -2,9 +2,10 @@
 import { getPrefs, setPrefs } from "../utils/prefs";
 import { te } from "./te";
 import { teMore } from "./teMore";
+import { teSealed } from "./teSealed";
 
-/** te.ts wins when both files have the same sentence. */
-const words: Record<string, string> = { ...teMore, ...te };
+/** te.ts wins when several files have the same sentence. */
+const words: Record<string, string> = { ...teSealed, ...teMore, ...te };
 
 export type Language = "en" | "te";
 export const languages: { id: Language; name: string; english: string }[] = [

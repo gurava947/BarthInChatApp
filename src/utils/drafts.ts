@@ -63,6 +63,12 @@ export function deleteAllDrafts() {
   changed(false);
 }
 
+/** Signing out: nothing that was typed stays on this device. */
+export function wipeDrafts(userId: string) {
+  if (account === userId) deleteAllDrafts();
+  localStorage.removeItem(keyOf(userId));
+}
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

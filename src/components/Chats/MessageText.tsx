@@ -10,7 +10,7 @@ const emojiOnly = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|‍|️|\s){
 
 export const isBigEmoji = (text: string) => emojiOnly.test(text) && [...text.matchAll(/\p{Extended_Pictographic}/gu)].length <= 3;
 
-export function MessageText({ text }: { text: string }) {
+export function MessageText({ text, sealed = false }: { text: string; /** From an encrypted chat: its links are not shown to the server. */ sealed?: boolean }) {
   const [phone, setPhone] = useState("");
   const { bigEmoji } = usePrefs();
   const parts = text.split(pattern);
@@ -19,7 +19,7 @@ export function MessageText({ text }: { text: string }) {
     <p className={bigEmoji && isBigEmoji(text) ? "is-big-emoji" : undefined}>{parts.map((part, index) => index % 2 === 0
       ? <Fragment key={index}>{part}</Fragment>
       : part.startsWith("http")
-        ? <WebLink key={index} href={part}>{part}</WebLink>
+        ? <WebLink key={index} href={part} sealed={sealed}>{part}</WebLink>
         : <button type="button" key={index} className="phone-link" onClick={(event) => { event.stopPropagation(); setPhone(part); }}>{part}</button>)}</p>
     {phone && <Sheet title={phone} onClose={() => setPhone("")}>
       <a className="tg-row" href={`sms:${dial}`} onClick={() => setPhone("")}><Icon name="chat" size={18} /><span>Send message (SMS)</span></a>

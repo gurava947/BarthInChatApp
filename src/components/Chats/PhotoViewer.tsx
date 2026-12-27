@@ -5,6 +5,7 @@ import { usePrefs } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
 import { Icon } from "../Icon";
 import type { MediaFile } from "../../types";
+import { useOpenFiles } from "./useOpenFiles";
 
 type View = { zoom: number; x: number; y: number };
 const still: View = { zoom: 1, x: 0, y: 0 };
@@ -12,8 +13,10 @@ const most = 5;
 
 /** Full-screen photos and videos. Two fingers or a double tap zoom, a pull up or down closes, a pull to the
     side goes on. With "tap to show next media", the side thirds move between them too. */
-export function PhotoViewer({ files, start, onClose }: { files: MediaFile[]; start: number; onClose: () => void }) {
+export function PhotoViewer({ files: given, start, onClose }: { files: MediaFile[]; start: number; onClose: () => void }) {
   const [index, setIndex] = useState(start);
+  // An encrypted photo or video is opened when its turn comes; its lighter copy shows until then.
+  const files = useOpenFiles(given, (_, place) => place === index ? "whole" : "none");
   const { tapNextMedia } = usePrefs();
   const screen = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);

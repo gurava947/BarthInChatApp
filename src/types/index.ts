@@ -28,7 +28,9 @@ export type Automation = { enabled: boolean; message: string; mode: "always" | "
 export type Device = { id: string; name: string; place: string; phone: boolean; linked: boolean; confirmed: boolean; calls: boolean; current: boolean; createdAt: string; seenAt: string };
 export type DeviceList = { devices: Device[]; unusedDays: number };
 
-export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string; /** The copies of this video that the server has: 0 is a still picture, 240, 480 and 720 lighter videos. */ copies?: number[] };
+export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string; /** The copies of this video that the server has: 0 is a still picture, 240, 480 and 720 lighter videos. */ copies?: number[]; /** A file of an encrypted chat: how to open it, and a tiny picture to show meanwhile. */ sealed?: SealedFile; /** An opened picture of a sealed video, for the chat. */ still?: string };
+/** What only the people of the chat know about an encrypted file. `small`: a lighter copy made by the sender's device. */
+export type SealedFile = { key: string; thumb?: string; width?: number; height?: number; small?: { id: string; key: string; mimeType: string } };
 /** Where a file that a device keeps came from: a chat, a story or post, or a profile photo (Settings › Storage usage). */
 export type StoragePlace = { kind: "private" | "group" | "story" | "profile"; type: "photo" | "sticker" | "voice" | "video" | "file"; chatId?: string; chatName?: string };
 export type MessageKind = "text" | "media" | "contact" | "poll" | "event" | "location" | "feed" | "notice";
@@ -76,7 +78,7 @@ export type MessagePayload =
   | { kind: "location"; latitude: number | null; longitude: number | null; accuracy: number | null; liveShareId?: string; expiresAt?: string | null; label?: string }
   | { kind: "notice"; notice: string };
 /** A message that waits for its time. `failed`: its time came, and it could not be sent. */
-export type ScheduledMessage = { id: string; chatId: string; text: string; sendAt: string; failed: boolean };
+export type ScheduledMessage = { id: string; chatId: string; text: string; sendAt: string; failed: boolean; /** Of an encrypted chat: opened on this device. */ sealed?: { algorithm: string; ciphertext: string; session_id: string }; /** Someone's devices or the group changed: it has to be sent again. */ again?: boolean };
 export type MessagePayloadInput =
   | { mediaIds: string[]; transcript?: string; once?: true }
   | { contactId: string }
@@ -100,6 +102,10 @@ export type Message = {
   adult?: boolean;
   /** An away message that chat automation sent for the author. */
   automatic?: boolean;
+  /** It came encrypted. */
+  sealed?: boolean;
+  /** Why an encrypted chat does not show this message, or shows it with a warning (docs/e2ee.md). */
+  problem?: "waiting" | "changed" | "replayed" | "untrusted" | "restored" | "plain" | "notes";
   forwardedFrom?: string | null;
   forwardedId?: string | null;
   senderName?: string | null;
@@ -160,6 +166,8 @@ export type Chat = {
   blocked?: boolean;
   unavailable?: boolean;
   group?: { kind: "group" | "saved"; ownerId: string; members: { id: string; name: string }[] };
+  /** Encrypted from the message after `after` on; `ready`: everyone in it can be written to that way. */
+  sealed?: { on: boolean; after: number; ready: boolean };
   messages: Message[];
 };
 

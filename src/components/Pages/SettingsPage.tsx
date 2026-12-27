@@ -20,6 +20,7 @@ import { MyQrCode } from "./QrCard";
 import { BlockedUsers, ChatSettings, SettingRow, ToggleRow } from "./SettingsSections";
 import { PermissionsPage } from "./PermissionsPage";
 import { PrivacySection } from "./Privacy";
+import { EncryptionSettings } from "../Chats/Sealed";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
 import { ProfileLookCard } from "./ProfileLook";
@@ -565,6 +566,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "archive" && <StoryArchiveSettings userId={user.id} />}
         {section === "collections" && <CollectionsSettings userId={user.id} />}
         {section === "folders" && <FolderSettings chats={chats} />}
+        {section === "privacy" && <EncryptionSettings />}
         {section === "devices" && <DeviceSettings />}
         {section === "calls" && <CallSettings onDevices={() => openSub("devices")} />}
         {section === "drafts" && <DraftsSettings chats={chats} onOpen={(chatId) => onOpenChat?.(chatId)} />}

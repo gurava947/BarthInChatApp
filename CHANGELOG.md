@@ -2,6 +2,20 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.19.0 (2026-12-27)
+
+End-to-end encryption, behind the server setting `INCHAT_E2EE=1`. It is off by default, and with it off nothing changes. How it works and what is checked: `docs/e2ee.md`.
+
+- One-to-one chats, groups and Saved Messages are encrypted from the first message after everyone in them has opened this version. Only the people in the chat can read them; INChat's server cannot. Older messages stay as they were, with a line that says so.
+- Everything in such a chat is covered: text, replies, edits, forwards, polls, events, places, contacts, shared posts, voice messages with their words, photos, videos, files, view once, reactions, pins, scheduled messages and the setup of calls.
+- Notifications of these chats say only who wrote. Search and the chat list read messages on the device.
+- A new device is approved from another one by comparing seven pictures, or with the recovery key.
+- Settings › Privacy and security › Encrypted chats makes a recovery key. A new password does not bring messages back.
+- Each chat has a security code to compare or scan. When a contact's code changes, nothing is sent until you accept it.
+- Signing out takes the keys, messages, drafts and kept files off the device, and warns first when there is no recovery key.
+- An away message is written by the server, so it is marked "Automatic reply, not end-to-end encrypted".
+- For everyone: pages run no inline scripts and no scripts from elsewhere (Content Security Policy).
+
 ## 1.18.1 (2026-12-27)
 
 - Smoother: tapping a tab answers at once while its page is still being drawn, and pages slide in without fading.

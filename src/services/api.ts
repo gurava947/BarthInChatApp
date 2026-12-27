@@ -6,6 +6,7 @@ import { keepOlder, keepSame } from "../utils/keepSame";
 import { withoutGone } from "../utils/gone";
 import { withOlderPosts } from "../utils/olderPosts";
 import { knowMedia } from "../utils/speed";
+import { knowsSealed, listName, loadSealing, sealingNow, type Sealing } from "./sealing";
 
 const apiBase = "/api";
 export const realtimeUrl = window.location.origin;
@@ -224,7 +225,7 @@ async function putInParts(userId: string, key: File, file: File, onProgress?: Up
     }
   }
   if (!open) {
-    const pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[file.type]}`;
+    const pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[file.type] ?? ".bin"}`;
     // 501 says this bucket key cannot run uploads in parts. Any other refusal ends the parts path too, and one PUT is tried.
     const started = await call<{ uploadId: string; partBytes: number; parts: PartLink[] }>("/media/multipart", pathname).catch((error: unknown) => {
       throw isBusy(error) ? error : new PartsUnavailable();
@@ -298,7 +299,7 @@ async function uploadToStorage(userId: string, key: File, file: File, info: Serv
     }
   }
   if (!pathname) {
-    pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[mimeType]}`;
+    pathname = `media/${userId}/${crypto.randomUUID()}${fileExtensions[mimeType] ?? ".bin"}`;
     try {
       if (info.directTo === "s3") await putToBucket(pathname, file, onProgress, signal);
       else {
@@ -351,6 +352,60 @@ function lighten(media: MediaFile, file: File, info: { copies?: string } | null)
     const answer = await fetch(`${apiBase}/media/${encodeURIComponent(mediaId)}/copy?h=${height}`, { method: "PUT", headers, body });
     if (!answer.ok) throw new Error("The copy was not kept.");
   })).catch(() => undefined);
+}
+
+/** The encrypted side of a chat, when this one is encrypted or can become so now. Null: it is written to as before. */
+async function sealingOf(userId: string, chatId: string, must = false): Promise<Sealing | null> {
+  const sealing = must ? await openSealing(userId) : sealingNow();
+  // The outbox may wake before the chats are read. A chat known to be encrypted waits for its keys; it never goes out plain.
+  if (!sealing || !sealing.knows(userId, chatId)) {
+    if (knowsSealed(userId) && chatId in (JSON.parse(localStorage.getItem(listName(userId)) ?? "{}") as object)) throw new OfflineError("You are offline. Check your connection and try again.");
+    if (!sealing || !must) return null;
+  }
+  return await sealing.willSeal(chatId, must) ? sealing : null;
+}
+async function openSealing(userId: string) {
+  const sealing = await loadSealing();
+  sealing.setUpload((file) => uploadFile(userId, file, undefined, undefined, sealing));
+  sealing.openSealing(userId, localStorage.getItem(deviceName) ?? "", request);
+  return sealing;
+}
+/** Does something the plain way, and the encrypted way when the server says that this chat has become encrypted. */
+async function plainOr<T>(userId: string, chatId: string, plain: () => Promise<T>, sealed: (sealing: Sealing) => Promise<T>): Promise<T> {
+  const sealing = await sealingOf(userId, chatId);
+  if (sealing) return sealed(sealing);
+  try { return await plain(); } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== "update_app") throw error;
+    const late = await sealingOf(userId, chatId, true);
+    if (!late) throw error;
+    return sealed(late);
+  }
+}
+/** What was deleted on the server leaves the encrypted store of this device as well. */
+async function forgotten<T>(work: Promise<T>, forget: (sealing: Sealing) => Promise<unknown>): Promise<T> {
+  const answer = await work;
+  const sealing = sealingNow();
+  if (sealing) void forget(sealing);
+  return answer;
+}
+/** Whether this message can only be changed by this device's keys. */
+const sealedMessage = (messageId: number) => { const sealing = sealingNow(); return sealing?.handles(messageId) ? sealing : null; };
+
+/** Opens what is encrypted in an answer. Nothing extra is loaded for accounts without encrypted chats. */
+async function opened(userId: string, data: BootstrapPart): Promise<BootstrapPart> {
+  if (!data.chats?.some((chat) => chat.sealed) && !knowsSealed(userId) && !sealingNow()) return data;
+  const sealing = await openSealing(userId);
+  if (data.user?.name) sealing.setMyName(data.user.name);
+  if (data.feed) sealing.learnPosts(data.feed);
+  if (!data.chats) return data;
+  const chats = await sealing.openChats(data.chats, data.directory);
+  return { ...data, chats, ...(data.locationShares ? { locationShares: [...data.locationShares, ...sealing.liveShares()] } : {}) };
+}
+
+/** The words of messages that wait for encrypted chats, read on this device. */
+async function openScheduled({ items }: { items: ScheduledMessage[] }): Promise<{ items: ScheduledMessage[] }> {
+  if (!items.some((item) => item.sealed)) return { items };
+  return { items: await Promise.all(items.map(async (item) => item.sealed ? { ...item, text: await sealingNow()?.openLater(item.chatId, item.sealed) ?? "" } : item)) };
 }
 
 function absoluteMedia(media: MediaFile): MediaFile {
@@ -449,6 +504,81 @@ async function ask<T>(path: string, body: unknown): Promise<T> {
   return result;
 }
 
+/** Sends one file up: shrunk if it is a big video, sealed if it is for an encrypted chat. */
+async function uploadFile(userId: string, original: File, onProgress?: UploadProgress, signal?: AbortSignal, sealing: Sealing | null = null): Promise<MediaFile> {
+  const ready = readyFile(original);
+  const info = await serverInfo().catch(() => null);
+  const limit = info?.maxUploadBytes ?? 25 * 1024 * 1024;
+  const tooBig = (size: number) => new Error(`"${ready.name}" is ${(size / 1048576).toFixed(1)} MB. Files can be up to ${Math.round(limit / 1048576)} MB.`);
+  const shrinkable = worthCompressing(ready);
+  // Say so before sending anything, instead of failing after a long upload. A video that can shrink is checked after it has.
+  if (ready.size > limit && !shrinkable) throw tooBig(ready.size);
+  if (ready.size === 0) throw new Error(`"${ready.name}" is empty.`);
+  // The ring only climbs: shrinking a video fills its first share, sending fills the rest.
+  let shown = 0;
+  const show = (fraction: number, phase: UploadPhase) => { shown = Math.max(shown, fraction); onProgress?.(shown, phase); };
+  let file = ready;
+  let from = 0;
+  if (shrinkable) {
+    let job = shrunkVideos.get(original);
+    if (!job) {
+      job = compressVideo(ready, (fraction) => show(fraction * shrinkShare, "preparing"), signal).then((result) => ({ file: result, shrunk: result !== ready }));
+      shrunkVideos.set(original, job);
+      job.catch(() => shrunkVideos.delete(original));
+    }
+    const result = await job;
+    file = result.file;
+    if (result.shrunk) from = shrinkShare;
+    if (file.size > limit) throw tooBig(file.size);
+  }
+  // Everything about the picture is done by now: what goes up from here on is unreadable to the server.
+  const sealed = sealing && await sealing.sealFile(file);
+  if (sealed) {
+    file = sealed.file;
+    if (file.size > limit) throw tooBig(file.size);
+  }
+  const arrived = async (media: MediaFile): Promise<MediaFile> => {
+    if (!sealed || !sealing) { lighten(media, file, info); return media; }
+    let small: { id: string; key: string; mimeType: string } | undefined;
+    if (sealed.small) {
+      const lighter = await uploadFile(userId, new File([sealed.small], "small.jpg", { type: "image/jpeg" }), undefined, signal, sealing.withoutLooks).catch(() => null);
+      if (lighter?.sealed) small = { id: lighter.id, key: lighter.sealed.key, mimeType: "image/jpeg" };
+    }
+    return sealed.keep(media, small);
+  };
+  const send = onProgress ? (fraction: number, phase: UploadPhase = "uploading") => show(from + fraction * (1 - from), phase) : undefined;
+  if (file.size > largeFileBytes && info?.uploads === "direct") {
+    return arrived(await uploadToStorage(userId, original, file, info, send, signal));
+  }
+  const headers = await authorizationHeaders();
+  headers.set("Content-Type", file.type);
+  headers.set("X-User-Id", userId);
+  headers.set("X-File-Name", encodeURIComponent(file.name));
+  // XMLHttpRequest, because fetch cannot report upload progress.
+  const result = await new Promise<{ status: number; body: { media?: MediaFile; error?: string; code?: string; method?: string } }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${apiBase}/media`);
+    headers.forEach((value, key) => xhr.setRequestHeader(key, value));
+    if (send) xhr.upload.onprogress = (event) => { if (event.lengthComputable) send(Math.min(0.99, event.loaded / event.total)); };
+    xhr.onload = () => {
+      let body: { media?: MediaFile; error?: string } = {};
+      try { body = JSON.parse(xhr.responseText) as typeof body; } catch { /* not JSON */ }
+      resolve({ status: xhr.status, body });
+    };
+    xhr.onerror = () => reject(new OfflineError("The file could not be uploaded. Check your connection and try again."));
+    xhr.ontimeout = xhr.onerror;
+    xhr.onabort = () => reject(new DOMException("Cancelled.", "AbortError"));
+    if (signal?.aborted) return xhr.onabort(new ProgressEvent("abort"));
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
+  if (result.status === 413) throw new Error(`"${file.name}" is too big to send.`);
+  if (result.status < 200 || result.status >= 300) throw refusal(result.status, result.body, "The file could not be uploaded. Try again.");
+  if (!result.body.media) throw new Error("The file could not be uploaded. Try again.");
+  send?.(1);
+  return arrived(absoluteMedia(result.body.media));
+}
+
 export const api = {
   logout: () => isSupabaseChatMode
     ? Promise.resolve({ signedOut: true })
@@ -472,122 +602,82 @@ export const api = {
   /** `recent`: only the last messages of each chat; the older ones that are shown already stay (see mergeBootstrap). */
   bootstrap: async (userId: string, scope: BootstrapScope = "all", recent = 0): Promise<BootstrapPart> => isSupabaseChatMode
     ? await (await import("./supabaseChat")).loadSupabaseChatBootstrap(userId)
-    : normalizeBootstrap(await request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`)),
+    : opened(userId, normalizeBootstrap(await request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`))),
   loadOlderMessages: async (contactId: string, beforeMessageId: number) => {
     if (isSupabaseChatMode) return (await import("./supabaseChat")).loadOlderSupabaseMessages(contactId, beforeMessageId);
     const result = await request<{ messages: Message[]; hasMore: boolean }>(
       `/chats/${encodeURIComponent(contactId)}/messages?before=${beforeMessageId}`,
     );
-    return { ...result, messages: result.messages.map(normalizeMessage) };
+    const messages = result.messages.map(normalizeMessage);
+    return { ...result, messages: await sealingNow()?.openPage(contactId, messages) ?? messages };
   },
-  uploadMedia: async (userId: string, original: File, onProgress?: UploadProgress, signal?: AbortSignal) => {
+  /** `chatId`: the chat it is for. In an encrypted chat the file is sealed here first. */
+  uploadMedia: async (userId: string, original: File, onProgress?: UploadProgress, signal?: AbortSignal, chatId = "") => {
     if (isSupabaseChatMode) throw new Error("Files cannot be sent here yet.");
-    const ready = readyFile(original);
-    const info = await serverInfo().catch(() => null);
-    const limit = info?.maxUploadBytes ?? 25 * 1024 * 1024;
-    const tooBig = (size: number) => new Error(`"${ready.name}" is ${(size / 1048576).toFixed(1)} MB. Files can be up to ${Math.round(limit / 1048576)} MB.`);
-    const shrinkable = worthCompressing(ready);
-    // Say so before sending anything, instead of failing after a long upload. A video that can shrink is checked after it has.
-    if (ready.size > limit && !shrinkable) throw tooBig(ready.size);
-    if (ready.size === 0) throw new Error(`"${ready.name}" is empty.`);
-    // The ring only climbs: shrinking a video fills its first share, sending fills the rest.
-    let shown = 0;
-    const show = (fraction: number, phase: UploadPhase) => { shown = Math.max(shown, fraction); onProgress?.(shown, phase); };
-    let file = ready;
-    let from = 0;
-    if (shrinkable) {
-      let job = shrunkVideos.get(original);
-      if (!job) {
-        job = compressVideo(ready, (fraction) => show(fraction * shrinkShare, "preparing"), signal).then((result) => ({ file: result, shrunk: result !== ready }));
-        shrunkVideos.set(original, job);
-        job.catch(() => shrunkVideos.delete(original));
-      }
-      const result = await job;
-      file = result.file;
-      if (result.shrunk) from = shrinkShare;
-      if (file.size > limit) throw tooBig(file.size);
-    }
-    const send = onProgress ? (fraction: number, phase: UploadPhase = "uploading") => show(from + fraction * (1 - from), phase) : undefined;
-    if (file.size > largeFileBytes && info?.uploads === "direct") {
-      const media = await uploadToStorage(userId, original, file, info, send, signal);
-      lighten(media, file, info);
-      return media;
-    }
-    const headers = await authorizationHeaders();
-    headers.set("Content-Type", file.type);
-    headers.set("X-User-Id", userId);
-    headers.set("X-File-Name", encodeURIComponent(file.name));
-    // XMLHttpRequest, because fetch cannot report upload progress.
-    const result = await new Promise<{ status: number; body: { media?: MediaFile; error?: string; code?: string; method?: string } }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", `${apiBase}/media`);
-      headers.forEach((value, key) => xhr.setRequestHeader(key, value));
-      if (send) xhr.upload.onprogress = (event) => { if (event.lengthComputable) send(Math.min(0.99, event.loaded / event.total)); };
-      xhr.onload = () => {
-        let body: { media?: MediaFile; error?: string } = {};
-        try { body = JSON.parse(xhr.responseText) as typeof body; } catch { /* not JSON */ }
-        resolve({ status: xhr.status, body });
-      };
-      xhr.onerror = () => reject(new OfflineError("The file could not be uploaded. Check your connection and try again."));
-      xhr.ontimeout = xhr.onerror;
-      xhr.onabort = () => reject(new DOMException("Cancelled.", "AbortError"));
-      if (signal?.aborted) return xhr.onabort(new ProgressEvent("abort"));
-      signal?.addEventListener("abort", () => xhr.abort(), { once: true });
-      xhr.send(file);
-    });
-    if (result.status === 413) throw new Error(`"${file.name}" is too big to send.`);
-    if (result.status < 200 || result.status >= 300) throw refusal(result.status, result.body, "The file could not be uploaded. Try again.");
-    if (!result.body.media) throw new Error("The file could not be uploaded. Try again.");
-    send?.(1);
-    const media = absoluteMedia(result.body.media);
-    lighten(media, file, info);
-    return media;
+    return uploadFile(userId, original, onProgress, signal, chatId ? await sealingOf(userId, chatId) : null);
   },
   sendMessage: async (senderId: string, recipientId: string, body: string, kind: MessageKind = "text", payload?: MessagePayloadInput, extra: { clientId?: string; replyToId?: number } = {}) =>
     isSupabaseChatMode
       ? kind === "text"
         ? (await import("./supabaseChat")).sendSupabaseTextMessage(senderId, recipientId, body)
         : Promise.reject(new Error("Only text messages can be sent here yet."))
-      : request<{ id: number; createdAt: string }>("/messages", {
+      : plainOr(senderId, recipientId, () => request<{ id: number; createdAt: string }>("/messages", {
         method: "POST",
         body: JSON.stringify({ senderId, recipientId, body, kind, ...(payload ? { payload } : {}), ...extra }),
-      }),
-  scheduled: (userId: string) => request<{ items: ScheduledMessage[] }>(`/scheduled?userId=${encodeURIComponent(userId)}`),
-  scheduleMessage: (userId: string, recipientId: string, body: string, sendAt: string) => request<{ items: ScheduledMessage[] }>("/scheduled", {
+      }), (sealing) => sealing.send(recipientId, body, kind, payload, extra)),
+  scheduled: async (userId: string) => openScheduled(await request<{ items: ScheduledMessage[] }>(`/scheduled?userId=${encodeURIComponent(userId)}`)),
+  scheduleMessage: (userId: string, recipientId: string, body: string, sendAt: string) => plainOr(userId, recipientId, () => request<{ items: ScheduledMessage[] }>("/scheduled", {
     method: "POST",
     body: JSON.stringify({ userId, recipientId, body, sendAt }),
-  }),
+  }), async (sealing) => request<{ items: ScheduledMessage[] }>("/scheduled", {
+    method: "POST",
+    body: JSON.stringify({ userId, recipientId, sendAt, ...await sealing.sealLater(recipientId, body) }),
+  })).then(openScheduled),
   moveScheduled: (userId: string, id: string, sendAt: string) => request<{ items: ScheduledMessage[] }>(`/scheduled/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify({ userId, sendAt }),
-  }),
+  }).then(openScheduled),
   sendScheduled: (userId: string, id: string) => request<{ items: ScheduledMessage[] }>(`/scheduled/${encodeURIComponent(id)}/send`, {
     method: "POST",
     body: JSON.stringify({ userId }),
-  }),
-  deleteScheduled: (userId: string, id: string) => request<{ items: ScheduledMessage[] }>(`/scheduled/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  }).then(openScheduled),
+  deleteScheduled: (userId: string, id: string) => request<{ items: ScheduledMessage[] }>(`/scheduled/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }).then(openScheduled),
   /** Opens a view-once photo: this works one time. */
+  /** The setup of a call, sealed for the other person when the chat is encrypted; null when it is not. */
+  sealSignal: async (chatId: string, callId: string, signal: object) => {
+    const sealing = sealingNow();
+    return sealing ? sealing.sealSignal(chatId, callId, signal) : null;
+  },
+  /** The setup of a call as it was sealed. In an encrypted chat a plain one is refused: the server could have written it. */
+  openSignal: async (chatId: string, callId: string, signal: { sealed?: { algorithm: string; ciphertext: string; session_id: string } }): Promise<object> => {
+    const sealing = sealingNow();
+    if (signal.sealed && sealing) return sealing.openSignal(chatId, callId, signal.sealed);
+    if (signal.sealed || sealing?.isSealedChat(chatId)) throw new Error("This call could not be secured.");
+    return signal;
+  },
   openOnce: async (userId: string, messageId: number) => {
+    const sealing = sealedMessage(messageId);
+    if (sealing) return sealing.openOnce(messageId);
     const { url, caption } = await request<{ url: string; caption: string }>(`/messages/${messageId}/open`, { method: "POST", body: JSON.stringify({ userId }) });
     return { url: new URL(url, realtimeUrl).toString(), caption };
   },
-  editMessage: (userId: string, messageId: number, body: string) => request<{ edited: boolean }>(`/messages/${messageId}`, {
+  editMessage: (userId: string, messageId: number, body: string): Promise<unknown> => sealedMessage(messageId)?.change(messageId, () => ({ text: body.trim(), edited: true })) ?? request<{ edited: boolean }>(`/messages/${messageId}`, {
     method: "PATCH",
     body: JSON.stringify({ userId, body }),
   }),
-  reactToMessage: (userId: string, messageId: number, emoji: string | null) => request<{ emoji: string | null }>(`/messages/${messageId}/reaction`, {
+  reactToMessage: (userId: string, messageId: number, emoji: string | null): Promise<unknown> => sealedMessage(messageId)?.note(messageId, () => ({ emoji })) ?? request<{ emoji: string | null }>(`/messages/${messageId}/reaction`, {
     method: "PUT",
     body: JSON.stringify({ userId, emoji }),
   }),
-  markAdult: (userId: string, messageId: number, adult: boolean) => request<{ adult: boolean }>(`/messages/${messageId}/adult`, {
+  markAdult: (userId: string, messageId: number, adult: boolean): Promise<unknown> => sealedMessage(messageId)?.change(messageId, () => ({ adult })) ?? request<{ adult: boolean }>(`/messages/${messageId}/adult`, {
     method: "PUT",
     body: JSON.stringify({ userId, adult }),
   }),
-  pinMessage: (userId: string, messageId: number, pinned: boolean) => request<{ pinned: boolean }>(`/messages/${messageId}/pin`, {
+  pinMessage: (userId: string, messageId: number, pinned: boolean): Promise<unknown> => sealedMessage(messageId)?.note(messageId, () => ({ pin: { on: pinned, at: Date.now() } })) ?? request<{ pinned: boolean }>(`/messages/${messageId}/pin`, {
     method: "PUT",
     body: JSON.stringify({ userId, pinned }),
   }),
-  forwardMessage: (userId: string, messageId: number, recipientId: string) => request<{ id: number }>(`/messages/${messageId}/forward`, {
+  forwardMessage: async (userId: string, messageId: number, recipientId: string) => await sealingNow()?.forward(messageId, recipientId) ?? request<{ id: number }>(`/messages/${messageId}/forward`, {
     method: "POST",
     body: JSON.stringify({ userId, recipientId }),
   }),
@@ -614,8 +704,8 @@ export const api = {
   createGroup: (userId: string, name: string, memberIds: string[]) => request<{ id: string }>("/groups", { method: "POST", body: JSON.stringify({ userId, name, memberIds }) }),
   setBlocked: (userId: string, contactId: string, blocked: boolean) => request<{ blocked: boolean }>(`/blocks/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify({ userId, blocked }) }),
   report: (userId: string, targetId: string, reason: string, details: string) => request<{ reported: boolean }>("/reports", { method: "POST", body: JSON.stringify({ userId, targetId, reason, details }) }),
-  clearChatHistory: (userId: string, contactId: string) => request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId }) }),
-  hideMessages: (userId: string, messageIds: number[]) => request<{ hidden: number }>("/messages/hide", { method: "POST", body: JSON.stringify({ userId, messageIds }) }),
+  clearChatHistory: (userId: string, contactId: string) => forgotten(request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId }) }), (sealing) => sealing.forgetChat(contactId)),
+  hideMessages: (userId: string, messageIds: number[]) => forgotten(request<{ hidden: number }>("/messages/hide", { method: "POST", body: JSON.stringify({ userId, messageIds }) }), (sealing) => sealing.forgetMessages(messageIds)),
   /** A relay for calls with a password that expires, when this server runs one (TURN_HOST and TURN_SECRET). */
   turn: () => request<{ iceServers: RTCIceServer[]; ttl: number }>("/turn"),
   accountOverview: (userId: string) => request<{ blocked: { id: string; name: string }[]; }>(`/account/overview?userId=${encodeURIComponent(userId)}`),
@@ -687,42 +777,44 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ userId, theme, ...(everyone ? { scope: "everyone" } : {}) }),
     }),
-  deleteChat: (userId: string, contactId: string) => request<{ deleted: boolean; deletedMessages: number; deletedCalls: number }>(`/chats/${encodeURIComponent(contactId)}`, {
+  deleteChat: (userId: string, contactId: string) => forgotten(request<{ deleted: boolean; deletedMessages: number; deletedCalls: number }>(`/chats/${encodeURIComponent(contactId)}`, {
     method: "DELETE",
     body: JSON.stringify({ userId }),
-  }),
+  }), (sealing) => sealing.forgetChat(contactId)),
   deleteCall: (callId: number, userId: string) => request<{ deleted: boolean }>(`/calls/${callId}?userId=${encodeURIComponent(userId)}`, {
     method: "DELETE",
   }),
   deleteMessage: (messageId: number, userId: string) => isSupabaseChatMode
     ? import("./supabaseChat").then(({ deleteSupabaseMessage }) => deleteSupabaseMessage(messageId, userId))
-    : request<{ deleted: boolean }>(`/messages/${messageId}?userId=${encodeURIComponent(userId)}`, {
+    : forgotten(request<{ deleted: boolean }>(`/messages/${messageId}?userId=${encodeURIComponent(userId)}`, {
       method: "DELETE",
-    }),
+    }), (sealing) => sealing.forgetMessages([messageId])),
   clearCallHistory: (userId: string) => request<{ deletedCalls: number }>("/calls", {
     method: "DELETE",
     body: JSON.stringify({ userId }),
   }),
-  votePoll: (userId: string, pollId: number, optionId: number, selected = true) => request<{ voted: boolean }>(`/polls/${pollId}/votes`, {
+  votePoll: (userId: string, pollId: number, optionId: number, selected = true): Promise<unknown> => sealedMessage(pollId)?.vote(pollId, optionId, selected) ?? request<{ voted: boolean }>(`/polls/${pollId}/votes`, {
     method: "POST",
     body: JSON.stringify({ userId, optionId, selected }),
   }),
-  rsvpEvent: (userId: string, eventId: number, response: "going" | "interested" | "not_going") => request<{ saved: boolean }>(`/events/${eventId}/rsvp`, {
+  rsvpEvent: (userId: string, eventId: number, response: "going" | "interested" | "not_going"): Promise<unknown> => sealedMessage(eventId)?.note(eventId, () => ({ rsvp: response })) ?? request<{ saved: boolean }>(`/events/${eventId}/rsvp`, {
     method: "POST",
     body: JSON.stringify({ userId, response }),
   }),
   startLiveLocation: async (userId: string, recipientId: string, latitude: number, longitude: number, accuracy: number | null, durationMinutes: 5 | 10 | 15) => {
+    const sealing = await sealingOf(userId, recipientId);
+    if (sealing) return sealing.startLive(recipientId, { latitude, longitude, accuracy }, durationMinutes);
     const result = await request<{ share: { id: string; expiresAt: string } }>("/location-shares", {
     method: "POST",
       body: JSON.stringify({ userId, recipientId, consent: true, coords: { latitude, longitude, accuracy }, durationMinutes }),
     });
     return { shareId: result.share.id, expiresAt: result.share.expiresAt };
   },
-  updateLiveLocation: (userId: string, shareId: string, latitude: number, longitude: number, accuracy: number | null) => request<{ updated: boolean }>(`/location-shares/${encodeURIComponent(shareId)}`, {
+  updateLiveLocation: (userId: string, shareId: string, latitude: number, longitude: number, accuracy: number | null): Promise<unknown> => (sealingNow()?.isSealedShare(shareId) ? sealingNow()!.moveLive(shareId, { latitude, longitude, accuracy }) : null) ?? request<{ updated: boolean }>(`/location-shares/${encodeURIComponent(shareId)}`, {
     method: "PATCH",
     body: JSON.stringify({ userId, latitude, longitude, accuracy }),
   }),
-  stopLiveLocation: (userId: string, shareId: string) => request<{ stopped: boolean }>(`/location-shares/${encodeURIComponent(shareId)}`, {
+  stopLiveLocation: (userId: string, shareId: string): Promise<unknown> => (sealingNow()?.isSealedShare(shareId) ? sealingNow()!.endLive(shareId) : null) ?? request<{ stopped: boolean }>(`/location-shares/${encodeURIComponent(shareId)}`, {
     method: "DELETE",
     body: JSON.stringify({ userId }),
   }),

@@ -8,7 +8,7 @@ import type { Chat, MediaFile, Message } from "../types";
 type Quote = NonNullable<Message["replyTo"]>;
 type Waiting = { id: number; clientId: string; chatId: string; text: string; createdAt: string; replyTo?: Quote; state: "sending" | "queued" | "failed" | "sent"; error?: string; files?: MediaFile[]; progress?: number; once?: boolean };
 /** The files themselves stay in memory: they cannot be kept after the app is closed. */
-const loads = new Map<string, { files: File[]; /** The id of each file that has arrived, by its place. */ uploaded: (string | undefined)[]; stop: AbortController; running: boolean; transcript?: string }>();
+const loads = new Map<string, { files: File[]; /** The id of each file that has arrived, by its place. */ uploaded: (string | undefined)[]; stop: AbortController; running: boolean; transcript?: string; again?: boolean }>();
 
 let account = "";
 let items: Waiting[] = [];
@@ -88,7 +88,7 @@ async function runFiles(clientId: string) {
           if (progress - shown < 0.03) return;
           shown = progress;
           patch(clientId, { progress });
-        }, load.stop.signal);
+        }, load.stop.signal, item.chatId);
         load.uploaded[place] = saved.id;
       }
     };
@@ -110,7 +110,14 @@ async function runFiles(clientId: string) {
       return;
     }
     if (owner !== account) return;
-    if (error instanceof OfflineError) {
+    // The chat became encrypted while these were going up: they go again, sealed.
+    if ((error as { code?: string }).code === "file-again" && !load.again) {
+      load.again = true;
+      for (const id of load.uploaded) if (id) void api.deleteMedia(id, owner).catch(() => undefined);
+      load.uploaded = [];
+      patch(clientId, { state: "queued" });
+      window.setTimeout(() => void runFiles(clientId), 0);
+    } else if (error instanceof OfflineError) {
       patch(clientId, { state: "queued" });
       window.setTimeout(() => void runFiles(clientId), 5000);
     } else patch(clientId, { state: "failed", error: error instanceof Error ? error.message : "Could not send this." });
@@ -130,6 +137,15 @@ export function openOutbox(userId: string, onSent: () => Promise<unknown>) {
   items = saved.map((item) => ({ ...item, id: -(lastId += 1), state: item.state === "failed" ? "failed" : "queued" }));
   listeners.forEach((listener) => listener());
   void run();
+}
+
+/** Signing out: nothing that was not sent stays on this device. */
+export function wipeOutbox(userId: string) {
+  localStorage.removeItem(`inchat-outbox-${userId}`);
+  if (account !== userId) return;
+  for (const load of loads.values()) load.stop.abort();
+  loads.clear();
+  change([]);
 }
 
 /** When each message left this device, for the little flight into the chat. */

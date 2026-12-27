@@ -4,6 +4,8 @@ import { Icon } from "../Icon";
 import { Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { shortText } from "../../utils/shortText";
+import { t } from "../../i18n";
+import { sendText } from "../../utils/outbox";
 import type { ScheduledMessage } from "../../types";
 
 const rowHeight = 40;
@@ -121,13 +123,20 @@ export function ScheduledList({ userId, items, onItems, onClose }: { userId: str
     }
     setBusy("");
   };
+  /** Taken off the waiting list and sealed afresh for the devices of now; the outbox keeps it until it has gone. */
+  const sealAgain = async (item: ScheduledMessage) => {
+    if (!item.text) throw new Error(t("This message cannot be opened yet."));
+    const left = await api.deleteScheduled(userId, item.id);
+    sendText(item.chatId, item.text);
+    return left;
+  };
   return <Sheet title={items.length === 1 ? "1 scheduled message" : `${items.length} scheduled messages`} onClose={onClose} className="scheduled-sheet">
     {error && <p className="schedule-error" role="alert">{shortText(error)}</p>}
     {items.map((item) => <article key={item.id} className="scheduled-item">
-      <small className={item.failed ? "is-failed" : ""}><Icon name={item.failed ? "warning" : "timer"} size={15} />{item.failed ? "Not sent: you can no longer write to this chat" : `Sends ${whenName(new Date(item.sendAt))}`}</small>
-      <p>{item.text}</p>
+      <small className={item.failed ? "is-failed" : ""}><Icon name={item.failed ? "warning" : "timer"} size={15} />{item.failed ? item.again ? t("Not sent: someone's devices changed. Send it again.") : "Not sent: you can no longer write to this chat" : `Sends ${whenName(new Date(item.sendAt))}`}</small>
+      <p>{item.text || (item.sealed ? t("Waiting for this message") : "")}</p>
       <div>
-        <button type="button" disabled={busy === item.id} onClick={() => void act(item.id, () => api.sendScheduled(userId, item.id))}>Send now</button>
+        <button type="button" disabled={busy === item.id} onClick={() => void act(item.id, () => item.sealed || item.again ? sealAgain(item) : api.sendScheduled(userId, item.id))}>{item.again ? t("Send again") : "Send now"}</button>
         <button type="button" disabled={busy === item.id} onClick={() => setMoving(item)}>Change time</button>
         <button type="button" className="is-danger" disabled={busy === item.id} onClick={() => void act(item.id, () => api.deleteScheduled(userId, item.id))}>Delete</button>
       </div>
