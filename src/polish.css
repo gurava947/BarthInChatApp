@@ -8,10 +8,10 @@
 
 .main-content > * { animation: ui-rise .26s ease-out; }
 .main-content > .chat-workspace { animation-name: ui-fade; }
-.call-row, .status-card { animation: ui-rise .26s ease-out backwards; }
-.call-row:nth-child(2), .status-card:nth-child(2) { animation-delay: .04s; }
-.call-row:nth-child(3), .status-card:nth-child(3) { animation-delay: .08s; }
-.call-row:nth-child(n+4), .status-card:nth-child(n+4) { animation-delay: .12s; }
+.call-row { animation: ui-rise .26s ease-out backwards; }
+.call-row:nth-child(2) { animation-delay: .04s; }
+.call-row:nth-child(3) { animation-delay: .08s; }
+.call-row:nth-child(n+4) { animation-delay: .12s; }
 .chat-more-menu, .message-menu { animation: ui-pop .16s ease-out; }
 .toast { animation: ui-sheet .24s cubic-bezier(.2, .8, .2, 1); }
 .primary-button:active:not(:disabled), .send-button:active:not(:disabled), .icon-button:active:not(:disabled),

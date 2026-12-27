@@ -18,7 +18,3 @@ export function loadsByItself(saved: Partial<AutoDownload> | undefined, kind: Do
 }
 
 /** One line for a network: what loads by itself. */
-export function summaryOf(saved: Partial<AutoDownload> | undefined, network: Network) {
-  const name = (kind: DownloadKind, label: string) => { const limit = limitFor(saved, network, kind); return limit === 0 ? `${label} off` : limit < 0 ? `${label} any size` : `${label} up to ${limit} MB`; };
-  return `${name("photos", "Photos")}, ${name("videos", "videos")}, ${name("files", "files")}`;
-}

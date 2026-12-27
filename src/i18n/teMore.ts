@@ -153,4 +153,13 @@ export const teMore: Record<string, string> = {
   "Chat with me on INChat": "INChat‌లో నాతో చాట్ చేయండి",
   "Invite link copied.": "ఆహ్వాన లింక్ కాపీ అయింది.",
   "Share this link: {link}": "ఈ లింక్ పంపండి: {link}",
+  "High contrast": "స్పష్టమైన రంగులు",
+  "not measured yet": "ఇంకా కొలవలేదు",
+  "Opening INChat": "INChat తెరుచుకోవడం",
+  "Answer to a tap": "నొక్కగానే స్పందన",
+  "One frame while moving": "కదిలేటప్పుడు ఒక frame",
+  "Times the app stood still": "App ఆగిన సార్లు",
+  "Memory in use": "వాడుతున్న memory",
+  "Speed on this device": "ఈ phone లో speed",
+  "Use INChat for a minute, scroll a chat and Reels, then come back here.": "INChat ని ఒక నిమిషం వాడండి, ఒక chat, Reels scroll చేసి, మళ్లీ ఇక్కడికి రండి.",
 };

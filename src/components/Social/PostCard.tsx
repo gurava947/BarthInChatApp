@@ -1,4 +1,5 @@
 // One post in a feed: header, media that likes on a double tap, actions, caption.
+import { enough, leavesNow, showsNow } from "../../utils/playing";
 import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Glyph } from "./Glyph";
 import { FaceButton, FollowButton, compact, errorText, postDate, useSocialCore } from "./context";
@@ -70,12 +71,9 @@ function FeedVideo({ url, label }: { url: string; label: string }) {
   useEffect(() => {
     const video = ref.current;
     if (!video || !autoplay) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio >= 0.55) void video.play().catch(() => undefined);
-      else video.pause();
-    }, { threshold: [0, 0.55] });
+    const observer = new IntersectionObserver((entries) => showsNow(video, entries[entries.length - 1].intersectionRatio), { threshold: [0, 0.3, enough, 0.7, 0.85, 1] });
     observer.observe(video);
-    return () => { observer.disconnect(); video.pause(); };
+    return () => { observer.disconnect(); leavesNow(video); };
   }, [autoplay, url, close]);
   return <>
     <video ref={ref} src={close ? source.src : undefined} poster={stillOf(url)} muted={muted} loop playsInline preload="metadata" aria-label={label} onLoadedMetadata={source.onReady} onWaiting={source.onWaiting} onPlaying={source.onPlaying} />

@@ -1,4 +1,5 @@
 // Reels: full-screen videos that scroll one by one, with everyone's reels or only your friends'.
+import { isCovered, useCovered } from "../../utils/playing";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { Icon } from "../Icon";
@@ -52,7 +53,6 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
   const holding = useRef<"" | "pause" | "fast">("");
   const [hold, setHold] = useState<"" | "pause" | "fast">("");
   const [flash, setFlash] = useState<{ kind: "play" | "pause" | "back" | "forward"; key: number } | null>(null);
-  const likeBusyRef = useRef(false);
   const heartTimer = useRef<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   // Upright videos fill the phone screen; wide ones keep their full picture.
@@ -60,7 +60,6 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
   const [muted, setMuted] = useFeedMuted();
   const [captionOpen, setCaptionOpen] = useState(false);
   const mine = followState(post.authorId) === "self";
-  const [likeBusy, setLikeBusy] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
   const [playbackMessage, setPlaybackMessage] = useState("");
   const source = useVideoSource(videoRef, post.media?.url ?? "", near);
@@ -80,9 +79,17 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
     void video.play()
       .then(() => { setIsPlaying(true); setPlaybackMessage(""); })
       // Browsers may refuse sound before the first tap: start silently instead.
-      .catch(() => { video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
-      .catch(() => { setIsPlaying(false); if (video.isConnected) setPlaybackMessage("Tap to start this reel."); });
+      .catch((cause: unknown) => { if (isCovered()) throw cause; video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
+      .catch(() => { setIsPlaying(false); if (video.isConnected && !isCovered()) setPlaybackMessage("Tap to start this reel."); });
   }, [autoplayReels, isActive, post.media?.url]);
+  // A status, the create page or a call over the reel stops it, sound too; one that was playing goes on afterwards.
+  const covered = useCovered();
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !covered || !isActive || video.paused) return;
+    video.pause();
+    return () => { if (video.isConnected) void video.play().catch(() => undefined); };
+  }, [covered, isActive]);
   // Without a wait: the picture is there before the swipe ends, unless the network has little to give.
   const ready = isActive ? "auto" : (speedNow() ?? 3) > 1.5 ? "auto" : "metadata";
 
@@ -92,17 +99,13 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
     if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
   }, []);
 
+  // Shown at once; quick taps are sent in their order, and a refusal takes the heart back (feedAction in App.tsx).
   const updateLike = async (active: boolean) => {
-    if (likeBusyRef.current || post.liked === active) return;
-    likeBusyRef.current = true;
-    setLikeBusy(true);
+    if (post.liked === active) return;
     try {
       await react(post.id, "like", active);
     } catch (cause) {
       notify(errorText(cause, "Could not update this like."));
-    } finally {
-      likeBusyRef.current = false;
-      setLikeBusy(false);
     }
   };
   const showHeart = () => {
@@ -263,7 +266,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
       {isVideo && <button type="button" className="so-reel-mute" aria-label={muted ? "Unmute reel" : "Mute reel"} aria-pressed={!muted} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={18} /></button>}
       <div className="so-reel-actions reel-viewer-actions" aria-label="Reel actions">
         <button type="button" className="visually-hidden" aria-label={isPlaying ? "Pause reel" : "Play reel"} onClick={togglePlayback} />
-        <button type="button" className={`so-reel-action${post.liked ? " is-liked" : ""}`} aria-label={post.liked ? "Unlike reel" : "Like reel"} aria-pressed={post.liked} disabled={likeBusy} onClick={() => void updateLike(!post.liked)}><Glyph name="heart" size={28} filled={post.liked} /><span>{compact(post.likeCount)}</span></button>
+        <button type="button" className={`so-reel-action${post.liked ? " is-liked" : ""}`} aria-label={post.liked ? "Unlike reel" : "Like reel"} aria-pressed={post.liked} onClick={() => void updateLike(!post.liked)}><Glyph name="heart" size={28} filled={post.liked} /><span>{compact(post.likeCount)}</span></button>
         <button type="button" className="so-reel-action" aria-label={`View ${post.commentCount} comments`} onClick={() => sheets.comments(post)}><Glyph name="comment" size={28} /><span>{compact(post.commentCount)}</span></button>
         <button type="button" className={`so-reel-action${post.reposted ? " is-on" : ""}`} aria-label={post.reposted ? "Undo repost" : "Repost reel"} aria-pressed={post.reposted} onClick={() => act("repost", !post.reposted)}><Glyph name="repost" size={28} />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
         <button type="button" className="so-reel-action" aria-label={`Share reel by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="send" size={28} /></button>

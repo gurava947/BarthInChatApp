@@ -1,7 +1,7 @@
 // The one list of themes. Settings dresses the whole app in one of them; a chat can wear another.
 // Every theme has a day side and a night side; the Day/Night switch picks between them.
 
-import { bases, sidesFrom, type Base } from "./own";
+import { bases, contrast, fromHsl, readable, sidesFrom, toHsl, type Base } from "./own.ts";
 
 /** A theme of the list, or one's own colour: "own-", six digits, and a base look other than Day ("own-1a2b3c-dim"). */
 export type ThemeId = `own-${string}` | "normal" | "inchat" | "ocean" | "forest" | "sunset" | "rose" | "lavender" | "coffee" | "midnight" | "aurora" | "waves" | "stars" | "petals";
@@ -39,7 +39,7 @@ const turn = (from: string, to: string, middle = "") => `linear-gradient(135deg,
 export const themes: Theme[] = [
   {
     id: "normal", label: "Normal", badge: "#ff3040", ring: "linear-gradient(45deg, #feda75, #fa7e1e 28%, #d62976 60%, #962fbf 82%, #4f5bd5)",
-    day: { bg: "#ffffff", card: "#ffffff", field: "#f0f0f2", line: "#e2e2e6", ink: "#16181d", muted: "#6b6f76", accent: "#d62976", on: "#ffffff", soft: "#fdeaf3", grad: turn("#d62976", "#8134af"), theirs: "#f0f0f3", wall: "#ffffff" },
+    day: { bg: "#ffffff", card: "#ffffff", field: "#f0f0f2", line: "#e2e2e6", ink: "#16181d", muted: "#696d74", accent: "#d62976", on: "#ffffff", soft: "#fdeaf3", grad: turn("#d62976", "#8134af"), theirs: "#f0f0f3", wall: "#ffffff" },
     night: { bg: "#0c1014", card: "#14181d", field: "#23282e", line: "#262b30", ink: "#f5f5f5", muted: "#a2aab4", accent: "#f2619f", on: "#1d0612", soft: "#2b1724", grad: turn("#c92b70", "#7431a0"), theirs: "#23282e", wall: "#0c1014" },
   },
   {
@@ -128,6 +128,28 @@ export const isThemeId = (id: string): id is ThemeId => byId.has(id) || isOwnThe
 const renamed: Record<string, ThemeId> = { classic: "normal", leaf: "forest", frost: "ocean", violet: "lavender", teal: "ocean", plum: "lavender", amber: "sunset", neon: "aurora", sky: "waves" };
 export const currentThemeId = (saved: string): ThemeId => isThemeId(saved) ? saved : renamed[saved] ?? "normal";
 
+const against = (colour: string, grounds: string[], way: 1 | -1, enough: number) =>
+  grounds.reduce((now, ground) => contrast(now, ground) >= enough ? now : fromHsl(readable(toHsl(now), ground, way, enough)), colour);
+
+/** The same theme in high contrast: its own hues, with text, links and lines that stand out far more. */
+export function strongTheme(theme: Theme): Theme {
+  const strong = (side: Side, night: boolean): Side => {
+    const way = night ? 1 : -1;
+    const grounds = [side.bg, side.card, side.field, side.soft];
+    return {
+      ...side,
+      ink: night ? "#ffffff" : "#000000",
+      muted: against(side.muted, grounds, way, 7),
+      accent: against(side.accent, grounds, way, 7),
+      on: night ? "#000000" : "#ffffff",
+      line: against(side.line, [side.card, side.bg], way, 3),
+      // White words stand on it: every colour of the blend goes darker until they can be read well.
+      grad: side.grad.replace(/#[0-9a-f]{6}/gi, (colour) => against(colour, ["#ffffff"], -1, 7)),
+    };
+  };
+  return { ...theme, badge: against(theme.badge, ["#ffffff"], -1, 4.6), day: strong(theme.day, false), night: strong(theme.night, true) };
+}
+
 /** The colour variables every style rule reads. */
 export function themeVariables(theme: Theme, night: boolean): Record<string, string> {
   const side = night ? theme.night : theme.day;
@@ -167,10 +189,11 @@ let style: HTMLStyleElement | null = null;
 let shown = "";
 
 /** Dresses the whole app in a theme. Both sides are written at once, so Day/Night switches without a flash. */
-export function dressApp(id: ThemeId) {
-  if (shown === id) return;
-  shown = id;
-  const theme = themeById(id);
+export function dressApp(id: ThemeId, strong = false) {
+  const key = `${id}${strong ? " strong" : ""}`;
+  if (shown === key) return;
+  shown = key;
+  const theme = strong ? strongTheme(themeById(id)) : themeById(id);
   const rules = (night: boolean) => Object.entries(themeVariables(theme, night)).map(([name, value]) => `${name}:${value}`).join(";");
   style ??= document.head.appendChild(document.createElement("style"));
   // Repeated class names only raise the weight above the older colour rules.

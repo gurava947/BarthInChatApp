@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { useBattery } from "../../utils/battery";
 import { useFrames } from "../../utils/frames";
+import { useSpeed } from "../../utils/speedLog";
+import { t } from "../../i18n";
 import { isSaving, setPrefs, swipeActions, usePrefs, type MovingPart, type SwipeAction } from "../../utils/prefs";
 import type { IconName, StorageUsage } from "../../types";
 import { Choices, Heading, SettingRow, ToggleRow } from "./SettingsSections";
@@ -127,6 +129,24 @@ function PowerGroup({ title, icon, parts, resting }: { title: string; icon: Icon
   </section>;
 }
 
+/** What the app measured here since it was opened. Someone who finds INChat slow can send a picture of it. */
+function SpeedOfDevice() {
+  const { start, tap, frame, long, memory, gaps } = useSpeed();
+  const none = t("not measured yet");
+  const rows: [string, string][] = [
+    [t("Opening INChat"), start === null ? none : `${(start / 1000).toFixed(1)} s`],
+    [t("Answer to a tap"), tap === null ? none : `${tap} ms`],
+    [t("One frame while moving"), frame === null ? none : `${frame.toFixed(1)} ms`],
+    [t("Times the app stood still"), String(long)],
+    ...(memory ? [[t("Memory in use"), `${memory} MB`] as [string, string]] : []),
+  ];
+  return <>
+    <Heading>{t("Speed on this device")}</Heading>
+    <dl className="speed-list">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    {gaps.length < 60 && <p className="settings-hint">{t("Use INChat for a minute, scroll a chat and Reels, then come back here.")}</p>}
+  </>;
+}
+
 export function PowerSettings() {
   const prefs = usePrefs();
   const battery = useBattery();
@@ -139,6 +159,7 @@ export function PowerSettings() {
     <Heading>What may move</Heading>
     {powerGroups.map((group) => <PowerGroup key={group.id} title={group.title} icon={group.icon} parts={group.parts} resting={saving} />)}
     <SettingRow icon="flash" title="This screen" description={slow ? `${rate} frames a second. Effects are lighter because this device fell behind.` : `${rate} frames a second. Animations follow it.`} trailing={<span />} />
+    <SpeedOfDevice />
   </>;
 }
 

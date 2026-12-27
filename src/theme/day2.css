@@ -3,7 +3,7 @@
 /* ---------- Wallpaper studio ---------- */
 .wall-studio .studio-preview { height: 200px; }
 .studio-chips { margin: 12px 0 8px; display: flex; flex-wrap: wrap; gap: 8px; }
-.studio-chips button, .colours-reset, .colours-open { min-height: 38px; padding: 0 14px; display: inline-flex; gap: 6px; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: var(--wash, var(--field)); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .18s, box-shadow .18s, opacity .18s; }
+.studio-chips button, .colours-reset, .colours-open { min-height: 38px; padding: 0 14px; display: inline-flex; gap: 6px; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: var(--wash, var(--field)); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .18s, opacity .18s; }
 .studio-chips button.is-icon { width: 38px; padding: 0; }
 .studio-chips button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .colours-reset:disabled, .studio-stops button:disabled { opacity: .4; cursor: default; }

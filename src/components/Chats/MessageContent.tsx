@@ -13,13 +13,15 @@ import { Icon } from "../Icon";
 import { initialsOf, useSocial } from "../Social/context";
 import { Sheet } from "./Dialogs";
 import { OncePhoto } from "./OncePhoto";
-import { PhotoViewer } from "./PhotoViewer";
+import { part } from "../../utils/part";
 import { EventCover } from "./share/EventCover";
-import { FileBadge, fileSize } from "./share/MediaReview";
+import { FileBadge, fileSize } from "./share/FileBadge";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { sealingNow } from "../../services/sealing";
 import { mapLink, TileMap, type Spot } from "./share/TileMap";
 import type { EventPayload, MediaFile, Message, Person, PollPayload, SharedContact } from "../../types";
+
+const PhotoViewer = part(() => import("./PhotoViewer").then((file) => file.PhotoViewer));
 
 const isVisual = isVisualFile;
 

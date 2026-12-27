@@ -1,6 +1,7 @@
 // How fast this screen draws (60, 90, 120, 144…) and whether the phone keeps up. When it falls behind, the
 // costly things go: less blur, still backgrounds, fewer grains of dust. They come back once it copes again.
 import { useSyncExternalStore } from "react";
+import { addGaps } from "./speedLog";
 
 const root = document.documentElement;
 const rates = [60, 72, 90, 120, 144, 165, 240];
@@ -50,6 +51,7 @@ async function count() {
   const gaps = await frames(Math.round(rate * 0.8));
   counting = false;
   if (gaps.length < rate * 0.5) return;
+  addGaps(gaps);
   // Two frames missed at this screen's own rate: 18 ms on a 120 Hz screen, 33 ms on a 60 Hz one.
   const late = gaps.filter((gap) => gap > Math.max(15, 2200 / rate)).length / gaps.length;
   if (late > 0.22) { badTimes += 1; goodTimes = 0; }
@@ -59,7 +61,6 @@ async function count() {
 }
 
 export const isSlow = () => slow;
-export const screenRate = () => rate;
 const state = () => `${rate} ${slow}`;
 export function useFrames() {
   useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, state);

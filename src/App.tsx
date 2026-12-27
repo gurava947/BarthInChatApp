@@ -4,15 +4,12 @@ import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { BottomNav } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
-import { CallOverlay } from "./components/Pages/CallOverlay";
-import { LoginPage } from "./components/Pages/LoginPage";
 import { saveNewPassword } from "./services/password";
 import { nameFrom, readLinkProblem, sendPhoneCode, signInWith, verifyPhoneCode } from "./services/auth";
 import { HomePage } from "./components/Pages/HomePage";
 import { Shortcuts } from "./components/Layout/Shortcuts";
 import { SocialProvider, type CreateMode, type FollowState, type Social } from "./components/Social/context";
 import { PostSheets } from "./components/Social/PostSheets";
-import { StoryViewer } from "./components/Social/Stories";
 import type { CreateOptions } from "./components/Pages/CreatePage";
 import type { PostsView } from "./components/Pages/PostsPage";
 import type { Section as SettingsSection } from "./components/Pages/SettingsPage";
@@ -28,14 +25,25 @@ const SettingsPage = lazy(() => import("./components/Pages/SettingsPage").then((
 const NotificationsPage = lazy(() => import("./components/Pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })));
 const PostsPage = lazy(() => import("./components/Pages/PostsPage").then((module) => ({ default: module.PostsPage })));
 const CreatePage = lazy(() => import("./components/Pages/CreatePage").then((module) => ({ default: module.CreatePage })));
+const CallOverlay = part(() => import("./components/Pages/CallOverlay").then((module) => module.CallOverlay));
+const LinkSheet = part(() => import("./components/Pages/Devices").then((module) => module.LinkSheet));
+const NewSignIn = part(() => import("./components/Pages/Devices").then((module) => module.NewSignIn));
+const ThemeOffer = part(() => import("./components/Pages/ThemePanel").then((module) => module.ThemeOffer));
+const StoryViewer = part(() => import("./components/Social/StoryViewer").then((module) => module.StoryViewer));
+const ApprovalDesk = part(() => import("./components/Chats/SealedSheets").then((module) => module.ApprovalDesk));
+const FolderInviteSheet = part(() => import("./components/Pages/FolderLink").then((module) => module.FolderInviteSheet));
+const loadLogin = () => import("./components/Pages/LoginPage").then((module) => ({ default: module.LoginPage }));
+const LoginPage = lazy(loadLogin);
 // Warm the other pages in the background once the app is idle, so switching tabs stays instant.
 const preloadPages = () => {
   void import("./components/Pages/ContactsPage"); void import("./components/Pages/ExplorePage");
   void import("./components/Pages/NotificationsPage"); void import("./components/Pages/PostsPage"); void import("./components/Pages/CreatePage");
   void import("./components/Pages/ReelsPage"); void import("./components/Pages/CallsPage");
   void import("./components/Pages/SettingsPage"); void import("./components/Pages/ProfilePage");
+  void loadParts();
 };
 import { Icon } from "./components/Icon";
+import { loadParts, part } from "./utils/part";
 import { api, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
 import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
@@ -51,15 +59,12 @@ import { closeTopLayer } from "./utils/layers";
 import { ConfirmSheet } from "./components/Chats/Dialogs";
 import { LockScreen } from "./components/Security/Passcode";
 import { isLocked, keepOpenWhile, removePasscode, useLock } from "./utils/lock";
-import { LinkSheet, NewSignIn } from "./components/Pages/Devices";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
 import { isThemeId, type ThemeId } from "./theme/themes";
-import { ThemeOffer } from "./components/Pages/ThemePanel";
 import { openOutbox, sendFiles, useOutbox, withOutbox } from "./utils/outbox";
 import { ShareIntoSheet, takeShared, type Shared } from "./components/Chats/ShareInto";
-import { FolderInviteSheet } from "./components/Pages/FolderLink";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { closeChatNotices, showNotice, turnOffPush, turnOnPush } from "./utils/push";
@@ -70,15 +75,20 @@ import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/pre
 import { checkRing } from "./utils/ringHere";
 import { armStartup, openStartup } from "./services/startup";
 import { markLanguage, t } from "./i18n";
-import { ApprovalDesk } from "./components/Chats/Sealed";
 import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
+import { forgetKept } from "./services/keptChats";
+import { useCover } from "./utils/playing";
+import { markStarted } from "./utils/speedLog";
+import { follow, isFlick, paceOf, settleTime } from "./utils/fling";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
 import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
 
 const userStorageKey = "inchat-local-user";
+// Nobody is signed in: the sign-in page is what comes next.
+try { if (!localStorage.getItem(userStorageKey)) void loadLogin().catch(() => undefined); } catch { /* it loads when it is shown */ }
 /** Settings earlier versions kept on the device under their own names. */
 function adoptOldSettings(userId: string) {
   for (const [name, key] of [["show-presence", "showPresence"], ["reels-autoplay", "reelsAutoplay"], ["reels-loop", "loopReels"]] as const) {
@@ -101,6 +111,7 @@ const loadSupabase = async () => (await import("./services/supabase")).supabase;
 async function clearSession() {
   forgetSignIn();
   void forgetMedia();
+  void forgetKept();
   localStorage.removeItem(userStorageKey);
   const failed = await loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(({ error }) => Boolean(error), () => true);
   if (failed) for (const key of Object.keys(localStorage)) if (/^sb-.+-auth-token/.test(key)) localStorage.removeItem(key);
@@ -222,7 +233,7 @@ function App() {
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const toastTimerRef = useRef<number | null>(null);
   const deleteConfirmationResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
-  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; at: number } | null>(null);
+  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; at: number; points: { at: number; place: number }[] } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [slideFrom, setSlideFrom] = useState<"" | "left" | "right">("");
   /** The tab that was tapped, while its page is still being drawn. */
@@ -262,7 +273,7 @@ function App() {
     if (idle) idle(preloadPages); else window.setTimeout(preloadPages, 1500);
   }, [Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
   // The "IN" splash in index.html stays until we know what to show: sign-in, or the loaded app.
-  useEffect(() => { if (authReady && (!user || data)) (window as Window & { __hideSplash?: () => void }).__hideSplash?.(); }, [authReady, user, data]);
+  useEffect(() => { if (authReady && (!user || data)) { (window as Window & { __hideSplash?: () => void }).__hideSplash?.(); markStarted(); } }, [authReady, user, data]);
   useEffect(() => {
     if (themeMode !== "system" && (user || themeMode)) return;
     const query = window.matchMedia("(prefers-color-scheme: dark)");
@@ -505,6 +516,8 @@ function App() {
     if (chats) setSelectedId((current) => chats.some((chat) => chat.id === current) ? current : (chats[0]?.id ?? ""));
     setServerError("");
   }, [readData]);
+  /** After something was saved: brings the news without holding anything up. The next live update brings what was missed. */
+  const catchUp = () => { if (user) void refresh(user.id).catch(() => undefined); };
   const retryInitialLoad = async () => {
     if (!user) return;
     setServerError("");
@@ -579,18 +592,22 @@ function App() {
     let active = true;
     let initialDataLoaded = data !== null;
     let pendingInitialLoads = 0;
+    /** The page shows what this device kept; the first answer of the server takes its place whole. */
+    let showsKept = false;
     // The first read brings everything; after that only the half a change touches.
     const load = (scope?: BootstrapScope, recent = 0) => {
       const isInitialLoad = !initialDataLoaded;
       if (isInitialLoad) {
         pendingInitialLoads += 1;
-        setIsInitialLoading(true);
+        if (!showsKept) setIsInitialLoading(true);
       }
       void readData(user.id, isInitialLoad || (scope !== "core" && scope !== "social") ? "all" : scope, isInitialLoad ? 0 : recent).then((next) => {
         if (!active) return;
         initialDataLoaded = true;
         if (!next) return;
-        setData((current) => mergeBootstrap(current, next));
+        const inPlace = showsKept;
+        showsKept = false;
+        setData((current) => mergeBootstrap(inPlace ? null : current, next) ?? current);
         const shares = next.locationShares;
         const currentShare = liveLocationRef.current;
         if (shares && currentShare && !shares.some((share) => share.id === currentShare.id)) {
@@ -626,6 +643,14 @@ function App() {
     };
 
     load();
+    if (!initialDataLoaded) void api.keptBootstrap(user.id).then((kept) => {
+      const first = kept && mergeBootstrap(null, kept);
+      if (!active || initialDataLoaded || !first) return;
+      showsKept = true;
+      setData((current) => current ?? first);
+      setSelectedId((current) => first.chats.some((chat) => chat.id === current) ? current : (first.chats[0]?.id ?? ""));
+      setIsInitialLoading(false);
+    }).catch(() => undefined);
     // One action can raise several events at once; reload only once for the burst.
     // The burst reads the half of the data its events touch, or both when they touch both. Slow news (who came online)
     // never holds back a quick one (a message).
@@ -1000,7 +1025,7 @@ function App() {
     // To the left, a chat has its own action, a reel opens its author, and a profile goes to its next tab.
     const rightOnly = !back && (page === "Profile" || Boolean(target.closest(".reel-viewer-feed")) || (Boolean(target.closest(".chat-list")) && getPrefs().swipeAction !== "off"));
     if (!back && target.closest(".chat-list") && document.querySelector(".tg-chat-row.is-checked")) return;
-    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, at: Date.now() };
+    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, at: Date.now(), points: [] };
   };
   const swipePages: Page[] = ["Home", "Reels", "Chats", "Explore", "Profile"];
   const resetSwipe = (animate: boolean) => {
@@ -1025,6 +1050,7 @@ function App() {
       if (start.rightOnly && (dx < 0 || event.defaultPrevented || Date.now() - start.at > 280)) { pageSwipeStart.current = null; return; }
     }
     if (start.axis !== "x") return;
+    follow(start.points, touch.clientX, event.timeStamp);
     main.classList.add("is-swiped");
     const index = swipePages.indexOf(page);
     // Right from Home opens the camera.
@@ -1040,7 +1066,10 @@ function App() {
     const touch = event.changedTouches[0];
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
-    if (start.axis !== "x" || Math.abs(deltaX) < 70 || Math.abs(deltaX) < Math.abs(deltaY) * 1.35) {
+    // A flick is enough; a finger that turned back before it let go changes nothing.
+    const pace = paceOf(start.points, event.timeStamp);
+    const turnedBack = Math.abs(pace) > 0.3 && Math.sign(pace) !== Math.sign(deltaX);
+    if (start.axis !== "x" || turnedBack || (Math.abs(deltaX) < 70 && !isFlick(deltaX, pace)) || Math.abs(deltaX) < Math.abs(deltaY) * 1.35) {
       resetSwipe(true);
       return;
     }
@@ -1063,7 +1092,7 @@ function App() {
     // The old page goes on in the direction of the finger until the new one is there.
     const main = mainRef.current;
     if (main) {
-      main.style.transition = "transform .2s cubic-bezier(.3, .6, .4, 1)";
+      main.style.transition = `transform ${settleTime(main.clientWidth - Math.abs(deltaX) * 0.6, pace, 200)}ms cubic-bezier(.3, .6, .4, 1)`;
       main.style.transform = `translate3d(${deltaX < 0 ? -100 : 100}%, 0, 0)`;
     }
     openPage(swipePages[nextIndex], deltaX < 0 ? "right" : "left");
@@ -1492,11 +1521,15 @@ function App() {
 
   const sendConnectionRequest = async (recipientId: string) => {
     if (!user) return;
+    const show = (from: DirectoryUser["status"], to: DirectoryUser["status"]) => setData((current) => current && ({
+      ...current, directory: current.directory.map((person) => person.id === recipientId && person.status === from ? { ...person, status: to } : person),
+    }));
+    show("available", "outgoing");
     try {
       await api.sendConnectionRequest(user.id, recipientId);
-      await refresh(user.id);
-      notify("Connection request sent.");
+      catchUp();
     } catch (error) {
+      show("outgoing", "available");
       notify(error instanceof Error ? error.message : "Could not send this connection request.");
     }
   };
@@ -1836,6 +1869,7 @@ function App() {
   const { locked } = useLock();
   const onCall = useRef(false);
   onCall.current = Boolean(callSession.activeCall);
+  useCover(Boolean(storyAuthor || creating || callSession.activeCall));
   useEffect(() => keepOpenWhile(() => onCall.current), []);
   const leaveDevice = (why = "") => {
     // Another account waiting on this device comes in instead.
@@ -2029,7 +2063,7 @@ function App() {
   }, [data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">Checking your secure session…</section></div>;
-  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
+  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<Suspense fallback={null}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></Suspense></div>;
   const callScreen = callSession.activeCall && <CallOverlay
       theme={data?.chatPreferences.find((preference) => preference.contactId === callSession.activeCall?.peerId)?.theme ?? defaultChatTheme}
       darkMode={darkMode}

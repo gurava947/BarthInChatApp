@@ -1,7 +1,6 @@
 // Encrypted chats, seen from the page (docs/e2ee.md). It is loaded only when the server or this device knows of any.
 // The keys and the library live in a Web Worker; this file asks it to seal and open, and keeps what is open in memory.
 // It never sends a plain message in the place of one that could not be sealed: it throws, and the message waits or fails.
-import { useSyncExternalStore } from "react";
 import type { Chat, EventDraft, FeedPost, LiveLocationShare, MediaFile, Message, MessageKind, MessagePayloadInput, SealedFile } from "../types";
 import type { Json, Opened, OpenItem, Sealed, Status } from "../e2ee/engine";
 import { fileFrom, previewOf, toMessage, withNotes, type Content, type Context, type Note, type SentFile } from "../e2ee/contents";
@@ -112,7 +111,9 @@ function heard({ data }: MessageEvent<FromWorker>) {
   const before = status.state;
   status = data.status;
   if (status.state !== "starting") settle();
-  if (data.what === "keys" || before !== status.state) readAgain();
+  // At the start the chats were often read whole from what this device kept: then nothing has to be fetched twice.
+  const whole = before === "starting" && status.state === "ready" && !unfinished && (!rooms.size || status.rooms.every((name) => [...rooms.values()].some((room) => room.on && roomName(room) === name)));
+  if (data.what === "keys" || (before !== status.state && !whole)) readAgain();
   tell();
 }
 
@@ -135,6 +136,8 @@ export function openSealing(userId: string, deviceId: string, send: Request) {
     if (!document.hidden && (introducing || Date.now() - syncedAt > 60_000)) syncSoon();
   }, 4000);
 }
+/** Something was shown closed while the keys were not ready yet. */
+let unfinished = false;
 let watching = 0;
 let syncedAt = 0;
 let syncTimer = 0;
@@ -165,6 +168,7 @@ function close() {
   for (const address of opened.values()) void address.then((url) => URL.revokeObjectURL(url), () => undefined);
   opened.clear();
   changedPeople = {};
+  unfinished = false;
   watched = [];
   status = { state: "starting", backup: false, canRecover: false, approvals: [], rooms: [] };
   tell();
@@ -274,6 +278,7 @@ async function openAll(items: { room: Room; raw: RawMessage }[]) {
     known.set(raw.id, { room, raw, by: itemOf(room, raw).by, content, problem, notes: answer ? answer.notes.map(({ by, content }) => ({ by, note: content as unknown as Note })) : before?.notes ?? [], seal: answer?.notesWaiting ? "" : sealOf(raw) });
     if (content?.mid) byMid.set(content.mid, raw.id);
   }
+  if (missing && quick) unfinished = true;
   if (missing && !quick) syncSoon();
 }
 
@@ -671,5 +676,4 @@ let view: View = { me, status, changed: changedPeople };
 const snapshot = () => view.me === me && view.status === status && view.changed === changedPeople ? view : view = { me, status, changed: changedPeople };
 export const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const now = snapshot;
-export const useSealing = () => useSyncExternalStore(subscribe, snapshot);
 export type { Status, ServerInfo };

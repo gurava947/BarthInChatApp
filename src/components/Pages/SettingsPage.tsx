@@ -20,7 +20,7 @@ import { MyQrCode } from "./QrCard";
 import { BlockedUsers, ChatSettings, SettingRow, ToggleRow } from "./SettingsSections";
 import { PermissionsPage } from "./PermissionsPage";
 import { PrivacySection } from "./Privacy";
-import { EncryptionSettings } from "../Chats/Sealed";
+import { EncryptionSettings } from "../Chats/SealedSheets";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
 import { ProfileLookCard } from "./ProfileLook";

@@ -5,7 +5,7 @@ html, body { background: var(--app-bg) !important; color: var(--ink); }
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 input, textarea { caret-color: var(--accent); accent-color: var(--accent); }
 .app-shell.app-shell { color: var(--ink); }
-.app-shell.app-shell :is(.surface-card, .settings-group, .tg-sheet, .forward-sheet, .delete-confirm-dialog, .chat-more-menu, .tg-menu, .message-menu, .select-menu, .emoji-panel) { border-color: var(--line); background: var(--card); color: var(--ink); }
+.app-shell.app-shell :is(.surface-card, .settings-group, .tg-sheet, .forward-sheet, .chat-more-menu, .tg-menu, .message-menu, .select-menu, .emoji-panel) { border-color: var(--line); background: var(--card); color: var(--ink); }
 .app-shell.app-shell :is(.chat-sidebar, .conversation-panel, .bottom-nav, .settings-screen, .so-page) { color: var(--ink); }
 .app-shell.app-shell.is-chats-page :is(.chat-sidebar, .conversation-head) { border-color: var(--line); background: var(--app-bg); }
 .app-shell.app-shell .chat-workspace { background: var(--app-bg); }
@@ -39,20 +39,20 @@ html.theme-dark .inchat-logo .logo-night { display: inline; }
 .app-icon-row button i { border: 1px solid var(--line); }
 
 /* ---------- Touch and focus ---------- */
-html:not(.no-animations) :is(.app-shell, .login-screen) button:not(:disabled) { transition: scale .14s cubic-bezier(.2, .9, .3, 1.4), background-color .18s, color .18s, opacity .18s, box-shadow .18s, border-color .18s; }
+html:not(.no-animations) :is(.app-shell, .login-screen) button:not(:disabled) { transition: scale .14s cubic-bezier(.2, .9, .3, 1.4), background-color .18s, color .18s, opacity .18s, border-color .18s; }
 html:not(.no-animations) :is(.app-shell, .login-screen) button:active:not(:disabled) { scale: .95; transition-duration: .05s; }
 .field-error { margin: 4px 2px 0; display: block; color: #e5383b; font-size: 12px; }
 :is(input, textarea)[aria-invalid="true"] { border-color: #e5383b !important; animation: field-shake .34s ease; }
 @keyframes field-shake { 25% { transform: translateX(-5px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
 
 /* ---------- Dialogs: the same way in and out everywhere ---------- */
-:is(.tg-backdrop, .forward-backdrop, .delete-confirm-backdrop, .modal-backdrop, .profile-modal-backdrop, .profile-delete-backdrop, .feed-modal-backdrop, .call-settings-backdrop, .chat-tools-backdrop, .chat-theme-backdrop, .so-sheet-backdrop) { animation: dialog-veil .2s ease-out; }
-:is(.tg-backdrop, .forward-backdrop, .delete-confirm-backdrop, .modal-backdrop, .profile-modal-backdrop, .profile-delete-backdrop, .feed-modal-backdrop, .call-settings-backdrop, .chat-tools-backdrop, .chat-theme-backdrop) > :first-child { animation: dialog-pop .26s cubic-bezier(.2, .9, .3, 1.15); }
+:is(.tg-backdrop) { animation: dialog-veil .2s ease-out; }
+:is(.tg-backdrop) > :first-child { animation: dialog-pop .26s cubic-bezier(.2, .9, .3, 1.15); }
 @keyframes dialog-veil { from { opacity: 0; } }
 @keyframes dialog-pop { from { opacity: 0; transform: scale(.94) translateY(10px); } }
 @keyframes dialog-rise { from { transform: translateY(100%); } }
 @media (max-width: 640px) {
-  :is(.tg-backdrop, .forward-backdrop, .chat-tools-backdrop, .chat-theme-backdrop, .so-sheet-backdrop) > :first-child { animation: dialog-rise .28s cubic-bezier(.2, .85, .25, 1); }
+  :is(.tg-backdrop) > :first-child { animation: dialog-rise .28s cubic-bezier(.2, .85, .25, 1); }
 }
 html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation: none !important; }
 
@@ -129,12 +129,13 @@ html.no-animations :is(.message-bubble, .message-clock) { animation: none !impor
 .chat-wall[data-live="waves"] i:nth-child(2) { height: 88px; opacity: .3; animation-duration: 9s; animation-direction: reverse; }
 .chat-wall[data-live="waves"] i:nth-child(3) { height: 58px; opacity: .36; animation-duration: 7s; }
 @keyframes wall-wave { to { transform: translateX(800px); } }
-.chat-wall[data-live="stars"] i { inset: -10%; background-image: radial-gradient(1.4px 1.4px at 12% 18%, #fff, transparent), radial-gradient(1px 1px at 34% 62%, #fff, transparent), radial-gradient(1.6px 1.6px at 58% 30%, #dfe4ff, transparent), radial-gradient(1px 1px at 78% 74%, #fff, transparent), radial-gradient(1.3px 1.3px at 90% 14%, #cfd6ff, transparent), radial-gradient(1px 1px at 46% 88%, #fff, transparent); background-size: 260px 260px; opacity: .6; animation: wall-twinkle 6s ease-in-out infinite alternate, wall-sky 90s linear infinite; }
-.chat-wall[data-live="stars"] i:nth-child(2) { background-size: 180px 180px; animation-delay: -3s, 0s; opacity: .4; }
-.chat-wall[data-live="stars"] i:nth-child(3) { background-size: 340px 340px; animation-delay: -5s, 0s; }
+.chat-wall[data-live="stars"] i { --tile: 260px; inset: calc(-10% - 2 * var(--tile)) -10% -10% calc(-10% - var(--tile)); background-image: radial-gradient(1.4px 1.4px at 12% 18%, #fff, transparent), radial-gradient(1px 1px at 34% 62%, #fff, transparent), radial-gradient(1.6px 1.6px at 58% 30%, #dfe4ff, transparent), radial-gradient(1px 1px at 78% 74%, #fff, transparent), radial-gradient(1.3px 1.3px at 90% 14%, #cfd6ff, transparent), radial-gradient(1px 1px at 46% 88%, #fff, transparent); background-size: var(--tile) var(--tile); opacity: .6; will-change: translate, opacity; animation: wall-twinkle 6s ease-in-out infinite alternate, wall-sky 90s linear infinite; }
+.chat-wall[data-live="stars"] i:nth-child(2) { --tile: 180px; animation-delay: -3s, 0s; opacity: .4; }
+.chat-wall[data-live="stars"] i:nth-child(3) { --tile: 340px; animation-delay: -5s, 0s; }
 html:not(.theme-dark) .chat-wall[data-live="stars"] i { filter: invert(.55) sepia(1) hue-rotate(200deg); }
 @keyframes wall-twinkle { from { opacity: .22; } }
-@keyframes wall-sky { to { background-position: 260px 520px; } }
+/* The sky moves as one picture. Moving its background instead would paint the whole wall again for every frame. */
+@keyframes wall-sky { to { translate: var(--tile) calc(2 * var(--tile)); } }
 .chat-wall[data-live="petals"] i { top: -30px; left: calc(var(--spot, 10) * 1%); width: 15px; height: 15px; border-radius: 100% 0 100% 0; background: linear-gradient(135deg, #ffb3cf, #f27aa8); opacity: .6; animation: wall-petal 12s linear infinite; }
 .chat-wall[data-live="petals"] i:nth-child(1) { --spot: 6; } .chat-wall[data-live="petals"] i:nth-child(2) { --spot: 17; animation-duration: 15s; animation-delay: -4s; } .chat-wall[data-live="petals"] i:nth-child(3) { --spot: 28; animation-duration: 11s; animation-delay: -7s; width: 11px; height: 11px; } .chat-wall[data-live="petals"] i:nth-child(4) { --spot: 39; animation-delay: -2s; } .chat-wall[data-live="petals"] i:nth-child(5) { --spot: 50; animation-duration: 17s; animation-delay: -9s; } .chat-wall[data-live="petals"] i:nth-child(6) { --spot: 60; animation-duration: 13s; animation-delay: -1s; width: 12px; height: 12px; } .chat-wall[data-live="petals"] i:nth-child(7) { --spot: 70; animation-delay: -6s; } .chat-wall[data-live="petals"] i:nth-child(8) { --spot: 79; animation-duration: 16s; animation-delay: -11s; } .chat-wall[data-live="petals"] i:nth-child(9) { --spot: 88; animation-duration: 12s; animation-delay: -3s; width: 10px; height: 10px; } .chat-wall[data-live="petals"] i:nth-child(10) { --spot: 95; animation-duration: 14s; animation-delay: -8s; }
 @keyframes wall-petal { to { transform: translate(-70px, 110vh) rotate(540deg); } }
@@ -186,7 +187,6 @@ html.no-animations .chat-wall i { animation-play-state: paused; }
 .call-overlay.is-small .remote-video { border-radius: inherit; pointer-events: none; }
 .call-overlay.is-small .local-video { display: none; }
 .call-overlay.is-small:not(.has-picture) .call-stage { place-items: start stretch; background: linear-gradient(150deg, #1b2b46, #10171f 75%); }
-.call-overlay.is-small:not(.has-picture) .call-backdrop { display: none; }
 .call-overlay.is-small .call-peer-placeholder { padding: 10px 40px 0 12px; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 0 9px; text-align: left; }
 .call-overlay.is-small .call-peer-placeholder .call-peer-avatar { grid-row: 1 / 3; width: 34px; height: 34px; font-size: 12px; }
 .call-overlay.is-small .call-peer-placeholder strong { overflow: hidden; font-size: 13px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
@@ -206,10 +206,11 @@ html.no-animations .chat-wall i { animation-play-state: paused; }
 @keyframes call-drop { from { transform: translateY(-130%); } }
 .call-overlay.is-ringing .call-window { height: auto; padding: 12px 14px; flex-direction: row; align-items: center; gap: 12px; background: transparent; }
 .call-overlay.is-ringing .call-stage { position: static; min-width: 0; flex: 1; display: block; background: none; cursor: pointer; }
-.call-overlay.is-ringing .call-backdrop { display: none; }
 .call-overlay.is-ringing .call-peer-placeholder { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 1px 11px; text-align: left; }
-.call-overlay.is-ringing .call-peer-placeholder .call-peer-avatar { grid-row: 1 / 3; width: 46px; height: 46px; font-size: 16px; animation: call-pulse 1.5s ease-out infinite; }
-@keyframes call-pulse { from { box-shadow: 0 0 0 0 rgba(90, 200, 130, .55); } to { box-shadow: 0 0 0 14px rgba(90, 200, 130, 0); } }
+.call-overlay.is-ringing .call-peer-placeholder .call-peer-avatar { grid-row: 1 / 3; width: 46px; height: 46px; font-size: 16px; overflow: visible; }
+.call-overlay.is-ringing .call-peer-placeholder .call-peer-avatar::after { content: ""; position: absolute; inset: 0; border: 3px solid rgb(90, 200, 130); border-radius: 50%; pointer-events: none; animation: call-ring 1.5s ease-out infinite; }
+/* Rings grow by scale and fade only, so a ringing phone draws nothing again. */
+@keyframes call-ring { from { opacity: .7; scale: 1; } to { opacity: 0; scale: 1.6; } }
 .call-overlay.is-ringing .call-peer-placeholder strong { align-self: end; overflow: hidden; font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .call-overlay.is-ringing .call-peer-placeholder small { align-self: start; font-size: 12.5px; }
 .call-overlay.is-ringing .call-controls { position: static; gap: 12px; }

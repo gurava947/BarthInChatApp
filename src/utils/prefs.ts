@@ -61,6 +61,8 @@ export type Prefs = {
   chatListLines: 2 | 3;
   swipeAction: SwipeAction;
   animations: boolean;
+  /** Stronger text, lines and buttons in every theme. */
+  highContrast: boolean;
   powerSaving: boolean;
   /** Power saving one by one: what stays still, and the battery level (percent) that stops everything; 0 for never. */
   stillParts: MovingPart[];
@@ -167,6 +169,7 @@ const defaults: Prefs = {
   chatListLines: 2,
   swipeAction: "archive",
   animations: true,
+  highContrast: false,
   powerSaving: false,
   stillParts: [],
   saveBelow: 15,
@@ -279,14 +282,20 @@ export function tryTheme(id: ThemeId | null) {
   listeners.forEach((listener) => listener());
 }
 
+const wantsContrast = window.matchMedia("(prefers-contrast: more)");
+/** Chosen in Settings, or asked for by the phone. */
+export const strongContrast = () => current.highContrast || wantsContrast.matches;
+wantsContrast.addEventListener?.("change", () => applyPrefs());
+
 const root = document.documentElement;
 export function applyPrefs() {
-  dressApp(tryingOn ?? current.colorTheme);
+  dressApp(tryingOn ?? current.colorTheme, strongContrast());
+  root.classList.toggle("more-contrast", strongContrast());
   const saving = isSaving();
   root.classList.toggle("no-animations", !current.animations || saving);
   for (const part of movingParts) root.classList.toggle(`still-${part}`, saving || current.stillParts.includes(part));
   // A phone that cannot keep up gets a thinner glass that does not bend.
-  const surface = saving || current.stillParts.includes("glass") ? "normal" : (isSlow() || current.stillParts.includes("liquid")) && current.surface === "liquid" ? "glass" : current.surface;
+  const surface = saving || strongContrast() || current.stillParts.includes("glass") ? "normal" : (isSlow() || current.stillParts.includes("liquid")) && current.surface === "liquid" ? "glass" : current.surface;
   root.style.setProperty("--wallpaper-dim", String(Math.min(0.8, Math.max(0, current.wallpaperDim))));
   root.dataset.wallpaper = current.wallpaper;
   root.dataset.surface = surface;
@@ -306,6 +315,8 @@ export function applyPrefs() {
 }
 
 export const getPrefs = () => current;
+/** Draws what reads the settings once more, when something they lead to has arrived (the words of a language). */
+export function showAgain() { current = { ...current }; listeners.forEach((listener) => listener()); }
 
 /** True while the quiet hours from Notifications › Sleep mode are running. */
 export function isSleeping(now = new Date(), sleep = current.notifications.sleep) {

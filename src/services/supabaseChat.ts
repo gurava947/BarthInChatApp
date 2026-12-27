@@ -1,4 +1,3 @@
-import { defaultChatTheme } from "../data/chatThemes";
 import type { BootstrapData, Chat, ChatTheme, ConnectionRequest, DirectoryUser, Message, User } from "../types";
 import { supabase } from "./supabase";
 

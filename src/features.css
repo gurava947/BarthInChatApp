@@ -16,8 +16,8 @@ html.no-animations *, html.no-animations *::before, html.no-animations *::after 
 .message-reactions button.is-mine { border-color: currentColor; }
 .message-reactions small { font-size: 11.5px; }
 .message-time .material-icon { margin-right: 3px; vertical-align: -2px; }
-.message-row.is-flash .message-bubble { animation: message-flash 1.3s ease; }
-@keyframes message-flash { 20%, 60% { box-shadow: 0 0 0 4px rgba(120, 160, 255, .55); } }
+.message-row.is-flash .message-bubble::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 4px rgba(120, 160, 255, .55); opacity: 0; pointer-events: none; animation: message-flash 1.3s ease; }
+@keyframes message-flash { 20%, 60% { opacity: 1; } }
 .message-menu { min-width: 190px; }
 .message-menu.opens-down { top: calc(100% + 4px); bottom: auto; }
 .reaction-picker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding-bottom: 5px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
@@ -315,7 +315,6 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .settings-hero-meta small:last-child { color: var(--accent, var(--green)); font-weight: 600; }
 
 /* Updates: the "+" badge sits on the ring, not on the initials. */
-.status-ring .status-avatar-action .status-plus { right: -6px !important; bottom: -6px !important; }
 
 /* Message menu and reactions never wider than the screen. */
 .message-menu { max-width: calc(100vw - 16px); }
@@ -465,7 +464,7 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .option-cards { min-width: 0; padding: 0; border: 0; }
 .option-cards legend { margin-bottom: 8px; color: var(--muted); }
 .option-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-.option-card { position: relative; display: flex; min-width: 0; align-items: flex-start; gap: 10px; color: var(--ink); text-align: left; cursor: pointer; transition: border-color .18s, background .18s, transform .12s, box-shadow .18s; }
+.option-card { position: relative; display: flex; min-width: 0; align-items: flex-start; gap: 10px; color: var(--ink); text-align: left; cursor: pointer; transition: border-color .18s, background .18s, transform .12s; }
 .option-card:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .option-card:active { transform: scale(.98); }
 .option-card.is-selected { border-color: var(--accent); }
@@ -523,14 +522,10 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .theme-dark .tg-unread.is-muted { background: #3a3a3c; color: #e5e5ea; }
 .live-location-bar { width: min(760px, calc(100% - 24px)) !important; }
 .live-location-bar span { text-align: left; }
-.theme-dark :is(.status-plus, .connection-state-button:hover:not(:disabled)) { background: var(--accent); color: #fff; }
 /* Chats fill the space beside the rail: no stray gaps at the top or right */
 @media (min-width: 721px) { .app-shell.is-chats-page > .main-content { padding-top: 0 !important; padding-right: 0 !important; padding-left: 0 !important; } }
 @media (min-width: 768px) { .app-shell.is-chats-page > .main-content { padding-bottom: 0 !important; } }
 /* Updates: names stay under their avatar, header wraps cleanly on phones */
-.status-list .status-name, .status-card strong, .status-item strong { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-story-action { min-width: 0; max-width: 112px; }
-.status-story-action strong, .status-story-action small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Chat list: breathing room between chat cards and below the folder tabs */
 .chat-list { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }
@@ -555,7 +550,7 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .select-row { position: relative; min-height: 56px; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .select-row.is-open { z-index: 30; }
 .select-row-label { min-width: 0; color: var(--ink); font-size: 14px; font-weight: 600; }
-.select-trigger { min-width: 0; height: 36px; padding: 0 10px 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 11px; background: color-mix(in srgb, var(--ink) 4%, var(--card)); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color .2s, box-shadow .2s, background .2s; }
+.select-trigger { min-width: 0; height: 36px; padding: 0 10px 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 11px; background: color-mix(in srgb, var(--ink) 4%, var(--card)); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color .2s, background .2s; }
 .select-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .select-trigger .material-icon { font-size: 20px !important; flex: 0 0 auto; color: var(--muted); transition: transform .25s cubic-bezier(.3, 1.4, .5, 1); }
 .select-trigger:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
@@ -604,13 +599,13 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .account-field { display: grid; gap: 6px; margin: 0; }
 .account-field-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--ink); font-size: 13px; font-weight: 600; }
 .account-field-top small { color: var(--muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.account-input-wrap { display: flex; align-items: center; min-height: 46px; border: 1.5px solid var(--line); border-radius: 13px; background: color-mix(in srgb, var(--ink) 3%, var(--card)); transition: border-color .2s, box-shadow .2s, background .2s; }
+.account-input-wrap { display: flex; align-items: center; min-height: 46px; border: 1.5px solid var(--line); border-radius: 13px; background: color-mix(in srgb, var(--ink) 3%, var(--card)); transition: border-color .2s, background .2s; }
 .account-input-wrap > b { padding-left: 14px; color: var(--muted); font-size: 15px; font-weight: 600; }
 .account-input-wrap input, .account-input-wrap textarea { width: 100%; min-width: 0; padding: 12px 14px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; box-shadow: none; }
 .account-input-wrap.has-prefix input { padding-left: 3px; }
 .account-input-wrap textarea { min-height: 76px; resize: vertical; line-height: 1.45; }
 .account-hint { color: var(--muted); font-size: 11.5px; }
-.account-save { min-height: 46px; padding: 0 18px; flex: 0 0 auto; border: 0; border-radius: 13px; background: var(--grad); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 22%, transparent); transition: opacity .2s, transform .12s, box-shadow .2s; }
+.account-save { min-height: 46px; padding: 0 18px; flex: 0 0 auto; border: 0; border-radius: 13px; background: var(--grad); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 22%, transparent); transition: opacity .2s, transform .12s; }
 .account-save.is-wide { width: 100%; }
 .account-save:active:not(:disabled) { transform: scale(.98); }
 .account-save:disabled { background: color-mix(in srgb, var(--ink) 10%, var(--card)); color: var(--muted); box-shadow: none; cursor: not-allowed; }
@@ -648,7 +643,7 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 
 /* ---- Round 7: Contacts speed-dial (floating add menu) ---- */
 .fab-scrim { position: fixed; inset: 0; border: 0; background: rgba(10, 8, 20, .28); backdrop-filter: blur(2px); animation: ui-fade .18s ease; cursor: default; }
-.app-shell .contacts-add { background: var(--grad); color: #fff; box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 35%, transparent); transition: transform .25s cubic-bezier(.3, 1.4, .5, 1), box-shadow .2s; }
+.app-shell .contacts-add { background: var(--grad); color: #fff; box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 35%, transparent); transition: transform .25s cubic-bezier(.3, 1.4, .5, 1); }
 .app-shell .contacts-add .material-icon { transition: transform .3s cubic-bezier(.3, 1.4, .5, 1); }
 .fab-dial-menu { position: fixed; z-index: 16; right: max(18px, calc(50vw - 310px)); bottom: 150px; display: grid; justify-items: end; gap: 14px; }
 .fab-dial-menu button { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; animation: fab-item-in .24s cubic-bezier(.2, 1.3, .4, 1) both; }
@@ -663,7 +658,7 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 /* ---- Round 7: Reels — plain icons (no backing) and a thin progress line flush at the bottom ---- */
 .app-shell.app-shell .reel-page-mode .reel-time-range-wrap { right: 0 !important; bottom: 0 !important; left: 0 !important; height: 14px !important; padding: 0 !important; align-items: flex-end !important; }
 .app-shell.app-shell .reel-page-mode .reel-time-range { display: block; height: 2px !important; border-radius: 0 !important; background-color: rgba(255, 255, 255, .3) !important; background-image: linear-gradient(to right, transparent var(--played, 0%), rgba(255, 255, 255, .3) var(--played, 0%)), var(--grad) !important; transition: height .15s; }
-.app-shell.app-shell .reel-page-mode .reel-time-range::-webkit-slider-thumb { width: 2px; height: 2px; border: 0; background: transparent; box-shadow: none; transition: all .15s; }
+.app-shell.app-shell .reel-page-mode .reel-time-range::-webkit-slider-thumb { width: 2px; height: 2px; border: 0; background: transparent; box-shadow: none; transition: none; }
 .app-shell.app-shell .reel-page-mode .reel-time-range::-moz-range-thumb { width: 2px; height: 2px; border: 0; background: transparent; box-shadow: none; }
 .app-shell.app-shell .reel-page-mode .reel-time-range-wrap:hover .reel-time-range, .app-shell.app-shell .reel-page-mode .reel-time-range:active, .app-shell.app-shell .reel-page-mode .reel-time-range:focus-visible { height: 4px !important; }
 .app-shell.app-shell .reel-page-mode .reel-time-range:active::-webkit-slider-thumb, .app-shell.app-shell .reel-page-mode .reel-time-range:focus-visible::-webkit-slider-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
