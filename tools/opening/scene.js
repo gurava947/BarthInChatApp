@@ -15,6 +15,7 @@ module.exports = async function film() {
   const mark = await loadImage(__dirname + "/../../public/brand/open-mark.webp");
   const canvas = createCanvas(W, H), c = canvas.getContext("2d");
   const layer = createCanvas(W, H), l = layer.getContext("2d");
+  const mask = createCanvas(W, H), m = mask.getContext("2d");
   const at = (x, y, scale, turn, draw) => { c.save(); c.translate(x, y); if (turn) c.rotate(turn); c.scale(scale, Math.abs(scale)); draw(); c.restore(); };
   const fill = (style, draw) => { c.beginPath(); draw(); c.fillStyle = style; c.fill(); };
   const line = (style, width, draw, cap = "round") => { c.beginPath(); draw(); c.strokeStyle = style; c.lineWidth = width; c.lineCap = cap; c.lineJoin = "round"; c.stroke(); };
@@ -181,77 +182,113 @@ module.exports = async function film() {
     const fly = (t % ROUND) / ROUND; if (t > .6) for (let i = 0; i < 5; i++) { const x = -160 + 1090 * fly - Math.abs(i - 2) * 24 + (i - 2) * 9, y = 900 - 80 * fly + (i - 2) * 17, f = 8 * wave(t, .5, i); line("#5b6b8c", 3.2, () => { c.moveTo(x - 13, y - f); c.quadraticCurveTo(x - 5, y - 5, x, y); c.quadraticCurveTo(x + 5, y - 5, x + 13, y - f); }); }
   }
 
-  // The four signs of the logo, about 160 wide.
+  // What the one shape in the middle turns into.
   const shadow = () => { c.shadowColor = "rgba(20,50,100,.24)"; c.shadowBlur = 22; c.shadowOffsetY = 10; };
   const clear = () => { c.shadowColor = "transparent"; };
   function lens(open, turn) {
-    shadow(); dot("#fff", 0, 0, 82); clear(); c.save(); c.rotate(turn);
+    c.save(); c.rotate(turn);
     const colours = ["#1b4f9c", "#2f7fd0", "#4fb0e8", "#f7a14b", "#ee7a1c", "#2f9c3c", "#7cc242"], n = colours.length, r = mix(6, 33, open);
     c.beginPath(); c.arc(0, 0, 75, 0, TAU); c.clip();
     for (let i = 0; i < n; i++) { const a = TAU * i / n, b = a + TAU / n; const p = (q, k) => [Math.cos(q) * k, Math.sin(q) * k]; const g = c.createLinearGradient(...p(a, 75), ...p(b + .6, r)); g.addColorStop(0, colours[i]); g.addColorStop(1, colours[(i + 1) % n]); fill(g, () => { c.moveTo(...p(a - .35, 80)); c.arc(0, 0, 80, a - .35, b + .5); c.quadraticCurveTo(...p(b + .55, 46), ...p(b + .4, r)); c.lineTo(...p(a + .4, r)); c.quadraticCurveTo(...p(a - .1, 44), ...p(a - .35, 80)); }); line("rgba(255,255,255,.95)", 3.5, () => { c.moveTo(...p(a + .4, r)); c.quadraticCurveTo(...p(a - .1, 44), ...p(a - .35, 80)); }); }
     fill("#fff", () => { for (let i = 0; i < n; i++) c.lineTo(Math.cos(TAU * i / n + .4) * r * 1.03, Math.sin(TAU * i / n + .4) * r * 1.03); c.closePath(); }); c.restore();
   }
-  function camera(press, flash) {
-    c.save(); shadow(); fill(down(-60, 60, "#2f7fd0", "#123f86"), () => { c.roundRect(-82, -42, 164, 104, 22); c.roundRect(-40, -64, 80, 40, 14); }); clear(); fill("#f58a2a", () => c.roundRect(-70, -52 + press * 6, 24, 12, 4)); fill("rgba(255,255,255,.16)", () => c.roundRect(-82, -42, 164, 34, [22, 22, 0, 0]));
-    dot("#fff", 0, 10, 42); dot(glow(-8, 0, 40, "#7ec4f5", "#2a6fc0", "#0f3575"), 0, 10, 33); dot("rgba(255,255,255,.85)", -11, -3, 8); dot("#fff", 58, -20, 9); c.restore();
-    if (flash > 0) { c.save(); c.globalAlpha = Math.sin(Math.PI * flash); const r = 50 + 100 * flash; dot(glow(58, -20, r, "#ffffff", "rgba(255,240,200,.75)", "rgba(255,230,170,0)"), 58, -20, r); for (let i = 0; i < 8; i++) { const a = i * TAU / 8; line("rgba(255,205,110,.9)", 5, () => { c.moveTo(58 + Math.cos(a) * r * .5, -20 + Math.sin(a) * r * .5); c.lineTo(58 + Math.cos(a) * r * .8, -20 + Math.sin(a) * r * .8); }); } c.restore(); }
-  }
-  function play(rings) {
-    for (let i = 0; i < 3; i++) { const p = (rings + i / 3) % 1; if (rings > 0) { c.save(); c.globalAlpha = (1 - p) * .55; line("#2fae48", 5, () => c.arc(0, 0, 58 + 62 * p, 0, TAU)); c.restore(); } }
-    const shape = (k) => { c.moveTo(-34 * k, -58 * k); c.quadraticCurveTo(-52 * k, -64 * k, -52 * k, -42 * k); c.lineTo(-52 * k, 42 * k); c.quadraticCurveTo(-52 * k, 64 * k, -34 * k, 58 * k); c.lineTo(54 * k, 14 * k); c.quadraticCurveTo(72 * k, 0, 54 * k, -14 * k); c.closePath(); };
-    c.save(); shadow(); fill(down(-60, 60, "#6fcf4f", "#148a2c"), () => shape(1.12)); clear(); c.globalAlpha = .4; line("#eaffdc", 5, () => shape(.72)); c.restore();
-  }
-  function shield(lit) {
-    const shape = (k) => { c.moveTo(0, -80 * k); c.bezierCurveTo(24 * k, -64 * k, 46 * k, -58 * k, 66 * k, -56 * k); c.bezierCurveTo(70 * k, 8 * k, 46 * k, 56 * k, 0, 80 * k); c.bezierCurveTo(-46 * k, 56 * k, -70 * k, 8 * k, -66 * k, -56 * k); c.bezierCurveTo(-46 * k, -58 * k, -24 * k, -64 * k, 0, -80 * k); c.closePath(); };
-    if (lit > 0 && lit < 1) { c.save(); c.globalAlpha = 1 - lit; line("#4fb0e8", 6, () => shape(1 + .5 * lit)); c.restore(); }
-    c.save(); shadow(); fill(down(-80, 80, "#3f95e4", "#123f86"), () => shape(1)); clear(); line("#fff", 6, () => shape(.8)); c.save(); c.beginPath(); shape(.74); c.clip(); c.fillStyle = "rgba(255,255,255,.18)"; c.fillRect(0, -90, 90, 180); c.restore();
-    line("#fff", 7, () => { c.arc(0, -8, 14, Math.PI, 0); c.lineTo(14, 2); c.moveTo(-14, -8); c.lineTo(-14, 2); }); fill("#fff", () => c.roundRect(-22, 0, 44, 33, 8)); dot("#f58a2a", 0, 14, 5.5); line("#f58a2a", 4.5, () => { c.moveTo(0, 14); c.lineTo(0, 23); }); c.restore();
-  }
 
   const CX = 360, CY = 612, K = 590 / 545;
   const place = (u, v) => [CX + (u - 272.5) * K, CY + (v - 217.5) * K];
-  // start: where a sign comes in from; stand: where it shows what it does; end: its place in the logo.
-  const signs = [
-    { draw: (t) => lens(inOut(part(t, 1.0, 1.7)) * (1 - .35 * part(t, 1.8, 2.3)), mix(-9, 0, out(part(t, .5, 1.3))) + 2.2 * inOut(part(t, 1.7, 2.6))), from: .5, start: [-130, 470], stand: [186, 470], end: place(152, 138), size: 46 / 82, light: "#2f7fd0", hop: 0 },
-    { draw: (t) => camera(Math.sin(Math.PI * part(t, 1.6, 1.85)), part(t, 1.7, 2.25)), from: .95, start: [860, 455], stand: [534, 470], end: place(361, 128), size: 44 / 82, light: "#ff9933", hop: 90 },
-    { draw: (t) => play(part(t, 2.0, 3.4) * 2), from: 1.4, start: [-140, 760], stand: [196, 742], end: place(276, 219), size: .62, light: "#35b04a", hop: 120 },
-    { draw: (t) => shield(part(t, 2.4, 3.0)), from: 1.8, start: [860, 770], stand: [528, 744], end: place(387, 316), size: 24 / 80, light: "#4fb0e8", hop: 60 },
-  ];
-  const JOIN = 2.95, JOINED = 3.85;
-  function where(sign, t) {
-    const come = part(t, sign.from, sign.from + .75), e = out(come);
-    let x = mix(sign.start[0], sign.stand[0], e), y = mix(sign.start[1], sign.stand[1], e) - sign.hop * Math.sin(Math.PI * come) + 5 * Math.sin(t * 5 + sign.from * 4) * come, size = 1;
-    const p = part(t, JOIN, JOINED);
-    if (p) { const q = inOut(p), r0 = Math.hypot(sign.stand[0] - CX, sign.stand[1] - CY), a0 = Math.atan2(sign.stand[1] - CY, sign.stand[0] - CX), r1 = Math.hypot(sign.end[0] - CX, sign.end[1] - CY), a1 = Math.atan2(sign.end[1] - CY, sign.end[0] - CX); let turn = a1 - a0; while (turn < Math.PI) turn += TAU; const a = a0 + turn * q, r = mix(r0, r1, q) + 46 * Math.sin(Math.PI * q); x = CX + Math.cos(a) * r; y = CY + Math.sin(a) * r; size = mix(1, sign.size, q); }
-    return [x, y, size];
+
+  // Every outline is a distance from the middle for each of 240 directions, so that one can flow into the next.
+  const N = 240;
+  const outline = (points) => Array.from({ length: N }, (_, i) => {
+    const a = TAU * i / N, dx = Math.cos(a), dy = Math.sin(a); let far = 0;
+    points.forEach(([x0, y0], k) => { const [x1, y1] = points[(k + 1) % points.length], ex = x1 - x0, ey = y1 - y0, d = dx * ey - dy * ex; if (Math.abs(d) < 1e-9) return; const r = (x0 * ey - y0 * ex) / d, u = (x0 * dy - y0 * dx) / d; if (r > 0 && u >= -1e-6 && u <= 1 + 1e-6) far = Math.max(far, r); });
+    return far;
+  });
+  const soften = (r, n) => { for (let k = 0; k < n; k++) r = r.map((v, i) => (r[(i + N - 1) % N] + 2 * v + r[(i + 1) % N]) / 4); return r; };
+  const bend = (p0, p1, p2, p3) => Array.from({ length: 16 }, (_, i) => { const p = i / 16, q = 1 - p; return [0, 1].map((k) => q ** 3 * p0[k] + 3 * q * q * p * p1[k] + 3 * q * p * p * p2[k] + p ** 3 * p3[k]); });
+  const ring = Array(N).fill(118);
+  const body = soften(outline([[-150, -78], [-72, -78], [-50, -118], [50, -118], [72, -78], [150, -78], [150, 100], [-150, 100]]), 7);
+  const guard = soften(outline([...bend([0, -150], [40, -120], [84, -110], [122, -106]), ...bend([122, -106], [130, 16], [86, 106], [0, 150]), ...bend([0, 150], [-86, 106], [-130, 16], [-122, -106]), ...bend([-122, -106], [-84, -110], [-40, -120], [0, -150])]), 2);
+  const triangle = soften(outline([[-84, -122], [138, 0], [-84, 122]]), 9);
+  const steps = [[1.62, 2.0, ring, body], [2.5, 2.88, body, guard], [3.2, 3.55, guard, triangle]];
+  const colours = [["#ffffff", "#eaf4ff"], ["#3c93e6", "#123f86"], ["#3f9bea", "#0f3a80"], ["#7bd957", "#128a2c"]].map((pair) => pair.map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))));
+  const blend = (p, q, k) => `rgb(${p.map((v, i) => Math.round(mix(v, q[i], k))).join()})`;
+  const spring = (p) => p <= 0 ? 0 : p >= 1 ? 1 : 1 - Math.exp(-5.2 * p) * Math.cos(p * 8.2) * (1 - p);
+
+  function shapeAt(t) {
+    let r = ring, tint = colours[0], squash = 0, turn = 0;
+    steps.forEach(([from, to, a, b], n) => {
+      if (t < from - .12) return;
+      // A breath in before every change, and a small swing after it.
+      const inhale = Math.sin(Math.PI * part(t, from - .12, from + .12)), p = part(t, from, to + .3), e = spring(p), c1 = inOut(part(t, from, to));
+      r = a.map((v, i) => mix(v, b[i], e) * (1 - .1 * inhale)); tint = [0, 1].map((k) => colours[n][k].map((v, i) => mix(v, colours[n + 1][k][i], c1)));
+      squash = .07 * Math.sin(TAU * p) * (1 - p); turn = (n % 2 ? -1 : 1) * .16 * Math.sin(Math.PI * part(t, from, to));
+    });
+    return { r, tint, squash, turn };
+  }
+  const trace = (r, k = 1, g = c) => { for (let i = 0; i <= N; i++) { const a = TAU * i / N, d = r[i % N] * k; i ? g.lineTo(Math.cos(a) * d, Math.sin(a) * d) : g.moveTo(Math.cos(a) * d, Math.sin(a) * d); } g.closePath(); };
+
+  // One shape: a drop, a line, a lens, a camera, a shield, a play button.
+  function sign(t) {
+    if (t < .3 || t > 4.62) return;
+    const fall = part(t, .3, .62), land = part(t, .62, .8), draw = inOut(part(t, .78, 1.28));
+    if (t < .8) { const y = mix(-330, 0, fall * fall), flat = Math.sin(Math.PI * land); c.save(); c.translate(CX, CY + y); c.scale(1 + .6 * flat - .2 * fall * (1 - land), 1 - .45 * flat + .35 * fall * (1 - land)); dot("#ff8a1f", 0, 0, 17); c.restore(); }
+    const go = inOut(part(t, 3.72, 4.35)), [px, py] = place(276, 219), beat = t > 3.55 ? Math.sin(Math.PI * part(t, 3.55, 3.75)) : 0;
+    c.save(); c.globalAlpha = 1 - part(t, 4.38, 4.6); c.translate(mix(CX, px, go), mix(CY, py, go)); const small = mix(1, .33, go) * (1 + .09 * beat); c.scale(small, small);
+    if (t >= .78) {
+      // The drop runs out into a line and the line closes into a ring.
+      const fade = 1 - part(t, 1.45, 1.75);
+      if (fade > 0) { const reach = out(part(t, .78, .92)) * 118; c.save(); c.globalAlpha *= fade; const g = c.createConicGradient(-Math.PI / 2, 0, 0); ["#ff8a1f", "#ffc06a", "#4fb0e8", "#1f62b8", "#35b04a", "#ff8a1f"].forEach((v, i) => g.addColorStop(i / 5, v));
+        line(g, mix(26, 15, draw), () => c.arc(0, 0, reach, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(.002, draw))); const tip = -Math.PI / 2 + TAU * draw; if (draw < 1) dot("#ff8a1f", Math.cos(tip) * reach, Math.sin(tip) * reach, mix(17, 12, draw)); c.restore(); }
+      const { r, tint, squash, turn } = shapeAt(t), fillIn = back(part(t, 1.2, 1.5));
+      if (t > 1.2) {
+        c.save(); c.rotate(turn); c.scale(1 + squash, 1 - squash);
+        c.save(); c.scale(fillIn, fillIn); shadow(); const g = c.createLinearGradient(-60, -150, 60, 150); g.addColorStop(0, blend(tint[0], tint[0], 0)); g.addColorStop(1, blend(tint[1], tint[1], 0)); fill(g, () => trace(r)); clear();
+        c.save(); c.beginPath(); trace(r); c.clip(); const sheen = c.createLinearGradient(0, -150, 0, 20); sheen.addColorStop(0, "rgba(255,255,255,.34)"); sheen.addColorStop(1, "rgba(255,255,255,0)"); dot(sheen, -30, -120, 230, 130); c.restore(); c.restore();
+        const inner = part(t, 2.56, 2.9) * (1 - part(t, 3.2, 3.4)) + part(t, 3.42, 3.62); if (inner > 0) { c.save(); c.globalAlpha *= .75 * inner; line("#ffffff", 6, () => trace(r, .82)); c.restore(); }
+        // The lens: large on its own, then the eye of the camera, then the keyhole.
+        const toCamera = spring(part(t, 1.62, 2.3)), toKey = inOut(part(t, 2.5, 2.8)), size = mix(mix(1.42, .82, toCamera), .1, toKey) * back(part(t, 1.2, 1.55)), eye = mix(0, 11, toCamera) * (1 - toKey) + 28 * toKey;
+        if (toKey < 1) { c.save(); c.translate(0, eye); c.scale(size, size); dot("#ffffff", 0, 0, 84); lens(inOut(part(t, 1.28, 1.62)) * (1 - .8 * Math.sin(Math.PI * part(t, 2.08, 2.3))), 2.6 * inOut(part(t, 1.2, 2.4))); c.restore(); }
+        const parts = back(part(t, 1.85, 2.08)) * (1 - part(t, 2.46, 2.6)); if (parts > 0) { at(108, -48, parts, 0, () => dot("#ffffff", 0, 0, 13)); at(-104, -50, parts, 0, () => fill("#ff9933", () => c.roundRect(-20, -8, 40, 16, 8))); }
+        const lock = back(part(t, 2.62, 2.9)) * (1 - inOut(part(t, 3.16, 3.36))); if (lock > 0) { const shut = back(part(t, 2.9, 3.06)); at(0, 0, lock, 0, () => { line("#ffffff", 13, () => { c.moveTo(-26, 0); c.lineTo(-26, -22 - 16 * (1 - shut)); c.arc(0, -26 - 16 * (1 - shut), 26, Math.PI, 0); c.lineTo(26, shut < .5 ? -22 : 0); }); fill("#ffffff", () => c.roundRect(-42, -8, 84, 68, 15)); dot("#ff8a1f", 0, 20, 10); line("#ff8a1f", 8, () => { c.moveTo(0, 20); c.lineTo(0, 38); }); }); }
+        c.restore();
+        const flash = part(t, 2.1, 2.45); if (flash > 0 && flash < 1) { const f = 40 + 190 * out(flash); c.save(); c.globalAlpha *= 1 - flash; dot(glow(108, -48, f, "#ffffff", "rgba(255,244,214,.85)", "rgba(255,230,170,0)"), 108, -48, f); c.restore(); }
+        [[3.02, 3.45, guard, "#4fb0e8"], [3.56, 4.0, triangle, "#46b84a"]].forEach(([from, to, form, style]) => { const p = part(t, from, to); if (p > 0 && p < 1) { c.save(); c.globalAlpha *= .8 * (1 - p); line(style, 9 * (1 - p) + 1, () => trace(form, 1 + .55 * out(p))); c.restore(); } });
+      }
+    }
+    c.restore();
   }
 
+  // Three ribbons wind out of the play button; the logo is what they leave behind.
+  const ribbons = [["#ff8a1f", "#ffc06a"], ["#1f62b8", "#5cb8f0"], ["#1f9a3a", "#86d957"]];
+  const RIBBON = (arm, p) => { const a = TAU * arm / 3 - 1.9 + p * TAU * 1.12, r = 40 + 300 * p ** .85; return [CX + Math.cos(a) * r, CY + Math.sin(a) * r * .8]; };
   function logo(t) {
     const glowIn = out(part(t, .6, 1.8)); c.save(); c.globalAlpha = glowIn; c.save(); c.translate(CX, CY); c.scale(1, .82); dot(glow(0, 0, 370, "rgba(255,255,255,.98)", "rgba(255,255,255,.72)", "rgba(255,255,255,0)"), 0, 0, 370); c.restore(); c.restore();
     // The whole logo is wound around the four signs.
-    const wind = inOut(part(t, 3.45, 4.25));
+    const wind = inOut(part(t, 3.72, 4.5));
     if (wind > 0) {
-      const u = t % 4, still = part(t, 4.2, 5), hit = part(t, 4.15, 4.6);
+      const u = t % 4, still = part(t, 4.55, 5), hit = part(t, 4.36, 4.8);
       l.setTransform(1, 0, 0, 1, 0, 0); l.clearRect(0, 0, W, H);
       l.translate(CX, CY + 5 * wave(t, 4) * still); l.rotate(.045 * wave(t, ROUND) * still); const k = K * (1 + .025 * wave(t, 4) * still + .09 * Math.sin(Math.PI * hit)); l.scale(k, k); l.translate(-272.5, -217.5);
       l.drawImage(mark, 0, 0);
-      l.save(); l.beginPath(); l.arc(152, 138, 44, 0, TAU); l.clip(); l.translate(152, 138); l.rotate(TAU * inOut(part(u, .4, 3)) * (t > 4.6 ? 1 : 0)); l.translate(-152, -138); l.drawImage(mark, 0, 0); l.restore();
-      const shine = t < 5 ? part(t, 4.25, 4.95) : part(u, 2.4, 3.7);
+      l.save(); l.beginPath(); l.arc(152, 138, 44, 0, TAU); l.clip(); l.translate(152, 138); l.rotate(TAU * inOut(part(u, .4, 3)) * (t >= 4.4 ? 1 : 0)); l.translate(-152, -138); l.drawImage(mark, 0, 0); l.restore();
+      const shine = t < 5 ? part(t, 4.45, 4.98) : part(u, 2.4, 3.7);
       if (shine > 0 && shine < 1) { l.save(); l.globalCompositeOperation = "source-atop"; l.translate(-160 + 900 * inOut(shine), 0); l.rotate(.42); const g = l.createLinearGradient(-60, 0, 60, 0); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.5, "rgba(255,255,255,.75)"); g.addColorStop(1, "rgba(255,255,255,0)"); l.fillStyle = g; l.fillRect(-60, -500, 120, 1400); l.restore(); }
       if (still > 0) {
         l.save(); for (let i = 0; i < 3; i++) { const p = (t / 2 + i / 3) % 1; l.globalAlpha = .55 * Math.min(1, p * 4) * (1 - p) * still; l.strokeStyle = "#2fae48"; l.lineWidth = 4; l.beginPath(); l.arc(276, 219, 66 * (.45 + .55 * p), 0, TAU); l.stroke(); } l.restore();
         const f = part(u, .7, 1.3); if (f > 0 && f < 1) { const r = 14 + 40 * f; l.save(); l.globalAlpha = Math.sin(Math.PI * f) * still; const g = l.createRadialGradient(361, 132, 0, 361, 132, r); g.addColorStop(0, "#fff"); g.addColorStop(.35, "rgba(207,230,255,.95)"); g.addColorStop(1, "rgba(207,230,255,0)"); l.fillStyle = g; l.beginPath(); l.arc(361, 132, r, 0, TAU); l.fill(); l.restore(); }
         [[387, 316, 23, 1.5], [98, 94, 12, 1.9]].forEach(([x, y, s, from]) => { const p = part(u, from, from + 1.1); if (p <= 0 || p >= 1) return; const shape = new Path2D("M0-1C.3-.8.6-.7.85-.68.9.1.6.7 0 1-.6.7-.9.1-.85-.68-.6-.7-.3-.8 0-1Z"); l.save(); l.translate(x, y); l.scale(s, s); l.globalAlpha = .65 * Math.sin(Math.PI * p) * still; l.fillStyle = "#fff"; l.fill(shape); const g = 1 + 1.1 * out(p); l.scale(g, g); l.globalAlpha = (1 - p) * still; l.strokeStyle = "#fff"; l.lineWidth = 3 / s / g; l.stroke(shape); l.restore(); });
       }
-      if (wind < 1) { l.setTransform(1, 0, 0, 1, 0, 0); l.globalCompositeOperation = "destination-in"; l.fillStyle = "#000"; const g = l.createConicGradient(-.6, CX, CY), end = .5 * wind; [0, .5].forEach((a) => { const soft = .07 * Math.sin(Math.PI * wind) + .001; g.addColorStop(a, a ? "rgba(0,0,0,0)" : "rgba(0,0,0,1)"); if (a) g.addColorStop(a, "rgba(0,0,0,1)"); g.addColorStop(a + Math.max(0, end - soft), "rgba(0,0,0,1)"); g.addColorStop(a + end, "rgba(0,0,0,0)"); }); g.addColorStop(1, "rgba(0,0,0,0)"); l.fillStyle = g; l.fillRect(0, 0, W, H); l.globalCompositeOperation = "source-over"; }
+      if (wind < 1) {
+        // Seen only where a ribbon has passed.
+        m.clearRect(0, 0, W, H); m.lineCap = "round"; m.lineJoin = "round"; m.strokeStyle = "#000";
+        for (let arm = 0; arm < 3; arm++) for (let i = 0; i < 60 * wind; i++) { const p = i / 60; m.lineWidth = Math.min(1, (wind - p) * 5) * (70 + 190 * p) + 4; m.beginPath(); m.moveTo(...RIBBON(arm, p)); m.lineTo(...RIBBON(arm, Math.min(wind, p + 1 / 60))); m.stroke(); }
+        l.setTransform(1, 0, 0, 1, 0, 0); l.globalCompositeOperation = "destination-in"; l.drawImage(mask, 0, 0); l.globalCompositeOperation = "source-over";
+      }
       c.drawImage(layer, 0, 0);
     }
-    signs.forEach((sign) => {
-      if (t < sign.from || t > 4.25) return;
-      if (t > JOIN) for (let i = 0; i < 22; i++) { const a = where(sign, t - i * .013), b = where(sign, t - (i + 1) * .013); c.save(); c.globalAlpha = .75 * (1 - i / 22) * (1 - part(t, 3.8, 4.15)); line(sign.light, 26 * (1 - i / 22) * a[2] + 2, () => { c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); }, "butt"); c.restore(); }
-      const [x, y, size] = where(sign, t); c.save(); c.globalAlpha = 1 - part(t, 3.85, 4.2); at(x, y, size * back(part(t, sign.from, sign.from + .6)), 0, () => sign.draw(t)); c.restore();
-    });
-    const burst = part(t, 4.1, 4.9);
+    if (wind > 0 && wind < 1) ribbons.forEach((pair, arm) => { for (let i = 0; i < 26; i++) { const p = wind - i * .011; if (p <= .01) break; const k = 1 - i / 26; c.save(); c.globalAlpha = Math.min(1, k * 1.6) * Math.min(1, (1 - wind) * 5); line(i % 26 < 9 ? pair[1] : pair[0], 30 * Math.sin(Math.PI * Math.min(.5 + .5 * (1 - k), 1)) * (.35 + .65 * k) + 2, () => { c.moveTo(...RIBBON(arm, p)); c.lineTo(...RIBBON(arm, Math.max(0, p - .012))); }); c.restore(); } });
+    sign(t);
+    const burst = part(t, 4.38, 4.98);
     if (burst > 0 && burst < 1) { c.save(); c.globalAlpha = 1 - burst; line("#ffc46b", 7 * (1 - burst) + 1, () => c.ellipse(CX, CY, 230 + 170 * out(burst), 190 + 150 * out(burst), 0, 0, TAU)); for (let i = 0; i < 34; i++) { const a = TAU * i / 34 + random(i) * .2, r = 240 + (90 + 90 * random(i + 50)) * out(burst); dot(["#ff9933", "#2f7fd0", "#2f9c3c", "#f6c453"][i % 4], CX + Math.cos(a) * r, CY + Math.sin(a) * r * .84, 3 + 5 * random(i + 9)); } c.restore(); }
   }
 
