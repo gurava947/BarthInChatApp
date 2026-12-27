@@ -59,7 +59,6 @@ async function count() {
 }
 
 export const isSlow = () => slow;
-export const screenRate = () => rate;
 const state = () => `${rate} ${slow}`;
 export function useFrames() {
   useSyncExternalStore((listener) => { listeners.add(listener); return () => listeners.delete(listener); }, state);
