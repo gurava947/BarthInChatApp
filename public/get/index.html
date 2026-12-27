@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="te">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>INChat యాప్ డౌన్‌లోడ్</title>
+<meta name="description" content="Get the INChat app for your phone.">
+<meta property="og:title" content="INChat యాప్">
+<meta property="og:description" content="చాట్, కాల్స్, రీల్స్. మీ ఫోన్‌లో ఇన్‌స్టాల్ చేసుకోండి.">
+<meta property="og:image" content="https://barth-in-chat-app.vercel.app/icon-512.png">
+<link rel="icon" href="/favicon.svg">
+<style>
+:root { color-scheme: light dark; --page: #f4f6fa; --card: #fff; --ink: #14171f; --muted: #667085; --soft: #e3effd; --brand: #2f86e6; }
+@media (prefers-color-scheme: dark) { :root { --page: #0b0b0d; --card: #1b1d22; --ink: #f3f4f6; --muted: #9aa3b2; --soft: #1d3350; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; padding: 32px 20px max(28px, env(safe-area-inset-bottom)); background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, "Noto Sans Telugu", sans-serif; }
+main { max-width: 440px; margin: 0 auto; text-align: center; }
+main > img { width: 112px; height: 112px; }
+h1 { margin: 12px 0 4px; font-size: 26px; line-height: 1.25; }
+p { margin: 0 0 20px; color: var(--muted); }
+.main { width: 100%; min-height: 56px; display: grid; place-items: center; border-radius: 99px; background: var(--brand); color: #fff; font-size: 18px; font-weight: 700; text-decoration: none; }
+ol { margin: 22px 0; padding: 0; display: grid; gap: 10px; list-style: none; counter-reset: step; text-align: left; }
+li { padding: 14px 16px; display: flex; gap: 14px; align-items: center; border-radius: 20px; background: var(--card); counter-increment: step; }
+li::before { content: counter(step); width: 34px; height: 34px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 99px; background: var(--soft); color: var(--brand); font-weight: 700; }
+small { display: block; color: var(--muted); font-size: 14px; }
+.plain { color: var(--brand); font-weight: 600; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<img src="/icon-512.png" alt="">
+<h1>INChat</h1>
+<section id="android" hidden>
+<p>యాప్ డౌన్‌లోడ్ అవుతోంది…</p>
+<a class="main" id="file" href="/inchat.apk" download="INChat.apk">డౌన్‌లోడ్</a>
+<ol>
+<li><span>డౌన్‌లోడ్ అయిన <b>INChat.apk</b> తెరవండి<small>Open the downloaded file</small></span></li>
+<li><span>ఫోన్ అడిగితే ఈ బ్రౌజర్ నుంచి ఇన్‌స్టాల్ చేయడం అనుమతించండి<small>Allow installing from this browser</small></span></li>
+<li><span><b>Install</b> నొక్కండి, తర్వాత INChat తెరవండి<small>Tap Install, then open INChat</small></span></li>
+</ol>
+</section>
+<section id="iphone" hidden>
+<p>iPhone‌లో ఇలా ఇన్‌స్టాల్ చేయండి</p>
+<ol>
+<li><span><a class="plain" href="/">INChat</a> ను Safari‌లో తెరవండి<small>Open INChat in Safari</small></span></li>
+<li><span><b>Share</b> నొక్కండి<small>Tap Share</small></span></li>
+<li><span><b>Add to Home Screen</b> ఎంచుకోండి<small>Then open INChat from the Home Screen</small></span></li>
+</ol>
+</section>
+<section id="other" hidden>
+<p>ఈ పేజీని మీ ఫోన్‌లో తెరవండి.<br>Open this page on your phone.</p>
+</section>
+<a class="plain" href="/">బ్రౌజర్‌లోనే వాడతాను · Use in the browser</a>
+</main>
+<script>
+(function () {
+  var agent = navigator.userAgent;
+  var phone = /android/i.test(agent) ? "android" : /iphone|ipad|ipod/i.test(agent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? "iphone" : "other";
+  document.getElementById(phone).hidden = false;
+  // Starts by itself once; coming back to this page does not download it again.
+  if (phone !== "android" || sessionStorage.getItem("inchat-got")) return;
+  sessionStorage.setItem("inchat-got", "1");
+  setTimeout(function () { document.getElementById("file").click(); }, 600);
+})();
+</script>
+</body>
+</html>

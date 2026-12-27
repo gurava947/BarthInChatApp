@@ -36,6 +36,8 @@ export type ChatFolder = { id: string; name: string; /** One emoji shown before 
 export type NotificationKind = "likes" | "comments" | "reposts" | "follows" | "requests" | "messages";
 export type NotificationPrefs = {
   paused: boolean;
+  /** When the pause ends by itself; "" for only by hand. */
+  pausedUntil?: string;
   messagesOnly: boolean;
   followedOnly: boolean;
   off: NotificationKind[];
@@ -316,10 +318,15 @@ export function isSleeping(now = new Date(), sleep = current.notifications.sleep
   return (time >= start && sleep.days.includes(today)) || (time < end && sleep.days.includes((today + 6) % 7));
 }
 
+/** Everything is muted by hand, for a while or until it is turned on again. The server reads it the same way (account.mjs). */
+export function isPaused({ paused, pausedUntil }: Pick<NotificationPrefs, "paused" | "pausedUntil"> = current.notifications, now = Date.now()) {
+  return paused && !(Date.parse(pausedUntil ?? "") <= now);
+}
+
 /** Whether an alert of this kind may be shown right now. */
 export function alertAllowed(kind: NotificationKind, fromFollowed: boolean) {
-  const { paused, messagesOnly, followedOnly, off } = current.notifications;
-  if (paused || isSleeping() || off.includes(kind)) return false;
+  const { messagesOnly, followedOnly, off } = current.notifications;
+  if (isPaused() || isSleeping() || off.includes(kind)) return false;
   if (messagesOnly && kind !== "messages" && kind !== "requests") return false;
   return !followedOnly || fromFollowed;
 }

@@ -4,7 +4,9 @@ import { api } from "../services/api";
 export type PushState = "unsupported" | "install" | "denied" | "off" | "on";
 
 const onIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const onHomeScreen = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+export const onAndroid = () => /android/i.test(navigator.userAgent);
+/** INChat runs as an installed app, not in a browser tab. */
+export const onHomeScreen = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 const worker = async () => "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() ?? null : null;
 
 export async function pushState(): Promise<PushState> {
@@ -68,7 +70,7 @@ export async function turnOffPush(userId: string) {
 
 /** Shows a notification from the page itself. Phones only allow it through the service worker. */
 export async function showNotice(title: string, { body = "", tag, url, silent = false }: { body?: string; tag: string; url: string; silent?: boolean }) {
-  const options = { body, tag, renotify: true, silent, icon: "/icon-192.png", badge: "/badge.png", data: { url } };
+  const options = { body, tag: silent ? `${tag}~quiet` : tag, renotify: true, silent, icon: "/icon-192.png", badge: "/badge.png", data: { url } };
   try {
     const registration = await worker();
     if (registration) await registration.showNotification(title, options);
@@ -80,6 +82,11 @@ export async function showNotice(title: string, { body = "", tag, url, silent = 
 
 /** A chat that is being read needs no notification any more. */
 export async function closeChatNotices(chatId: string) {
-  const shown = await (await worker())?.getNotifications({ tag: `chat-${chatId}` }).catch(() => []);
-  shown?.forEach((notice) => notice.close());
+  const shown = await (await worker())?.getNotifications().catch(() => []);
+  shown?.filter((notice) => notice.tag === `chat-${chatId}` || notice.tag === `chat-${chatId}~quiet`).forEach((notice) => notice.close());
+}
+
+/** Opens the permissions page of the Android app (android/, SetupActivity); without the app, the page to download it. */
+export function openPhoneSetup() {
+  window.location.href = `intent://setup#Intent;scheme=inchat;package=com.gurava947.inchat;S.browser_fallback_url=${encodeURIComponent(`${window.location.origin}/get/`)};end`;
 }

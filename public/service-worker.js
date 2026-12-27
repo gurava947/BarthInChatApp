@@ -106,6 +106,9 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin
     || url.pathname.startsWith("/api/") || url.pathname.startsWith("/socket.io/")) return;
 
+  // The download page and the Android app are not INChat's own page, which is kept for opening without a connection.
+  if (/^\/(get(\/|$)|inchat\.apk$|\.well-known\/)/.test(url.pathname)) return;
+
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).then((response) => {
       if (response.ok) {
@@ -151,7 +154,8 @@ async function notify(note) {
   if (lock?.hide && (lock.locked || !(await appWindows()).length) && note.kind !== "security") note = { ...note, title: "INChat", body: ringing ? "Incoming call" : note.kind === "call" ? "Missed call" : "New message" };
   await self.registration.showNotification(note.title || "INChat", {
     body: note.body || "",
-    tag: note.tag || note.kind || "inchat",
+    // The Android app picks the sound by this mark (android/, NoticeService).
+    tag: `${note.tag || note.kind || "inchat"}${note.silent ? "~quiet" : ""}`,
     renotify: true,
     icon: "/icon-192.png",
     badge: "/badge.png",

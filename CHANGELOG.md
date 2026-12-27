@@ -2,6 +2,14 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.16.0 (2026-12-27)
+
+- An Android app: `/get/` downloads it (`public/inchat.apk`), and phones with Android are offered it on a card and in Settings. It opens INChat full screen through Chrome, and shows its notifications itself: messages ring with INChat's own tone and pop up on the screen, calls use the phone's ringtone (`android/`, `NoticeService`).
+- The app's first page asks for what phones want before a closed app may ring: notifications, no battery limit, auto start. Settings › Notifications opens it again, also to change the tone.
+- Mute everything for 1 hour, 8 hours, 1 day or until it is turned on (`notifications.pausedUntil`). Calls still ring.
+- The message that slides in at the top has the look of INChat: a larger face, two lines of text, the time it has left, and it can be pushed away.
+- The app is built by GitHub (`.github/workflows/android.yml`) and signed outside it. `public/.well-known/assetlinks.json` names the key.
+
 ## 1.15.0 (2026-12-27)
 
 - INChat asks once, on a card at the top, whether this device may show notifications. Until now they stayed off unless someone found the switch in Settings, so messages came in silence. "Not now" asks again after a week.

@@ -196,7 +196,7 @@ export function createAccount({ database, keepAlive }) {
   function notify(userId, kind, payload, options = {}) {
     const { notifications = {}, messagePreview, messageSound } = prefsOf(userId);
     const important = kind === "call" || kind === "security";
-    if (notifications.paused && !important) return;
+    if (notifications.paused && !important && !(Date.parse(notifications.pausedUntil) <= Date.now())) return;
     if (Array.isArray(notifications.off) && notifications.off.includes(kind)) return;
     if (notifications.messagesOnly && !["messages", "requests", "call", "security", "events"].includes(kind)) return;
     const body = kind === "messages" && messagePreview === false ? "New message" : payload.body;

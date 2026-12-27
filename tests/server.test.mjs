@@ -283,6 +283,18 @@ test("a message rings on the other person's phone while INChat is closed", async
   await say(anil, bhavya, "quietly");
   const [quiet] = await shownFor(await next());
   assert.deepEqual([quiet.silent, quiet.vibrate], [true, undefined], "a silent notice that asks to vibrate is refused by browsers");
+  assert.equal(quiet.tag, `chat-${anil.id}~quiet`, "the Android app shows it in the channel without sound");
+
+  const mute = async (pausedUntil) => assert.ok((await call(bhavya, "PUT", "/prefs", { userId: bhavya.id, prefs: { messageSound: true, notifications: { paused: true, pausedUntil } } })).status < 300);
+  for (const until of ["", new Date(Date.now() + 3_600_000).toISOString()]) {
+    await mute(until);
+    await say(anil, bhavya, "nobody hears this");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(pushed.length, 0, "everything is muted");
+  }
+  await mute(new Date(Date.now() - 1000).toISOString());
+  await say(anil, bhavya, "awake again");
+  assert.equal((await next()).body, "awake again", "the mute ended by itself");
 
   await say(bhavya, anil, "my own message");
   await new Promise((resolve) => setTimeout(resolve, 300));
