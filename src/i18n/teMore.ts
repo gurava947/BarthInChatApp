@@ -168,4 +168,7 @@ export const teMore: Record<string, string> = {
   "New people in your circle": "మీ సర్కిల్‌లో కొత్త వారు",
   "Nobody in this circle yet.": "ఈ సర్కిల్‌లో ఇంకా ఎవరూ లేరు.",
   "Not connected with anyone yet.": "ఇంకా ఎవరితోనూ కనెక్ట్ అవ్వలేదు.",
+  "This part stopped working": "ఈ భాగం పని చేయడం ఆగింది",
+  "The rest of INChat still works.": "మిగతా INChat పని చేస్తోంది.",
+  "Try again": "మళ్లీ ప్రయత్నించండి",
 };

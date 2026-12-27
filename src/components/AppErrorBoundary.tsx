@@ -2,7 +2,7 @@ import { t } from "../i18n";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Logo } from "./Brand/Logo";
 
-type Props = { children: ReactNode };
+type Props = { children: ReactNode; /** Only a part of INChat is inside: the rest stays, and this part can be opened again. */ part?: boolean };
 type State = { hasError: boolean };
 
 export class AppErrorBoundary extends Component<Props, State> {
@@ -22,6 +22,10 @@ export class AppErrorBoundary extends Component<Props, State> {
   }
 
   render() {
+    if (this.state.hasError && this.props.part) {
+      return <div className="so-empty part-error" role="alert"><strong>{t("This part stopped working")}</strong><p>{t("The rest of INChat still works.")}</p>
+        <button type="button" className="so-primary" onClick={() => this.setState({ hasError: false })}>{t("Try again")}</button></div>;
+    }
     if (this.state.hasError) {
       return <main className="render-error-screen" role="alert">
         <section className="render-error-card">

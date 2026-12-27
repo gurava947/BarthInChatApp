@@ -62,6 +62,8 @@ import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { swipeStep } from "./utils/pageSwipe";
 import { useCover } from "./utils/playing";
+import { keepChat, lastChat } from "./utils/lastPlace";
+import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { TimeLeft } from "./components/TimeLeft";
 import { worthSending } from "./utils/livePlace";
 import { defaultChatTheme } from "./data/chatThemes";
@@ -1992,7 +1994,11 @@ function App() {
     if (isThemeId(offered)) { setThemeOffer(offered); window.history.replaceState(window.history.state, "", "/"); return; }
     const id = asked.get("post");
     const name = /^\/profile\/([^/]+)\/?$/.exec(window.location.pathname)?.[1];
-    if (!id && !name) return;
+    if (!id && !name) {
+      const last = window.location.search ? "" : lastChat(data.user.id);
+      if (last && data.chats.some((chat) => chat.id === last)) openChat(last);
+      return;
+    }
     window.history.replaceState(window.history.state, "", "/");
     if (id) {
       if (data.feed.find((post) => post.id === id)?.kind === "reel") openReel(id);
@@ -2013,6 +2019,9 @@ function App() {
     setAnswering("");
     void callSession.acceptCall().catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not answer the call."));
   }, [answering, callSession.activeCall?.id, callSession.activeCall?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (user && linkOpened.current) keepChat(user.id, page === "Chats" && mobileChatOpen ? selectedId : "");
+  }, [user?.id, page, mobileChatOpen, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLinkRef = useRef<(link: string) => void>(() => undefined);
   openLinkRef.current = (link) => {
     const asked = new URL(link, window.location.origin).searchParams;
@@ -2178,6 +2187,7 @@ function App() {
     <ProgressHost />
     {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>}, <TimeLeft until={liveLocation.expiresAt} /></span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}
     <main ref={mainRef} key={screenKey} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>
+      <AppErrorBoundary part>
       <Suspense fallback={<div className="page-skeleton" aria-busy="true" aria-label="Loading"><span /><span /><span /><span /></div>}>
       {page === "Home" && <HomePage hasNews={hasNews || data.incomingRequests.some((request) => request.createdAt > (localStorage.getItem(seenKey(user.id)) ?? ""))} />}
       {page === "Notifications" && <NotificationsPage load={openNotifications} onBack={goBack} deviceAlerts={notificationsOn} onToggleDeviceAlerts={() => void toggleNotifications()} />}
@@ -2201,6 +2211,7 @@ function App() {
         localStorage.setItem(`inchat-theme-${user.id}`, mode);
       }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={() => void signOut()} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} onOpenChat={openChat} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
       </Suspense>
+      </AppErrorBoundary>
     </main>
     <Shortcuts onPage={openPage} onNewMessage={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} onStep={(by) => {
       const order = shownChats.filter((chat) => !chat.archived);
@@ -2210,7 +2221,7 @@ function App() {
     }} />
     {callScreen}
     <BottomNav page={navPage} onNavigate={(next) => openPage(next)} supabaseChatMode={isSupabaseChatMode} unreadCount={badgeCount ? unreadMessageCount : 0} />
-    {storyAuthor && <StoryViewer key={storyAuthor} authorId={storyAuthor} onClose={() => setStoryAuthor(null)} />}
+    {storyAuthor && <AppErrorBoundary part key={storyAuthor}><StoryViewer authorId={storyAuthor} onClose={() => setStoryAuthor(null)} /></AppErrorBoundary>}
     {creating && <Suspense fallback={<div className="so-create" aria-busy="true" />}><CreatePage mode={creating.mode} options={creating.options} onClose={(shared) => {
       setCreating(null);
       if (shared === "reel") openPage("Reels");

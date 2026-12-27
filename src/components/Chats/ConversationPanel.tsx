@@ -1,3 +1,4 @@
+import { keepSpot, takeSpot } from "../../utils/lastPlace";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
@@ -380,22 +381,39 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     });
     void runAction(() => api.reactToMessage(user.id, message.id, next));
   };
-  const jumpToMessage = (messageId: number) => {
+  const jumpToMessage = (messageId: number, quietly = false) => {
     const find = () => messageAreaRef.current?.querySelector(`[data-message-id="${messageId}"]`);
     // It may be loaded but not drawn yet: the rows from there on are drawn first.
     const place = find() ? -1 : timeline.findIndex((item) => item.type === "message" && item.message.id === messageId);
     if (place >= 0) flushSync(() => showFrom(place - 12));
     const row = find();
     if (!row) {
-      setActionError("Load older messages to reach that one.");
+      if (!quietly) setActionError("Load older messages to reach that one.");
       return;
     }
     followLatestMessage.current = false;
-    row.scrollIntoView({ block: "center", behavior: "smooth" });
+    row.scrollIntoView(quietly ? { block: "start" } : { block: "center", behavior: "smooth" });
+    if (quietly) return;
     row.classList.remove("is-flash");
     void (row as HTMLElement).offsetWidth;
     row.classList.add("is-flash");
   };
+  // INChat opened again: the chat stands where it stood when it was closed.
+  useEffect(() => {
+    const spot = takeSpot(chat.id);
+    if (spot) jumpToMessage(spot, true);
+    const keep = () => {
+      const area = messageAreaRef.current;
+      // A chat made ready behind the list on a phone was not being read.
+      if (document.visibilityState !== "hidden" || !area?.clientHeight || !area.checkVisibility?.({ visibilityProperty: true })) return;
+      if (!document.querySelector(".mobile-chat-open") && window.matchMedia("(max-width: 767px)").matches) return;
+      const top = area.getBoundingClientRect().top;
+      const first = followLatestMessage.current ? undefined : [...area.querySelectorAll<HTMLElement>("[data-message-id]")].find((row) => row.getBoundingClientRect().bottom > top);
+      keepSpot(user.id, chat.id, Number(first?.dataset.messageId ?? 0));
+    };
+    document.addEventListener("visibilitychange", keep);
+    return () => document.removeEventListener("visibilitychange", keep);
+  }, [chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancelCompose = () => {
     if (editing) setDraft("");
     setEditing(null);
