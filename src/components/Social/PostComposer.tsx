@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Poi
 import { Glyph } from "./Glyph";
 import { MentionHints } from "./Caption";
 import { Face, errorText, useSocial } from "./context";
+import { ConfirmSheet } from "../Chats/Dialogs";
+import { useLayer } from "../../utils/layers";
 import { cropImageFile, getImageCropGeometry, type ImageCropAspect, type ImageCropSettings } from "../../utils/cropImage";
 
 const start: ImageCropSettings = { aspect: "square", zoom: 1, x: 0, y: 0 };
@@ -28,6 +30,10 @@ export function PostComposer({ onDone, onClose }: { onDone: () => void; onClose:
   const [caption, setCaption] = useState("");
   const [busy, setBusy] = useState(false);
   const drag = useRef<{ x: number; y: number; crop: ImageCropSettings; panX: number; panY: number } | null>(null);
+  // What was chosen or written is not thrown away by one tap on Back or on the cross.
+  const begun = Boolean(photos.length || caption.trim());
+  const [leaving, setLeaving] = useState(false);
+  useLayer(() => { if (!busy) setLeaving(true); }, begun);
   const still = file?.type === "image/gif";
   useEffect(() => {
     if (!file) { setPreview(""); return; }
@@ -80,8 +86,9 @@ export function PostComposer({ onDone, onClose }: { onDone: () => void; onClose:
     }
   };
   return <form className="so-composer" aria-label="Create post" onSubmit={(event) => void submit(event)}>
+    {leaving && <ConfirmSheet title="Discard this post?" message="The photos and words in it will not be kept." action="Discard" onClose={() => setLeaving(false)} onConfirm={onClose} />}
     <header className="so-bar">
-      <button type="button" className="so-icon" aria-label="Close post composer" disabled={busy} onClick={onClose}><Glyph name="close" /></button>
+      <button type="button" className="so-icon" aria-label="Close post composer" disabled={busy} onClick={() => begun ? setLeaving(true) : onClose()}><Glyph name="close" /></button>
       <h1>New post</h1>
       <button type="submit" className="so-share" disabled={busy || (!caption.trim() && !file)}>{busy ? "Sharing…" : "Share"}</button>
     </header>

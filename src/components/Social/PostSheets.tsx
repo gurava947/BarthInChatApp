@@ -53,12 +53,16 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<FeedComment | null>(null);
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let active = true;
-    loadComments(post.id).then((items) => { if (active) setComments(items); })
-      .catch((cause: unknown) => { if (active) { setComments([]); notify(errorText(cause, "Could not load comments.")); } });
+    setProblem("");
+    // One written while they were loading stays at the end.
+    loadComments(post.id).then((items) => { if (active) setComments((current) => [...items, ...(current ?? []).filter((mine) => !items.some((item) => item.id === mine.id))]); })
+      .catch((cause: unknown) => { if (active) setProblem(errorText(cause, "Could not load comments.")); });
     return () => { active = false; };
-  }, [post.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [post.id, tries]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!text.trim() || busy) return;
@@ -88,8 +92,9 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
   </div>;
   return <Sheet title="Comments" onClose={onClose} className="so-sheet so-comments">
     <div className="so-comment-list">
-      {comments === null && Array.from({ length: 5 }, (_, index) => <div className="so-comment is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
-      {comments !== null && !shown.length && <div className="so-empty is-small"><strong>No comments yet</strong><p>Start the conversation.</p></div>}
+      {problem && <div className="so-empty is-small" role="alert"><strong>Comments did not load</strong><p>{problem}</p><button type="button" className="so-quiet" onClick={() => setTries(tries + 1)}>Try again</button></div>}
+      {comments === null && !problem && Array.from({ length: 5 }, (_, index) => <div className="so-comment is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
+      {comments !== null && !problem && !shown.length && <div className="so-empty is-small"><strong>No comments yet</strong><p>Start the conversation.</p></div>}
       {shown.filter((item) => !item.parentId || !ids.has(item.parentId)).map((item) => <div key={item.id}>
         {row(item)}
         {shown.filter((reply) => reply.parentId === item.id).map((reply) => row(reply, true))}

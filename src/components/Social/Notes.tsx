@@ -55,17 +55,26 @@ function OwnNote({ note, onClose }: { note?: UserNote; onClose: () => void }) {
 function OtherNote({ note, onClose }: { note: UserNote; onClose: () => void }) {
   const { chats, sendText, openProfile, notify } = useSocial();
   const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
   const canReply = chats.some((chat) => chat.id === note.authorId);
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!text.trim()) return;
-    onClose();
-    void sendText(note.authorId, text.trim()).then(() => notify(`Sent to ${note.authorName}.`)).catch((cause: unknown) => notify(errorText(cause)));
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      await sendText(note.authorId, text.trim());
+      notify(`Sent to ${note.authorName}.`);
+      onClose();
+    } catch (cause) {
+      // The words stay, to be sent again.
+      notify(errorText(cause));
+      setBusy(false);
+    }
   };
   return <Sheet title={`${note.authorName}'s note`} onClose={onClose} className="so-sheet so-note-sheet">
     <div className="so-note-stage"><button type="button" className="so-face-button" aria-label={`Open ${note.authorName}'s profile`} onClick={() => { onClose(); openProfile(note.authorId); }}><Face id={note.authorId} name={note.authorName} size={96} /></button><p>{note.text}</p></div>
     <small className="so-hint">{ago(note.createdAt)}</small>
-    {canReply && <form className="so-comment-form" onSubmit={submit}><label><input value={text} maxLength={1000} placeholder="Reply…" aria-label="Reply to this note" onChange={(event) => setText(event.target.value)} />{text.trim() && <button type="submit" aria-label="Send reply"><Glyph name="send" size={18} filled /></button>}</label></form>}
+    {canReply && <form className="so-comment-form" onSubmit={(event) => void submit(event)}><label><input value={text} maxLength={1000} placeholder="Reply…" aria-label="Reply to this note" onChange={(event) => setText(event.target.value)} />{text.trim() && <button type="submit" disabled={busy} aria-label="Send reply"><Glyph name="send" size={18} filled /></button>}</label></form>}
   </Sheet>;
 }
 
