@@ -171,4 +171,10 @@ export const teMore: Record<string, string> = {
   "This part stopped working": "ఈ భాగం పని చేయడం ఆగింది",
   "The rest of INChat still works.": "మిగతా INChat పని చేస్తోంది.",
   "Try again": "మళ్లీ ప్రయత్నించండి",
+  "Post": "పోస్ట్",
+  "Story": "స్టోరీ",
+  "Reel": "రీల్",
+  "Templates": "టెంప్లేట్లు",
+  "Your note": "మీ నోట్",
+  "Note…": "నోట్…",
 };

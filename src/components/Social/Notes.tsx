@@ -16,7 +16,7 @@ export function NotesRow() {
   const others = [...new Map(live.filter((note) => note.authorId !== user.id).reverse().map((note) => [note.authorId, note])).values()];
   return <div className="so-notes" aria-label="Notes">
     <button type="button" className="so-note" data-note-id={mine?.id} aria-label={mine ? "Change your note" : "Leave a note"} onClick={() => setOpened("mine")}>
-      <span className={`so-note-bubble${mine ? "" : " is-empty"}`}>{mine?.text ?? "Note…"}</span><Face id={user.id} name={user.name} size={72} /><small>Your note</small>
+      <span className={`so-note-bubble${mine ? "" : " is-empty"}`}>{mine?.text ?? t("Note…")}</span><Face id={user.id} name={user.name} size={72} /><small>{t("Your note")}</small>
     </button>
     {others.map((note) => <button type="button" className="so-note" key={note.id} aria-label={`${note.authorName}'s note: ${note.text}`} onClick={() => setOpened(note)}>
       <span className="so-note-bubble">{note.text}</span><Face id={note.authorId} name={note.authorName} size={72} /><small>{note.authorName}</small>
