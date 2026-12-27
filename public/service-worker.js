@@ -1,4 +1,4 @@
-const CACHE_NAME = "inchat-shell-v11";
+const CACHE_NAME = "inchat-shell-v12";
 // Right after a new version goes live a file can be answered with the page itself. Kept under the name of a script, that page
 // stopped INChat from opening on this device, every time.
 const isPage = (response) => /text\/html/.test(response.headers.get("content-type") || "");

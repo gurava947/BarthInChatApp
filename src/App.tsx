@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, TouchEvent } from "react";
 import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
@@ -220,9 +220,11 @@ function App() {
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const toastTimerRef = useRef<number | null>(null);
   const deleteConfirmationResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
-  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean } | null>(null);
+  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; at: number } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [slideFrom, setSlideFrom] = useState<"" | "left" | "right">("");
+  /** The tab that was tapped, while its page is still being drawn. */
+  const [goingTo, setGoingTo] = useState<Page | null>(null);
   const activeModalRef = useRef<HTMLElement | null>(null);
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
   const [liveLocation, setLiveLocation] = useState<ActiveLocationShare | null>(null);
@@ -891,9 +893,10 @@ function App() {
     slideScreen("in", () => moveTo(place, [...trail, here]));
   };
   const isOpen = (next: Page) => next === page && (next !== "Profile" || profileTargetId === user?.id) && (next !== "Reels" || !reelId);
-  const openPage = (next: Page) => {
+  const openPage = (next: Page, from: "" | "left" | "right" = "") => {
     if (isSupabaseChatMode && next !== "Chats" && next !== "Settings") {
       notify("Hosted Supabase mode currently supports chat and account settings; other sections still use the local API.");
+      resetSwipe(true);
       return;
     }
     if (!rootPages.includes(next)) {
@@ -911,7 +914,13 @@ function App() {
       return;
     }
     if (next === "Reels" || next === "Profile" || next === "Chats") scrollMemory.current.delete(next === "Profile" ? `Profile:${user?.id ?? ""}` : next);
-    moveTo({ page: next }, []);
+    // The bar answers the tap at once. The page is drawn in small pieces meanwhile, so nothing on the screen stands still.
+    setGoingTo(next);
+    startTransition(() => {
+      moveTo({ page: next }, []);
+      setSlideFrom(from);
+      setGoingTo(null);
+    });
   };
   const openProfile = (profileId: string) => {
     if (isSupabaseChatMode) {
@@ -967,18 +976,20 @@ function App() {
     if (event.touches.length !== 1 || !(target instanceof Element) || target.closest("input, textarea, select, [role='dialog'], .message-row.is-selecting")) return;
     // From the left edge a swipe goes back; elsewhere it changes the tab.
     const back = touch.clientX < 28 && (trail.length > 0 || (page === "Chats" && (mobileChatOpen || showNewMessage)));
-    if (!back && (trail.length > 0 || page === "Profile" || !swipePages.includes(page) || showNewMessage || (page === "Chats" && mobileChatOpen)
-      || target.closest(".so-stories, .so-notes, .so-chips, .so-highlights, .so-suggestions, .chat-list, .message-area, .tg-tabs, .reel-viewer-feed"))) return;
-    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back };
+    if (!back && (trail.length > 0 || !swipePages.includes(page) || showNewMessage || (page === "Chats" && mobileChatOpen)
+      || target.closest(".so-stories, .so-notes, .so-chips, .so-highlights, .so-suggestions, .so-complete, .message-area, .tg-tabs, .so-pager:not([data-at='0'])"))) return;
+    // To the left, a chat has its own action, a reel opens its author, and a profile goes to its next tab.
+    const rightOnly = !back && (page === "Profile" || Boolean(target.closest(".reel-viewer-feed")) || (Boolean(target.closest(".chat-list")) && getPrefs().swipeAction !== "off"));
+    if (!back && target.closest(".chat-list") && document.querySelector(".tg-chat-row.is-checked")) return;
+    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, at: Date.now() };
   };
   const swipePages: Page[] = ["Home", "Reels", "Chats", "Explore", "Profile"];
   const resetSwipe = (animate: boolean) => {
     const main = mainRef.current;
     if (!main) return;
-    main.style.transition = animate ? "transform .26s cubic-bezier(.22, .9, .28, 1), opacity .26s" : "";
+    main.style.transition = animate ? "transform .26s cubic-bezier(.22, .9, .28, 1)" : "";
     main.classList.remove("is-swiped");
     main.style.transform = "";
-    main.style.opacity = "";
   };
   // The page follows the finger, like native tab swipes.
   const movePageSwipe = (event: TouchEvent<HTMLElement>) => {
@@ -991,6 +1002,8 @@ function App() {
     if (!start.axis) {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
       start.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
+      // Held first: a chat is being carried, or a reel is paused.
+      if (start.rightOnly && (dx < 0 || event.defaultPrevented || Date.now() - start.at > 280)) { pageSwipeStart.current = null; return; }
     }
     if (start.axis !== "x") return;
     main.classList.add("is-swiped");
@@ -1000,7 +1013,6 @@ function App() {
     const shift = atEdge ? Math.max(0, dx) * 0.15 : start.back ? dx : dx * 0.6;
     main.style.transition = "none";
     main.style.transform = `translate3d(${shift}px, 0, 0)`;
-    main.style.opacity = String(1 - Math.min(0.35, Math.abs(shift) / 900));
   };
   const finishPageSwipe = (event: TouchEvent<HTMLElement>) => {
     const start = pageSwipeStart.current;
@@ -1029,9 +1041,13 @@ function App() {
       resetSwipe(true);
       return;
     }
-    resetSwipe(false);
-    setSlideFrom(deltaX < 0 ? "right" : "left");
-    openPage(swipePages[nextIndex]);
+    // The old page goes on in the direction of the finger until the new one is there.
+    const main = mainRef.current;
+    if (main) {
+      main.style.transition = "transform .2s cubic-bezier(.3, .6, .4, 1)";
+      main.style.transform = `translate3d(${deltaX < 0 ? -100 : 100}%, 0, 0)`;
+    }
+    openPage(swipePages[nextIndex], deltaX < 0 ? "right" : "left");
   };
   const waiting = useOutbox();
   const shownChats = useMemo(() => withOutbox(data?.chats ?? [], waiting), [data?.chats, waiting]);
@@ -2077,7 +2093,7 @@ function App() {
     createdAt: "",
   };
   const isOwnProfile = profileOwner.id === user.id;
-  const navPage = trail[0]?.page ?? page;
+  const navPage = goingTo ?? trail[0]?.page ?? page;
   const isMobileChat = page === "Chats" && mobileChatOpen;
 
   return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
@@ -2121,7 +2137,7 @@ function App() {
       openChat(order[(at + by + order.length) % order.length].id);
     }} />
     {callScreen}
-    <BottomNav page={navPage} onNavigate={openPage} supabaseChatMode={isSupabaseChatMode} unreadCount={badgeCount ? unreadMessageCount : 0} />
+    <BottomNav page={navPage} onNavigate={(next) => openPage(next)} supabaseChatMode={isSupabaseChatMode} unreadCount={badgeCount ? unreadMessageCount : 0} />
     {storyAuthor && <StoryViewer key={storyAuthor} authorId={storyAuthor} onClose={() => setStoryAuthor(null)} />}
     {creating && <Suspense fallback={<div className="so-create" aria-busy="true" />}><CreatePage mode={creating.mode} options={creating.options} onClose={(shared) => {
       setCreating(null);

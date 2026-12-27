@@ -10,6 +10,8 @@
 .so-grid > .so-tile { contain: layout paint style; }
 .contact-row, .call-row { content-visibility: auto; contain-intrinsic-size: auto 62px; }
 :is(.message-area, .chat-list, .reel-viewer-feed, .main-content, .tg-sheet) { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+/* Rows that go sideways never catch a finger that goes up or down: the page under it scrolls. */
+:is(.status-list, .so-chips, .so-stories, .so-highlights, .so-suggestions > div:last-child, .so-complete > div, .so-share-targets, .so-notes, .so-filters, .wall-row, .so-chosen, .media-review-strip, .camera-modes, .camera-looks, .cover-row, .tg-tabs, .post-filter-chips) { overflow-y: hidden; }
 /* Reels: one full screen each, stopped by the browser itself, which runs at the full rate of the screen. */
 .reel-viewer-feed > [data-reel-id] { contain: strict; scroll-snap-align: start; scroll-snap-stop: always; }
 .reel-viewer-media { transform: translateZ(0); }
@@ -23,7 +25,7 @@
 .message-failed { max-width: 240px; overflow-wrap: anywhere; }
 
 /* ---------- The page that follows a finger ---------- */
-.main-content.is-swiped { will-change: transform, opacity; }
+.main-content.is-swiped { will-change: transform; }
 
 /* ---------- A phone that falls behind: no blur, no soft shadows on moving things ---------- */
 html.is-slow { --frost: none; --frost-deep: none; }

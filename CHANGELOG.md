@@ -2,6 +2,15 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.18.1 (2026-12-27)
+
+- Smoother: tapping a tab answers at once while its page is still being drawn, and pages slide in without fading.
+- Smoother: Explore and profiles draw their photos a screenful at a time, and the Chats tab shows its list before it prepares the chat behind it.
+- Smoother: the opening film gives the phone's video decoder back as soon as INChat is open.
+- Fixed: swiping to the right to change pages did nothing on the chat list, in Reels and on your own profile.
+- Fixed: rows that scroll sideways, such as stories and filters, could catch a finger that was scrolling the page up or down.
+- The download page says the right size of the Android app.
+
 ## 1.18.0 (2026-12-27)
 
 - Opening INChat: a short film like a page of a school storybook. A village rises with huts, palms, fields and a stream, soldiers walk along the hill, villagers look up, and one shape in the sky turns from a drop into a line, a lens, a camera, a shield and a play button, until ribbons wind around it and it is the logo. The first time in the installed app the story is shown to its end (five seconds). After that the logo moves above the village only until the app is ready. The Android app shows the same film while Chrome starts. Drawn by `tools/opening`.
