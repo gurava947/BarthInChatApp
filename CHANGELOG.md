@@ -2,6 +2,21 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.22.0 (not live yet)
+
+Faster opening, simpler moves, INChat's own names. Android app 1.4.
+
+- The chats show at once from this device and then update. Nothing of chats with disappearing messages is kept, and signing out removes it all.
+- One swipe is one page. A left swipe on a Reel no longer jumps to the profile.
+- Only the Reel that shows the most plays; a status or a call pauses it.
+- Live location for 15 minutes, 1 hour, 8 hours, 1 day or a chosen end, with the time left.
+- Photos of people on both sides of a chat; pinned chats as one block; chosen photos can be put in order.
+- Connect, Connected and Circle in place of Follow, Following and Followers.
+- A short logo in place of the opening film. One icon set. Profiles without a top bar. Notes as cards.
+- Reply in message notifications. A notification no longer carries the words of a message.
+- INChat opens where it was left. An error stops only its own part. Sign out always asks.
+- Swiping a chat row to archive is off at first; Chat settings turns it on.
+
 ## 1.21.0 (not live yet)
 
 Bug fixes, a lighter start, and INChat's own shapes. Android app 1.3.
