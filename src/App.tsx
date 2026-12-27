@@ -1016,10 +1016,11 @@ function App() {
     const back = touch.clientX < 28 && (trail.length > 0 || (page === "Chats" && (mobileChatOpen || showNewMessage)));
     if (!back && (trail.length > 0 || !swipePages.includes(page) || showNewMessage || (page === "Chats" && mobileChatOpen)
       || target.closest(".so-stories, .so-notes, .so-chips, .so-highlights, .so-suggestions, .so-complete, .message-area, .tg-tabs, .so-pager:not([data-at='0'])"))) return;
-    // To the left, a chat has its own action, a reel opens its author, and a profile goes to its next tab.
-    const rightOnly = !back && (page === "Profile" || Boolean(target.closest(".reel-viewer-feed")) || (Boolean(target.closest(".chat-list")) && getPrefs().swipeAction !== "off"));
+    // To the left, a chat may have its own action, and a profile goes to its next tab.
+    const onReel = Boolean(target.closest(".reel-viewer-feed"));
+    const rightOnly = !back && (page === "Profile" || (Boolean(target.closest(".chat-list")) && getPrefs().swipeAction !== "off"));
     if (!back && target.closest(".chat-list") && document.querySelector(".tg-chat-row.is-checked")) return;
-    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, at: Date.now() };
+    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, held: rightOnly || onReel || Boolean(target.closest(".chat-list")), at: Date.now() };
   };
   const swipePages: Page[] = ["Home", "Reels", "Chats", "Explore", "Profile"];
   const resetSwipe = (animate: boolean) => {
@@ -1897,9 +1898,10 @@ function App() {
     scrollMemory.current.clear();
   };
 
-  const signOut = async () => {
+  const signOut = async (asked = false) => {
     // Encrypted messages cannot be brought back once the last keys are gone.
-    if (sealingNow()?.wouldLose() && !await confirmDelete(t("You have no recovery key. If this is your only device, your encrypted messages are lost."), t("Sign out"), t("Sign out"))) return;
+    const loses = sealingNow()?.wouldLose();
+    if ((loses || !asked) && !await confirmDelete(loses ? t("You have no recovery key. If this is your only device, your encrypted messages are lost.") : t("You can sign in again at any time."), t("Sign out of INChat?"), t("Sign out"))) return;
     try {
       await stopLiveLocationShare();
     } catch (error) {
@@ -2093,7 +2095,7 @@ function App() {
     />;
   const confirmation = deleteConfirmation && <ConfirmSheet title={deleteConfirmation.title} message={deleteConfirmation.message} action={deleteConfirmation.action ?? "Delete"} onClose={() => setDeleteConfirmation(null)} onCancel={() => resolveDeleteConfirmation(false)} onConfirm={() => resolveDeleteConfirmation(true)} />;
   // While it is locked nothing else is on the page at all, so there is nothing to look behind.
-  if (locked) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LockScreen onForgot={() => void signOut()} />{callScreen}{confirmation}</div>;
+  if (locked) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LockScreen onForgot={() => void signOut(true)} />{callScreen}{confirmation}</div>;
   if (!data && !isInitialLoading) return <div className="app-shell loading-shell">
     <main className="loading-error-main">
       <section className="loading-error-card" role="alert">
@@ -2101,7 +2103,7 @@ function App() {
         <p>{serverError || "Your chats could not be loaded. Try again."}</p>
         <div className="loading-error-actions">
           <button className="primary-button" type="button" onClick={() => void retryInitialLoad()}>Retry connection</button>
-          <button className="text-button" type="button" onClick={signOut}>Sign out</button>
+          <button className="text-button" type="button" onClick={() => void signOut()}>Sign out</button>
         </div>
       </section>
     </main>
@@ -2187,7 +2189,7 @@ function App() {
         if (mode === "system" || mode === "schedule") return;
         setDarkMode(mode === "dark");
         localStorage.setItem(`inchat-theme-${user.id}`, mode);
-      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} onOpenChat={openChat} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
+      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={() => void signOut()} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} onOpenChat={openChat} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
       </Suspense>
     </main>
     <Shortcuts onPage={openPage} onNewMessage={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} onStep={(by) => {
