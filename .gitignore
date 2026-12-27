@@ -11,3 +11,10 @@ data/*.sqlite-shm
 data/*.sqlite-wal
 data/uploads/
 .vercel
+
+# Android build
+android/.gradle/
+android/build/
+android/app/build/
+*.keystore
+*.jks
