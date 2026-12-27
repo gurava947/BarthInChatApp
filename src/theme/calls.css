@@ -25,8 +25,9 @@ html[data-surface="liquid"] .call-overlay.skin { --disc-edge: var(--lift-2), ins
 .call-overlay.skin .call-peer-placeholder small { color: var(--muted); }
 .call-overlay.skin .call-peer-avatar { border: 0; box-shadow: none; }
 /* While it dials, soft rings in the theme's colour travel out from the photo. */
-.call-overlay.is-dialing:not(.is-small, .is-ringing) .call-peer-avatar { animation: call-rings 1.8s ease-out infinite; }
-@keyframes call-rings { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent), 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent); } to { box-shadow: 0 0 0 16px transparent, 0 0 0 32px transparent; } }
+.call-overlay.is-dialing:not(.is-small, .is-ringing) .call-peer-avatar { overflow: visible; }
+.call-overlay.is-dialing:not(.is-small, .is-ringing) .call-peer-avatar::before, .call-overlay.is-dialing:not(.is-small, .is-ringing) .call-peer-avatar::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--accent); border-radius: 50%; pointer-events: none; animation: call-ring 1.8s ease-out infinite; }
+.call-overlay.is-dialing:not(.is-small, .is-ringing) .call-peer-avatar::after { animation-delay: .6s; opacity: 0; }
 .call-overlay.skin .local-video { bottom: max(176px, calc(env(safe-area-inset-bottom) + 163px)); border: 0; border-radius: 22px; box-shadow: var(--lift-2), 0 0 0 1px var(--hair); }
 
 /* Ringing at the top, and the small floating call. */
