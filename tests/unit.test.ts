@@ -1,5 +1,6 @@
 // The parts of the app that only calculate: npm test runs them in a second, without a browser.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { firstRung, ladder, nextPlace, savingRung, type Place, type Reading } from "../src/services/callLadder.ts";
 import { readContacts } from "../src/utils/contactList.ts";
@@ -146,4 +147,14 @@ test("contacts brought by the Android app are read from the address", () => {
   assert.equal(readContacts("#contacts=no"), "refused");
   assert.equal(readContacts("#contacts=%%"), null);
   assert.equal(readContacts("#type=recovery"), null);
+});
+
+test("the words of encrypted chats have their Telugu", async () => {
+  const { teSealed } = await import("../src/i18n/teSealed.ts");
+  const { te } = await import("../src/i18n/te.ts");
+  const { teMore } = await import("../src/i18n/teMore.ts");
+  const source = readFileSync(new URL("../src/components/Chats/Sealed.tsx", import.meta.url), "utf8");
+  const said = [...source.matchAll(/\bt\("([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(said.length > 40);
+  assert.deepEqual(said.filter((text) => !(text in { ...teMore, ...te, ...teSealed })), []);
 });
