@@ -5,6 +5,8 @@ import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import { MessageContent } from "./MessageContent";
 import { MessageText } from "./MessageText";
+import { MessageProblem } from "./Sealed";
+import { t } from "../../i18n";
 import { isSupabaseChatMode } from "../../services/chatBackend";
 import { canMarkAdult } from "../../utils/adult";
 import { iconList, nameDuo, nameVars } from "../../utils/looks";
@@ -66,7 +68,7 @@ function callOutcome(call: CallEntry) {
 
 const Clock = () => <svg className="message-clock" viewBox="0 0 24 24" width="12" height="12" role="img" aria-label="Sending" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>;
 
-export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, starts, ends, seen, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteTone, quoteIcon, act }: {
+export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteTone, quoteIcon, act }: {
   message: Message;
   me: string;
   chatId: string;
@@ -74,6 +76,8 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
   chatInitials: string;
   isGroup: boolean;
   canCall: boolean;
+  /** The chat is end-to-end encrypted. */
+  inSealed: boolean;
   /** The first and the last of a run of messages by one person. */
   starts: boolean;
   ends: boolean;
@@ -138,14 +142,15 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
             {message.forwardedFrom && (message.forwardedId
               ? <button type="button" className="forwarded-label" onClick={() => act.openProfile(message.forwardedId!)}>Forwarded from {message.forwardedFrom}</button>
               : <small className="forwarded-label">Forwarded from {message.forwardedFrom}</small>)}
-            {message.automatic && <small className="forwarded-label automatic-label"><Icon name="reply" size={12} /> Automatic reply</small>}
+            {message.automatic && <small className="forwarded-label automatic-label"><Icon name="reply" size={12} /> {inSealed ? t("Automatic reply, not end-to-end encrypted") : "Automatic reply"}</small>}
             {message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(quoteTone)} style={nameVars(quoteTone)} onClick={() => act.jump(message.replyTo!.id)}><strong>{message.replyTo.authorName}</strong><span>{message.replyTo.text}</span>{iconList(quoteIcon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
             {covered
               ? <button type="button" className="hidden-word-message" onClick={() => act.reveal(message.id)}><Icon name="eye" size={14} /> Hidden by your hidden words · Tap to show</button>
               : <>
-                {message.text && message.payload?.kind !== "location" && message.payload?.kind !== "media" && <MessageText text={message.text} />}
+                {message.text && message.payload?.kind !== "location" && message.payload?.kind !== "media" && <MessageText text={message.text} sealed={message.sealed} />}
+                <MessageProblem message={message} />
                 <MessageContent message={message} me={me} chatKind={isGroup ? "group" : "private"} onPollVote={act.vote} onEventRsvp={act.rsvp} onOpenProfile={act.openProfile} onCall={canCall ? act.call : undefined} />
-                {message.text && message.payload?.kind === "media" && <MessageText text={message.text} />}
+                {message.text && message.payload?.kind === "media" && <MessageText text={message.text} sealed={message.sealed} />}
               </>}
             <span className="message-time" title={seen && seenAt ? `Seen ${new Date(seenAt).toLocaleString()}` : undefined}>{message.pinned && <Icon name="pin" size={11} />}{message.editedAt ? "edited · " : ""}{messageTimestamp(message.createdAt)}{mine && (message.sending === "queued" ? <Clock /> : message.sending === "failed" ? null : <span className={`message-ticks${seen ? " is-read" : ""}`} role="img" aria-label={seen ? "Seen" : "Sent"}><Icon name={seen ? "checkAll" : "check"} size={14} /></span>)}</span>
             {message.sending === "failed" && <span className="message-failed" role="alert">{shortText(message.error ?? "Not sent")} <button type="button" onClick={() => retryMessage(message.clientId!)}>Try again</button><button type="button" onClick={() => discardMessage(message.clientId!)}>Remove</button></span>}

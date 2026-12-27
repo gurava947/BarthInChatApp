@@ -36,111 +36,12 @@
       #app-stuck button { padding: 12px 28px; border: 0; border-radius: 999px; background: #2f86e6; color: #fff; font: 600 16px system-ui, sans-serif; }
       #app-stuck small { display: block; margin-top: 14px; font-size: 12px; overflow-wrap: anywhere; }
     </style>
-    <script>
-      // If a file of the app cannot be loaded, what this browser kept of the app is thrown away, its files are asked for
-      // again from the server, and the page opens once more. If that does not help it says which file it was.
-      (function () {
-        var busy = false;
-        var ours = /\/app\//;
-        function files() {
-          return Array.prototype.map.call(document.querySelectorAll("script[src], link[href]"), function (item) { return item.src || item.href; }).filter(function (name) { return ours.test(name); });
-        }
-        function forget() {
-          var kept = "caches" in window ? caches.keys().then(function (names) {
-            return Promise.all(names.filter(function (name) { return name.indexOf("inchat-shell-") === 0; }).map(function (name) { return caches.delete(name); }));
-          }) : Promise.resolve();
-          var fresh = files().map(function (name) { return fetch(name, { cache: "reload" }).catch(function () {}); });
-          return Promise.all([kept].concat(fresh));
-        }
-        function again() {
-          if (busy) return;
-          busy = true;
-          var go = function () { location.reload(); };
-          forget().then(go, go);
-          setTimeout(go, 8000);
-        }
-        function ask(file) {
-          if (window.__inchatStarted || document.getElementById("app-stuck")) return;
-          var box = document.createElement("div");
-          box.id = "app-stuck";
-          box.setAttribute("role", "alert");
-          box.innerHTML = "<p>INChat is not opening.</p><button type=\"button\">Try again</button><small></small>";
-          box.children[1].onclick = again;
-          document.body.appendChild(box);
-          var note = box.children[2];
-          if (!file) { note.textContent = "The connection is slow."; return; }
-          var name = file.split("/").pop();
-          note.textContent = name;
-          fetch(file, { cache: "no-store" }).then(function (answer) { note.textContent = name + " \u00b7 " + answer.status + " \u00b7 " + (answer.headers.get("content-type") || "?"); }, function () { note.textContent = name + " \u00b7 no connection"; });
-        }
-        window.addEventListener("error", function (event) {
-          var file = event.target && (event.target.src || event.target.href) || "";
-          if (window.__inchatStarted) return;
-          // An error inside the code itself: opening again would only repeat it, so it is shown.
-          if (!file) { if (event.message) setTimeout(function () { ask(); var note = document.querySelector("#app-stuck small"); if (note) note.textContent = String(event.message).slice(0, 160); }, 1500); return; }
-          if (navigator.onLine === false || !ours.test(file)) return;
-          var tried = "1";
-          try { tried = sessionStorage.getItem("inchat-repaired"); sessionStorage.setItem("inchat-repaired", "1"); } catch (e) {}
-          if (tried) ask(file); else again();
-        }, true);
-        setTimeout(function () { ask(); }, 15000);
-      })();
-    </script>
+    <script src="/boot.js"></script>
     <title>INChat — Your conversations, closer</title>
   </head>
   <body>
     <div id="app-splash" role="status" aria-label="Opening INChat"><picture style="display: contents"><source media="(min-aspect-ratio: 3/4)" srcset="data:," /><img class="still" src="/brand/opening.webp" alt="" /></picture><picture style="display: contents"><source media="(max-aspect-ratio: 3/4)" srcset="data:," /><img class="mark" src="/brand/open-mark.webp" alt="" /></picture></div>
-    <script>
-      (function () {
-        var splash = document.getElementById("app-splash");
-        var shown = Date.now(), first = false, film = null, waiting = 0;
-        try {
-          var inApp = document.referrer.indexOf("android-app://com.gurava947.inchat") === 0 || window.matchMedia("(display-mode: standalone)").matches;
-          var calm = window.matchMedia("(min-aspect-ratio: 3/4), (prefers-reduced-motion: reduce)").matches;
-          if (inApp && !calm) {
-            // The first time in the installed app the whole story is shown. After that only its round, and only until the app is there.
-            first = !localStorage.getItem("inchat-story-seen");
-            if (first) { localStorage.setItem("inchat-story-seen", "1"); splash.classList.add("is-first"); }
-            // As one piece, because the service worker keeps whole files and the round needs to jump back.
-            fetch("/brand/opening.mp4").then(function (answer) { return answer.ok ? answer.blob() : Promise.reject(); }).then(function (file) {
-              if (splash.dataset.done) return;
-              film = document.createElement("video");
-              film.muted = true;
-              film.playsInline = true;
-              film.src = URL.createObjectURL(file) + (first ? "" : "#t=5");
-              film.addEventListener("playing", function () { film.classList.add("is-on"); });
-              film.addEventListener("ended", function () { if (!film || splash.dataset.done) return; film.currentTime = 5; film.play().catch(function () {}); });
-              splash.appendChild(film);
-              film.play().catch(function () {});
-            }).catch(function () {});
-          }
-        } catch (e) {}
-        window.__hideSplash = function () {
-          if (!splash || splash.dataset.done || waiting) return;
-          var leave = function () {
-            // The story is told to its end, but nobody waits for a film that does not come.
-            if (first && Date.now() - shown < 8000 && !(film && film.currentTime >= 5)) return;
-            clearInterval(waiting);
-            splash.dataset.done = "1";
-            splash.classList.add("is-hidden");
-            setTimeout(function () {
-              splash.remove();
-              if (!film) return;
-              // Gives the phone's video decoder back at once. Left to the browser, it stays taken while people scroll.
-              var link = film.src.split("#")[0];
-              film.pause();
-              film.removeAttribute("src");
-              film.load();
-              URL.revokeObjectURL(link);
-              film = null;
-            }, 400);
-          };
-          waiting = setInterval(leave, 100);
-          leave();
-        };
-        setTimeout(window.__hideSplash, 20000);
-      })();
-    </script>
+    <script src="/opening.js"></script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

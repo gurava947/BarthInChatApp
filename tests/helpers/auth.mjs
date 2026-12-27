@@ -7,9 +7,9 @@ export const idOf = (email) => `00000000-0000-4000-8000-${createHash("sha256").u
 const person = (email) => ({ id: idOf(email), aud: "authenticated", role: "authenticated", email, email_confirmed_at: "2026-01-01T00:00:00Z", phone: "", app_metadata: { provider: "email" }, user_metadata: { name: email.split("@")[0] }, identities: [], factors: [], created_at: "2026-01-01T00:00:00Z" });
 
 /** An access token the way Supabase makes them, signed by nobody. */
-export function tokenFor(email) {
+export function tokenFor(email, device = "") {
   const now = Math.floor(Date.now() / 1000);
-  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: idOf(email), email, aud: "authenticated", role: "authenticated", iat: now, exp: now + 86_400, aal: "aal1", session_id: `session-${email}`, amr: [{ method: "password", timestamp: now }] })}.c2lnbmF0dXJl`;
+  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: idOf(email), email, aud: "authenticated", role: "authenticated", iat: now, exp: now + 86_400, aal: "aal1", session_id: `session-${email}${device}`, amr: [{ method: "password", timestamp: now }] })}.c2lnbmF0dXJl`;
 }
 const session = (email) => ({ access_token: tokenFor(email), token_type: "bearer", expires_in: 86_400, expires_at: Math.floor(Date.now() / 1000) + 86_400, refresh_token: `refresh-${email}`, user: person(email) });
 

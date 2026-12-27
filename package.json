@@ -1,7 +1,7 @@
 {
   "name": "inchat-react-app",
   "private": true,
-  "version": "1.18.1",
+  "version": "1.19.0",
   "type": "module",
   "packageManager": "npm@10.9.9",
   "scripts": {
@@ -17,6 +17,7 @@
     "share": "npm run build && cloudflared tunnel --no-autoupdate --url http://127.0.0.1:3005"
   },
   "dependencies": {
+    "@matrix-org/matrix-sdk-crypto-wasm": "19.3.1",
     "@supabase/supabase-js": "^2.120.0",
     "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.12.2",
@@ -39,6 +40,7 @@
     "@types/react-dom": "18.3.1",
     "@vitejs/plugin-react": "5.2.0",
     "concurrently": "^10.0.7",
+    "fake-indexeddb": "6.2.9",
     "typescript": "5.7.2",
     "vite": "8.3.8"
   },

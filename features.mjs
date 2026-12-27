@@ -99,6 +99,8 @@ export function createFeatures({ database, mediaStore }) {
   const metaSql = "SELECT message_id AS messageId, reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt, adult_at AS adultAt, auto_at AS autoAt FROM message_meta WHERE message_id IN (?)";
   const reactionSql = "SELECT message_id AS messageId, user_id AS userId, emoji FROM message_reactions WHERE message_id IN (?)";
   const replySql = "SELECT messages.id, messages.body, messages.content_type AS kind, users.name AS authorName, users.id AS authorId FROM messages JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)";
+  // Sealed notes on messages of encrypted chats (server/e2ee.mjs).
+  const noteSql = "SELECT message_id AS messageId, user_id AS userId, sealed_json AS sealed FROM e2ee_notes WHERE message_id IN (?)";
   const senderSql = "SELECT messages.id AS messageId, messages.sender_id AS id, users.name FROM messages JOIN chat_groups ON chat_groups.id = messages.recipient_id JOIN users ON users.id = messages.sender_id WHERE messages.id IN (?)";
   /** What the box needs that depends on no message, as a plan for readRound (server/reads.mjs), so a page can ask for it together with the rest. */
   const boxQueries = (viewerId) => ({
@@ -113,6 +115,7 @@ export function createFeatures({ database, mediaStore }) {
     boxMeta: chunked(metaSql, messageIds),
     boxReactions: chunked(reactionSql, messageIds),
     boxSenders: chunked(senderSql, messageIds),
+    boxNotes: chunked(noteSql, messageIds),
   });
   const replyQueries = (metaRows) => ({ boxReplies: chunked(replySql, [...new Set(metaRows.map((row) => row.replyToId).filter(Boolean))]) });
   /** rows: the answers to boxQueries, messageQueries and replyQueries. */
@@ -130,6 +133,7 @@ export function createFeatures({ database, mediaStore }) {
       reactions,
       replies: keyed(rows.boxReplies ?? [], "id"),
       senders: keyed(rows.boxSenders, "messageId"),
+      notes: (rows.boxNotes ?? []).reduce((map, row) => map.set(row.messageId, [...(map.get(row.messageId) ?? []), { by: row.userId, sealed: JSON.parse(row.sealed) }]), new Map()),
       settings: keyed(rows.boxSettings, "userId"),
       flags: keyed(rows.boxFlags, "peerId"),
     };
@@ -266,8 +270,10 @@ export function createFeatures({ database, mediaStore }) {
     }
     const reply = meta?.replyToId ? box ? box.replies.get(meta.replyToId) : replyRow.get(meta.replyToId) : null;
     const sender = box ? box.senders.get(message.id) : groupSenderRow.get(message.id);
+    const notes = box?.notes.get(message.id);
     return {
       ...message,
+      ...(notes ? { notes } : {}),
       senderName: sender?.name ?? null,
       senderId: sender?.id ?? null,
       reactions: [...reactions.values()],
@@ -524,6 +530,7 @@ export function createFeatures({ database, mediaStore }) {
       emitUserChange(request.body.privacy ? audienceOf(userId) : [userId, ...contactsOf(userId)], "privacy");
       response.json({ privacy, extras });
     });
+    return { findMessage };
   };
 
   const isMuted = (userId, chatId) => {

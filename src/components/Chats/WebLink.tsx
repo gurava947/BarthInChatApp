@@ -57,11 +57,11 @@ function LinkSheet({ url, onClose }: { url: string; onClose: () => void }) {
   </Sheet>;
 }
 
-export function WebLink({ href, children, className }: { href: string; children?: ReactNode; className?: string }) {
+export function WebLink({ href, children, className, sealed = false }: { href: string; children?: ReactNode; className?: string; /** From an encrypted chat: the server is not asked about it, so it opens in the browser. */ sealed?: boolean }) {
   const { openLinksInApp } = usePrefs();
   const [open, setOpen] = useState(false);
   const click = (event: MouseEvent) => {
-    if (!openLinksInApp || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (sealed || !openLinksInApp || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     setOpen(true);
   };

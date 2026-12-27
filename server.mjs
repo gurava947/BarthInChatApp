@@ -18,6 +18,8 @@ import { createScheduled } from "./server/scheduled.mjs";
 import { createPhotoCopies } from "./server/photos.mjs";
 import { createRenditions } from "./server/renditions.mjs";
 import { createDevices } from "./server/devices.mjs";
+import { contentSecurityPolicy } from "./server/csp.mjs";
+import { createE2ee, sealedEvent } from "./server/e2ee.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store, partSizes } from "./server/media-store.mjs";
 import { createPostgresDatabase } from "./server/pg.mjs";
@@ -629,7 +631,42 @@ app.use("/api", async (request, response, next) => {
 });
 /** Everyone who can see this person somewhere: they all get the new photo, name or rule at once. */
 const audienceOf = (userId) => [userId, ...database.prepare("SELECT id FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId).map((row) => row.id)];
-features.register({ app, authEnabled: Boolean(supabaseAuth), isConnected: (a, b) => isConnected(a, b), emitUserChange: (...args) => emitUserChange(...args), audienceOf });
+const e2ee = createE2ee({ database });
+devices.onEnd((userId, deviceId) => e2ee.forgetDevice(userId, deviceId));
+// Nothing readable goes into an encrypted chat any more, whichever way an older app tries (server/e2ee.mjs).
+app.use("/api", (request, response, next) => {
+  if (e2ee.state() === "off" || !["POST", "PUT", "PATCH"].includes(request.method)) return next();
+  const refuse = (first, second) => {
+    if (!first || !second || !e2ee.isSealed(first, second)) return next();
+    response.status(409).json(e2ee.updateApp);
+  };
+  const actorId = request.authenticatedLocalUserId ?? request.body?.userId ?? request.body?.senderId ?? "";
+  const { path, body, method } = request;
+  if (method === "POST" && path === "/messages" && body?.kind !== "encrypted") return refuse(actorId, body?.recipientId);
+  if (method === "POST" && path === "/location-shares") return refuse(actorId, body?.recipientId);
+  if (method === "POST" && /^\/messages\/\d+\/forward$/.test(path)) return refuse(actorId, body?.recipientId);
+  const [, id] = /^\/messages\/(\d+)(?:\/(?:reaction|pin|adult))?$/.exec(path) ?? /^\/(?:polls|events)\/(\d+)\/(?:votes|rsvp)$/.exec(path) ?? [];
+  if (id) {
+    const message = database.prepare("SELECT sender_id AS senderId, recipient_id AS recipientId FROM messages WHERE id = ?").get(Number(id));
+    return refuse(message?.senderId, message?.recipientId);
+  }
+  if (method === "PATCH" && path.startsWith("/location-shares")) {
+    const share = database.prepare("SELECT sender_id AS senderId, recipient_id AS recipientId FROM live_location_shares WHERE id = ?").get(path.split("/")[2] ?? body?.shareId ?? body?.id ?? "");
+    return refuse(share?.senderId, share?.recipientId);
+  }
+  next();
+});
+const { findMessage } = features.register({ app, authEnabled: Boolean(supabaseAuth), isConnected: (a, b) => isConnected(a, b), emitUserChange: (...args) => emitUserChange(...args), audienceOf });
+e2ee.register({
+  app,
+  emitTo: (userId, event, data) => io.to(`user:${userId}`).emit(event, data),
+  connections: (userId) => connectionsOf(userId),
+  chatGroups: groups,
+  canTalk: (a, b) => isConnected(a, b),
+  findMessage,
+  emitUserChange: (...args) => emitUserChange(...args),
+  removeMedia: (...args) => removeMedia(...args),
+});
 function hideConversation(userId, peerId, isGroup) {
   const filter = isGroup ? "recipient_id = ?" : "(sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)";
   const values = isGroup ? [peerId] : [userId, peerId, peerId, userId];
@@ -665,6 +702,9 @@ const scheduled = createScheduled({
   isConnected: (a, b) => isConnected(a, b),
   emitUserChange: (...args) => emitUserChange(...args),
   deliver: (message) => sentAlready(message.senderId, message.clientId) ?? saveMessage({ kind: "text", payload: {}, ...message }),
+  isSealed: e2ee.isSealed,
+  peopleMark: e2ee.peopleMark,
+  sealedEvent,
 });
 scheduled.register({ app, authEnabled: Boolean(supabaseAuth) });
 /** Sends the scheduled messages that are due: called by the queue (api/scheduled-send.mjs). */
@@ -814,6 +854,7 @@ function expireEphemeral() {
   try {
     remindPeople();
     cleanExpiredEphemeral();
+    e2ee.tidy();
     for (const photo of once.finished()) removeMedia(photo.id, photo.ownerId);
     for (const share of expiredShares) {
       io.to(`user:${share.recipientId}`).emit("location:expired", { id: share.id, senderId: share.senderId });
@@ -854,6 +895,9 @@ const allowedMediaTypes = new Map([
   ["text/plain", ".txt"],
   ["text/csv", ".csv"],
 ]);
+/** A file that was sealed on a device: bytes that nobody here can read, under a name that says nothing. */
+const sealedType = "application/octet-stream";
+if (e2ee.state() !== "off") allowedMediaTypes.set(sealedType, ".bin");
 // Shown inside INChat; every other kind of file is only ever downloaded.
 const inlineMedia = /^(image|video|audio)\/|^application\/pdf$/;
 const maximumUploadBytes = 25 * 1024 * 1024;
@@ -865,6 +909,7 @@ const largeFileBytes = 4 * 1024 * 1024;
 
 function mediaSignatureMatches(mimeType, bytes) {
   const startsWith = (...values) => values.every((value, index) => bytes[index] === value);
+  if (mimeType === sealedType) return true;
   if (mimeType === "image/jpeg") return startsWith(0xff, 0xd8, 0xff);
   if (mimeType === "image/png") return startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
   if (mimeType === "image/webp") return bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
@@ -990,8 +1035,11 @@ function closePage() {
   features.closeBox();
 }
 
+/** What an app that knows nothing of encryption shows in the place of a sealed message. */
+const updateNotice = "Update INChat";
 function messagePayload(message, userId) {
   const payload = parseJson(message.payloadJson, {});
+  if (message.kind === "encrypted") return { kind: "encrypted", sealed: payload.sealed ?? null, by: message.senderId ?? userId, files: payload.mediaIds ?? [] };
   if (message.kind === "media") {
     if (payload.once === true) return once.view(payload, (message.senderId ?? userId) === userId, userId);
     return {
@@ -1186,8 +1234,9 @@ app.get("/api/health", async (request, response) => {
   const parts = typeof mediaStore.startMultipart === "function" && (multipartState.checkedAt === 0 || multipartState.ok) ? { multipart: true } : {};
   // "copies": this server cannot make lighter videos itself, so the phone that sent one makes them (see /api/media/:id/copy).
   const copies = { ...(renditions.canMake ? {} : { copies: "device" }), ...(request.query.photos === "1" ? { photos: await photos.works() } : {}) };
-  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch, ...store, ...parts, ...copies });
-  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, ...store, ...parts, ...copies, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
+  const encryption = e2ee.state() === "off" ? {} : { e2ee: e2ee.state() };
+  if (!realtime) return response.json({ status: "ok", live: "socket", uploads, maxUploadBytes, gifs: gifSearch, ...encryption, ...store, ...parts, ...copies });
+  const checks = { status: "ok", live: "broadcast", uploads, maxUploadBytes, gifs: gifSearch, ...encryption, ...store, ...parts, ...copies, database: database.prepare("SELECT 1 AS ok").get().ok === 1 };
   // Deploy check: with the right token, also write and read a file and send a live update.
   const expected = Buffer.from(process.env.INCHAT_HEALTH_TOKEN ?? "");
   const given = Buffer.from(request.get("x-health-token") ?? "");
@@ -1330,6 +1379,7 @@ app.post("/api/login", (request, response) => {
 
 /** The line under a name in the chat list. */
 function chatPreview(message) {
+  if (message.kind === "encrypted") return updateNotice;
   if (message.kind === "notice") return message.author === "me" ? `You ${message.text}` : message.text;
   const { files, poll, event, contacts } = message.payload ?? {};
   if (message.payload?.once) return "📷 View once photo";
@@ -1458,6 +1508,7 @@ app.get("/api/bootstrap", (request, response) => {
     `, [userId]]],
     ...features.boxQueries(userId),
     ...groups.boxQueries(userId),
+    ...e2ee.boxQueries(),
     ...(realtime ? { online: [realtime.onlineQuery()] } : {}),
   };
   if (withChats) {
@@ -1594,6 +1645,7 @@ app.get("/api/bootstrap", (request, response) => {
   const incomingRequests = first.incoming.map((entry) => ({ ...entry, senderUsername: profiles.get(entry.senderId)?.username ?? "" }));
 
   if (withChats) {
+    const sealChat = e2ee.decorator(userId, first);
     const byChat = new Map();
     for (const message of messageRows) {
       const chatRows = byChat.get(message.peerId);
@@ -1610,7 +1662,7 @@ app.get("/api/bootstrap", (request, response) => {
         .map((message) => ({
           id: message.id,
           author: message.senderId === userId ? "me" : "them",
-          text: message.body,
+          text: message.kind === "encrypted" ? updateNotice : message.body,
           kind: message.kind,
           payload: messagePayload(message, userId),
           time: displayTime(message.createdAt),
@@ -1666,7 +1718,7 @@ app.get("/api/bootstrap", (request, response) => {
       };
     });
     Object.assign(result, {
-      chats: chats.map((chat) => groups.decorateChat(features.decorateChat(chat, userId), userId)),
+      chats: chats.map((chat) => sealChat(groups.decorateChat(features.decorateChat(chat, userId), userId))),
       calls,
       incomingRequests,
       locationShares: first.shares,
@@ -1797,7 +1849,7 @@ app.get("/api/chats/:contactId/messages", (request, response) => {
     const messages = page.map((message) => ({
       id: message.id,
       author: message.senderId === userId ? "me" : "them",
-      text: message.body,
+      text: message.kind === "encrypted" ? updateNotice : message.body,
       kind: message.kind,
       payload: messagePayload(message, userId),
       time: displayTime(message.createdAt),
@@ -2170,7 +2222,8 @@ app.get("/api/media/:mediaId", async (request, response) => {
   // A file too big for one answer of a function (about 4.5 MB) is fetched by the browser from the store itself, through a link
   // that is signed for this file and expires. The browser may use the same link again while it is sure to work.
   // Smaller ones come through here: a bucket gives a browser six lines at most, and videos keep theirs open.
-  if (typeof mediaStore.urlFor === "function" && !copy?.body && storedBytes > largeFileBytes) {
+  // A sealed file comes through here in pieces that the page asks for: the page has to read its bytes, which another address may not allow.
+  if (typeof mediaStore.urlFor === "function" && !copy?.body && storedBytes > largeFileBytes && media.mime_type !== sealedType) {
     const link = await mediaStore.urlFor(storedName);
     if (link) {
       response.setHeader("Cache-Control", viewOnce || wish !== undefined && !copy ? "private, no-store" : `private, max-age=${link.seconds}`);
@@ -2721,10 +2774,11 @@ function pushMessage({ id, senderId, recipientId, kind, body, payload }) {
   if (group?.kind === "saved") return;
   const sender = userById.get(senderId)?.name ?? "INChat";
   const chatId = group ? recipientId : senderId;
-  const title = group ? `${sender} · ${userById.get(recipientId)?.name ?? "Group"}` : sender;
+  const sealed = kind === "encrypted" || e2ee.isSealed(senderId, recipientId);
+  const title = sealed ? "INChat" : group ? `${sender} · ${userById.get(recipientId)?.name ?? "Group"}` : sender;
   for (const userId of groups.audience(recipientId)) {
     if (userId === senderId || features.isMuted(userId, chatId)) continue;
-    account.notify(userId, "messages", { title, body: messageSummary(kind, body, payload), tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id }, { urgent: true });
+    account.notify(userId, "messages", { title, body: sealed ? `New message from ${sender}` : messageSummary(kind, body, payload), tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id }, { urgent: true });
   }
 }
 
@@ -2733,6 +2787,7 @@ const sentAlready = (senderId, clientId) => database.prepare("SELECT id, created
 
 /** Keeps a message that was checked and tells everyone in the chat. */
 function saveMessage({ senderId, recipientId, kind, body, payload, clientId = null, replyToId }) {
+  if (kind !== "encrypted" && e2ee.isSealed(senderId, recipientId)) throw new Error("A plain message cannot go into an encrypted chat.");
   const createdAt = new Date().toISOString();
   const previousMessage = database.prepare(`
     SELECT COALESCE(MAX(id), 0) AS id FROM messages
@@ -2755,7 +2810,7 @@ function saveMessage({ senderId, recipientId, kind, body, payload, clientId = nu
     database.prepare("UPDATE media_files SET recipient_id = ? WHERE id = ? AND owner_id = ?").run(recipientId, mediaId, senderId);
   }
   if (kind === "event" && payload.remindMinutes) account.setReminder(id, senderId, reminderTime(payload));
-  emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, senderName: userById.get(senderId)?.name, recipientId, body, summary: String(messageSummary(kind, body, payload) ?? "").slice(0, 180), kind, createdAt, clientId });
+  emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, senderName: userById.get(senderId)?.name, recipientId, body, summary: kind === "encrypted" ? "" : String(messageSummary(kind, body, payload) ?? "").slice(0, 180), kind, createdAt, clientId });
   pushMessage({ id, senderId, recipientId, kind, body, payload });
   automation.answer(senderId, recipientId);
   return { id, createdAt };
@@ -2775,16 +2830,26 @@ app.post("/api/messages", (request, response) => {
   if (!isConnected(senderId, recipientId)) {
     return response.status(403).json({ error: "Accept this account's connection request before messaging." });
   }
-  if (!["text", "media", "contact", "poll", "event", "location", "feed"].includes(kind)) {
+  if (!["text", "media", "contact", "poll", "event", "location", "feed", "encrypted"].includes(kind)) {
     return response.status(400).json({ error: "This kind of message cannot be sent." });
   }
   const clientId = typeof request.body.clientId === "string" && /^[\w-]{8,60}$/.test(request.body.clientId) ? request.body.clientId : null;
   const already = clientId && sentAlready(senderId, clientId);
-  if (already) return response.json({ id: already.id, createdAt: already.createdAt, kind: already.kind, payload: messagePayload(already, senderId) });
+  if (already) return response.json({ id: already.id, createdAt: already.createdAt, kind: already.kind, payload: messagePayload(already, senderId), repeated: true });
   if (kind === "text" && (!body || body.length > 2000)) return response.status(400).json({ error: "Text messages must contain 1–2,000 characters." });
   if (kind !== "text" && body.length > 2000) return response.status(400).json({ error: "Message text must be at most 2,000 characters." });
 
-  if (kind === "media") {
+  if (kind === "encrypted") {
+    // Sealed on the sender's device: the server checks its shape and that the files are the sender's, and learns nothing else.
+    const sealed = sealedEvent(payload.sealed);
+    const mediaIds = payload.mediaIds ?? [];
+    if (!sealed || body) return response.status(400).json({ error: "This message could not be read as an encrypted one." });
+    if (!e2ee.isSealed(senderId, recipientId)) return response.status(409).json({ error: "This chat is not encrypted yet.", code: "not_sealed" });
+    if (!Array.isArray(mediaIds) || mediaIds.length > 20 || new Set(mediaIds).size !== mediaIds.length || mediaIds.some((id) => typeof id !== "string" || !database.prepare("SELECT 1 FROM media_files WHERE id = ? AND owner_id = ? AND recipient_id IS NULL").get(id, senderId))) {
+      return response.status(404).json({ error: "Every mediaId must be an unshared upload owned by senderId." });
+    }
+    payload = { sealed, ...(mediaIds.length ? { mediaIds } : {}) };
+  } else if (kind === "media") {
     const mediaIds = payload.mediaIds;
     if (!Array.isArray(mediaIds) || mediaIds.length < 1 || mediaIds.length > 10 || mediaIds.some((id) => typeof id !== "string")) {
       return response.status(400).json({ error: "Media messages require 1–10 uploaded mediaIds." });
@@ -2866,7 +2931,7 @@ app.post("/api/messages", (request, response) => {
     };
   }
 
-  const { id, createdAt } = saveMessage({ senderId, recipientId, kind, body, payload, clientId, replyToId: request.body.replyToId });
+  const { id, createdAt } = saveMessage({ senderId, recipientId, kind, body, payload, clientId, replyToId: kind === "encrypted" ? undefined : request.body.replyToId });
   response.status(201).json({ id, createdAt, kind, payload: messagePayload({ id, kind, payloadJson: JSON.stringify(payload) }, senderId) });
 });
 
@@ -3360,15 +3425,20 @@ function registerSocketHandlers(socket, userId) {
       return;
     }
     const expectedRecipient = userId === call.callerId ? call.recipientId : call.callerId;
-    if (toUserId !== expectedRecipient || (!payload?.description && !payload?.candidate)) {
+    // The setup of a call holds the keys of its sound and picture. In an encrypted chat it passes here sealed, or not at all.
+    const sealed = payload?.sealed === undefined ? null : sealedEvent(payload.sealed);
+    if (e2ee.isSealed(userId, toUserId) && !sealed) {
+      acknowledge?.({ error: "Update INChat to call here.", code: "update_app" });
+      return;
+    }
+    if (toUserId !== expectedRecipient || (!sealed && !payload?.description && !payload?.candidate)) {
       acknowledge?.({ error: "Invalid call signal." });
       return;
     }
     io.to(`user:${toUserId}`).emit("call:signal", {
       callId: call.id,
       fromUserId: userId,
-      description: payload.description,
-      candidate: payload.candidate,
+      ...(sealed ? { sealed } : { description: payload.description, candidate: payload.candidate }),
     });
     acknowledge?.({ delivered: true });
   });
@@ -3400,6 +3470,12 @@ realtime?.register({ app, registerSocketHandlers, onArrive: deliverCallsTo, onLe
 // On Vercel the built page is served by Vercel itself; this server only answers /api.
 if (!process.env.VERCEL) {
   const distDirectory = resolve("dist");
+  app.use((_request, response, next) => {
+    response.setHeader("Content-Security-Policy", contentSecurityPolicy);
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    next();
+  });
   app.use(express.static(distDirectory));
   app.use((request, response, next) => {
     // A file of an earlier version is gone: saying so is right, the page in its place would be kept as that file.

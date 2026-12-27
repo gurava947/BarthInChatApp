@@ -33,6 +33,8 @@ import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { EmojiPanel } from "./EmojiPanel";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
+import { GroupCodes, SealedLabel, SealedNotice, SealLine, SecurityCode } from "./Sealed";
+import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
@@ -535,6 +537,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }
   };
   const timeline = useMemo(() => buildTimeline(chat.messages, calls), [chat.messages, calls]);
+  // The first row that is encrypted, when older ones stand above it.
+  const sealedAfter = chat.sealed?.on ? chat.sealed.after : 0;
+  const sealedFrom = useMemo(() => sealedAfter ? timeline.find((item) => item.type === "message" && (item.message.id > sealedAfter || item.message.id < 0))?.key ?? "" : "", [timeline, sealedAfter]);
+  const [codeOf, setCodeOf] = useState("");
   // Only the end of the chat is drawn; more rows come in as the top gets near. The place is kept as a time, so it holds
   // while messages come and go on either side of it.
   const drawnFrom = useRef({ chat: "", at: 0 });
@@ -734,7 +740,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     if (!emojiOpen) return [];
     const byName = new Map<string, MediaFile>();
     for (const item of chats) for (const message of item.messages) {
-      if (message.payload?.kind === "media" && !message.sending) for (const file of message.payload.files) if (file.mimeType === "image/gif" && !byName.has(file.name)) byName.set(file.name, file);
+      if (message.payload?.kind === "media" && !message.sending) for (const file of message.payload.files) if (file.mimeType === "image/gif" && !file.sealed && !byName.has(file.name)) byName.set(file.name, file);
     }
     return [...byName.values()].slice(-40).reverse();
   }, [emojiOpen, chats]);
@@ -804,6 +810,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         </span>}
       </div>
       <div className="conversation-actions">
+        {!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}
         {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <><button className="icon-button conversation-call-action" type="button" aria-label={`Start audio call with ${chat.name}`} title={`Start audio call with ${chat.name}`} onClick={() => onCall(chat.id, "voice")}><Icon name="call" size={18} /></button>
         <button className="icon-button conversation-call-action conversation-video-action" type="button" aria-label={`Start video call with ${chat.name}`} title={`Start video call with ${chat.name}`} onClick={() => onCall(chat.id, "video")}><Icon name="video" size={18} /></button></>}
         <div className="chat-more-wrap">
@@ -895,13 +902,14 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? "Loading older messages…" : "Load older messages"}</button>}
       {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span></div>}
       {timeline.slice(first).map((item, index) => <Fragment key={item.key}>
+        {item.key === sealedFrom && <SealLine />}
         {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
         {item.type === "call"
           ? <CallRow call={item.call} phase={item.phase} timestamp={item.timestamp} name={chat.name} act={act} />
           : item.message.kind === "notice"
             ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? "You" : item.message.senderName ?? chat.name} {item.message.text}</span></div>
             : <MessageRow
-              message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable}
+              message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
               starts={item.starts} ends={item.ends}
               seen={item.message.author === "me" && item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId)} seenAt={chat.group ? null : chat.peerLastReadAt}
               menu={menuMessageId === item.message.id ? menuOpensDown ? "down" : "up" : ""}
@@ -912,6 +920,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               act={act}
             />}
       </Fragment>)}
+      {chat.sealed?.on && !sealedFrom && chat.sealed.after > 0 && <SealLine />}
       {isTyping && <div className="message-row theirs typing-row">
         <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />
         <div className="typing-bubble" role="status" aria-label={`${chat.name} is typing`}>
@@ -922,6 +931,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     {farFromEnd && <button type="button" className="jump-end" aria-label={missed ? `${missed} new messages, go to the last one` : "Go to the last message"} onClick={() => messageAreaRef.current?.scrollTo({ top: messageAreaRef.current.scrollHeight, behavior: "smooth" })}><Icon name="down" size={24} />{missed > 0 && <b>{missed}</b>}</button>}
     </div>
     <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? "Reply" : undefined}>
+      <SealedNotice key={chat.id} chat={chat} onCode={setCodeOf} />
       {pendingDelete && <div className="undo-delete-bar" role="status">
         <span>{pendingDelete.count > 1 ? `${pendingDelete.count} messages deleted` : "Message deleted"}</span>
         <button type="button" onClick={pendingDelete.undo}>Undo <small>{pendingDelete.left}s</small></button>
@@ -1020,6 +1030,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         onBack();
       });
     }} />}
+    {codeOf && (chat.group && codeOf === chat.id ? <GroupCodes chat={chat} me={user.id} onClose={() => setCodeOf("")} />
+      : <SecurityCode userId={codeOf} name={chat.group?.members.find((member) => member.id === codeOf)?.name ?? chat.name} onClose={() => setCodeOf("")} />)}
     {confirming === "leave" && <ConfirmSheet title="Leave group" message={`Leave “${chat.name}”? It disappears from your chats.`} action="Leave group" onClose={() => setConfirming("")} onConfirm={() => {
       void runAction(async () => {
         await api.deleteChat(user.id, chat.id);
@@ -1071,23 +1083,24 @@ function MediaLinksDocs({ chat, tab, onTab, onClose, onJump }: {
   const media = files.filter(({ file }) => file.mimeType.startsWith("image/") || file.mimeType.startsWith("video/"));
   const docs = files.filter(({ file }) => !file.mimeType.startsWith("image/") && !file.mimeType.startsWith("video/"));
   const links = chat.messages.flatMap((message) => (message.text.match(linkPattern) ?? []).map((url) => ({ url, message })));
+  const small = useOpenFiles(media.map(({ file }) => file), (file) => tab === "media" && file.mimeType.startsWith("image/") ? "small" : "none");
   const counts = { media: media.length, links: links.length, docs: docs.length };
   return <Sheet title="Media, links and docs" onClose={onClose}>
     <div className="mld-tabs" role="tablist">
       {(["media", "links", "docs"] as const).map((name) => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "selected" : ""} onClick={() => onTab(name)}>{name === "media" ? "Media" : name === "links" ? "Links" : "Docs"} <small>{counts[name]}</small></button>)}
     </div>
-    {tab === "media" && (media.length ? <div className="mld-grid">{media.map(({ file, message }) => <button type="button" key={file.id} className={isCovered(message) ? "is-covered" : undefined} aria-label={isCovered(message) ? "Photo or video marked 18+" : `Open ${file.name}`} onClick={() => onJump(message.id)}>
+    {tab === "media" && (media.length ? <div className="mld-grid">{media.map(({ message }, place) => ({ file: small[place], message })).map(({ file, message }) => <button type="button" key={file.id} className={isCovered(message) ? "is-covered" : undefined} aria-label={isCovered(message) ? "Photo or video marked 18+" : `Open ${file.name}`} onClick={() => onJump(message.id)}>
       {file.mimeType.startsWith("image/") ? <img src={photoCopy(file.url, 130)} alt={file.name} loading="lazy" decoding="async" /> : <span className="mld-video"><Icon name="play" size={22} /></span>}
       {isCovered(message) && <span className="adult-cover is-small"><Icon name="eyeOff" size={20} /><strong>18+</strong></span>}
     </button>)}</div> : <p className="mld-empty">No photos or videos in this chat yet.</p>)}
     {tab === "links" && (links.length ? <div className="mld-list">{links.map(({ url, message }, index) => <div key={`${message.id}-${index}`} className="mld-row">
       <Icon name="link" size={18} />
-      <WebLink href={url}>{url.replace(/^https?:\/\//, "")}</WebLink>
+      <WebLink href={url} sealed={message.sealed}>{url.replace(/^https?:\/\//, "")}</WebLink>
       <button type="button" className="icon-button" aria-label="Show in chat" onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
     </div>)}</div> : <p className="mld-empty">No links in this chat yet.</p>)}
     {tab === "docs" && (docs.length ? <div className="mld-list">{docs.map(({ file, message }) => <div key={file.id} className="mld-row">
       <Icon name={file.mimeType.startsWith("audio/") ? "mic" : "document"} size={18} />
-      <a href={file.url} target="_blank" rel="noreferrer noopener">{file.name}</a>
+      {file.sealed ? <button type="button" className="phone-link" onClick={() => void saveSealed(file).catch(() => undefined)}>{file.name}</button> : <a href={file.url} target="_blank" rel="noreferrer noopener">{file.name}</a>}
       <small>{(file.sizeBytes / 1024).toFixed(0)} KB</small>
       <button type="button" className="icon-button" aria-label="Show in chat" onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
     </div>)}</div> : <p className="mld-empty">No documents or voice messages in this chat yet.</p>)}

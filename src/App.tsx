@@ -70,6 +70,8 @@ import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/pre
 import { checkRing } from "./utils/ringHere";
 import { armStartup, openStartup } from "./services/startup";
 import { markLanguage, t } from "./i18n";
+import { ApprovalDesk } from "./components/Chats/Sealed";
+import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
@@ -204,7 +206,7 @@ function App() {
   const [showNewMessage, setShowNewMessage] = useState(false);
   const [newMessageSearch, setNewMessageSearch] = useState("");
   const [toast, setToast] = useState("");
-  const [deleteConfirmation, setDeleteConfirmation] = useState<{ title: string; message: string } | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState<{ title: string; message: string; action?: string } | null>(null);
   const [serverError, setServerError] = useState(linkProblem);
   const [data, setData] = useState<BootstrapData | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(false);
@@ -455,10 +457,10 @@ function App() {
       await refresh(signedInId.current, scope).catch(() => undefined);
     });
   };
-  const confirmDelete = (message: string, title = "Delete this item?") => new Promise<boolean>((resolve) => {
-    if (!getPrefs().deleteConfirm) { resolve(true); return; }
+  const confirmDelete = (message: string, title = "Delete this item?", action?: string) => new Promise<boolean>((resolve) => {
+    if (!action && !getPrefs().deleteConfirm) { resolve(true); return; }
     deleteConfirmationResolverRef.current = resolve;
-    setDeleteConfirmation({ title, message });
+    setDeleteConfirmation({ title, message, action });
   });
   const resolveDeleteConfirmation = (confirmed: boolean) => {
     const resolve = deleteConfirmationResolverRef.current;
@@ -687,6 +689,19 @@ function App() {
     const socket = openLive(user.id);
     liveRef.current = socket;
     socket.on("connect", () => reload());
+    // Keys came in, or a chat became encrypted: what could not be read a moment ago can be read now.
+    const opened = () => reload("core", 0);
+    window.addEventListener("inchat:sealed", opened);
+    // The server cannot read an encrypted event, so the open app reminds of it.
+    const reminding = window.setInterval(() => {
+      for (const { id, chatId, title, minutes } of sealingNow()?.dueReminders() ?? []) {
+        if (!alertAllowed("messages", true)) continue;
+        const text = t("Starts in {n} min", { n: minutes });
+        const said = isLocked() ? t("Event") : title;
+        if (!document.hidden) setBanner({ key: -id, chatId, title: said, text });
+        else if (notificationsOn && "Notification" in window && Notification.permission === "granted") void showNotice(said, { body: text, tag: `event-${id}`, url: `/?chat=${encodeURIComponent(chatId)}` });
+      }
+    }, 30_000);
     socket.on("chat:typing", (event: { senderId?: unknown; recipientId?: unknown; typing?: unknown }) => {
       if (typeof event.senderId !== "string" || event.recipientId !== user.id || typeof event.typing !== "boolean") return;
       const senderId = event.senderId;
@@ -721,6 +736,7 @@ function App() {
       // Someone deleted a message for everyone: it goes at once, and an older page that still holds it does not bring it back.
       if (event.type === "message" && !event.senderId && typeof event.messageId === "number") {
         markGone("message", [event.messageId]);
+        void sealingNow()?.forgetMessages([event.messageId]);
         setData((current) => current && withoutGone(current));
       }
       reload(scopeOfEvent(event.type), 80, event.type === "read" || (event.type === "message" && Boolean(event.senderId)));
@@ -746,8 +762,9 @@ function App() {
         buzz([120, 60, 120]);
       }
       const group = chatId === event.recipientId ? chatNames.current.get(chatId) : undefined;
-      const title = isLocked() ? "INChat" : [event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat", group].filter(Boolean).join(" · ");
-      const text = isLocked() || !prefs.messagePreview ? t("New message") : event.summary || event.body || t("New message");
+      const sealed = event.kind === "encrypted";
+      const title = isLocked() || sealed ? "INChat" : [event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat", group].filter(Boolean).join(" · ");
+      const text = isLocked() || !prefs.messagePreview ? t("New message") : sealed ? t("New message from {name}", { name: event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat" }) : event.summary || event.body || t("New message");
       if (plan.banner) setBanner({ key: event.messageId ?? Date.now(), chatId, title, text });
       if (plan.notice) void showNotice(title, { body: text, tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, silent: !prefs.messageSound });
     });
@@ -771,6 +788,8 @@ function App() {
     return () => {
       active = false;
       window.clearTimeout(reloadTimer);
+      window.removeEventListener("inchat:sealed", opened);
+      window.clearInterval(reminding);
       if (liveRef.current === socket) liveRef.current = null;
       for (const timer of typingExpiryTimersRef.current.values()) window.clearTimeout(timer);
       typingExpiryTimersRef.current.clear();
@@ -1135,7 +1154,7 @@ function App() {
       setData(null);
       setAuthReady(true);
     };
-    const ended = () => void clearSession().then(() => leaveDevice("You were signed out of INChat on this device."));
+    const ended = () => void wipeAccount(signedInId.current).catch(() => undefined).then(clearSession).then(() => leaveDevice("You were signed out of INChat on this device."));
     window.addEventListener(secondStepEvent, ask);
     window.addEventListener(signedOutEvent, ended);
     return () => {
@@ -1368,7 +1387,7 @@ function App() {
   const createEvent = async (event: EventDraft, cover: File | null) => {
     if (!user) return;
     if (!cover) return sendTypedMessage("event", event);
-    const saved = await api.uploadMedia(user.id, cover);
+    const saved = await api.uploadMedia(user.id, cover, undefined, undefined, selectedChat?.id);
     await sendTypedMessage("event", { ...event, coverMediaId: saved.id }).catch((error: unknown) => cleanupUploadedMedia(user.id, [saved.id], error));
   };
 
@@ -1844,6 +1863,8 @@ function App() {
   };
 
   const signOut = async () => {
+    // Encrypted messages cannot be brought back once the last keys are gone.
+    if (sealingNow()?.wouldLose() && !await confirmDelete(t("You have no recovery key. If this is your only device, your encrypted messages are lost."), t("Sign out"), t("Sign out"))) return;
     try {
       await stopLiveLocationShare();
     } catch (error) {
@@ -1857,6 +1878,7 @@ function App() {
       return;
     }
     // Only this device: the others stay signed in, and Settings › Devices ends them.
+    if (user) await wipeAccount(user.id).catch(() => undefined);
     await clearSession();
     leaveDevice();
   };
@@ -1868,6 +1890,7 @@ function App() {
       return;
     }
     await api.deleteAccount(user.id, confirmationEmail);
+    await wipeAccount(user.id).catch(() => undefined);
     await clearSession();
     localStorage.removeItem(`inchat-notifications-${user.id}`);
     localStorage.removeItem(`inchat-theme-${user.id}`);
@@ -2033,8 +2056,9 @@ function App() {
       onToggleAudioTouchUp={callSession.toggleAudioTouchUp}
       onError={notify}
     />;
+  const confirmation = deleteConfirmation && <ConfirmSheet title={deleteConfirmation.title} message={deleteConfirmation.message} action={deleteConfirmation.action ?? "Delete"} onClose={() => setDeleteConfirmation(null)} onCancel={() => resolveDeleteConfirmation(false)} onConfirm={() => resolveDeleteConfirmation(true)} />;
   // While it is locked nothing else is on the page at all, so there is nothing to look behind.
-  if (locked) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LockScreen onForgot={() => void signOut()} />{callScreen}</div>;
+  if (locked) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LockScreen onForgot={() => void signOut()} />{callScreen}{confirmation}</div>;
   if (!data && !isInitialLoading) return <div className="app-shell loading-shell">
     <main className="loading-error-main">
       <section className="loading-error-card" role="alert">
@@ -2098,6 +2122,7 @@ function App() {
 
   return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
     {serverError && <div className="connection-banner" role="alert">{shortText(serverError)}</div>}
+    <ApprovalDesk />
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
     {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
     {!isSupabaseChatMode && !notificationsOn && !isMobileChat && page !== "Reels" && <AskForAlerts key={`ask-${user.id}`} userId={user.id} onTurnOn={turnOnNotifications} />}
@@ -2154,7 +2179,7 @@ function App() {
       openChat(chat.id);
       if (shared.files.length) notify(`Sending ${shared.files.length === 1 ? "1 file" : `${shared.files.length} files`} to ${chat.name}.`);
     }} />}
-    {deleteConfirmation && <ConfirmSheet title={deleteConfirmation.title} message={deleteConfirmation.message} action="Delete" onClose={() => setDeleteConfirmation(null)} onCancel={() => resolveDeleteConfirmation(false)} onConfirm={() => resolveDeleteConfirmation(true)} />}
+    {confirmation}
     {toast && <div className={`toast${isProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={isProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
   </div></PostSheets></SocialProvider>;
 }
