@@ -19,6 +19,10 @@ Bug fixes, a lighter start, and INChat's own shapes. Android app 1.3.
 - Lighter: the JavaScript read before the first screen went from 782 kB to 656 kB. Saved posts are drawn a few at a time.
 - Look: soft square stories, posts as cards, names under the tabs, a bell and a create button at the top right, and a profile with its photo on the right.
 
+## 1.19.1 (not released yet)
+
+- INChat opens faster with encrypted chats: the chats are no longer fetched twice at every start, and the keys start opening while the chats are still on their way.
+
 ## 1.19.0 (2026-12-27)
 
 End-to-end encryption, behind the server setting `INCHAT_E2EE=1`. It is off by default, and with it off nothing changes. How it works and what is checked: `docs/e2ee.md`.
