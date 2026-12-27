@@ -2,7 +2,7 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
-## 1.23.0 (not live yet)
+## 1.23.0 (2026-12-27)
 
 Speed and movement. Pages, names and features stay as they are. Some of it is speed work from 1.22.0, which was taken back; nothing else of that version is in here.
 
