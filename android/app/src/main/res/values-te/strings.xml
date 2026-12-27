@@ -10,11 +10,12 @@
     <string name="battery_title">బ్యాక్‌గ్రౌండ్‌లో నడవడం</string>
     <string name="battery_text">INChat‌కు బ్యాటరీ పరిమితి లేకుండా</string>
     <string name="autostart_title">ఆటో స్టార్ట్</string>
-    <string name="autostart_text">లిస్ట్‌లో INChat వెతికి ఆన్ చేయండి</string>
+    <string name="autostart_text">లిస్ట్‌లో INChat, Chrome రెండూ వెతికి ఆన్ చేయండి. INChat మెసేజ్‌లు Chrome ద్వారానే వస్తాయి</string>
     <string name="sound_title">మెసేజ్ సౌండ్</string>
     <string name="sound_text">వేరే టోన్ ఎంచుకోండి, లేదా సైలెంట్ చేయండి</string>
     <string name="allow">అనుమతించు</string>
     <string name="ready">అయింది</string>
     <string name="change">మార్చు</string>
+    <string name="no_browser">INChat‌కు Chrome కావాలి. Chrome ఇన్‌స్టాల్ చేసి లేదా ఆన్ చేసి, మళ్లీ INChat తెరవండి.</string>
     <string name="open">INChat తెరవండి</string>
 </resources>

@@ -18,3 +18,31 @@ cat screens/channels.txt screens/link.txt screens/crashes.txt
 grep -o "text=\"[^\"]*\"" screens/setup.xml
 test "$(adb shell pidof com.gurava947.inchat)" != ""
 ! grep -q FATAL screens/crashes.txt
+
+# Past the first page, INChat opens in the browser, also when the browser does not answer.
+front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"; }
+adb shell am force-stop com.gurava947.inchat
+adb shell am start -W -n com.gurava947.inchat/.SetupActivity
+sleep 2
+adb shell input swipe 500 1500 500 300 && sleep 2
+adb shell uiautomator dump /sdcard/setup.xml && adb pull /sdcard/setup.xml screens/setup-end.xml
+adb shell input tap $(grep -o 'resource-id="com.gurava947.inchat:id/done"[^>]*bounds="[^"]*"' screens/setup-end.xml | sed -E 's/.*\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\].*/\1 \2 \3 \4/' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+sleep 10
+echo "opened: $(front)"
+front | grep -q com.android.chrome
+adb root && sleep 3 && adb wait-for-device
+adb shell input keyevent HOME
+adb shell am force-stop com.gurava947.inchat
+adb shell 'kill -STOP $(pidof com.android.chrome)'
+adb logcat -c
+adb shell am start -n com.gurava947.inchat/.StartActivity
+sleep 3
+adb exec-out screencap -p > screens/waiting.png
+sleep 5
+adb shell 'kill -CONT $(pidof com.android.chrome)'
+sleep 5
+echo "after no answer: $(front)"
+adb logcat -d -s INChat:W AndroidRuntime:E | tee screens/no-answer.txt
+grep -q "opening a page" screens/no-answer.txt
+! grep -q FATAL screens/no-answer.txt
+front | grep -q com.android.chrome

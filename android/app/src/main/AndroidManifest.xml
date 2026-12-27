@@ -15,7 +15,7 @@
         <!-- Both sides name each other: this line, and public/.well-known/assetlinks.json on the site. -->
         <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
 
-        <activity android:name=".StartActivity" android:exported="true">
+        <activity android:name=".StartActivity" android:exported="true" android:theme="@style/Start">
             <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="https://barth-in-chat-app.vercel.app/" />
             <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR" android:resource="@color/bar" />
             <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR_DARK" android:resource="@color/bar_dark" />

@@ -2,6 +2,11 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.17.1 (2026-12-27)
+
+- Android app 1.2. Fixed: after the recent apps were cleared, tapping INChat could show nothing at all. The app waited, see-through, for an answer of Chrome that some phones hold back. It shows the logo now, asks again after 2 seconds, and after 4.5 seconds opens INChat as a page in Chrome.
+- The auto start step says to turn on Chrome as well, because INChat opens and gets its messages through it.
+
 ## 1.17.0 (2026-12-27)
 
 - The download page (`/get/`) is new, in the colours of INChat, with switches for Telugu or English and for light or dark. It says why Android shows a warning, what the app asks for and what happens to contacts. Once the app is on the phone the page offers to open it instead of downloading again, where the browser can tell.
