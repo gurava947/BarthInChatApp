@@ -339,3 +339,6 @@ export type BootstrapData = {
   chatPreferences: ChatPreference[];
   locationShares: LiveLocationShare[];
 };
+
+/** What the Android app needs to show a view-once photo by itself. `key` is there when the file is sealed. */
+export type OncePass = { mediaId: string; pass: string; caption: string; key?: string };

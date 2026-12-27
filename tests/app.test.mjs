@@ -1,5 +1,6 @@
 // The app's own code on whole devices (tests/helpers/pages.mjs), against a real server with encryption on. No screens.
 import assert from "node:assert/strict";
+import { createDecipheriv, createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import { approve, last, startPages, until, wait } from "./helpers/pages.mjs";
 import { pushBrowser } from "./helpers/push.mjs";
@@ -142,6 +143,36 @@ test("a view-once photo opens one time, and its file leaves the server", async (
   const raw = (await world.call(ravi, "GET", `/bootstrap?userId=${ravi.id}&scope=core`)).body.chats.find((chat) => chat.id === anna.id).messages.find((message) => message.id === id);
   await until(async () => (await fetch(`${world.base}/media/${raw.payload.files[0]?.id ?? raw.payload.files[0]}?userId=${anna.id}`, { headers: {} })).status >= 400, "the file to go");
   await until(async () => (await a1.chat(ravi.id)).messages.find((message) => message.id === id).payload.once?.opened, "the sender to hear of it");
+});
+
+test("a view-once photo is handed to the Android app with a pass that opens it for one minute, and a key the server never sees", async () => {
+  const send = () => a1.do(async ({ app, state }, chatId, text) => {
+    const media = await app.api.uploadMedia(state.me, new File([text], "once.jpg", { type: "image/jpeg" }), () => undefined, undefined, chatId);
+    return app.api.sendMessage(state.me, chatId, text, "media", { mediaIds: [media.id], once: true });
+  }, ravi.id, phrase);
+  const { id } = await send();
+  await r1.chat(anna.id);
+  const before = world.requests.length;
+  const { link, ...given } = await r1.do(async ({ app, state }, message) => { const given = await app.api.passOnce(state.me, message); return { ...given, link: app.onceLink(state.me, given) }; }, id);
+  assert.equal(given.caption, phrase);
+  assert.match(link, /^intent:\/\/once#Intent;scheme=inchat;package=com\.gurava947\.inchat;S\.media=[^;]+;S\.user=[^;]+;S\.pass=[^;]+;S\.caption=[^;]+;S\.key=[^;]+;end$/);
+  // As the app does it (OnceActivity): no sign-in, only the pass.
+  const get = (pass, who = ravi.id, media = given.mediaId) => fetch(`${world.base}/media/${media}?${new URLSearchParams({ userId: who, once: pass })}`);
+  const answer = await get(given.pass);
+  assert.equal(answer.status, 200);
+  assert.match(answer.headers.get("cache-control"), /no-store/);
+  const sealed = Buffer.from(await answer.arrayBuffer());
+  assert.ok(!sealed.includes(phrase), "what the server gives is sealed");
+  const box = JSON.parse(given.key);
+  assert.equal(createHash("sha256").update(sealed).digest("base64").replace(/=+$/, ""), box.hashes.sha256.replace(/=+$/, ""));
+  const cipher = createDecipheriv("aes-256-ctr", Buffer.from(box.key.k, "base64url"), Buffer.from(box.iv, "base64"));
+  assert.equal(Buffer.concat([cipher.update(sealed), cipher.final()]).toString(), phrase);
+  assert.ok(!world.requests.slice(before).join("\n").includes(box.key.k), "the key stays on the phone");
+  for (const [pass, who] of [["sealed", ravi.id], [crypto.randomUUID(), ravi.id], [given.pass, anna.id], ["", ravi.id]]) assert.ok((await get(pass, who)).status >= 401, `${pass} for ${who}`);
+  assert.ok((await fetch(`${world.base}/bootstrap?${new URLSearchParams({ userId: ravi.id, once: given.pass })}`)).status === 401, "a pass opens nothing else");
+  await assert.rejects(r1.do(({ app, state }, message) => app.api.passOnce(state.me, message), id));
+  await until(async () => (await a1.chat(ravi.id)).messages.find((message) => message.id === id).payload.once?.opened, "the sender to hear of it");
+  assert.deepEqual(await r1.do(({ app }) => ["1.2", "1.3", "1.10", "2.0", "", undefined].map((version) => app.hasOnceScreen(version))), [false, true, true, true, false, false]);
 });
 
 test("a forward is opened and sealed again on the sender's device, and cannot go into a plain chat", async () => {

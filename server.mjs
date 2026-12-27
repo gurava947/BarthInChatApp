@@ -563,7 +563,7 @@ async function freshSignIn(request) {
 }
 
 app.use("/api", async (request, response, next) => {
-  if (openPaths.has(request.path) || devices.isOpenPath(request.path) || !supabaseAuth) return next();
+  if (openPaths.has(request.path) || devices.isOpenPath(request.path) || !supabaseAuth || once.opensWithPass(request)) return next();
 
   const authorization = request.get("authorization") ?? "";
   const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";

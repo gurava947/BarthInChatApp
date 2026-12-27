@@ -1,4 +1,4 @@
-import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
+import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, OncePass, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 import { compressVideo, worthCompressing } from "./compressVideo";
 import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipart";
@@ -660,6 +660,14 @@ export const api = {
     if (sealing) return sealing.openOnce(messageId);
     const { url, caption } = await request<{ url: string; caption: string }>(`/messages/${messageId}/open`, { method: "POST", body: JSON.stringify({ userId }) });
     return { url: new URL(url, realtimeUrl).toString(), caption };
+  },
+  /** Opens it for the Android app's own screen instead of this page (utils/once.ts). */
+  passOnce: async (userId: string, messageId: number): Promise<OncePass> => {
+    const sealing = sealedMessage(messageId);
+    if (sealing) return sealing.passOnce(messageId);
+    const { url, caption } = await request<{ url: string; caption: string }>(`/messages/${messageId}/open`, { method: "POST", body: JSON.stringify({ userId }) });
+    const { pathname, searchParams } = new URL(url, realtimeUrl);
+    return { mediaId: decodeURIComponent(pathname.split("/").pop()!), pass: searchParams.get("once")!, caption };
   },
   editMessage: (userId: string, messageId: number, body: string): Promise<unknown> => sealedMessage(messageId)?.change(messageId, () => ({ text: body.trim(), edited: true })) ?? request<{ edited: boolean }>(`/messages/${messageId}`, {
     method: "PATCH",

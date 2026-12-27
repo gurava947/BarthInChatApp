@@ -13,6 +13,18 @@ adb shell pm grant com.gurava947.inchat android.permission.READ_CONTACTS
 adb shell am start -W -a android.intent.action.VIEW -d inchat://contacts > screens/contacts.txt
 sleep 3
 grep -q "Status: ok" screens/contacts.txt
+# The view-once screen: the phone marks its window as secure, and a screenshot of it has nothing on it.
+adb shell am start -W -a android.intent.action.VIEW -d inchat://once --es media none --es user none --es pass none --es caption hidden > screens/once.txt
+sleep 4
+grep -q "Status: ok" screens/once.txt
+adb shell uiautomator dump /sdcard/once.xml && adb pull /sdcard/once.xml screens/once.xml
+grep -q "can no longer be opened" screens/once.xml
+adb shell dumpsys window windows | awk '/Window #/ { mine = /OnceActivity/ } mine && /fl=/' | tee screens/once-flags.txt
+grep -q SECURE screens/once-flags.txt
+adb exec-out screencap -p > screens/once.png || true
+adb shell input keyevent HOME
+sleep 2
+! adb shell dumpsys activity activities | grep -q "Hist .*OnceActivity"
 adb logcat -d -s AndroidRuntime:E > screens/crashes.txt
 cat screens/channels.txt screens/link.txt screens/crashes.txt
 grep -o "text=\"[^\"]*\"" screens/setup.xml
