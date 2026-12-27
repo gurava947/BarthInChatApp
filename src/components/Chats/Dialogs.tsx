@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { useLayer } from "../../utils/layers";
+import { follow, isFlick, paceOf } from "../../utils/fling";
 import type { Chat, IconName } from "../../types";
 
 /** The colours of the chat a dialog was opened from, when they are not the app's own. */
@@ -13,7 +14,7 @@ export const Skin = createContext<CSSProperties | undefined>(undefined);
 export function Sheet({ title, onClose, children, className = "", question = false }: { title: string; onClose: () => void; children: ReactNode; className?: string; question?: boolean }) {
   const backdropRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ y: number; x: number; at: number; shift: number; on: boolean } | null>(null);
+  const drag = useRef<{ y: number; x: number; shift: number; on: boolean; points: { at: number; place: number }[] } | null>(null);
   const skin = useContext(Skin);
   useLayer(onClose);
   const pull = (shift: number) => {
@@ -26,7 +27,7 @@ export function Sheet({ title, onClose, children, className = "", question = fal
     if (question || event.touches.length !== 1 || !(target instanceof Element) || target.closest("input, textarea, select, canvas, .no-drag")) return;
     // Inside a scrolled list the finger scrolls the list, not the sheet.
     for (let node: Element | null = target; node && sheetRef.current?.contains(node); node = node.parentElement) if (node.scrollTop > 0) return;
-    drag.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, at: Date.now(), shift: 0, on: false };
+    drag.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, shift: 0, on: false, points: [] };
   };
   const moveDrag = (event: TouchEvent) => {
     const state = drag.current;
@@ -39,17 +40,19 @@ export function Sheet({ title, onClose, children, className = "", question = fal
       state.on = true;
       sheetRef.current?.classList.add("is-dragged");
     }
+    follow(state.points, event.touches[0].clientY, event.timeStamp);
     state.shift = Math.max(0, dy);
     pull(state.shift);
   };
-  const endDrag = () => {
+  const endDrag = (event: TouchEvent) => {
     const state = drag.current;
     const sheet = sheetRef.current;
     drag.current = null;
     if (!state?.on || !sheet) return;
     sheet.classList.remove("is-dragged");
-    const fast = state.shift > 40 && state.shift / Math.max(1, Date.now() - state.at) > 0.5;
-    if (state.shift < 110 && !fast) { pull(0); return; }
+    // The pace at the end decides, not the whole way: a sheet that is pushed back up stays, a short flick down closes it.
+    const pace = paceOf(state.points, event.timeStamp);
+    if (event.type === "touchcancel" || pace < -0.2 || (state.shift < 110 && !isFlick(state.shift, pace))) { pull(0); return; }
     // It leaves from where the finger let go; a sheet that refuses to close goes back up.
     onClose();
     window.setTimeout(() => { if (sheet === sheetRef.current) pull(0); }, 260);
