@@ -1,7 +1,6 @@
 // Encrypted chats, seen from the page (docs/e2ee.md). It is loaded only when the server or this device knows of any.
 // The keys and the library live in a Web Worker; this file asks it to seal and open, and keeps what is open in memory.
 // It never sends a plain message in the place of one that could not be sealed: it throws, and the message waits or fails.
-import { makePasskey, openPasskey } from "./passkey";
 import { useSyncExternalStore } from "react";
 import type { Chat, EventDraft, FeedPost, LiveLocationShare, MediaFile, Message, MessageKind, MessagePayloadInput, OncePass, SealedFile } from "../types";
 import type { Json, Opened, OpenItem, Sealed, Status } from "../e2ee/engine";
@@ -29,9 +28,6 @@ const words: Record<string, string> = {
   "not-approved": "Approve this device first.",
   replaced: "This account was started again elsewhere. Sign in again.",
   "wrong-key": "That recovery key is not right.",
-  "finger-stopped": "The passkey was not opened. Try again.",
-  "no-finger": "This device cannot do this. Use a recovery key.",
-  "no-passkey": "This passkey does not open your chats.",
   "no-backup": "There is no backup to open.",
   "no-identity": "Try again in a moment.",
   "approval-gone": "This request has ended. Start again.",
@@ -50,7 +46,7 @@ let request: Request;
 let worker: Worker | null = null;
 let live: LiveConnection | null = null;
 let lastAsk = 0;
-let status: Status = { state: "starting", backup: false, canRecover: false, passkey: false, approvals: [], rooms: [] };
+let status: Status = { state: "starting", backup: false, canRecover: false, approvals: [], rooms: [] };
 let changedPeople: Record<string, true> = {};
 let started: Promise<void> | null = null;
 let settle: () => void = () => undefined;
@@ -170,7 +166,7 @@ function close() {
   opened.clear();
   changedPeople = {};
   watched = [];
-  status = { state: "starting", backup: false, canRecover: false, passkey: false, approvals: [], rooms: [] };
+  status = { state: "starting", backup: false, canRecover: false, approvals: [], rooms: [] };
   tell();
 }
 /** Signing out: the keys and everything that was opened leave this device. */
@@ -682,26 +678,6 @@ export const confirmApproval = (id: string) => ask<void>("confirmApproval", id);
 export const refuseApproval = (id: string) => ask<void>("refuseApproval", id);
 export const createRecovery = () => ask<string>("createRecovery");
 export const useRecovery = (key: string) => ask<void>("useRecovery", key);
-const withFinger = async (work: () => ReturnType<typeof openPasskey>) => {
-  let given: Awaited<ReturnType<typeof openPasskey>>;
-  try { given = await work(); } catch { throw new SealedError("finger-stopped"); }
-  if (!given) throw new SealedError("no-finger");
-  return given;
-};
-/** Once, on one device: the fingerprint then opens the chats on every later one. Gives a recovery key when there was none. */
-export async function setUpPasskey() {
-  const { id, secret } = await withFinger(() => makePasskey(me, myName() || "INChat"));
-  const key = status.canRecover ? "" : await createRecovery();
-  // A recovery key that was just made must be shown even when the last step fails: there is no second look at it.
-  await ask<void>("addPasskey", id, secret).catch((cause) => { if (!key) throw cause; });
-  return key;
-}
-export async function usePasskey() {
-  const ids = await ask<string[]>("passkeys");
-  if (!ids.length) throw new SealedError("no-backup");
-  const { id, secret } = await withFinger(() => openPasskey(ids));
-  await ask<void>("usePasskey", id, secret);
-}
 export const startOver = () => ask<void>("startOver");
 
 type View = { me: string; status: Status; changed: Record<string, true> };

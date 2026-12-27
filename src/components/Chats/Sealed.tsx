@@ -6,7 +6,6 @@ import type { Chat, Message } from "../../types";
 import { Scanner } from "../Form/Scanner";
 import { Icon } from "../Icon";
 import { GradientQr } from "../Form/GradientQr";
-import { canUsePasskeys } from "../../services/passkey";
 import { ConfirmSheet, Sheet } from "./Dialogs";
 import "./sealed.css";
 
@@ -66,7 +65,7 @@ export function SealedNotice({ chat, onCode }: { chat: Chat; onCode: (userId: st
     <Icon name="group" size={18} /><span><strong>{t("New in this group: {names}", { names: newcomers.people.map((id) => chat.group?.members.find((one) => one.id === id)?.name ?? "?").join(", ") })}</strong><small>{error || t("They can read what is sent from now on, not what came before.")}</small></span>
     <button type="button" disabled={busy} onClick={() => void go((sealing) => sealing.acceptMembers(chat.id)).then((done) => { if (done) newcomers.look(); })}>{t("Accept")}</button>
   </div>;
-  return ready ? <KeyReminder /> : null;
+  return null;
 }
 function useNewcomers(chat: Chat, on: boolean, ids: string) {
   const [people, setPeople] = useState<string[]>([]);
@@ -118,44 +117,6 @@ export function GroupCodes({ chat, me, onClose }: { chat: Chat; me: string; onCl
 
 const Pictures = ({ emoji }: { emoji: { symbol: string; name: string }[] }) => <div className="sealed-emoji" translate="no">{emoji.map((one, place) => <span key={place}><b>{one.symbol}</b><small>{one.name}</small></span>)}</div>;
 
-const useFinger = () => {
-  const [can, setCan] = useState(false);
-  useEffect(() => { void canUsePasskeys().then(setCan); }, []);
-  return can;
-};
-/** The two ways to keep the chats when a phone is lost: the fingerprint, set up once, and the recovery key. */
-function useKeySetup() {
-  const step = useStep();
-  const [key, setKey] = useState("");
-  const [saved, setSaved] = useState(false);
-  const show = (made: string) => { setSaved(false); setKey(made); };
-  return {
-    ...step,
-    withFinger: () => step.go(async (sealing) => show(await sealing.setUpPasskey())),
-    withKey: () => step.go(async (sealing) => show(await sealing.createRecovery())),
-    sheet: key && <Sheet title={t("Your recovery key")} className="sealed-sheet" question onClose={() => { if (saved) setKey(""); }}>
-      <p className="sealed-text">{t("Write it down or keep it in a password manager. It is shown only now, and INChat has no copy.")}</p>
-      <code className="sealed-key" translate="no">{key}</code>
-      <label className="sealed-check"><input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} /> {t("I have saved it")}</label>
-      <div className="tg-sheet-actions"><button type="button" onClick={() => void navigator.clipboard?.writeText(key)}>{t("Copy")}</button><button type="button" className="primary-button" disabled={!saved} onClick={() => setKey("")}>{t("Done")}</button></div>
-    </Sheet>,
-  };
-}
-const laterName = "inchat-keys-later";
-/** Asked in an encrypted chat until it is done: one setup, so that a new phone needs only a fingerprint. */
-function KeyReminder() {
-  const view = useSealingView();
-  const finger = useFinger();
-  const setup = useKeySetup();
-  const [later, setLater] = useState(() => Number(localStorage.getItem(laterName) ?? 0) > Date.now());
-  if (setup.sheet) return setup.sheet;
-  if (later || !view || view.status.canRecover) return null;
-  return <div className="sealed-notice" role="status"><Icon name={finger ? "fingerprint" : "key"} size={18} /><span><strong>{t("Set up once, keep your chats")}</strong><small>{setup.error || (finger ? t("On a new phone your fingerprint or face opens them.") : t("Make a recovery key, or messages are lost with your last device."))}</small></span>
-    <button type="button" disabled={setup.busy} onClick={() => void (finger ? setup.withFinger() : setup.withKey())}>{t("Set up")}</button>
-    <button type="button" className="is-quiet" onClick={() => { localStorage.setItem(laterName, String(Date.now() + 3 * 24 * 60 * 60_000)); setLater(true); }}>{t("Later")}</button>
-  </div>;
-}
-
 /** On the new device: ask another one, use the recovery key, or start over. */
 export function EnterDevice({ onClose }: { onClose: () => void }) {
   const view = useSealingView();
@@ -167,7 +128,6 @@ export function EnterDevice({ onClose }: { onClose: () => void }) {
   useEffect(() => { if (ready) onClose(); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   if (way === "over") return <ConfirmSheet title={t("Start over?")} message={t("Older encrypted messages stay closed for good, and your contacts are told that your security code changed. A password reset cannot bring them back.")} action={t("Start over")} icon="warning" busy={busy}
     onClose={() => setWay("")} onConfirm={() => void go((sealing) => sealing.startOver()).then((done) => { if (done) onClose(); else setWay(""); })} />;
-  const finger = view?.status.passkey === true;
   let body: ReactNode;
   if (way === "key") body = <>
     <p className="sealed-text">{t("Enter the recovery key you saved. It is checked on this device and is never sent.")}</p>
@@ -182,8 +142,7 @@ export function EnterDevice({ onClose }: { onClose: () => void }) {
     {way === "key" ? <div className="tg-sheet-actions"><button type="button" onClick={() => setWay("")}>{t("Back")}</button><button type="button" className="primary-button" disabled={busy || !key.trim()} onClick={() => void go((sealing) => sealing.useRecovery(key))}>{t("Open")}</button></div>
       : asked?.phase === "compare" ? <div className="tg-sheet-actions"><button type="button" onClick={() => void go((sealing) => sealing.refuseApproval(asked.id))}>{t("No")}</button><button type="button" className="primary-button" disabled={busy} onClick={() => void go((sealing) => sealing.confirmApproval(asked.id))}>{t("Yes, the same")}</button></div>
         : <div className="sealed-ways">
-          {!asked && finger && <button type="button" className="primary-button" disabled={busy} onClick={() => void go((sealing) => sealing.usePasskey())}>{t("Use my fingerprint or face")}</button>}
-          {!asked && <button type="button" className={finger ? "" : "primary-button"} disabled={busy} onClick={() => void go((sealing) => sealing.askApproval())}>{t("Use my other device")}</button>}
+          {!asked && <button type="button" className="primary-button" disabled={busy} onClick={() => void go((sealing) => sealing.askApproval())}>{t("Use my other device")}</button>}
           {view?.status.canRecover && <button type="button" onClick={() => setWay("key")}>{t("Use my recovery key")}</button>}
           <button type="button" className="is-danger" onClick={() => setWay("over")}>{t("I have neither")}</button>
         </div>}
@@ -213,19 +172,24 @@ export function ApprovalDesk() {
 /** Settings › Privacy and security. */
 export function EncryptionSettings() {
   const view = useSealingView();
-  const finger = useFinger();
-  const setup = useKeySetup();
+  const { busy, error, go } = useStep();
+  const [key, setKey] = useState("");
+  const [saved, setSaved] = useState(false);
   const [entering, setEntering] = useState(false);
   if (!view?.me) return null;
-  const { state, canRecover, passkey } = view.status;
+  const { state, canRecover } = view.status;
   return <section className="settings-card sealed-settings">
-    <header><Icon name="key" /><div><h2>{t("Encrypted chats")}</h2><p>{state === "ready" ? passkey ? t("All set. On a new phone your fingerprint or face opens your chats.") : canRecover ? t("Your keys are backed up. Only your recovery key opens the backup.") : t("Make a recovery key, or messages are lost with your last device.") : state === "starting" ? t("One moment…") : state === "broken" ? t("Encrypted chats cannot open in this browser.") : t("This device is not approved yet.")}</p></div></header>
-    <p className="sealed-text">{t("INChat cannot read these chats and cannot restore them. A new password does not bring messages back; only another device of yours, your passkey or the recovery key does.")}</p>
-    <Problem>{setup.error}</Problem>
-    {state === "ready" && finger && !passkey && <button type="button" className="primary-button" disabled={setup.busy} onClick={() => void setup.withFinger()}>{t("Set up with fingerprint or face")}</button>}
-    {state === "ready" && <button type="button" className={finger && !passkey ? "is-second" : "primary-button"} disabled={setup.busy} onClick={() => void setup.withKey()}>{canRecover ? t("Make a new recovery key") : t("Make a recovery key")}</button>}
+    <header><Icon name="key" /><div><h2>{t("Encrypted chats")}</h2><p>{state === "ready" ? canRecover ? t("Your keys are backed up. Only your recovery key opens the backup.") : t("Make a recovery key, or messages are lost with your last device.") : state === "starting" ? t("One moment…") : state === "broken" ? t("Encrypted chats cannot open in this browser.") : t("This device is not approved yet.")}</p></div></header>
+    <p className="sealed-text">{t("INChat cannot read these chats and cannot restore them. A new password does not bring messages back; only another device of yours or the recovery key does.")}</p>
+    <Problem>{error}</Problem>
+    {state === "ready" && <button type="button" className="primary-button" disabled={busy} onClick={() => void go(async (sealing) => { setSaved(false); setKey(await sealing.createRecovery()); })}>{canRecover ? t("Make a new recovery key") : t("Make a recovery key")}</button>}
     {(state === "approve" || state === "replaced") && <button type="button" className="primary-button" onClick={() => setEntering(true)}>{t("Approve this device")}</button>}
     {entering && <EnterDevice onClose={() => setEntering(false)} />}
-    {setup.sheet}
+    {key && <Sheet title={t("Your recovery key")} className="sealed-sheet" question onClose={() => { if (saved) setKey(""); }}>
+      <p className="sealed-text">{t("Write it down or keep it in a password manager. It is shown only now, and INChat has no copy.")}</p>
+      <code className="sealed-key" translate="no">{key}</code>
+      <label className="sealed-check"><input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} /> {t("I have saved it")}</label>
+      <div className="tg-sheet-actions"><button type="button" onClick={() => void navigator.clipboard?.writeText(key)}>{t("Copy")}</button><button type="button" className="primary-button" disabled={!saved} onClick={() => setKey("")}>{t("Done")}</button></div>
+    </Sheet>}
   </section>;
 }

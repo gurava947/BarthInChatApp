@@ -62,8 +62,7 @@ An item is ticked only after its test passes.
 - [x] Away messages are labelled "Automatic reply, not end-to-end encrypted"
 
 ## Phase 4: recovery and trust
-- [x] Encrypted key backup that only the recovery key opens, or a passkey the person adds (added 2026-12-27 on Gurava's wish to set it up once)
-- [ ] The passkey on a real phone: made, brought to a second phone by Google or Apple, and opened there (the steps are tested with a stand-in; the screens are not seen)
+- [x] Encrypted key backup that only the recovery key opens
 - [ ] Security code screen for each chat, with QR compare (the codes are tested and the screen was seen; scanning with a camera is not checked)
 - [x] Notice when a contact's keys change, as soon as the open chat hears of it
 - [x] Line in each chat: "Messages before this point are not end-to-end encrypted"
@@ -91,6 +90,5 @@ Node runs the app's own code on whole devices against a real server: `tests/e2ee
 - Messages opened with keys from the backup, or from another device of the same account, are marked "Restored with your keys": their sender cannot be proven again.
 - A message that someone else deleted while this device was away stays in its encrypted store until the chat is cleared or the account is signed out.
 - Someone new in a group sees "Waiting for this message" in place of older messages, although those never open for them.
-- With a passkey set up, whoever can use it can open the backup. Google or Apple keeps it, so it is as safe as that account and the phone's lock. It belongs to one web address: one made on a preview does not work on the live site.
 - Reminders of encrypted events come only while INChat is open.
 - `style-src 'unsafe-inline'` and pictures from any https address are still allowed by the Content Security Policy.
