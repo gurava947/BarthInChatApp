@@ -1,4 +1,5 @@
 // Reels: full-screen videos that scroll one by one, with everyone's reels or only your friends'.
+import { isCovered, useCovered } from "../../utils/playing";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
 import { Icon } from "../Icon";
@@ -80,9 +81,17 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
     void video.play()
       .then(() => { setIsPlaying(true); setPlaybackMessage(""); })
       // Browsers may refuse sound before the first tap: start silently instead.
-      .catch(() => { video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
-      .catch(() => { setIsPlaying(false); if (video.isConnected) setPlaybackMessage("Tap to start this reel."); });
+      .catch((cause: unknown) => { if (isCovered()) throw cause; video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
+      .catch(() => { setIsPlaying(false); if (video.isConnected && !isCovered()) setPlaybackMessage("Tap to start this reel."); });
   }, [autoplayReels, isActive, post.media?.url]);
+  // A status, the create page or a call over the reel stops it, sound too; one that was playing goes on afterwards.
+  const covered = useCovered();
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !covered || !isActive || video.paused) return;
+    video.pause();
+    return () => { if (video.isConnected) void video.play().catch(() => undefined); };
+  }, [covered, isActive]);
   // Without a wait: the picture is there before the swipe ends, unless the network has little to give.
   const ready = isActive ? "auto" : (speedNow() ?? 3) > 1.5 ? "auto" : "metadata";
 
@@ -175,12 +184,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
     }
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    // Swipe left on a reel opens the author's profile.
-    if (dx < -70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      lastTap.current = null;
-      openProfile(post.authorId);
-      return;
-    }
+    // A swipe to the side changes the page (App.tsx); the author's profile opens from the name or picture.
     if (Math.hypot(dx, dy) > 18) {
       lastTap.current = null;
       return;

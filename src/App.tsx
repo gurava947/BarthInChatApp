@@ -1461,9 +1461,9 @@ function App() {
 
     if (liveLocationRef.current) await stopLiveLocationShare();
     const share = await api.startLiveLocation(user.id, selectedChat.id, latitude, longitude, accuracy, durationMinutes);
+    lastPlace.current = { latitude, longitude, at: Date.now() };
     let watchId: number;
     try {
-    lastPlace.current = { latitude, longitude, at: Date.now() };
       watchId = followPlace(user.id, share.shareId, share.expiresAt);
     } catch (error) {
       await api.stopLiveLocation(user.id, share.shareId);
@@ -1873,6 +1873,7 @@ function App() {
   const { locked } = useLock();
   const onCall = useRef(false);
   onCall.current = Boolean(callSession.activeCall);
+  useCover(Boolean(storyAuthor || creating || callSession.activeCall));
   useEffect(() => keepOpenWhile(() => onCall.current), []);
   const leaveDevice = (why = "") => {
     // Another account waiting on this device comes in instead.
