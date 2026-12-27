@@ -1846,6 +1846,7 @@ function App() {
   const { locked } = useLock();
   const onCall = useRef(false);
   onCall.current = Boolean(callSession.activeCall);
+  useCover(Boolean(storyAuthor || creating || callSession.activeCall));
   useEffect(() => keepOpenWhile(() => onCall.current), []);
   const leaveDevice = (why = "") => {
     // Another account waiting on this device comes in instead.
