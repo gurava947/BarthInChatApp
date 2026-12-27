@@ -1,74 +1,40 @@
 package com.gurava947.inchat;
 
 import android.content.Context;
-import android.content.res.AssetFileDescriptor;
 import android.graphics.Color;
-import android.media.MediaPlayer;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
-
-import java.io.IOException;
+import android.view.Gravity;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 /**
- * INChat's opening film (tools/opening) while Chrome gets ready, for as long as that takes: the story once, then the
- * round after it again and again. index.html shows the same film while the app itself loads.
- *
- * A film goes on while the page's own thread stands still, which it does when Chrome answers.
+ * INChat's logo while Chrome gets ready: it comes in once, in half a second, and rests. index.html goes on with the same
+ * logo while the app itself loads. Nothing waits for the move to end.
  */
-class OpeningView extends SurfaceView implements SurfaceHolder.Callback {
-    private static final int WIDTH = 720;
-    private static final int HEIGHT = 1600;
-    private static final int ROUND_FROM_MS = 5_000;
+class OpeningView extends FrameLayout {
+    private static final int MOVE_MS = 500;
+    /** The same size as in index.html: 76% of the width, at most 340. */
+    private static final int LOGO_DP = 340;
 
-    private MediaPlayer player;
+    private final ImageView logo;
 
     OpeningView(Context context) {
         super(context);
-        // White until the first picture is there; the surface behind it would show as a black hole.
         setBackgroundColor(Color.WHITE);
         setContentDescription(getResources().getString(R.string.app_name));
-        getHolder().addCallback(this);
-    }
-
-    /** Covers the whole screen, whatever its shape. What is too much hangs over the edges. */
-    @Override
-    protected void onMeasure(int widthSpec, int heightSpec) {
-        float scale = Math.max(MeasureSpec.getSize(widthSpec) / (float) WIDTH, MeasureSpec.getSize(heightSpec) / (float) HEIGHT);
-        setMeasuredDimension((int) Math.ceil(WIDTH * scale), (int) Math.ceil(HEIGHT * scale));
+        logo = new ImageView(context);
+        logo.setImageResource(R.drawable.opening_mark);
+        int size = Math.round(Math.min(LOGO_DP * getResources().getDisplayMetrics().density, getResources().getDisplayMetrics().widthPixels * .76f));
+        addView(logo, new LayoutParams(size, size, Gravity.CENTER));
     }
 
     @Override
-    public void surfaceCreated(SurfaceHolder holder) {
-        player = new MediaPlayer();
-        player.setOnPreparedListener(MediaPlayer::start);
-        player.setOnInfoListener((film, what, extra) -> {
-            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) setBackground(null);
-            return false;
-        });
-        player.setOnCompletionListener((film) -> {
-            film.seekTo(ROUND_FROM_MS);
-            film.start();
-        });
-        player.setOnErrorListener((film, what, extra) -> {
-            setBackgroundResource(R.drawable.opening_still);
-            return true;
-        });
-        try (AssetFileDescriptor film = getResources().openRawResourceFd(R.raw.opening)) {
-            player.setDataSource(film.getFileDescriptor(), film.getStartOffset(), film.getLength());
-            player.setDisplay(holder);
-            player.prepareAsync();
-        } catch (IOException | IllegalStateException broken) {
-            setBackgroundResource(R.drawable.opening_still);
-        }
-    }
-
-    @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-    }
-
-    @Override
-    public void surfaceDestroyed(SurfaceHolder holder) {
-        if (player != null) player.release();
-        player = null;
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        logo.setAlpha(0f);
+        logo.setScaleX(.7f);
+        logo.setScaleY(.7f);
+        logo.setRotation(-10f);
+        logo.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f).setDuration(MOVE_MS).setInterpolator(new DecelerateInterpolator(2f));
     }
 }

@@ -1,9 +1,9 @@
-const CACHE_NAME = "inchat-shell-v14";
+const CACHE_NAME = "inchat-shell-v15";
 // Right after a new version goes live a file can be answered with the page itself. Kept under the name of a script, that page
 // stopped INChat from opening on this device, every time.
 const isPage = (response) => /text\/html/.test(response.headers.get("content-type") || "");
 const MEDIA_CACHE = "inchat-media";
-const APP_SHELL = ["/", "/index.html", "/boot.js", "/opening.js", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=115", "/brand/mark.svg", "/brand/logo.svg", "/brand/open-mark.webp", "/brand/opening.webp", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
+const APP_SHELL = ["/", "/index.html", "/boot.js", "/opening.js", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=115", "/brand/mark.svg", "/brand/logo.svg", "/brand/open-mark.webp", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

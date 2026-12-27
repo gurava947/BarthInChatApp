@@ -2,6 +2,10 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.19.1 (2026-12-27)
+
+- Opening INChat shows only the logo on a white page, on the web and in the Android app (1.6). The village film is gone.
+
 ## 1.19.0 (2026-12-27)
 
 End-to-end encryption, behind the server setting `INCHAT_E2EE=1`. It is off by default, and with it off nothing changes. How it works and what is checked: `docs/e2ee.md`.
