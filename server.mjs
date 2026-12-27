@@ -20,6 +20,7 @@ import { createRenditions } from "./server/renditions.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { contentSecurityPolicy } from "./server/csp.mjs";
 import { createE2ee, sealedEvent } from "./server/e2ee.mjs";
+import { awayGraceMs, lookAtCall } from "./server/calls.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store, partSizes } from "./server/media-store.mjs";
 import { createPostgresDatabase } from "./server/pg.mjs";
@@ -3290,13 +3291,18 @@ io.on("connection", (socket) => {
   });
 });
 
-// A page that comes online is told about calls ringing for it; a page that goes away ends its calls.
+// A page that comes online is told about calls ringing for it; an account that stays away ends its calls (server/calls.mjs).
 function deliverCallsTo(userId, resend = false) {
   for (const call of activeCalls.values()) {
     if (call.recipientId !== userId) continue;
     if (resend && call.status === "ringing") call.incomingNotified = false;
     deliverIncomingCall(call);
   }
+}
+function checkAway(call, isOnline) {
+  const { away, same, over } = lookAtCall(call, isOnline, Date.now());
+  if (over) finishCall(call.id, call.status === "ringing" ? "missed" : "completed");
+  else if (!same) call.away = away;
 }
 function leaveCalls(userId) {
   database.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?").run(new Date().toISOString(), userId);
@@ -3305,11 +3311,9 @@ function leaveCalls(userId) {
       call.incomingNotified = false;
       continue;
     }
-    if (call.callerId === userId && call.status === "ringing") {
-      finishCall(call.id, "missed");
-      continue;
-    }
-    if ([call.callerId, call.recipientId].includes(userId)) finishCall(call.id, "completed");
+    // Not at once: the call may go on in another tab, or this phone may be back in a moment. A page that is really closed says so (call:end).
+    if (call.status !== "ringing" || call.callerId === userId) checkAway(call, onlineChecker());
+    if (!realtime) setTimeout(() => { const later = activeCalls.get(call.id); if (later) checkAway(later, onlineChecker()); }, awayGraceMs + 500).unref();
   }
 }
 
@@ -3461,8 +3465,8 @@ function hostedHousekeeping() {
   if (!calls.length) return;
   const isOnline = onlineChecker();
   for (const call of calls) {
-    if (call.status === "ringing" && (Date.now() >= call.deadlineAt || !isOnline(call.callerId))) finishCall(call.id, "missed");
-    else if (call.status === "active" && !(isOnline(call.callerId) && isOnline(call.recipientId))) finishCall(call.id, "completed");
+    if (call.status === "ringing" && Date.now() >= call.deadlineAt) finishCall(call.id, "missed");
+    else checkAway(call, isOnline);
   }
 }
 realtime?.register({ app, registerSocketHandlers, onArrive: deliverCallsTo, onLeave: leaveCalls, onHeartbeat: hostedHousekeeping });
