@@ -8,8 +8,8 @@ android {
         minSdk 24
         targetSdk 35
         // Raise both for every new APK: a phone only updates to a higher versionCode.
-        versionCode 6
-        versionName "1.5"
+        versionCode 7
+        versionName "1.6"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

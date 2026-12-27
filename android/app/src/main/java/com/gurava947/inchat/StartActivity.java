@@ -24,7 +24,7 @@ import com.google.androidbrowserhelper.trusted.TwaLauncher;
  *
  * The browser helper asks Chrome's service for a session and opens INChat when the answer comes, however long that takes.
  * Some phones (Xiaomi and others that limit auto start) do not let one app start another's service after the recent apps
- * were cleared: the answer takes many seconds or never comes. Meanwhile OpeningView shows the opening film. It asks once
+ * were cleared: the answer takes many seconds or never comes. Meanwhile OpeningView shows the logo. It asks once
  * more, and then opens INChat as a browser page, which needs no answer and starts Chrome for the next time.
  */
 public class StartActivity extends LauncherActivity {
