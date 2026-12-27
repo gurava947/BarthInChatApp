@@ -2778,7 +2778,7 @@ function pushMessage({ id, senderId, recipientId, kind, body, payload }) {
   const title = sealed ? "INChat" : group ? `${sender} · ${userById.get(recipientId)?.name ?? "Group"}` : sender;
   for (const userId of groups.audience(recipientId)) {
     if (userId === senderId || features.isMuted(userId, chatId)) continue;
-    account.notify(userId, "messages", { title, body: sealed ? `New message from ${sender}` : messageSummary(kind, body, payload), tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id }, { urgent: true });
+    account.notify(userId, "messages", { title, body: sealed ? `New message from ${sender}` : "New message", tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id }, { urgent: true });
   }
 }
 

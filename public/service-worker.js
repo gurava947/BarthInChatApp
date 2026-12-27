@@ -185,7 +185,7 @@ async function notify(note) {
     requireInteraction: ringing,
     // The phone plays its own notification sound, unless Message sound is off in INChat. A silent notice may not ask to vibrate.
     ...(note.silent ? { silent: true } : { silent: false, vibrate: ringing ? [400, 200, 400, 200, 400, 200, 400] : [120, 60, 120] }),
-    actions: ringing ? [{ action: "accept", title: "Accept" }, { action: "decline", title: "Decline" }] : [],
+    actions: ringing ? [{ action: "accept", title: "Accept" }, { action: "decline", title: "Decline" }] : note.kind === "messages" && note.url ? [{ action: "reply", title: "Reply" }] : [],
   });
 }
 
@@ -206,7 +206,7 @@ self.addEventListener("notificationclick", (event) => {
     }).catch(() => undefined));
     return;
   }
-  const link = (note.url || "/") + (event.action === "accept" ? "&answer=1" : "");
+  const link = (note.url || "/") + (event.action === "accept" ? "&answer=1" : event.action === "reply" ? "&reply=1" : "");
   event.waitUntil(pageToOpen().then((page) => {
     if (!page) return self.clients.openWindow(link);
     page.postMessage({ type: "inchat:open", url: link });

@@ -273,9 +273,11 @@ test("a message rings on the other person's phone while INChat is closed", async
 
   await say(anil, bhavya, "are you there?");
   const note = await next();
-  assert.deepEqual([note.title, note.body, note.kind, note.silent], ["anil", "are you there?", "messages", undefined]);
+  assert.deepEqual([note.title, note.body, note.kind, note.silent], ["anil", "New message", "messages", undefined]);
   const [shown] = await shownFor(note);
-  assert.deepEqual([shown.title, shown.body, shown.silent, shown.renotify], ["anil", "are you there?", false, true]);
+  assert.deepEqual([shown.title, shown.body, shown.silent, shown.renotify], ["anil", "New message", false, true]);
+  assert.ok(!JSON.stringify(note).includes("are you there"), "a push never carries the words of a message");
+  assert.deepEqual(shown.actions.map(({ action, title }) => `${action} ${title}`), ["reply Reply"]);
   assert.equal(shown.data.url, `/?chat=${encodeURIComponent(anil.id)}`);
   assert.equal((await shownFor(note, true)).length, 0, "INChat itself makes the sound while it is in use");
   assert.equal((await shownFor(note, true, "https://inchat.test/get/")).length, 1, "the download page is not INChat");
@@ -295,7 +297,7 @@ test("a message rings on the other person's phone while INChat is closed", async
   }
   await mute(new Date(Date.now() - 1000).toISOString());
   await say(anil, bhavya, "awake again");
-  assert.equal((await next()).body, "awake again", "the mute ended by itself");
+  assert.equal((await next()).body, "New message", "the mute ended by itself");
 
   await say(bhavya, anil, "my own message");
   await new Promise((resolve) => setTimeout(resolve, 300));

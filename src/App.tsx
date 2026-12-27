@@ -2018,7 +2018,11 @@ function App() {
     const asked = new URL(link, window.location.origin).searchParams;
     const chatId = asked.get("chat");
     const target = asked.get("open");
-    if (chatId) openChat(chatId);
+    if (chatId) {
+      openChat(chatId);
+      // "Reply" on a notification: the keyboard is ready as soon as the chat is there.
+      if (asked.get("reply") === "1") window.setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer-wrap textarea")?.focus(), 400);
+    }
     else if (asked.get("link")) setLinking(asked.get("link")!);
     else if (asked.get("call") && asked.get("answer") === "1") setAnswering(asked.get("call")!);
     else if (target === "calls") openPage("Calls");
