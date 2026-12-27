@@ -235,9 +235,12 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   undoRef.current = undo;
 
   const fail = (cause: unknown) => setError(shortText(cause instanceof Error ? cause.message : "That chat could not be updated."));
-  const run = (work: Promise<unknown>) => {
+  /** False when the server did not take it. A list that could not be read again afterwards does not make it a failure. */
+  const run = async (work: Promise<unknown>) => {
     setError("");
-    return work.then(onChanged).catch(fail);
+    try { await work; } catch (cause) { fail(cause); return false; }
+    try { await onChanged(); } catch { /* the next update brings it */ }
+    return true;
   };
 
   // A pending delete is committed when its countdown ends or the list goes away.
@@ -291,13 +294,14 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const setFlags = async (targets: Chat[], flags: Flags) => {
     setChecked([]);
     setMenuOpen("");
-    await run(Promise.all(targets.map((chat) => api.setChatFlags(userId, chat.id, flags))));
+    return run(Promise.all(targets.map((chat) => api.setChatFlags(userId, chat.id, flags))));
   };
   const archive = async (targets: Chat[], archived: boolean) => {
     const selector = targets.map((chat) => `[data-chat-item-id="${chat.id}"]`).join(",");
     const restore = await animateRemoval(selector);
-    await setFlags(targets, { archived });
+    const done = await setFlags(targets, { archived });
     restore();
+    if (!done) return;
     offerUndo({ text: `${targets.length > 1 ? `${targets.length} chats` : "Chat"} ${archived ? "archived" : "unarchived"}.`, seconds: 5, undo: () => void setFlags(targets, { archived: !archived }) });
   };
   const markRead = (targets: Chat[]) => {

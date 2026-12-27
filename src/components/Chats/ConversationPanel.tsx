@@ -160,7 +160,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const panelRef = useRef<HTMLElement>(null);
   const messageAreaRef = useRef<HTMLDivElement>(null);
   const emojiButtonRef = useRef<HTMLButtonElement>(null);
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const refreshTouchStart = useRef<{ x: number; y: number } | null>(null);
   const previousChatId = useRef(chat.id);
   const followLatestMessage = useRef(true);
@@ -354,14 +353,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setActionError("");
     try {
       await action();
-      await onRefreshChat();
-      return true;
     } catch (error) {
       setActionError(shortText(error instanceof Error ? error.message : "Could not do that. Try again."));
       // What was shown ahead of the server goes back to what the server has.
       void onRefreshChat().catch(() => undefined);
       return false;
     }
+    // The server has the change. Not being able to read the chat again right now does not undo it.
+    await onRefreshChat().catch(() => undefined);
+    return true;
   };
   const react = (message: Message, emoji: string) => {
     if (isSupabaseChatMode) return;
@@ -439,9 +439,17 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const forwardTo = (messages: Message[], target: Chat) => {
     setForwarding(null);
     setSelected([]);
+    const left = messages.map((message) => message.id);
     void runAction(async () => {
-      for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
-    }).then((sent) => { if (sent) setNotice(`Forwarded to ${target.name}.`); });
+      while (left.length) {
+        await api.forwardMessage(user.id, left[0], target.id);
+        left.shift();
+      }
+    }).then((sent) => {
+      if (sent) setNotice(`Forwarded to ${target.name}.`);
+      // The ones that did not go stay chosen, so trying again does not send the others twice.
+      else setSelected(left);
+    });
   };
   const dropTargets = chats.filter((target) => target.id !== chat.id && !target.blocked && !target.unavailable);
   const lifted = useMessageDrag(messageAreaRef, chat.id, {
@@ -772,20 +780,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       setDropping(false);
       review(Array.from(event.dataTransfer.files));
     }}
-    onTouchStart={(event) => {
-      const touch = event.changedTouches[0];
-      const target = event.target;
-      touchStart.current = touch.clientX <= 28 && !selected.length && !(target instanceof Element && target.closest("button, input, textarea, select, a, video"))
-        ? { x: touch.clientX, y: touch.clientY }
-        : null;
-    }}
-    onTouchEnd={(event) => {
-      const start = touchStart.current;
-      touchStart.current = null;
-      const touch = event.changedTouches[0];
-      if (start && touch.clientX - start.x > 90 && Math.abs(touch.clientY - start.y) < 70) onBack();
-    }}
-    onTouchCancel={() => { touchStart.current = null; }}
   >
     <div className="chat-top">
     <div className="conversation-head">

@@ -505,6 +505,9 @@ function App() {
     if (chats) setSelectedId((current) => chats.some((chat) => chat.id === current) ? current : (chats[0]?.id ?? ""));
     setServerError("");
   }, [readData]);
+  /** After a change that the server has taken. If only this reading fails, the change itself still stands: calling it a
+      failure made people send the same thing twice. The next live update or refresh brings what was missed. */
+  const catchUp = (scope?: BootstrapScope) => user ? refresh(user.id, scope).catch(() => undefined) : Promise.resolve();
   const retryInitialLoad = async () => {
     if (!user) return;
     setServerError("");
@@ -1341,14 +1344,14 @@ function App() {
       notify(error instanceof Error ? error.message : "Could not send this message.");
       return;
     }
-    await refresh(user.id, "core").catch(() => undefined);
+    await catchUp("core");
   };
 
   const sendTypedMessage = async (kind: Exclude<MessageKind, "text">, payload: MessagePayloadInput, body = "") => {
     if (!user || !selectedChat) throw new Error("Open a connected conversation before sharing.");
     if (isSupabaseChatMode) throw new Error("Hosted Supabase chat currently supports text messages only.");
     await api.sendMessage(user.id, selectedChat.id, body, kind, payload);
-    await refresh(user.id, "core");
+    await catchUp("core");
   };
 
   const cleanupUploadedMedia = async (userId: string, mediaIds: string[], cause: unknown): Promise<never> => {
@@ -1454,13 +1457,13 @@ function App() {
   const votePoll = async (pollId: number, optionId: number, selected = true) => {
     if (!user) return;
     await api.votePoll(user.id, pollId, optionId, selected);
-    await refresh(user.id, "core");
+    await catchUp("core");
   };
 
   const rsvpEvent = async (eventId: number, response: "going" | "interested" | "not_going") => {
     if (!user) return;
     await api.rsvpEvent(user.id, eventId, response);
-    await refresh(user.id, "core");
+    await catchUp("core");
   };
 
   const changeChatTheme = async (theme: ChatTheme, everyone = false) => {
@@ -1476,7 +1479,7 @@ function App() {
     } : current);
     try {
       await api.setChatTheme(user.id, contactId, theme, everyone);
-      if (everyone) await refresh(user.id);
+      if (everyone) await catchUp();
     } catch (error) {
       setData((current) => current ? {
         ...current,
@@ -1490,18 +1493,25 @@ function App() {
     notify("Chat theme saved.");
   };
 
-  const sendConnectionRequest = async (recipientId: string) => {
+  /** What is on its way to the server. A second tap before the answer would undo the first one, or answer a request twice. */
+  const underway = useRef(new Set<string>());
+  const oneAtATime = async (key: string, work: () => Promise<void>) => {
+    if (underway.current.has(key)) return;
+    underway.current.add(key);
+    try { await work(); } finally { underway.current.delete(key); }
+  };
+  const sendConnectionRequest = (recipientId: string) => oneAtATime(`person:${recipientId}`, async () => {
     if (!user) return;
     try {
       await api.sendConnectionRequest(user.id, recipientId);
-      await refresh(user.id);
+      await catchUp();
       notify("Connection request sent.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not send this connection request.");
     }
-  };
+  });
 
-  const toggleProfileFollow = async (followeeId: string, isFollowing: boolean) => {
+  const toggleProfileFollow = (followeeId: string, isFollowing: boolean) => oneAtATime(`person:${followeeId}`, async () => {
     if (!user) return;
     // The button answers the tap at once; the server's word replaces it, or takes it back.
     // Someone this person is connected with is followed right away; anyone else is asked first.
@@ -1518,15 +1528,15 @@ function App() {
     } catch (error) {
       notify(error instanceof OfflineError ? "You are offline. Try again." : isFollowing ? "Could not unfollow. Try again." : "Could not follow. Try again.");
     }
-    await refresh(user.id).catch(() => undefined);
-  };
+    await catchUp();
+  });
 
-  const acceptConnectionRequest = async (requestId: number, openChatAfter = true) => {
+  const acceptConnectionRequest = (requestId: number, openChatAfter = true) => oneAtATime(`request:${requestId}`, async () => {
     if (!user) return;
     const request = data?.incomingRequests.find((item) => item.id === requestId);
     try {
       await api.acceptConnectionRequest(requestId, user.id);
-      await refresh(user.id);
+      await catchUp();
       if (openChatAfter) setShowNewMessage(false);
       if (request && openChatAfter) {
         setSelectedId(request.senderId);
@@ -1536,18 +1546,18 @@ function App() {
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not accept this connection request.");
     }
-  };
+  });
 
-  const declineConnectionRequest = async (requestId: number) => {
+  const declineConnectionRequest = (requestId: number) => oneAtATime(`request:${requestId}`, async () => {
     if (!user) return;
     try {
       await api.declineConnectionRequest(requestId, user.id);
-      await refresh(user.id);
+      await catchUp();
       notify("Connection request declined.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not decline this connection request.");
     }
-  };
+  });
 
   const startCall = (contactId: string, kind: "voice" | "video") => {
     if (isSupabaseChatMode) {
@@ -1607,7 +1617,7 @@ function App() {
     if (!go) return;
     try {
       const result = await api.clearCallHistory(user.id);
-      await refresh(user.id, "core");
+      await catchUp("core");
       notify(`${result.deletedCalls} call records deleted for both accounts.`);
     } catch (error) {
       undoRemoval();
@@ -1624,13 +1634,13 @@ function App() {
       if (media) return cleanupUploadedMedia(user.id, [media.id], error);
       throw error;
     }
-    await refresh(user.id, "social");
+    await catchUp("social");
   };
 
   const createNote = async (text: string) => {
     if (!user) throw new Error("Sign in before sharing a note.");
     await api.createNote(user.id, text);
-    await refresh(user.id, "social");
+    await catchUp("social");
   };
 
   const deleteUpdate = async (updateId: string) => {
@@ -1644,7 +1654,7 @@ function App() {
   const viewUpdate = async (updateId: string) => {
     if (!user) throw new Error("Sign in before viewing an update.");
     await api.viewUpdate(updateId);
-    await refresh(user.id, "social");
+    await catchUp("social");
   };
 
   const deleteNote = async (noteId: string) => {
@@ -1668,7 +1678,7 @@ function App() {
       throw error;
     }
     files.forEach((item, place) => keepMine(media[place].id, URL.createObjectURL(item)));
-    await refresh(user.id, "social");
+    await catchUp("social");
   };
 
   const loadingPosts = useRef(new Set<string>());
@@ -1735,7 +1745,7 @@ function App() {
   const addFeedComment = async (postId: string, text: string, parentId: string | null = null) => {
     if (!user) throw new Error("Sign in before commenting.");
     const comment = await api.addFeedComment(postId, user.id, text, parentId);
-    await refresh(user.id, "social");
+    await catchUp("social");
     return comment;
   };
 
@@ -1825,7 +1835,7 @@ function App() {
     if (!(await confirmDelete("Your message and call history will be hidden from this account. Other participants keep their copies. Your outgoing live-location shares will stop."))) return;
     try {
       await api.clearStorage(accountId);
-      await refresh(accountId);
+      await catchUp();
       notify("Your message and call history were cleared. Connections were kept.", 5000);
     } catch (error) {
       notify(error instanceof Error ? error.message : "That could not be cleared. Try again.");
@@ -2009,7 +2019,7 @@ function App() {
       setUser(named);
     }
     localStorage.removeItem(`inchat-profile-${user.id}`);
-    await refresh(user.id);
+    await catchUp();
     notify("Profile updated.");
   };
   useEffect(() => {
@@ -2098,7 +2108,7 @@ function App() {
     openCreate: (mode, options) => { if (isSupabaseChatMode) notify("Sharing posts is not available in hosted Supabase chat."); else setCreating({ mode, options }); },
     openStory: setStoryAuthor,
     react: feedAction, comment: addFeedComment, loadComments: loadFeedComments, sharePost: shareFeedPost, updatePost: updateFeedPost, deletePost: deleteFeedPost,
-    sendText: async (chatId, text) => { await api.sendMessage(user.id, chatId, text); await refresh(user.id); },
+    sendText: async (chatId, text) => { await api.sendMessage(user.id, chatId, text); await catchUp(); },
     publishStory: publishUpdate, viewStory: viewUpdate, deleteStory: deleteUpdate, createPost: createFeedPost, createNote, deleteNote,
     refresh: () => refresh(user.id), notify,
   };
