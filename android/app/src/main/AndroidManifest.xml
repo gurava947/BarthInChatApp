@@ -56,6 +56,8 @@
         <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
         <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
 
+        <receiver android:name=".MuteRingReceiver" android:exported="false" />
+
         <service android:name=".NoticeService" android:enabled="true" android:exported="true">
             <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_notice" />
             <intent-filter>
