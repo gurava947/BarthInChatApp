@@ -496,7 +496,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       {(!searching || (needle && tab === "Chats")) && visible.map(row)}
       {searching && results.map(({ chat, message }) => <button type="button" className="tg-result" key={`${chat.id}-${message.id}`} onClick={() => open(chat)}>
         <strong>{chat.name}</strong><time>{new Date(message.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>
-        <span>{message.text || (message.payload?.kind === "media" ? message.payload.files.map((file) => file.name).join(", ") : message.kind)}</span>
+        <span>{message.text || (message.payload?.kind === "media" ? message.payload.once ? "View once photo" : message.payload.files.map((file) => file.name).join(", ") : message.kind)}</span>
       </button>)}
       {searching && tab !== "Chats" && !results.length && <p className="tg-empty">Nothing here yet.</p>}
       {!isSupabaseChatMode && searching && needle && <button className="search-everywhere" type="button" onClick={() => onSearchExplore(search.trim())}><Icon name="search" size={16} /><span>Search people and posts for <strong>“{search.trim()}”</strong></span></button>}

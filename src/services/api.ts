@@ -1,4 +1,4 @@
-import type { AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
+import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 import { compressVideo, worthCompressing } from "./compressVideo";
 import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipart";
@@ -552,6 +552,25 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ senderId, recipientId, body, kind, ...(payload ? { payload } : {}), ...extra }),
       }),
+  scheduled: (userId: string) => request<{ items: ScheduledMessage[] }>(`/scheduled?userId=${encodeURIComponent(userId)}`),
+  scheduleMessage: (userId: string, recipientId: string, body: string, sendAt: string) => request<{ items: ScheduledMessage[] }>("/scheduled", {
+    method: "POST",
+    body: JSON.stringify({ userId, recipientId, body, sendAt }),
+  }),
+  moveScheduled: (userId: string, id: string, sendAt: string) => request<{ items: ScheduledMessage[] }>(`/scheduled/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ userId, sendAt }),
+  }),
+  sendScheduled: (userId: string, id: string) => request<{ items: ScheduledMessage[] }>(`/scheduled/${encodeURIComponent(id)}/send`, {
+    method: "POST",
+    body: JSON.stringify({ userId }),
+  }),
+  deleteScheduled: (userId: string, id: string) => request<{ items: ScheduledMessage[] }>(`/scheduled/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  /** Opens a view-once photo: this works one time. */
+  openOnce: async (userId: string, messageId: number) => {
+    const { url, caption } = await request<{ url: string; caption: string }>(`/messages/${messageId}/open`, { method: "POST", body: JSON.stringify({ userId }) });
+    return { url: new URL(url, realtimeUrl).toString(), caption };
+  },
   editMessage: (userId: string, messageId: number, body: string) => request<{ edited: boolean }>(`/messages/${messageId}`, {
     method: "PATCH",
     body: JSON.stringify({ userId, body }),

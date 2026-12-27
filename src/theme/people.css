@@ -26,7 +26,10 @@
 .connect-button > span { height: 100%; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; animation: connect-swap .32s var(--ease); }
 .connect-button[data-step="requested"] { background: var(--wash); color: var(--muted); cursor: default; }
 .connect-button[data-step="message"] { background: var(--accent-soft); color: var(--accent); }
-.connect-button .spin { width: 17px; height: 17px; }
+.connect-button .spin { width: 18px; height: 18px; flex: 0 0 auto; }
+/* The ring turns in the middle of the button from its first frame; it does not slide in like the words do. */
+.connect-button > span:has(> .spin) { animation-name: connect-fade; }
+@keyframes connect-fade { from { opacity: 0; } }
 @keyframes connect-swap { from { opacity: 0; transform: translateY(14px) scale(.9); } }
 
 .person-card.is-empty > i { width: 54px; height: 54px; border-radius: 50%; background: var(--wash); }
@@ -40,3 +43,7 @@
 .phone-contacts-open > span:last-child { display: grid; gap: 2px; min-width: 0; }
 .phone-contacts-open small { color: var(--text-muted, var(--muted)); font-size: 0.8rem; }
 .phone-contacts-note { margin: 4px 16px 10px; color: var(--text-muted, var(--muted)); font-size: 0.88rem; }
+
+/* "Add audio": the notes and the faces stand in one column. */
+.so-audio-sheet .tg-row > :first-child:not(.so-face) { width: 34px; height: 34px; flex: 0 0 auto; padding: 7px; box-sizing: border-box; border-radius: 50%; background: var(--wash); }
+.so-audio-sheet .tg-row > span:last-child { min-width: 0; overflow: hidden; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }

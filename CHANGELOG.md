@@ -2,6 +2,15 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.14.0 (2026-12-27)
+
+- Schedule a message: hold Send, or tap the clock beside it, and choose the day and time on wheels. "1 scheduled message" stands above the writing box; a tap on it shows what waits, to send now, move or delete. The server sends it, so INChat can be closed (`scheduled_messages`, `/api/scheduled`).
+- On Vercel a delayed message of Vercel Queues wakes `api/scheduled-send.mjs` at that time. If that fails, the next page that checks in sends it. A claim on each message keeps it from going out twice.
+- View-once photos: the "1" button while looking over photos. The other person opens the photo one time, with a pass that works for a minute; the chat never holds its address or caption, it cannot be forwarded, and the file is deleted once everyone has opened it (`media_files.view_once`, `once_views`).
+- Fixed: the Connect button showed a dot and pushed its ring out of the button. The ring turns in the middle now.
+- Fixed: faces in "Add audio" were stretched into ovals.
+- Create: templates fill the page in a grid and are not shown twice, the camera tools stand on dark circles, the chosen mode is marked, and the camera says that it is starting.
+
 ## 1.13.3 (2026-12-26)
 
 - Fixed: reels, videos and voice messages waited up to 20 seconds after a page with many videos (Search, a profile). Every video of the grid held a line to the server, and since 1.12.0 all of them were read from the bucket, which gives a browser six. Now a grid reads two at a time, each only until its first picture, and lets go when it leaves the screen.

@@ -43,7 +43,7 @@ export const tap = { timer: 0, held: false };
 
 const noProfile = () => undefined;
 const reactionEmojis = quickReactions;
-export const canForward = (message: Message) => ["text", "media", "feed"].includes(message.kind)
+export const canForward = (message: Message) => (["text", "media", "feed"].includes(message.kind) && !(message.payload?.kind === "media" && message.payload.once))
   || (message.payload?.kind === "location" && !message.payload.liveShareId);
 const timeStyle: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 // One formatter for all rows: making one for each message is most of the cost of showing a time.
@@ -102,7 +102,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
           }}>
           {selecting && <span className="select-circle" aria-hidden="true">{chosen && <Icon name="check" size={14} />}</span>}
           {isGroup && message.author === "them" && <ProfileAvatarButton userId={message.senderId ?? chatId} name={message.senderName ?? chatName} initials={message.senderName ? initials(message.senderName) : chatInitials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={message.senderId ? act.openProfile : noProfile} />}
-          <div className={`message-bubble ${message.author === "me" ? "mine-bubble" : "their-bubble"}${message.payload?.kind && message.payload.kind !== "text" ? ` has-card is-${message.payload.kind}${message.payload.kind === "media" && !message.text && message.payload.files.every((file) => /^(image|video)\//.test(file.mimeType) && !file.name.startsWith("sticker-")) ? " is-picture" : ""}` : " is-text"}`}
+          <div className={`message-bubble ${message.author === "me" ? "mine-bubble" : "their-bubble"}${message.payload?.kind && message.payload.kind !== "text" ? ` has-card is-${message.payload.kind}${message.payload.kind === "media" && !message.text && message.payload.files.length > 0 && message.payload.files.every((file) => /^(image|video)\//.test(file.mimeType) && !file.name.startsWith("sticker-")) ? " is-picture" : ""}` : " is-text"}`}
             onContextMenu={(event) => {
               event.preventDefault();
               if (tap.held || selecting || message.id < 0) return;

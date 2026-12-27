@@ -32,6 +32,7 @@ import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { EmojiPanel } from "./EmojiPanel";
+import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
@@ -45,6 +46,7 @@ const snippet = (message: Message) => {
   const payload = message.payload;
   if (message.text && payload?.kind !== "location") return message.text;
   if (payload?.kind === "media") {
+    if (payload.once) return "View once photo";
     const file = payload.files[0];
     if (!file) return "File";
     if (file.name.startsWith("sticker-")) return "Sticker";
@@ -70,7 +72,7 @@ function exportChat(chat: Chat, userName: string) {
   const lines = chat.messages.map((message) => {
     const when = new Date(message.createdAt).toLocaleString();
     const who = message.author === "me" ? userName : message.senderName ?? chat.name;
-    const files = message.payload?.kind === "media" ? message.payload.files.map((file) => `<${file.name}>`).join(" ") : "";
+    const files = message.payload?.kind === "media" ? message.payload.once ? "<view once photo>" : message.payload.files.map((file) => `<${file.name}>`).join(" ") : "";
     return `[${when}] ${who}: ${[message.text, files].filter(Boolean).join(" ") || `(${message.kind})`}`;
   });
   const blob = new Blob([`INChat conversation with ${chat.name}\nExported ${new Date().toLocaleString()}\n\n${lines.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
@@ -216,6 +218,11 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const [farFromEnd, setFarFromEnd] = useState(false);
   useEffect(() => { setFarFromEnd(false); }, [chat.id]);
   const [notice, setNotice] = useState("");
+  // Holding the Send button (or the clock beside it) sends the text later.
+  const [scheduled, setScheduled] = useScheduled(user.id);
+  const scheduledHere = scheduled.filter((item) => item.chatId === chat.id);
+  const [scheduling, setScheduling] = useState<"" | "time" | "list">("");
+  const sendHold = useRef({ timer: 0, held: false });
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 3000);
@@ -248,6 +255,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setPinIndex(0);
     setIsRecordingVoice(false);
     setVoiceError("");
+    setScheduling("");
   }, [chat.id]);
   // Everyone's name shows in the colour they chose, with their reply icon behind quotes of their messages.
   const { people } = useSocialCore();
@@ -260,8 +268,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     return { color: person?.nameColor || fallback, icon: person?.replyIcon ?? "" };
   };
   const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, authorId: message.author === "me" ? user.id : message.senderId ?? chat.id, text: snippet(message) });
-  const send = (files: File[], caption = "", transcript?: string) => {
+  const send = (files: File[], caption = "", transcript?: string, once = false) => {
     followLatestMessage.current = true;
+    // A photo that opens one time is a message of its own, so that each can be opened by itself.
+    if (once) { files.forEach((file, place) => sendFiles(chat.id, [file], place ? "" : caption, replyingTo && !place ? quoteOf(replyingTo) : undefined, undefined, true)); setReplyingTo(null); return; }
     sendFiles(chat.id, files, caption, replyingTo ? quoteOf(replyingTo) : undefined, transcript);
     setReplyingTo(null);
   };
@@ -680,6 +690,22 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     if (typingTimerRef.current !== null) window.clearTimeout(typingTimerRef.current);
     typingTimerRef.current = window.setTimeout(stopTyping, 1400);
   };
+  const canSchedule = !isSupabaseChatMode && !editing && !replyingTo && Boolean(draft.trim());
+  const askWhen = () => {
+    if (!canSchedule) return;
+    buzz(15);
+    setEmojiOpen(false);
+    setToolsOpen(false);
+    composerInputRef.current?.blur();
+    setScheduling("time");
+  };
+  const schedule = async (sendAt: string) => {
+    const { items } = await api.scheduleMessage(user.id, chat.id, draft.trim(), sendAt);
+    setScheduled(items);
+    setDraft("");
+    stopTyping();
+    setNotice(`This message goes out ${whenName(new Date(sendAt))}.`);
+  };
   const submitMessage = (event: FormEvent<HTMLFormElement>) => {
     stopTyping();
     setEmojiOpen(false);
@@ -902,6 +928,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       </div>}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
       {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{shortText(voiceError || actionError)}</div>}
+      {scheduledHere.length > 0 && !selectedMessages.length && <button type="button" className={`scheduled-line${scheduledHere.some((item) => item.failed) ? " is-failed" : ""}`} onClick={() => setScheduling("list")}><Icon name="timer" size={16} /><span>{scheduledHere.length === 1 ? "1 scheduled message" : `${scheduledHere.length} scheduled messages`}</span><Icon name="chevron" size={16} /></button>}
       {(editing || replyingTo) && <div className="compose-context">
         <Icon name={editing ? "edit" : "reply"} size={18} />
         <span><strong>{editing ? "Edit message" : `Reply to ${replyingTo!.author === "me" ? "yourself" : chat.name}`}</strong><small>{snippet(editing ?? replyingTo!)}</small></span>
@@ -943,8 +970,17 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             setToolsOpen(!toolsOpen);
           }}><Icon name="attach" /></button>}
           {!isSupabaseChatMode && !editing && !draft && <button type="button" className="composer-tool camera-tool" aria-label="Open camera" onClick={() => { setToolsOpen(false); setEmojiOpen(false); setSharing("camera"); }}><Icon name="camera" /></button>}
+          {canSchedule && <button type="button" className="composer-tool schedule-tool" aria-label="Schedule message" onClick={askWhen}><Icon name="timer" /></button>}
           {draft.trim() || editing || isSupabaseChatMode
-            ? <button key="send" type="submit" className="send-button composer-swap" aria-label={editing ? "Save edit" : "Send message"} disabled={!draft.trim()}><Icon name={editing ? "check" : "send"} size={19} /></button>
+            ? <button key="send" type="submit" className="send-button composer-swap" title={canSchedule ? "Hold to schedule" : undefined} onContextMenu={(event) => { event.preventDefault(); if (!sendHold.current.held) { window.clearTimeout(sendHold.current.timer); sendHold.current.held = true; askWhen(); } }} onPointerDown={(event) => {
+                window.clearTimeout(sendHold.current.timer);
+                sendHold.current.held = false;
+                if (event.button === 0 && canSchedule) sendHold.current.timer = window.setTimeout(() => { sendHold.current.held = true; askWhen(); }, 450);
+              }} onPointerUp={() => window.clearTimeout(sendHold.current.timer)} onPointerLeave={() => window.clearTimeout(sendHold.current.timer)} onPointerCancel={() => window.clearTimeout(sendHold.current.timer)} onClick={(event) => {
+                // The finger that held the button lets go of it: that is not a tap on Send. A key press has no pointer before it.
+                if (sendHold.current.held && event.detail) event.preventDefault();
+                sendHold.current.held = false;
+              }} aria-label={editing ? "Save edit" : "Send message"} disabled={!draft.trim()}><Icon name={editing ? "check" : "send"} size={19} /></button>
             : <button key="mic" type="button" className="send-button composer-swap voice-message-button" aria-label="Record voice message" title="Hold to record, or tap" onContextMenu={(event) => event.preventDefault()} onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 event.currentTarget.releasePointerCapture(event.pointerId);
@@ -998,7 +1034,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     {dropping && <div className="drop-here" aria-hidden="true"><span><Icon name="attach" size={30} />Let go to send to {chat.name}</span></div>}
     {sharing === "camera" && <ChatCamera onClose={() => setSharing("")} onGallery={() => cameraGallery.current?.click()} onCapture={(file) => { setSharing(""); review([file]); }} />}
     <input ref={cameraGallery} type="file" accept="image/*,video/*" multiple hidden onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) { setSharing(""); review(files); } }} />
-    {reviewing && <MediaReview files={reviewing.files} asDocument={reviewing.asDocument} to={chat.name} onClose={() => setReviewing(null)} onSend={(files, caption) => { setReviewing(null); send(files, caption); }} />}
+    {reviewing && <MediaReview files={reviewing.files} asDocument={reviewing.asDocument} to={chat.name} mayOnce={!isSaved} onClose={() => setReviewing(null)} onSend={(files, caption, once) => { setReviewing(null); send(files, caption, undefined, once); }} />}
+    {scheduling === "time" && <ScheduleSheet onClose={() => setScheduling("")} onPick={schedule} />}
+    {scheduling === "list" && <ScheduledList userId={user.id} items={scheduledHere} onItems={setScheduled} onClose={() => setScheduling("")} />}
     {sharing === "location" && <LocationSheet onClose={() => setSharing("")} onSend={(spot, accuracy, label) => onShareLocation("current", 15, spot, accuracy, label)} onLive={(minutes) => onShareLocation("live", minutes)} />}
     {sharing === "contact" && <ContactsSheet contacts={chats.filter((contact) => !contact.group && contact.id !== chat.id)} me={{ id: user.id, name: user.name, initials: initials(user.name) }} onClose={() => setSharing("")} onSend={onShareContact} />}
     {sharing === "poll" && <PollSheet onClose={() => setSharing("")} onSend={onCreatePoll} />}

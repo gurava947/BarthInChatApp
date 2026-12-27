@@ -704,6 +704,7 @@ function App() {
     socket.on("data:changed", (event: { type?: string; source?: string; messageId?: number; senderId?: string; recipientId?: string; body?: string; actorId?: string; actorName?: string; authorId?: string }) => {
       // Another device of this person changed a setting.
       if (event.type === "prefs") { if (event.source !== prefsSource) void pullPrefs().catch(() => undefined); return; }
+      if (event.type === "scheduled") { window.dispatchEvent(new Event("inchat:scheduled")); return; }
       // Someone deleted a message for everyone: it goes at once, and an older page that still holds it does not bring it back.
       if (event.type === "message" && !event.senderId && typeof event.messageId === "number") {
         markGone("message", [event.messageId]);
