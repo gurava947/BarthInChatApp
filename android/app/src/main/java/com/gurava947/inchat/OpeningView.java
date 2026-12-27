@@ -176,7 +176,9 @@ class OpeningView extends SurfaceView implements SurfaceHolder.Callback, Runnabl
         canvas.translate(width / 2, height / 2 + (float) Math.sin(time * 1.7) * 3 * density);
         canvas.scale(size, size);
         canvas.save();
+        pop *= 1 + .035f * (float) Math.sin(time * 2.2);
         canvas.scale(pop, pop);
+        canvas.rotate(2.5f * (float) Math.sin(time * 1.3));
         canvas.translate(-LOGO / 2, -217.5f);
         paintMark(canvas, time);
         canvas.restore();
@@ -223,6 +225,22 @@ class OpeningView extends SurfaceView implements SurfaceHolder.Callback, Runnabl
             canvas.drawBitmap(mark, 0, 0, cut);
             canvas.restoreToCount(layer);
         }
+
+        // Two lights, saffron and green, run around the logo and keep watch over it.
+        canvas.save();
+        canvas.rotate(-33, 272, 217);
+        for (int light = 0; light < 2; light++) {
+            float head = 360 * (time / 2.4f % 1) + 180 * light;
+            for (int part = 0; part < 14; part++) {
+                plain(light == 0 ? 0xFFFF8A1F : 0xFF22A03A).setStyle(Paint.Style.STROKE);
+                paint.setStrokeCap(Paint.Cap.ROUND);
+                paint.setStrokeWidth(2 + 6f * part / 13);
+                paint.setAlpha(18 * part + 21);
+                canvas.drawArc(14, 57, 530, 377, head + 5 * part, 5, false, paint);
+            }
+        }
+        paint.setStrokeCap(Paint.Cap.BUTT);
+        canvas.restore();
 
         // Play: rings go out from the button.
         for (int ring = 0; ring < 3; ring++) {
