@@ -8,6 +8,8 @@ import { handle } from "../../utils/username";
 import { usernameIn } from "../../utils/scan";
 import type { DirectoryUser } from "../../types";
 import { t } from "../../i18n";
+import { ConfirmSheet } from "../Chats/Dialogs";
+import { askAppForContacts, contactsWay, findContacts, pickContacts, takeContacts } from "../../utils/contacts";
 
 /** Connect, Requested, Accept or Message: the next step with this person. The pill grows or shrinks as it changes. */
 export function ConnectButton({ person }: { person: DirectoryUser }) {
@@ -30,7 +32,7 @@ export function ConnectButton({ person }: { person: DirectoryUser }) {
 export function PersonCard({ person, onOpen }: { person: DirectoryUser; onOpen: (id: string) => void }) {
   const { requests, answerRequest } = useSocial();
   const request = person.status === "incoming" ? requests.find((item) => item.senderId === person.id) : undefined;
-  const note = request ? "Wants to connect" : person.mutual ? `${person.mutual} friend${person.mutual === 1 ? "" : "s"} in common` : "";
+  const note = request ? "Wants to connect" : person.status !== "connected" && person.contact ? t(person.contact === "mine" ? "In your contacts" : "Has you in their contacts") : person.mutual ? `${person.mutual} friend${person.mutual === 1 ? "" : "s"} in common` : "";
   return <article className="person-card">
     <button type="button" className="person-open" aria-label={`Open ${person.name}'s profile`} onClick={() => onOpen(person.id)}>
       <span className={`person-face${person.online ? " is-online" : ""}`}><Face id={person.id} name={person.name} size={54} /></span>
@@ -66,9 +68,9 @@ export function usePeopleSearch(query: string) {
     return [...people.values()].map((person) => ({ person, at: place(person) })).filter(({ at }) => at < 9)
       .sort((a, b) => a.at - b.at || (b.person.mutual ?? 0) - (a.person.mutual ?? 0) || a.person.name.localeCompare(b.person.name)).map(({ person }) => person);
   }, [people, needle, byEmail]);
-  // Nothing typed yet: people who are waiting for an answer, then people friends know.
+  // Nothing typed yet: people who are waiting for an answer, then those from phone contacts, then people friends know.
   const suggested = useMemo(() => [...people.values()].filter((person) => person.status !== "connected")
-    .sort((a, b) => Number(b.status === "incoming") - Number(a.status === "incoming") || Number(a.status === "outgoing") - Number(b.status === "outgoing") || (b.mutual ?? 0) - (a.mutual ?? 0) || a.name.localeCompare(b.name)), [people]);
+    .sort((a, b) => Number(b.status === "incoming") - Number(a.status === "incoming") || Number(a.status === "outgoing") - Number(b.status === "outgoing") || Number(Boolean(b.contact)) - Number(Boolean(a.contact)) || (b.mutual ?? 0) - (a.mutual ?? 0) || a.name.localeCompare(b.name)), [people]);
   return { found: needle ? found : [], suggested, looking };
 }
 
@@ -87,38 +89,80 @@ export function ScanPerson({ onOpen, onClose }: { onOpen: (id: string) => void; 
   }} />;
 }
 
-type ContactPicker = { select: (fields: string[], options: { multiple: boolean }) => Promise<{ email?: string[]; tel?: string[] }[]> };
-const contactPicker = () => typeof window !== "undefined" && "ContactsManager" in window ? (navigator as Navigator & { contacts?: ContactPicker }).contacts : undefined;
+/** Asked before the contacts are read: what is compared, what is kept and who sees it. */
+export function ContactsQuestion({ onAgree, onClose }: { onAgree: () => void; onClose: () => void }) {
+  return <ConfirmSheet icon="contacts" danger={false} title={t("Find people from my contacts")} action={t("Continue")} onClose={onClose} onConfirm={onAgree}
+    message={t("INChat compares the phone numbers and emails in your contacts with its accounts. Your contact list is not kept. INChat remembers who was found, and suggests you to them too.")} />;
+}
 
-/** Android phones can share chosen contacts; the server finds those who let their email or number find them. */
-export function PhoneContacts({ onOpen }: { onOpen: (id: string) => void }) {
-  const { people } = useSocial();
-  const [found, setFound] = useState<string[] | null>(null);
-  const [state, setState] = useState<"idle" | "busy" | "error">("idle");
+/** Without a number on their profile, friends who only have this person's number cannot find them. */
+function MyNumber() {
+  const { user, phone: saved } = useSocial();
+  const [phone, setPhone] = useState("");
+  const [state, setState] = useState<"idle" | "busy" | "saved">("idle");
   const [error, setError] = useState("");
-  const picker = contactPicker();
-  if (!picker || isSupabaseChatMode) return null;
-  const choose = async () => {
+  if (isSupabaseChatMode) return null;
+  if (state === "saved") return <p className="phone-contacts-note" role="status">{t("Saved. Friends who have your number can find you now.")}</p>;
+  if (saved) return null;
+  const save = async () => {
+    setState("busy");
+    setError("");
     try {
-      const chosen = await picker.select(["email", "tel"], { multiple: true });
-      if (!chosen.length) return;
-      setState("busy");
-      const { ids } = await api.fromContacts(chosen.flatMap((contact) => contact.email ?? []), chosen.flatMap((contact) => contact.tel ?? []));
-      setFound(ids);
+      await api.saveProfile(user.id, { phone: phone.trim() });
+      setState("saved");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("That did not work."));
       setState("idle");
-    } catch (reason) {
-      setError(reason instanceof Error && reason.message ? reason.message : "Your contacts could not be read.");
-      setState("error");
     }
   };
-  const list = (found ?? []).map((id) => people.get(id)).filter((person): person is DirectoryUser => Boolean(person));
+  return <form className="my-number" onSubmit={(event) => { event.preventDefault(); if (phone.trim()) void save(); }}>
+    <label htmlFor="my-number"><strong>{t("Add your phone number")}</strong><small>{t("Friends who have it in their contacts can find you. The number itself is not shown.")}</small></label>
+    <div><input id="my-number" type="tel" autoComplete="tel" maxLength={24} placeholder="+91 98765 43210" value={phone} onChange={(event) => setPhone(event.target.value)} /><button type="submit" disabled={state === "busy" || !phone.trim()} aria-busy={state === "busy"}>{t("Save")}</button></div>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
+/** Finds people through the contacts of the phone, and lists those not connected yet. The server finds only those who let their email or number find them. */
+export function PhoneContacts({ onOpen, onInvite }: { onOpen: (id: string) => void; onInvite?: () => void }) {
+  const { people, user } = useSocial();
+  const [found, setFound] = useState<string[] | null>(null);
+  const [state, setState] = useState<"idle" | "busy">("idle");
+  const [error, setError] = useState("");
+  const [asking, setAsking] = useState(false);
+  const way = contactsWay();
+  const search = async (read: () => Promise<{ emails: string[]; phones: string[] } | null>, all: boolean) => {
+    setError("");
+    try {
+      const contacts = await read();
+      if (!contacts) return;
+      setState("busy");
+      setFound(await findContacts(user.id, contacts, all));
+    } catch (reason) {
+      setError(reason instanceof Error && reason.message ? reason.message : t("Your contacts could not be read."));
+    } finally {
+      setState("idle");
+    }
+  };
+  // The Android app has just come back with the answer.
+  useEffect(() => {
+    if (isSupabaseChatMode) return;
+    const brought = takeContacts();
+    if (brought === "refused") setError(t("Contacts were not allowed. You can allow them in the phone's Settings › Apps › INChat › Permissions."));
+    else if (brought) void search(async () => brought, true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (isSupabaseChatMode) return null;
+  const list = [...people.values()].filter((person) => person.status !== "connected" && (person.contact || found?.includes(person.id)))
+    .sort((a, b) => Number(b.contact !== "theirs") - Number(a.contact !== "theirs") || a.name.localeCompare(b.name));
   return <div className="phone-contacts">
-    <button type="button" className="so-row-main phone-contacts-open" onClick={() => void choose()} disabled={state === "busy"}>
+    {way && <button type="button" className="so-row-main phone-contacts-open" onClick={() => { if (way === "app") setAsking(true); else void search(pickContacts, false); }} disabled={state === "busy"}>
       <span className="so-round"><Icon name="contacts" size={20} /></span>
-      <span><strong>{t("Find people from my contacts")}</strong><small>{state === "busy" ? t("Looking…") : t("Choose contacts on this phone. Only their email or number is checked.")}</small></span>
-    </button>
-    {state === "error" && <p className="phone-contacts-note" role="alert">{error}</p>}
-    {found && !list.length && <p className="phone-contacts-note">{t("None of the contacts you chose can be found on INChat yet.")}</p>}
-    {list.length > 0 && <><div className="so-section-head"><strong>{t("From your contacts")}</strong></div>{list.map((person) => <PersonCard key={person.id} person={person} onOpen={onOpen} />)}</>}
+      <span><strong>{t("Find people from my contacts")}</strong><small>{state === "busy" ? t("Looking…") : way === "app" ? t("See who you know on INChat") : t("Choose contacts on this phone. Only their email or number is checked.")}</small></span>
+    </button>}
+    {error && <p className="phone-contacts-note" role="alert">{error}</p>}
+    {found && !found.length && <p className="phone-contacts-note" role="status">{t("None of these contacts can be found on INChat yet.")} {onInvite && <button type="button" className="hint-link" onClick={onInvite}>{t("Invite friends")}</button>}</p>}
+    {found && found.length > 0 && !list.length && <p className="phone-contacts-note" role="status">{t("You are already connected with everyone who was found.")}</p>}
+    <MyNumber />
+    {list.length > 0 && <><div className="so-section-head"><strong>{t("People you may know")}</strong></div>{list.map((person) => <PersonCard key={person.id} person={person} onOpen={onOpen} />)}</>}
+    {asking && <ContactsQuestion onClose={() => setAsking(false)} onAgree={askAppForContacts} />}
   </div>;
 }

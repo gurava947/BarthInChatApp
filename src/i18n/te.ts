@@ -196,6 +196,4 @@ export const te: Record<string, string> = {
   "Find people from my contacts": "నా కాంటాక్ట్స్ నుండి వ్యక్తులను వెతకండి",
   "Looking…": "వెతుకుతోంది…",
   "Choose contacts on this phone. Only their email or number is checked.": "ఈ ఫోన్‌లోని కాంటాక్ట్స్ ఎంచుకోండి. వారి email లేదా నంబర్ మాత్రమే చూస్తాం.",
-  "None of the contacts you chose can be found on INChat yet.": "మీరు ఎంచుకున్న కాంటాక్ట్స్ ఎవరూ ఇంకా INChat లో దొరకలేదు.",
-  "From your contacts": "మీ కాంటాక్ట్స్ నుండి",
 };

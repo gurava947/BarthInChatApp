@@ -18,6 +18,7 @@ import { DataUsageScreen } from "./DataUsage";
 import { AutoDownloadScreen } from "./AutoDownload";
 import { MyQrCode } from "./QrCard";
 import { BlockedUsers, ChatSettings, SettingRow, ToggleRow } from "./SettingsSections";
+import { PermissionsPage } from "./PermissionsPage";
 import { PrivacySection } from "./Privacy";
 import { PasscodeSettings } from "./PasscodeSettings";
 import { DeviceSettings } from "./Devices";
@@ -226,7 +227,7 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
-export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "calls" | "drafts" | "stickers" | "language" | "help";
+export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "calls" | "drafts" | "stickers" | "language" | "help";
 const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
@@ -237,6 +238,7 @@ const sections: { id: Section; icon: IconName; title: string; description: strin
   { id: "archive", icon: "calendar", title: "Stories archive", description: "Every story you shared", color: "#c2410c", words: "story stories archive history" },
   { id: "collections", icon: "bookmark", title: "Saved collections", description: "Group your saved posts", color: "#0e7490", words: "saved bookmark collection" },
   { id: "notifications", icon: "bell", title: "Notifications", description: "Sounds, calls, badges", color: "#e5484d", words: "preview alerts ringtone" },
+  { id: "permissions", icon: "shield", title: "Permissions", description: "Notifications, auto start, contacts, location, storage", color: "#0e7490", words: "allow access background battery anumathi అనుమతులు", local: true },
   { id: "calls", icon: "call", title: "Calls", description: "Less data, which devices ring", color: "#1f9d55", words: "data saver mobile bitrate quality ring device" },
   { id: "stickers", icon: "sticker", title: "Stickers and emoji", description: "Large emoji, moving stickers, recent", color: "#e8913a", words: "emoji sticker reaction big" },
   { id: "drafts", icon: "draft", title: "Drafts", description: "Unsent text in your chats", color: "#6e6e73", words: "draft unsent typed delete" },
@@ -529,6 +531,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           {toggleRow("chat", "Badge counter", "Unread count on the Chats tab and page title", prefs.badgeCount, () => setPrefs({ badgeCount: !prefs.badgeCount }))}
           <p className="settings-hint">{t("Mute a single chat from its ⋮ menu. While INChat is open, its sound follows the media volume of the phone.")}</p>
         </>}
+        {section === "permissions" && <PermissionsPage notificationsOn={notificationsOn} onNotifications={onToggleNotifications} onOpenNotifications={() => openSub("notifications")} />}
         {section === "privacy" && (isSupabaseChatMode ? <OlderTwoFactor /> : <PrivacySection userId={user.id} privacy={privacy} showPresence={showPresenceStatus} onPresence={onTogglePresenceStatus} onPrivacy={setPrivacy} onError={setLoadError} onOpen={openSub} />)}
         {section === "twoStep" && isPhoneAccount(user.email) && <p className="settings-hint">Two-step sign-in is not ready for accounts that sign in with a phone number. The text message code is the lock for now.</p>}
         {section === "twoStep" && !isPhoneAccount(user.email) && <TwoFactorSettings user={user} older={linkedKey() ? <p className="settings-hint">This account uses an earlier kind of two-step sign-in. Change it on a device where you signed in with your password.</p> : <OlderTwoFactor />} />}

@@ -34,6 +34,13 @@
       "purpose": "maskable"
     }
   ],
+  "related_applications": [
+    {
+      "platform": "play",
+      "id": "com.gurava947.inchat"
+    }
+  ],
+  "prefer_related_applications": false,
   "categories": [
     "social",
     "communication"

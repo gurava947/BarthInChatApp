@@ -14,6 +14,8 @@ export type CreateMode = "post" | "story" | "reel" | "templates";
 export type Social = {
   user: User;
   username: string;
+  /** The number on one's own profile; "" when there is none. */
+  phone: string;
   avatarUrl: string;
   people: Map<string, DirectoryUser>;
   chats: Chat[];

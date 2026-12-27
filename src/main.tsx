@@ -10,6 +10,7 @@ import { watchBattery } from "./utils/battery";
 import { watchFrames } from "./utils/frames";
 import { watchDialogs } from "./utils/ghosts";
 import { watchKeyboard, watchTabKey } from "./utils/keyboard";
+import { onAndroid, onHomeScreen } from "./utils/push";
 
 applyPrefs();
 watchDialogs();
@@ -31,6 +32,8 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     void navigator.serviceWorker.register("/service-worker.js").catch((error: unknown) => {
       console.error("INChat service worker registration failed.", error);
     });
+    // Notifications open the installed app, not a browser tab (public/service-worker.js).
+    if (onAndroid() && onHomeScreen()) void navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage({ type: "inchat:app" }));
   });
 }
 

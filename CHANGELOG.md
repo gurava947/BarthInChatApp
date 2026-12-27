@@ -2,6 +2,16 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.17.0 (2026-12-27)
+
+- The download page (`/get/`) is new, in the colours of INChat, with switches for Telugu or English and for light or dark. It says why Android shows a warning, what the app asks for and what happens to contacts. Once the app is on the phone the page offers to open it instead of downloading again, where the browser can tell.
+- Fixed: tapping a notification brought the download page to the front when it was still open in the browser. That page is never used for notifications now, and on phones with the app a notification opens the app and not a browser tab.
+- Fixed: with the download page in front, a new message made no notification.
+- Settings › Permissions shows notifications, auto start, contacts, location and storage in one place, with the state of each.
+- Find people from my contacts reads the whole address book in the Android app (1.1, `ContactsActivity`), after asking. The contacts are compared and not kept; who was found is kept (`contact_matches`), so that both are suggested to each other. It can be removed in Settings › Permissions. The rules Find me by phone number and by email still decide who can be found.
+- Contacts asks for a phone number when the profile has none, and lists people you may know.
+- Invite friends sends a link to the download page with the sender's username; whoever installs INChat sees that profile first.
+
 ## 1.16.0 (2026-12-27)
 
 - An Android app: `/get/` downloads it (`public/inchat.apk`), and phones with Android are offered it on a card and in Settings. It opens INChat full screen through Chrome, and shows its notifications itself: messages ring with INChat's own tone and pop up on the screen, calls use the phone's ringtone (`android/`, `NoticeService`).

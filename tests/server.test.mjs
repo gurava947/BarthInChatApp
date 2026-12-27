@@ -248,11 +248,11 @@ function opened(body, browser, secret) {
   return JSON.parse(text.subarray(0, text.lastIndexOf(2)).toString());
 }
 /** What the real service worker shows for a push, with INChat closed or in use. */
-async function shownFor(note, inUse = false) {
+async function shownFor(note, inUse = false, url = "https://inchat.test/") {
   const handlers = {}, shown = [];
   const self = {
     addEventListener: (name, handler) => { handlers[name] = handler; },
-    clients: { matchAll: async () => inUse ? [{ focused: true, visibilityState: "visible" }] : [] },
+    clients: { matchAll: async () => inUse ? [{ url, focused: true, visibilityState: "visible" }] : [] },
     registration: { getNotifications: async () => [], showNotification: async (title, options) => { shown.push({ title, ...options }); } },
   };
   runInNewContext(await readFile(join(root, "public/service-worker.js"), "utf8"), { self, URL, caches: { open: async () => ({ match: async () => undefined }) } });
@@ -278,6 +278,7 @@ test("a message rings on the other person's phone while INChat is closed", async
   assert.deepEqual([shown.title, shown.body, shown.silent, shown.renotify], ["anil", "are you there?", false, true]);
   assert.equal(shown.data.url, `/?chat=${encodeURIComponent(anil.id)}`);
   assert.equal((await shownFor(note, true)).length, 0, "INChat itself makes the sound while it is in use");
+  assert.equal((await shownFor(note, true, "https://inchat.test/get/")).length, 1, "the download page is not INChat");
 
   assert.ok((await call(bhavya, "PUT", "/prefs", { userId: bhavya.id, prefs: { messageSound: false } })).status < 300);
   await say(anil, bhavya, "quietly");
@@ -299,4 +300,43 @@ test("a message rings on the other person's phone while INChat is closed", async
   await say(bhavya, anil, "my own message");
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(pushed.length, 0, "nobody is told about their own message");
+});
+
+/** Taps a notification in the real service worker. `inApp`: ids of the pages that said they are inside the installed app. */
+async function tapped(pages, inApp = []) {
+  const handlers = {}, kept = new Map(), done = [];
+  const all = pages.map(([id, path]) => ({ id, url: `https://inchat.test${path}`, focused: false, postMessage: ({ url }) => done.push(`${id} shows ${url}`), focus: async () => undefined }));
+  const self = { addEventListener: (name, handler) => { handlers[name] = handler; }, clients: { matchAll: async () => all, openWindow: async (url) => { done.push(`new window ${url}`); } } };
+  const cache = { match: async (key) => kept.get(key)?.clone(), put: async (key, value) => { kept.set(key, value); } };
+  runInNewContext(await readFile(join(root, "public/service-worker.js"), "utf8"), { self, URL, Response, caches: { open: async () => cache } });
+  const fire = async (name, event) => { let work; handlers[name]({ ...event, waitUntil: (promise) => { work = promise; } }); await work; };
+  for (const id of inApp) await fire("message", { data: { type: "inchat:app" }, source: { id } });
+  await fire("notificationclick", { action: "", notification: { data: { url: "/?chat=7" }, close: () => undefined } });
+  return done;
+}
+test("a tapped notification opens INChat, never the download page", async () => {
+  assert.deepEqual(await tapped([["download", "/get/"]]), ["new window /?chat=7"]);
+  assert.deepEqual(await tapped([["download", "/get/"], ["tab", "/"]]), ["tab shows /?chat=7"]);
+  assert.deepEqual(await tapped([["tab", "/"], ["app", "/"]], ["app"]), ["app shows /?chat=7"], "the app comes before a browser tab");
+  assert.deepEqual(await tapped([["tab", "/"]], ["closed"]), ["new window /?chat=7"], "with the app closed, a new window opens in it");
+});
+
+test("contacts find each other, as far as each allows", async () => {
+  const [esha, farid] = [await person("esha"), await person("farid")];
+  const seen = async (who, other) => (await call(who, "GET", `/bootstrap?userId=${who.id}`)).body.directory.find((item) => item.id === other.id).contact;
+  const look = async (who, body) => { const answer = await call(who, "POST", "/people/from-contacts", body); assert.equal(answer.status, 200, JSON.stringify(answer.body)); return answer.body.ids; };
+  assert.ok((await call(farid, "PUT", "/profile", { userId: farid.id, username: "farid", phone: "+91 98765 43210" })).status < 300);
+  assert.deepEqual(await look(esha, { emails: [], phones: ["09876543210", "112233"], all: true }), [farid.id], "with or without the country code");
+  assert.deepEqual([await seen(esha, farid), await seen(farid, esha), await seen(chandu, farid)], ["mine", "theirs", ""]);
+  assert.deepEqual(await look(esha, { emails: ["ANIL@test.app"], phones: [] }), [anil.id]);
+  assert.equal(await seen(esha, farid), "mine", "chosen contacts are added");
+  await look(esha, { emails: ["anil@test.app"], phones: [], all: true });
+  assert.deepEqual([await seen(esha, farid), await seen(esha, anil)], ["", "mine"], "the whole list takes the place of the old one");
+  assert.equal((await call(esha, "DELETE", "/people/from-contacts")).status, 200);
+  assert.deepEqual([await seen(esha, anil), await seen(anil, esha)], ["", ""]);
+});
+
+test("the download page names the version of the Android app", async () => {
+  const [page, build] = await Promise.all(["public/get/index.html", "android/app/build.gradle"].map((file) => readFile(join(root, file), "utf8")));
+  assert.equal(/var version = "([^"]+)"/.exec(page)[1], /versionName "([^"]+)"/.exec(build)[1]);
 });

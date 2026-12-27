@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { firstRung, ladder, nextPlace, savingRung, type Place, type Reading } from "../src/services/callLadder.ts";
+import { readContacts } from "../src/utils/contactList.ts";
 import { fit, pinched, restingPlace, springStep, widest } from "../src/utils/floating.ts";
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
 import { withOlderPosts } from "../src/utils/olderPosts.ts";
@@ -138,4 +139,11 @@ test("a new message makes one sound, in INChat or from the phone, never both and
   assert.equal(alertPlan({ ...base, hidden: true, focused: false, pushOn: false, noticesAllowed: false }).tone, true);
   assert.equal(alertPlan({ ...base, sound: false }).tone, false);
   assert.equal(alertPlan({ ...base, locked: true }).banner, false);
+});
+
+test("contacts brought by the Android app are read from the address", () => {
+  assert.deepEqual(readContacts(`#contacts=${Buffer.from("919876543210\nఅ@x.in\nnot a number").toString("base64url")}`), { emails: ["అ@x.in"], phones: ["919876543210"] });
+  assert.equal(readContacts("#contacts=no"), "refused");
+  assert.equal(readContacts("#contacts=%%"), null);
+  assert.equal(readContacts("#type=recovery"), null);
 });

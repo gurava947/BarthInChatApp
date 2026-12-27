@@ -240,7 +240,8 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   };
   const grid = (list: FeedPost[]) => <div className="so-grid" aria-label={`${fields.name}'s ${tab}`}>{list.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, list)} />)}</div>;
   const empty = (glyph: GlyphName, title: string, text: string, action?: ReactNode) => <div className="so-empty"><span><Glyph name={glyph} size={34} /></span><strong>{title}</strong>{text && <p>{text}</p>}{action}</div>;
-  const suggestions = directory.filter((person) => person.id !== user.id && followState(person.id) === "none" && !hiddenSuggestions.includes(person.id)).slice(0, 12);
+  const suggestions = directory.filter((person) => person.id !== user.id && followState(person.id) === "none" && !hiddenSuggestions.includes(person.id))
+    .sort((a, b) => Number(Boolean(b.contact)) - Number(Boolean(a.contact))).slice(0, 12);
   const cards: { id: SetupTip; glyph: GlyphName; title: string; text: string; action: string; done: boolean; run: () => void }[] = [
     { id: "bio", glyph: "comment", title: "Add bio", text: "Tell your followers a little bit about yourself.", action: "Add bio", done: Boolean(fields.bio), run: () => setModal("edit") },
     { id: "find", glyph: "users", title: "Find people to follow", text: "Follow people and interests you care about.", action: "Find people", done: (info?.followingCount ?? 0) > 0, run: () => setModal("discover") },
