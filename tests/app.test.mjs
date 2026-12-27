@@ -292,6 +292,31 @@ test("installed again: with the recovery key everything is back, without it noth
   fresh.close();
 });
 
+test("set up once with a fingerprint: a new device needs nothing else", async () => {
+  // Stands in for the phone's password manager: the same passkey gives the same secret on every device.
+  const manager = (page, works = true) => page.do(({ state }, works) => {
+    const id = new Uint8Array(24).fill(7);
+    const answer = async (asked) => ({ rawId: id.buffer, getClientExtensionResults: () => works ? { prf: { results: { first: asked } } } : {} });
+    state.asked = 0;
+    Object.defineProperty(navigator, "credentials", { configurable: true, value: {
+      create: () => answer(),
+      get: async ({ publicKey }) => { state.asked += 1; return answer(await crypto.subtle.digest("SHA-256", new Uint8Array([42, ...publicKey.extensions.prf.eval.first]))); },
+    } });
+  }, works);
+  await manager(a1, false);
+  await assert.rejects(a1.do(({ app }) => app.sealingNow().setUpPasskey()), /cannot do this/);
+  await manager(a1);
+  assert.equal(await a1.do(({ app }) => app.sealingNow().setUpPasskey()), "", "the recovery key made before stays");
+  const fresh = await pages.open(anna);
+  await manager(fresh);
+  const texts = async () => (await fresh.chat(ravi.id, 2)).messages.map((message) => message.text).join();
+  assert.ok(!(await texts()).includes(phrase));
+  await fresh.do(({ app }) => app.sealingNow().usePasskey());
+  assert.equal(await fresh.do(({ state }) => state.asked), 1);
+  await until(async () => (await texts()).includes(`${phrase} hello`), "the old messages");
+  fresh.close();
+});
+
 test("the page is loaded again: everything is still there", async () => {
   await a1.do((page) => page.reload());
   await a1.read();
