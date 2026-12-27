@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../Icon";
 import { useLayer } from "../../../utils/layers";
-import { getPrefs, setPrefs } from "../../../utils/prefs";
+import { buzz, getPrefs, setPrefs } from "../../../utils/prefs";
 import { FileBadge, fileKind, fileSize, isPhoto, mostFiles } from "./FileBadge";
 import { PhotoEditor } from "./PhotoEditor";
 
@@ -89,6 +89,48 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
     void (async () => { for (const item of files) { if (!live) return; await readyPhoto(item, hd); } })();
     return () => { live = false; };
   }, [files, hd, asDocument]);
+  // A chosen photo is held and pulled to its place in the row; with a mouse it is pulled at once.
+  const pull = useRef<{ file: File; x: number; timer: number; on: boolean } | null>(null);
+  const [pulled, setPulled] = useState<File | null>(null);
+  const skipClick = useRef(false);
+  const letGo = () => {
+    if (pull.current) { window.clearTimeout(pull.current.timer); skipClick.current = pull.current.on; }
+    pull.current = null;
+    setPulled(null);
+  };
+  const lift = (event: ReactPointerEvent, item: File) => {
+    skipClick.current = false;
+    if (event.button !== 0 || files.length < 2) return;
+    const start = () => { if (!pull.current) return; pull.current.on = true; setPulled(item); if (event.pointerType !== "mouse") buzz(12); };
+    pull.current = { file: item, x: event.clientX, on: false, timer: event.pointerType === "mouse" ? 0 : window.setTimeout(start, 260) };
+  };
+  const drag = (event: ReactPointerEvent) => {
+    const held = pull.current;
+    if (!held) return;
+    if (!held.on) {
+      if (Math.abs(event.clientX - held.x) < 8) return;
+      if (event.pointerType !== "mouse") return letGo();
+      held.on = true;
+      setPulled(held.file);
+    }
+    const over = document.elementsFromPoint(event.clientX, event.clientY).find((element) => element instanceof HTMLElement && element.dataset.place !== undefined) as HTMLElement | undefined;
+    const to = over ? Number(over.dataset.place) : -1;
+    const from = files.indexOf(held.file);
+    if (to < 0 || to === from) return;
+    const shown = files[at];
+    const next = files.filter((item) => item !== held.file);
+    next.splice(to, 0, held.file);
+    setFiles(next);
+    setIndex(next.indexOf(shown));
+  };
+  useEffect(() => {
+    if (!pulled) return;
+    const hold = (event: TouchEvent) => event.preventDefault();
+    window.addEventListener("touchmove", hold, { passive: false });
+    window.addEventListener("pointerup", letGo);
+    window.addEventListener("pointercancel", letGo);
+    return () => { window.removeEventListener("touchmove", hold); window.removeEventListener("pointerup", letGo); window.removeEventListener("pointercancel", letGo); };
+  }, [pulled]);
   const send = async () => {
     if (busy) return;
     setBusy(true);
@@ -114,8 +156,8 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
           : !asDocument && file.type.startsWith("video/") ? <video key={links[at]} src={links[at]} controls={!round} autoPlay={round} loop={round} playsInline />
             : <div className="document-preview" key={links[at]}><FileBadge name={file.name} /><strong>{file.name}</strong><small>{fileSize(file.size)}</small>{fileKind(file.name) === "pdf" && <a href={links[at]} target="_blank" rel="noreferrer">Open to check</a>}</div>}
       </div>
-      {!round && (files.length > 1 || files.length < mostFiles) && <div className="media-review-strip">
-        {files.map((item, place) => <button type="button" key={links[place]} aria-label={`Show ${item.name}`} aria-current={place === at} onClick={() => setIndex(place)}>
+      {!round && (files.length > 1 || files.length < mostFiles) && <div className="media-review-strip" onPointerMove={drag} onPointerUp={letGo} onPointerLeave={() => { if (!pull.current?.on) letGo(); }} onContextMenu={(event) => event.preventDefault()}>
+        {files.map((item, place) => <button type="button" key={links[place]} aria-label={`Show ${item.name}`} data-place={place} aria-current={place === at} className={pulled === item ? "is-pulled" : undefined} onPointerDown={(event) => lift(event, item)} onDragStart={(event) => event.preventDefault()} onClick={() => { if (skipClick.current) skipClick.current = false; else setIndex(place); }}>
           {!asDocument && item.type.startsWith("image/") ? <img src={links[place]} alt="" /> : !asDocument && isVisual(item) ? <video src={links[place]} muted preload="metadata" /> : <FileBadge name={item.name} />}
         </button>)}
         {files.length < mostFiles && <button type="button" className="add-more" aria-label="Add more" onClick={() => addRef.current?.click()}><Icon name="plus" /></button>}
