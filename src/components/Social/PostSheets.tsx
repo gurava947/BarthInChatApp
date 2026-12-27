@@ -46,13 +46,15 @@ export function PostSheets({ children }: { children: ReactNode }) {
   </SheetContext.Provider>;
 }
 
+/** Marks a comment that the server has not taken yet. */
+const goingId = "going:";
+
 function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: () => void; onVisit: (id: string) => void }) {
   const { user, loadComments, comment, notify } = useSocial();
   const extras = useExtras();
   const [comments, setComments] = useState<FeedComment[] | null>(null);
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<FeedComment | null>(null);
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -65,17 +67,22 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
   }, [post.id, tries]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
+    const words = text.trim();
+    if (!words) return;
+    // It stands in the list at once. When it is refused it goes, and its words come back to be sent again.
+    const parentId = replyTo?.parentId ?? replyTo?.id ?? null;
+    const own: FeedComment = { id: `${goingId}${crypto.randomUUID()}`, authorId: user.id, authorName: user.name, text: words, createdAt: new Date().toISOString(), parentId };
+    setComments((current) => [...(current ?? []), own]);
+    setText("");
+    setReplyTo(null);
     try {
-      const added = await comment(post.id, text.trim(), replyTo?.parentId ?? replyTo?.id ?? null);
-      setComments((current) => [...(current ?? []), added]);
-      setText("");
-      setReplyTo(null);
+      const added = await comment(post.id, words, parentId);
+      setComments((current) => (current ?? []).some((item) => item.id === added.id) ? current!.filter((item) => item.id !== own.id) : (current ?? []).map((item) => item.id === own.id ? added : item));
     } catch (cause) {
+      setComments((current) => (current ?? []).filter((item) => item.id !== own.id));
+      setText((now) => now || words);
+      setReplyTo((now) => now ?? replyTo);
       notify(errorText(cause, "Could not add your comment."));
-    } finally {
-      setBusy(false);
     }
   };
   const shown = (comments ?? []).filter((item) => item.authorId === user.id || !extras.restricted.includes(item.authorId));
@@ -87,7 +94,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
       {item.authorId !== user.id && hasHiddenWord(item.text, extras.hiddenWords)
         ? <p className="hidden-word-comment">Hidden by your hidden words</p>
         : <p><Caption text={item.text} onLeave={onClose} /></p>}
-      <button type="button" onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>Reply</button>
+      <button type="button" disabled={item.id.startsWith(goingId)} onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>Reply</button>
     </div>
   </div>;
   return <Sheet title="Comments" onClose={onClose} className="so-sheet so-comments">
@@ -106,7 +113,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
     <form className="so-comment-form" onSubmit={(event) => void submit(event)}>
       <Face id={user.id} name={user.name} size={34} />
       <label><input value={text} maxLength={500} placeholder={comments?.length ? "Join the conversation…" : "What do you think of this?"} aria-label="Write a comment" onChange={(event) => setText(event.target.value)} />
-        {text.trim() && <button type="submit" disabled={busy} aria-label="Send comment"><Glyph name="send" size={18} filled /></button>}</label>
+        {text.trim() && <button type="submit" aria-label="Send comment"><Glyph name="send" size={18} filled /></button>}</label>
     </form>
   </Sheet>;
 }
