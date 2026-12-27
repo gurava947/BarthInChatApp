@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Launch" parent="android:Theme.Translucent.NoTitleBar" />
-    <style name="Setup" parent="android:Theme.DeviceDefault.DayNight.NoActionBar" />
+    <style name="Setup" parent="android:Theme.DeviceDefault.Light.NoActionBar" />
     <style name="Card">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
