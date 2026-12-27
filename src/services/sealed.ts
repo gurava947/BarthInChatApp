@@ -112,7 +112,9 @@ function heard({ data }: MessageEvent<FromWorker>) {
   const before = status.state;
   status = data.status;
   if (status.state !== "starting") settle();
-  if (data.what === "keys" || before !== status.state) readAgain();
+  // At the start the chats were often read whole from what this device kept: then nothing has to be fetched twice.
+  const whole = before === "starting" && status.state === "ready" && !unfinished && (!rooms.size || status.rooms.every((name) => [...rooms.values()].some((room) => room.on && roomName(room) === name)));
+  if (data.what === "keys" || (before !== status.state && !whole)) readAgain();
   tell();
 }
 
@@ -135,6 +137,8 @@ export function openSealing(userId: string, deviceId: string, send: Request) {
     if (!document.hidden && (introducing || Date.now() - syncedAt > 60_000)) syncSoon();
   }, 4000);
 }
+/** Something was shown closed while the keys were not ready yet. */
+let unfinished = false;
 let watching = 0;
 let syncedAt = 0;
 let syncTimer = 0;
@@ -165,6 +169,7 @@ function close() {
   for (const address of opened.values()) void address.then((url) => URL.revokeObjectURL(url), () => undefined);
   opened.clear();
   changedPeople = {};
+  unfinished = false;
   watched = [];
   status = { state: "starting", backup: false, canRecover: false, approvals: [], rooms: [] };
   tell();
@@ -274,6 +279,7 @@ async function openAll(items: { room: Room; raw: RawMessage }[]) {
     known.set(raw.id, { room, raw, by: itemOf(room, raw).by, content, problem, notes: answer ? answer.notes.map(({ by, content }) => ({ by, note: content as unknown as Note })) : before?.notes ?? [], seal: answer?.notesWaiting ? "" : sealOf(raw) });
     if (content?.mid) byMid.set(content.mid, raw.id);
   }
+  if (missing && quick) unfinished = true;
   if (missing && !quick) syncSoon();
 }
 
