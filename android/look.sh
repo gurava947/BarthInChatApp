@@ -32,6 +32,8 @@ adb shell input tap $(grep -o 'resource-id="com.gurava947.inchat:id/done"[^>]*bo
 sleep 10
 adb exec-out screencap -p > screens/opened.png
 echo "opened: $(front)"
+adb shell pm list packages | grep -iE "chrome|webview|browser" || echo "no browser on this phone"
+adb logcat -d -v brief -s INChat:* TWALauncherActivity:* TwaLauncher:* AndroidRuntime:E ActivityTaskManager:I | tail -60
 front | grep -q com.android.chrome
 adb root && sleep 3 && adb wait-for-device
 adb shell input keyevent HOME
