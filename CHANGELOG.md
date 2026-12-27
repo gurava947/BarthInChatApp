@@ -9,7 +9,7 @@ Bug fixes, a lighter start, and INChat's own shapes. Android app 1.3.
 - View-once photos open on a screen of the Android app that the phone does not let anyone capture. They no longer open in a browser, on an iPhone or in an older Android app; there the photo stays unopened.
 - Text in the app cannot be selected or copied by holding a finger on it. Fields, the recovery key and Copy in the message menu still work.
 - Fixed: hidden words, close friends, favorites and collections could be wiped when one was added before the account's own lists had loaded.
-- Fixed: a new sign-in answered with "Not me" looked done when it had failed.
+- Fixed: "Sign it out" on a new sign-in looked done when it had failed.
 - Fixed: a change that was saved was reported as failed when only the reading after it failed.
 - Fixed: comments, replies, posts, hidden words and collection names keep what was typed when sending fails.
 - Fixed: comments, notifications, profiles, devices, blocked people, the story archive and other settings can be loaded again after an error.
