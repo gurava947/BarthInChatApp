@@ -20,10 +20,4 @@
     <string name="no_browser">INChat needs Chrome. Install or turn on Chrome, then open INChat again.</string>
     <string name="open">Open INChat</string>
     <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://barth-in-chat-app.vercel.app\" } }]</string>
-    <string name="once_title">View once</string>
-    <string name="once_close">Close</string>
-    <string name="once_note">When you close this photo, you cannot open it again.</string>
-    <string name="once_failed">The photo did not load.</string>
-    <string name="once_gone">This photo can no longer be opened.</string>
-    <string name="once_again">Try again</string>
 </resources>

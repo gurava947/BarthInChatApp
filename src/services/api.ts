@@ -1,5 +1,4 @@
-import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, OncePass, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
-import { keepAnswer, keptAnswer } from "./keptChats";
+import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
 import { isSupabaseChatMode } from "./chatBackend";
 import { compressVideo, worthCompressing } from "./compressVideo";
 import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipart";
@@ -392,11 +391,6 @@ async function forgotten<T>(work: Promise<T>, forget: (sealing: Sealing) => Prom
 /** Whether this message can only be changed by this device's keys. */
 const sealedMessage = (messageId: number) => { const sealing = sealingNow(); return sealing?.handles(messageId) ? sealing : null; };
 
-/** The keys take a moment to open, so they start while the chats are still on their way. */
-const early = <T,>(userId: string, answer: Promise<T>) => {
-  if (!sealingNow() && knowsSealed(userId)) void openSealing(userId).catch(() => undefined);
-  return answer;
-};
 /** Opens what is encrypted in an answer. Nothing extra is loaded for accounts without encrypted chats. */
 async function opened(userId: string, data: BootstrapPart): Promise<BootstrapPart> {
   if (!data.chats?.some((chat) => chat.sealed) && !knowsSealed(userId) && !sealingNow()) return data;
@@ -608,16 +602,7 @@ export const api = {
   /** `recent`: only the last messages of each chat; the older ones that are shown already stay (see mergeBootstrap). */
   bootstrap: async (userId: string, scope: BootstrapScope = "all", recent = 0): Promise<BootstrapPart> => isSupabaseChatMode
     ? await (await import("./supabaseChat")).loadSupabaseChatBootstrap(userId)
-    : opened(userId, normalizeBootstrap(await early(userId, request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`).then((answer) => {
-      keepAnswer(userId, answer, scope === "all" && !recent, recent > 0);
-      return answer;
-    })))),
-  /** The chats as this device last had them, to show while the server is asked. */
-  keptBootstrap: async (userId: string): Promise<BootstrapPart | null> => {
-    if (isSupabaseChatMode) return null;
-    const kept = await keptAnswer(userId);
-    return kept && opened(userId, normalizeBootstrap(kept));
-  },
+    : opened(userId, normalizeBootstrap(await request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`))),
   loadOlderMessages: async (contactId: string, beforeMessageId: number) => {
     if (isSupabaseChatMode) return (await import("./supabaseChat")).loadOlderSupabaseMessages(contactId, beforeMessageId);
     const result = await request<{ messages: Message[]; hasMore: boolean }>(
@@ -675,14 +660,6 @@ export const api = {
     if (sealing) return sealing.openOnce(messageId);
     const { url, caption } = await request<{ url: string; caption: string }>(`/messages/${messageId}/open`, { method: "POST", body: JSON.stringify({ userId }) });
     return { url: new URL(url, realtimeUrl).toString(), caption };
-  },
-  /** Opens it for the Android app's own screen instead of this page (utils/once.ts). */
-  passOnce: async (userId: string, messageId: number): Promise<OncePass> => {
-    const sealing = sealedMessage(messageId);
-    if (sealing) return sealing.passOnce(messageId);
-    const { url, caption } = await request<{ url: string; caption: string }>(`/messages/${messageId}/open`, { method: "POST", body: JSON.stringify({ userId }) });
-    const { pathname, searchParams } = new URL(url, realtimeUrl);
-    return { mediaId: decodeURIComponent(pathname.split("/").pop()!), pass: searchParams.get("once")!, caption };
   },
   editMessage: (userId: string, messageId: number, body: string): Promise<unknown> => sealedMessage(messageId)?.change(messageId, () => ({ text: body.trim(), edited: true })) ?? request<{ edited: boolean }>(`/messages/${messageId}`, {
     method: "PATCH",
@@ -824,7 +801,7 @@ export const api = {
     method: "POST",
     body: JSON.stringify({ userId, response }),
   }),
-  startLiveLocation: async (userId: string, recipientId: string, latitude: number, longitude: number, accuracy: number | null, durationMinutes: number) => {
+  startLiveLocation: async (userId: string, recipientId: string, latitude: number, longitude: number, accuracy: number | null, durationMinutes: 5 | 10 | 15) => {
     const sealing = await sealingOf(userId, recipientId);
     if (sealing) return sealing.startLive(recipientId, { latitude, longitude, accuracy }, durationMinutes);
     const result = await request<{ share: { id: string; expiresAt: string } }>("/location-shares", {

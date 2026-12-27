@@ -1,5 +1,4 @@
 // Everything the feed-style pages share: who is signed in, the people they can see, and what they can do.
-import { labels } from "../../i18n/labels";
 import { createContext, createElement, useContext, useRef, type ReactNode } from "react";
 import { useFace } from "../../utils/faces";
 import { toneOf } from "../../utils/tone";
@@ -155,8 +154,8 @@ export function FollowButton({ id, name, className = "" }: { id: string; name: s
   const state = followState(id);
   if (state === "self") return null;
   const request = requests.find((item) => item.senderId === id);
-  const label = state === "following" ? labels.connected : state === "requested" ? labels.requested : state === "incoming" ? labels.accept : labels.connect;
+  const label = state === "following" ? "Following" : state === "requested" ? "Requested" : state === "incoming" ? "Confirm" : "Follow";
   return <button type="button" className={`so-follow${state === "following" || state === "requested" ? " is-quiet" : ""} ${className}`} disabled={state === "requested"}
-    aria-label={`${state === "following" ? labels.disconnect : label} ${name}`}
+    aria-label={`${label === "Following" ? "Unfollow" : label} ${name}`}
     onClick={(event) => { event.stopPropagation(); void (state === "incoming" && request ? answerRequest(request.id, true) : toggleFollow(id)); }}>{label}</button>;
 }

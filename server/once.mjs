@@ -31,14 +31,6 @@ export function createOnce({ database, isConnected, audience, emitUserChange }) 
   /** Whether this pass opens this file for this person, right now. */
   const allows = (mediaId, userId, pass) => typeof pass === "string" && Boolean(database.prepare("SELECT 1 FROM once_views WHERE media_id = ? AND user_id = ? AND pass = ? AND opened_at > ?")
     .get(mediaId, userId, pass, new Date(Date.now() - passMs).toISOString()));
-  /** The Android app shows the photo on a screen of its own that no screenshot can be taken of (android/, OnceActivity). It has
-      no sign-in, so the pass alone lets it fetch this one file, for as long as the pass lasts. */
-  const passShape = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-  const opensWithPass = (request) => {
-    const mediaId = request.method === "GET" && /^\/media\/([\w-]{1,100})$/.exec(request.path)?.[1];
-    const { userId, once: pass } = request.query;
-    return Boolean(mediaId) && typeof userId === "string" && typeof pass === "string" && passShape.test(pass) && allows(mediaId, userId, pass);
-  };
   /** Files that everyone has seen, a little after the last pass has run out. */
   const finished = () => database.prepare(`
     SELECT id, owner_id AS ownerId FROM media_files WHERE view_once = 2
@@ -65,5 +57,5 @@ export function createOnce({ database, isConnected, audience, emitUserChange }) 
       response.json({ url: `/api/media/${encodeURIComponent(mediaId)}?${new URLSearchParams({ userId, once: pass, w: "1080" })}`, caption: typeof payload.caption === "string" ? payload.caption : "" });
     });
   }
-  return { register, mark, view, allows, opensWithPass, finished };
+  return { register, mark, view, allows, finished };
 }

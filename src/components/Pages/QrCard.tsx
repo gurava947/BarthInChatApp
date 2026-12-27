@@ -8,7 +8,7 @@ import { categories } from "../Chats/EmojiPanel";
 import { initialsOf, useSocial } from "../Social/context";
 import { ScanPerson } from "../Social/People";
 import { mayMove, setPrefs, usePrefs } from "../../utils/prefs";
-import { GradientQr } from "../Form/GradientQr";
+import { GradientQr } from "./SettingsSections";
 import { deeper, onPage, qrColors, type QrLook } from "./qrPalette";
 
 /** The emoji shown before anything is typed. */

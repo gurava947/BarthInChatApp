@@ -563,7 +563,7 @@ async function freshSignIn(request) {
 }
 
 app.use("/api", async (request, response, next) => {
-  if (openPaths.has(request.path) || devices.isOpenPath(request.path) || !supabaseAuth || once.opensWithPass(request)) return next();
+  if (openPaths.has(request.path) || devices.isOpenPath(request.path) || !supabaseAuth) return next();
 
   const authorization = request.get("authorization") ?? "";
   const bearerToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
@@ -2638,8 +2638,8 @@ app.post("/api/location-shares", (request, response) => {
     return response.status(400).json({ error: "Valid senderId and recipientId accounts plus explicit consent: true are required." });
   }
   if (!isConnected(senderId, recipientId)) return response.status(403).json({ error: "Live location can only be shared with an accepted connection." });
-  if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 7 * 1440) {
-    return response.status(400).json({ error: "Choose a time of at most 7 days." });
+  if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 15) {
+    return response.status(400).json({ error: "expiresInMinutes must be an integer from 1 to 15." });
   }
   if (hasCoordinates && (
     !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
@@ -2778,7 +2778,7 @@ function pushMessage({ id, senderId, recipientId, kind, body, payload }) {
   const title = sealed ? "INChat" : group ? `${sender} · ${userById.get(recipientId)?.name ?? "Group"}` : sender;
   for (const userId of groups.audience(recipientId)) {
     if (userId === senderId || features.isMuted(userId, chatId)) continue;
-    account.notify(userId, "messages", { title, body: sealed ? `New message from ${sender}` : "New message", tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id }, { urgent: true });
+    account.notify(userId, "messages", { title, body: sealed ? `New message from ${sender}` : messageSummary(kind, body, payload), tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id }, { urgent: true });
   }
 }
 

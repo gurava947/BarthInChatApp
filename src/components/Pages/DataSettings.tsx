@@ -1,5 +1,4 @@
 // Settings › Data and storage and Power saving: the storage chart, what loads by itself, and what may move.
-import { t } from "../../i18n";
 import { applyMediaLimit, mediaCacheUse, mediaLimits } from "../../utils/mediaCache";
 import { appFilesBytes, clearDeviceFiles } from "../../utils/deviceStorage";
 import { useEffect, useRef, useState } from "react";
@@ -43,10 +42,10 @@ export function UsageChart({ usage }: { usage: StorageUsage }) {
           return <circle key={key} cx="60" cy="60" r="50" pathLength="100" stroke={color} className={picked && picked !== key ? "is-faint" : ""} strokeDasharray={share > 99.9 && drawn ? "101 0" : `${drawn ? length : 0} 100`} strokeDashoffset={-from} />;
         })}
       </svg>
-      <span><strong className="usage-total">{formatBytes(shown ? usage[shown[0]] : total)}</strong><small>{t(shown ? shown[1] : "in all")}</small></span>
+      <span><strong className="usage-total">{formatBytes(shown ? usage[shown[0]] : total)}</strong><small>{shown ? shown[1] : "in all"}</small></span>
     </div>
     <div className="usage-list">{kinds.map(([key, label, color]) => <button type="button" className="usage-row" key={key} aria-pressed={picked === key} onClick={() => setPicked(picked === key ? null : key)}>
-      <i style={{ background: color }} /><span>{t(label)}</span><small>{total ? Math.round(usage[key] / total * 100) : 0}%</small><em>{formatBytes(usage[key])}</em>
+      <i style={{ background: color }} /><span>{label}</span><small>{total ? Math.round(usage[key] / total * 100) : 0}%</small><em>{formatBytes(usage[key])}</em>
     </button>)}</div>
   </div>;
 }
@@ -73,7 +72,7 @@ export function DeviceCache() {
   const bytes = shell === null ? null : shell + media.bytes;
   const limit = prefs.mediaCacheMB;
   return <>
-    <SettingRow icon="refresh" title="Files kept on this device" description={state === "done" ? `Cleared. ${formatBytes(bytes ?? 0)} left.` : bytes === null ? "Counting…" : `${formatBytes(bytes)}: ${media.files} photo${media.files === 1 ? "" : "s"} and voice messages, and the app. They load again when needed.`} trailing={<button type="button" className="row-button" disabled={state === "busy" || !bytes} onClick={() => void clear()}>{t(state === "busy" ? "Clearing…" : "Clear")}</button>} />
+    <SettingRow icon="refresh" title="Files kept on this device" description={state === "done" ? `Cleared. ${formatBytes(bytes ?? 0)} left.` : bytes === null ? "Counting…" : `${formatBytes(bytes)}: ${media.files} photo${media.files === 1 ? "" : "s"} and voice messages, and the app. They load again when needed.`} trailing={<button type="button" className="row-button" disabled={state === "busy" || !bytes} onClick={() => void clear()}>{state === "busy" ? "Clearing…" : "Clear"}</button>} />
     <Choices label="Keep photos and voice messages" value={limit} options={mediaLimits.map((size) => [size, size === 0 ? "Do not keep" : size >= 1000 ? `Up to ${size / 1000} GB` : `Up to ${size} MB`] as const)} onChange={(mediaCacheMB) => { setPrefs({ mediaCacheMB }); void applyMediaLimit(mediaCacheMB).then(count); }} />
     {limit > 0 && <div className="cache-meter" role="meter" aria-label="Kept photos and voice messages" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.round(media.bytes / 1048576)}><i style={{ width: `${Math.min(100, media.bytes / (limit * 1048576) * 100)}%` }} /><small>{formatBytes(media.bytes)} of {limit >= 1000 ? `${limit / 1000} GB` : `${limit} MB`}. The oldest go first when it is full.</small></div>}
   </>;
@@ -122,7 +121,7 @@ function PowerGroup({ title, icon, parts, resting }: { title: string; icon: Icon
   const moving = resting ? 0 : parts.filter(({ id }) => !stillParts.includes(id)).length;
   return <section className="power-group">
     <button type="button" className="power-group-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <Icon name={icon} size={20} /><strong>{t(title)}</strong><span className="power-count" aria-label={`${moving} of ${parts.length} may move`}>{moving}/{parts.length}</span><Icon name="chevron" size={18} />
+      <Icon name={icon} size={20} /><strong>{title}</strong><span className="power-count" aria-label={`${moving} of ${parts.length} may move`}>{moving}/{parts.length}</span><Icon name="chevron" size={18} />
     </button>
     {open && <div className={`power-parts${resting ? " is-resting" : ""}`}>{parts.map(({ id, icon: partIcon, title: partTitle, description }) => <ToggleRow key={id} icon={partIcon} title={partTitle} description={description} checked={!stillParts.includes(id)} onClick={() => setPrefs({ stillParts: stillParts.includes(id) ? stillParts.filter((part) => part !== id) : [...stillParts, id] })} />)}</div>}
   </section>;
@@ -135,7 +134,7 @@ export function PowerSettings() {
   const saving = isSaving();
   return <>
     <ToggleRow icon="power" title="Power saving" description="Stops everything below" checked={prefs.powerSaving} onClick={() => setPrefs({ powerSaving: !prefs.powerSaving })} />
-    <label className="settings-label power-slider">{t("Start by itself")} · {prefs.saveBelow ? t("battery below {percent}%", { percent: prefs.saveBelow }) : t("never")}<input type="range" min={0} max={50} step={5} value={prefs.saveBelow} onChange={(event) => setPrefs({ saveBelow: Number(event.target.value) })} /></label>
+    <label className="settings-label power-slider">Start by itself · {prefs.saveBelow ? `battery below ${prefs.saveBelow}%` : "never"}<input type="range" min={0} max={50} step={5} value={prefs.saveBelow} onChange={(event) => setPrefs({ saveBelow: Number(event.target.value) })} /></label>
     <p className="settings-hint">{battery === null ? "This browser does not share the battery level, so power saving starts only by hand." : `Battery now: ${battery}%.`} {saving ? "Power saving is on." : ""}</p>
     <Heading>What may move</Heading>
     {powerGroups.map((group) => <PowerGroup key={group.id} title={group.title} icon={group.icon} parts={group.parts} resting={saving} />)}
@@ -144,13 +143,13 @@ export function PowerSettings() {
 }
 
 const swipes: Record<SwipeAction, { label: string; icon: IconName }> = {
-  off: { label: "Change page", icon: "close" },
-  store: { label: "Archive", icon: "archive" },
+  archive: { label: "Archive", icon: "archive" },
   pin: { label: "Pin", icon: "pin" },
   mute: { label: "Mute", icon: "mute" },
   delete: { label: "Delete", icon: "delete" },
   read: { label: "Mark read", icon: "checkAll" },
   folder: { label: "Add to folder", icon: "folder" },
+  off: { label: "Off", icon: "close" },
 };
 const tall = 44;
 
@@ -174,14 +173,14 @@ export function SwipeWheel() {
   };
   const { icon, label } = swipes[swipeAction];
   return <div className="swipe-picker">
-    <span className="settings-label">{t("Swipe a chat left")}</span>
+    <span className="settings-label">Swipe a chat left</span>
     <div className="swipe-picker-row">
       <div className={`swipe-demo is-${swipeAction}`} aria-hidden="true">
-        <span className={`swipe-demo-under is-${swipeAction}`}><Icon name={icon} size={20} /><small key={label}>{t(label)}</small></span>
+        <span className={`swipe-demo-under is-${swipeAction}`}><Icon name={icon} size={20} /><small key={label}>{label}</small></span>
         <span className="swipe-demo-chat"><i /><b><u /><u /></b></span>
       </div>
       <div className="swipe-wheel" ref={wheel} role="listbox" aria-label="Swipe a chat left" onScroll={settled}>
-        {swipeActions.map((action, index) => <button type="button" role="option" aria-selected={action === swipeAction} key={action} onClick={() => { setPrefs({ swipeAction: action }); wheel.current?.scrollTo({ top: index * tall, behavior: "smooth" }); }}>{t(swipes[action].label)}</button>)}
+        {swipeActions.map((action, index) => <button type="button" role="option" aria-selected={action === swipeAction} key={action} onClick={() => { setPrefs({ swipeAction: action }); wheel.current?.scrollTo({ top: index * tall, behavior: "smooth" }); }}>{swipes[action].label}</button>)}
       </div>
     </div>
   </div>;

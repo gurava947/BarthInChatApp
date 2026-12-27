@@ -1,6 +1,5 @@
 // The app's own code on whole devices (tests/helpers/pages.mjs), against a real server with encryption on. No screens.
 import assert from "node:assert/strict";
-import { createDecipheriv, createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import { approve, last, startPages, until, wait } from "./helpers/pages.mjs";
 import { pushBrowser } from "./helpers/push.mjs";
@@ -145,36 +144,6 @@ test("a view-once photo opens one time, and its file leaves the server", async (
   await until(async () => (await a1.chat(ravi.id)).messages.find((message) => message.id === id).payload.once?.opened, "the sender to hear of it");
 });
 
-test("a view-once photo is handed to the Android app with a pass that opens it for one minute, and a key the server never sees", async () => {
-  const send = () => a1.do(async ({ app, state }, chatId, text) => {
-    const media = await app.api.uploadMedia(state.me, new File([text], "once.jpg", { type: "image/jpeg" }), () => undefined, undefined, chatId);
-    return app.api.sendMessage(state.me, chatId, text, "media", { mediaIds: [media.id], once: true });
-  }, ravi.id, phrase);
-  const { id } = await send();
-  await r1.chat(anna.id);
-  const before = world.requests.length;
-  const { link, ...given } = await r1.do(async ({ app, state }, message) => { const given = await app.api.passOnce(state.me, message); return { ...given, link: app.onceLink(state.me, given) }; }, id);
-  assert.equal(given.caption, phrase);
-  assert.match(link, /^intent:\/\/once#Intent;scheme=inchat;package=com\.gurava947\.inchat;S\.media=[^;]+;S\.user=[^;]+;S\.pass=[^;]+;S\.caption=[^;]+;S\.key=[^;]+;end$/);
-  // As the app does it (OnceActivity): no sign-in, only the pass.
-  const get = (pass, who = ravi.id, media = given.mediaId) => fetch(`${world.base}/media/${media}?${new URLSearchParams({ userId: who, once: pass })}`);
-  const answer = await get(given.pass);
-  assert.equal(answer.status, 200);
-  assert.match(answer.headers.get("cache-control"), /no-store/);
-  const sealed = Buffer.from(await answer.arrayBuffer());
-  assert.ok(!sealed.includes(phrase), "what the server gives is sealed");
-  const box = JSON.parse(given.key);
-  assert.equal(createHash("sha256").update(sealed).digest("base64").replace(/=+$/, ""), box.hashes.sha256.replace(/=+$/, ""));
-  const cipher = createDecipheriv("aes-256-ctr", Buffer.from(box.key.k, "base64url"), Buffer.from(box.iv, "base64"));
-  assert.equal(Buffer.concat([cipher.update(sealed), cipher.final()]).toString(), phrase);
-  assert.ok(!world.requests.slice(before).join("\n").includes(box.key.k), "the key stays on the phone");
-  for (const [pass, who] of [["sealed", ravi.id], [crypto.randomUUID(), ravi.id], [given.pass, anna.id], ["", ravi.id]]) assert.ok((await get(pass, who)).status >= 401, `${pass} for ${who}`);
-  assert.ok((await fetch(`${world.base}/bootstrap?${new URLSearchParams({ userId: ravi.id, once: given.pass })}`)).status === 401, "a pass opens nothing else");
-  await assert.rejects(r1.do(({ app, state }, message) => app.api.passOnce(state.me, message), id));
-  await until(async () => (await a1.chat(ravi.id)).messages.find((message) => message.id === id).payload.once?.opened, "the sender to hear of it");
-  assert.deepEqual(await r1.do(({ app }) => ["1.2", "1.3", "1.10", "2.0", "", undefined].map((version) => app.hasOnceScreen(version))), [false, true, true, true, false, false]);
-});
-
 test("a forward is opened and sealed again on the sender's device, and cannot go into a plain chat", async () => {
   const from = (await r1.chat(anna.id)).messages.find((message) => message.payload?.files?.[0]?.name === `${phrase}.txt`);
   await assert.rejects(r1.do(({ app, state }, id, to) => app.api.forwardMessage(state.me, id, to), from.id, meena.id), /not encrypted/);
@@ -294,10 +263,7 @@ test("installed again: with the recovery key everything is back, without it noth
 
 test("the page is loaded again: everything is still there", async () => {
   await a1.do((page) => page.reload());
-  await a1.do(({ state }) => { state.again = 0; window.addEventListener("inchat:sealed", () => { state.again += 1; }); });
   await a1.read();
-  await wait(300);
-  assert.equal(await a1.do(({ state }) => state.again), 0, "what the device kept is enough: the chats are not read twice");
   assert.equal((await last(a1, ravi.id)).text, `${phrase} after the change`);
 });
 
@@ -334,28 +300,4 @@ test("the phrase is in no request, no push, no log and nowhere on the server", a
   assert.ok(notes.length > 5);
   for (const note of notes.slice(1)) assert.match(note.body, /^New message from (anna|meena)$/);
   assert.ok(!JSON.stringify(notes).includes(phrase));
-});
-
-test("a list saved before the account's lists arrived does not wipe what the account already has", async () => {
-  const fresh = await pages.open(meena);
-  await fresh.do(async ({ app, state }) => { await app.api.saveExtras(state.me, { hiddenWords: ["spoiler", "lottery"] }); });
-  const lists = await fresh.do(async ({ app, state }) => {
-    const { extras, api } = app;
-    // The first reading fails, as it does without a connection.
-    const read = api.getSettings;
-    api.getSettings = () => Promise.reject(new Error("no connection"));
-    extras.loadExtras(state.me);
-    const refused = await extras.saveExtras(state.me, (now) => ({ hiddenWords: [...now.hiddenWords, "first"] })).then(() => "saved", () => "refused");
-    api.getSettings = read;
-    await Promise.all([
-      extras.saveExtras(state.me, (now) => ({ hiddenWords: [...now.hiddenWords, "second"] })),
-      extras.toggleInList(state.me, "favorites", "someone", true),
-      extras.toggleInList(state.me, "favorites", "another", true),
-    ]);
-    return { refused, words: extras.getExtras().hiddenWords, favorites: extras.getExtras().favorites, kept: (await api.getSettings(state.me)).extras.hiddenWords };
-  });
-  assert.equal(lists.refused, "refused");
-  assert.deepEqual(lists.words, ["spoiler", "lottery", "second"]);
-  assert.deepEqual(lists.kept, lists.words);
-  assert.deepEqual(lists.favorites, ["someone", "another"]);
 });

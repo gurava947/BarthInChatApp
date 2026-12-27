@@ -1,6 +1,4 @@
 // The notes row above the chats: your own note, and the short notes people shared.
-import { t } from "../../i18n";
-import { labels } from "../../i18n/labels";
 import { useState, type FormEvent } from "react";
 import { Sheet } from "../Chats/Dialogs";
 import { Glyph } from "./Glyph";
@@ -16,7 +14,7 @@ export function NotesRow() {
   const others = [...new Map(live.filter((note) => note.authorId !== user.id).reverse().map((note) => [note.authorId, note])).values()];
   return <div className="so-notes" aria-label="Notes">
     <button type="button" className="so-note" data-note-id={mine?.id} aria-label={mine ? "Change your note" : "Leave a note"} onClick={() => setOpened("mine")}>
-      <span className={`so-note-bubble${mine ? "" : " is-empty"}`}>{mine?.text ?? t("Note…")}</span><Face id={user.id} name={user.name} size={72} /><small>{t("Your note")}</small>
+      <span className={`so-note-bubble${mine ? "" : " is-empty"}`}>{mine?.text ?? "Note…"}</span><Face id={user.id} name={user.name} size={72} /><small>Your note</small>
     </button>
     {others.map((note) => <button type="button" className="so-note" key={note.id} aria-label={`${note.authorName}'s note: ${note.text}`} onClick={() => setOpened(note)}>
       <span className="so-note-bubble">{note.text}</span><Face id={note.authorId} name={note.authorName} size={72} /><small>{note.authorName}</small>
@@ -57,26 +55,17 @@ function OwnNote({ note, onClose }: { note?: UserNote; onClose: () => void }) {
 function OtherNote({ note, onClose }: { note: UserNote; onClose: () => void }) {
   const { chats, sendText, openProfile, notify } = useSocial();
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
   const canReply = chats.some((chat) => chat.id === note.authorId);
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      await sendText(note.authorId, text.trim());
-      notify(`Sent to ${note.authorName}.`);
-      onClose();
-    } catch (cause) {
-      // The words stay, to be sent again.
-      notify(errorText(cause));
-      setBusy(false);
-    }
+    if (!text.trim()) return;
+    onClose();
+    void sendText(note.authorId, text.trim()).then(() => notify(`Sent to ${note.authorName}.`)).catch((cause: unknown) => notify(errorText(cause)));
   };
   return <Sheet title={`${note.authorName}'s note`} onClose={onClose} className="so-sheet so-note-sheet">
     <div className="so-note-stage"><button type="button" className="so-face-button" aria-label={`Open ${note.authorName}'s profile`} onClick={() => { onClose(); openProfile(note.authorId); }}><Face id={note.authorId} name={note.authorName} size={96} /></button><p>{note.text}</p></div>
     <small className="so-hint">{ago(note.createdAt)}</small>
-    {canReply && <form className="so-comment-form" onSubmit={(event) => void submit(event)}><label><input value={text} maxLength={1000} placeholder="Reply…" aria-label="Reply to this note" onChange={(event) => setText(event.target.value)} />{text.trim() && <button type="submit" disabled={busy} aria-label="Send reply"><Glyph name="send" size={18} filled /></button>}</label></form>}
+    {canReply && <form className="so-comment-form" onSubmit={submit}><label><input value={text} maxLength={1000} placeholder="Reply…" aria-label="Reply to this note" onChange={(event) => setText(event.target.value)} />{text.trim() && <button type="submit" aria-label="Send reply"><Glyph name="send" size={18} filled /></button>}</label></form>}
   </Sheet>;
 }
 
@@ -86,12 +75,12 @@ export function AccountsToFollow() {
   const [hidden, setHidden] = useState<string[]>([]);
   const list = [...people.values()].filter((person) => followState(person.id) === "none" && !hidden.includes(person.id) && !chats.some((chat) => chat.id === person.id)).slice(0, 5);
   if (!list.length) return null;
-  return <section className="so-accounts" aria-label={t("People to connect with")}>
-    <div className="so-section-head"><strong>{t("People to connect with")}</strong><button type="button" onClick={() => openPage("Explore")}>See all</button></div>
+  return <section className="so-accounts" aria-label="Accounts to follow">
+    <div className="so-section-head"><strong>Accounts to follow</strong><button type="button" onClick={() => openPage("Explore")}>See all</button></div>
     {list.map((person) => <div className="so-row" key={person.id}>
       <button type="button" className="so-face-button" aria-label={`Open ${person.name}'s profile`} onClick={() => openProfile(person.id)}><Face id={person.id} name={person.name} size={50} /></button>
       <button type="button" className="so-row-main" onClick={() => openProfile(person.id)}><span><strong>{person.name}</strong><small>{handle(person)}</small></span></button>
-      <button type="button" className="so-follow" aria-label={`${labels.connect} ${person.name}`} onClick={() => void toggleFollow(person.id)}>{labels.connect}</button>
+      <button type="button" className="so-follow" aria-label={`Follow ${person.name}`} onClick={() => void toggleFollow(person.id)}>Follow</button>
       <button type="button" className="so-icon" aria-label={`Hide ${person.name}`} onClick={() => setHidden((current) => [...current, person.id])}><Glyph name="close" size={15} /></button>
     </div>)}
   </section>;

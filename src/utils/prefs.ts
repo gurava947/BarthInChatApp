@@ -29,7 +29,7 @@ export const autoDownloadDefaults: AutoDownload = {
   wifi: { photos: -1, videos: -1, files: 20 },
   roaming: { photos: 1, videos: 0, files: 0 },
 };
-export const swipeActions = ["off", "store", "pin", "mute", "delete", "read", "folder"] as const;
+export const swipeActions = ["archive", "pin", "mute", "delete", "read", "folder", "off"] as const;
 export type SwipeAction = typeof swipeActions[number];
 export type ChatFolder = { id: string; name: string; /** One emoji shown before the name, on the tab and on the tag. */ emoji?: string; chatIds: string[]; kinds?: FolderKind[]; without?: string[]; icon?: typeof folderIcons[number]; color?: string; /** Code of its invite link, when shared. */ link?: string };
 
@@ -165,7 +165,7 @@ const defaults: Prefs = {
   nameColor: nameColors[0],
   appIcon: "default",
   chatListLines: 2,
-  swipeAction: "off",
+  swipeAction: "archive",
   animations: true,
   powerSaving: false,
   stillParts: [],
@@ -244,8 +244,8 @@ function tidy(saved: Record<string, unknown>): Partial<Prefs> {
   const single = (saved as { qrEmoji?: unknown }).qrEmoji;
   if (typeof single === "string" && !Array.isArray(next.qrEmojis)) next.qrEmojis = single ? [single] : [];
   delete (next as { qrEmoji?: unknown }).qrEmoji;
-  // "archive" was set for everybody and took the swipe that changes the page; whoever wants it chooses "store" now.
-  if ((saved.swipeAction as string) === "archive") next.swipeAction = "off";
+  // 1.22.0, which was taken back, called "archive" "store". An action this version does not know would stop the chat list from opening.
+  if (next.swipeAction !== undefined && !swipeActions.includes(next.swipeAction)) next.swipeAction = "archive";
   if (next.reduceMotion) next.animations = false;
   delete next.reduceMotion;
   return next;

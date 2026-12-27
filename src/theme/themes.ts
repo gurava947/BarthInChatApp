@@ -38,7 +38,7 @@ const turn = (from: string, to: string, middle = "") => `linear-gradient(135deg,
 
 export const themes: Theme[] = [
   {
-    id: "normal", label: "Normal", badge: "#ff3040", ring: "linear-gradient(135deg, #ff9933, #f5b461 24%, #1c6be0 58%, #138808)",
+    id: "normal", label: "Normal", badge: "#ff3040", ring: "linear-gradient(45deg, #feda75, #fa7e1e 28%, #d62976 60%, #962fbf 82%, #4f5bd5)",
     day: { bg: "#ffffff", card: "#ffffff", field: "#f0f0f2", line: "#e2e2e6", ink: "#16181d", muted: "#6b6f76", accent: "#d62976", on: "#ffffff", soft: "#fdeaf3", grad: turn("#d62976", "#8134af"), theirs: "#f0f0f3", wall: "#ffffff" },
     night: { bg: "#0c1014", card: "#14181d", field: "#23282e", line: "#262b30", ink: "#f5f5f5", muted: "#a2aab4", accent: "#f2619f", on: "#1d0612", soft: "#2b1724", grad: turn("#c92b70", "#7431a0"), theirs: "#23282e", wall: "#0c1014" },
   },

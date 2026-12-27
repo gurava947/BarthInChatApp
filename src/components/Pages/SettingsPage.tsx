@@ -17,7 +17,7 @@ import { StorageUsageScreen } from "./StorageUsage";
 import { DataUsageScreen } from "./DataUsage";
 import { AutoDownloadScreen } from "./AutoDownload";
 import { MyQrCode } from "./QrCard";
-import { BlockedUsers, ChatSettings, SettingRow, ToggleRow, TryAgain } from "./SettingsSections";
+import { BlockedUsers, ChatSettings, SettingRow, ToggleRow } from "./SettingsSections";
 import { PermissionsPage } from "./PermissionsPage";
 import { PrivacySection } from "./Privacy";
 import { EncryptionSettings } from "../Chats/Sealed";
@@ -295,7 +295,6 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     setDetails({ ...details, username });
     void run(async () => {
       await api.saveProfile(user.id, { username, bio: details.bio.trim(), pronouns: user.pronouns ?? "" });
-      onSaved();
       return "Profile saved. Everyone sees it now.";
     });
   };
@@ -349,7 +348,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
           <span className="account-field-top"><span>Bio</span><small>{details.bio.length}/150</small></span>
           <span className="account-input-wrap"><textarea rows={3} value={details.bio} maxLength={150} placeholder="A few words about you" onChange={(event) => setDetails({ ...details, bio: event.target.value })} /></span>
         </label>
-        <button className="account-save is-wide" type="submit" disabled={busy}>Save profile details</button>
+        <button className="account-save is-wide" type="submit">Save profile details</button>
       </form>
     </section>
 
@@ -433,7 +432,6 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const [privacy, setPrivacy] = useState<PrivacySettings | null>(null);
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [loadTries, setLoadTries] = useState(0);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [confirmationEmail, setConfirmationEmail] = useState("");
   const [deleteError, setDeleteError] = useState("");
@@ -452,7 +450,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       setUsage(settings.usage);
     }).catch((cause: unknown) => { if (active) setLoadError(errorText(cause, "Could not load these settings.")); });
     return () => { active = false; };
-  }, [section, user.id, storage.messages, loadTries]);
+  }, [section, user.id, storage.messages]);
   const closeDeleteDialog = () => {
     if (deleting) return;
     setDeleteDialogOpen(false);
@@ -519,7 +517,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           <AccountSection user={user} avatarUrl={avatarUrl} onRenamed={onRenamed} onSaved={onChanged} />
           {/* Off when any card was closed with its cross; turning it on brings every card back. */}
           <ToggleRow icon="check" title={t("Show setup tips")} description={t("The cards on your profile that help you finish setting it up. Turn on to bring back the ones you closed.")} checked={!prefs.hiddenTips.length} onClick={() => setPrefs({ hiddenTips: prefs.hiddenTips.length ? [] : [...setupTips] })} />
-          <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>{t("Delete my account")}</button><small>Your chats, posts and media are removed for good. Your email stays registered for signing in.</small></div>
+          <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete my account</button><small>Your chats, posts and media are removed for good. Your email stays registered for signing in.</small></div>
         </>}
         {section === "notifications" && <>
           {toggleRow("bell", "Notifications", "Messages and calls, also while INChat is closed", notificationsOn, onToggleNotifications)}
@@ -553,8 +551,8 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           {toggleRow("movie", "Loop Reels", "Repeat each video when it ends", loopReels, onToggleLoopReels)}
           {toggleRow("down", "Reels auto scroll", "Move to the next reel when one ends", prefs.reelsAutoScroll, () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }))}
           <div className="storage-summary">
-            <button className="danger-button" type="button" onClick={onClearStorage}>{t("Clear my message and call history")}</button>
-            <small className="storage-preserve-note">{t("Only your account view is cleared; other participants keep their messages.")}</small>
+            <button className="danger-button" type="button" onClick={onClearStorage}>Clear my message and call history</button>
+            <small className="storage-preserve-note">Only your account view is cleared; other participants keep their messages.</small>
           </div>
         </>}
         {section === "power" && <PowerSettings />}
@@ -576,9 +574,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "language" && <LanguageSettings />}
         {section === "help" && <HelpSettings />}
         {isSupabaseChatMode && (section === "privacy" || section === "data") && <p className="settings-hint">Some of these settings are not available here yet.</p>}
-        {loadError && (section === "privacy" && !privacy || section === "data" && !usage
-          ? <TryAgain problem={loadError} onAgain={() => setLoadTries(loadTries + 1)} />
-          : <p className="feed-error" role="alert">{loadError}</p>)}
+        {loadError && <p className="feed-error" role="alert">{loadError}</p>}
       </div>
     </div>}
     {showQr && <MyQrCode onClose={() => setShowQr(false)} />}
