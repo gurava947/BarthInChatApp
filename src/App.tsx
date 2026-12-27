@@ -2089,7 +2089,7 @@ function App() {
   </div>;
   if (!data) return <div className={`app-shell is-authenticated so-loading${darkMode ? " theme-dark" : ""}`} aria-busy="true" aria-label="Loading INChat" role="status">
     <main className="main-content"><section className="so-page so-home">
-      <header className="so-bar so-home-bar"><span className="so-icon" /><h1 className="so-wordmark"><Logo height={30} />INChat</h1><span className="so-icon" /></header>
+      <header className="so-bar so-home-bar"><h1 className="so-wordmark"><Logo height={30} />INChat</h1></header>
       <div className="so-stories">{Array.from({ length: 6 }, (_, index) => <div className="so-story" key={index}><span className="skeleton-block" /></div>)}</div>
       {Array.from({ length: 2 }, (_, index) => <div className="so-post" key={index}><div className="so-row is-loading"><span className="skeleton-block" /><span className="skeleton-block" /></div><span className="skeleton-block so-media" /></div>)}
     </section></main>

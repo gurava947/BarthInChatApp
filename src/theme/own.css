@@ -1,0 +1,57 @@
+/* INChat's own shapes for the social pages: soft squares for stories, posts as cards, named tabs, and a profile with its
+   photo on the right. Shape and place only: no blur, no new movement, and every colour comes from the theme. */
+
+/* ---------- Home: the name on the left, what one can do on the right ---------- */
+.so-home-bar.so-home-bar { display: flex; gap: 6px; padding: 3px 12px 3px 14px; }
+.so-home-bar h1 { min-width: 0; flex: 1; justify-content: flex-start; text-align: left; }
+.so-home-bar .so-create-button { width: 40px; height: 34px; min-height: 34px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+
+/* ---------- Stories and profile photos: a soft square ---------- */
+:is(.so-stories, .so-highlights, .so-profile-photo) .so-ring { border-radius: 27px; }
+:is(.so-stories, .so-highlights, .so-profile-photo) .so-ring > .so-face { border-radius: 24px; }
+.so-highlights .so-ring { border-radius: 22px; }
+.so-highlights .so-ring > .so-face { border-radius: 19px; }
+.so-story > .skeleton-block { border-radius: 25px; }
+.so-story-add .so-glyph, .so-story-suggest { border-radius: 9px; }
+
+/* ---------- Posts: a card each ---------- */
+.so-feed { padding: 2px 10px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.so-feed > .so-post { overflow: hidden; border: 1px solid var(--hair); border-radius: 22px; background: var(--card); }
+.so-post > .so-media { margin: 0 8px; border-radius: 16px; }
+.so-actions { gap: 6px; padding: 8px 8px 4px; }
+.so-actions button { min-width: 44px; min-height: 38px; padding: 0 11px; position: relative; border-radius: 13px; background: var(--wash); }
+.so-actions button::after { content: ""; position: absolute; inset: -5px -3px; }
+.so-actions .so-glyph { width: 21px; height: 21px; }
+.so-actions .so-action-save { margin-left: 0; }
+.so-actions .so-action-share { margin-left: auto; background: var(--accent-soft); color: var(--accent); }
+.so-feed-end { border-top: 0; }
+.so-feed-end span { border-radius: 20px; }
+
+/* ---------- Grids: small tiles with air between them ---------- */
+.so-grid { gap: 5px; padding: 5px; }
+.so-grid > .so-tile { border-radius: 12px; }
+
+/* ---------- Reels: each action on its own dark plate ---------- */
+.reel-page-mode .so-reel-action > .so-glyph { padding: 8px; border-radius: 15px; background: rgba(12, 14, 18, .42); }
+
+/* ---------- The bar at the bottom: every tab says its name ---------- */
+.nav-label { display: none; }
+@media (max-width: 767px) {
+  .app-shell.app-shell { --nav: calc(58px + env(safe-area-inset-bottom)); }
+  .app-shell.app-shell .so-nav .nav-item { display: grid; align-content: center; justify-items: center; gap: 1px; }
+  .app-shell.app-shell .so-nav .nav-icon-wrap { height: 28px; }
+  .app-shell .so-nav::before { clip-path: inset(4px calc(50% - 33px) round 17px); }
+  .nav-label { max-width: 100%; display: block; overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-item.active .nav-label { color: var(--ink); }
+}
+.so-nav .so-face { border-radius: 10px; }
+
+/* ---------- Profile: name on the left, photo on the right, the numbers as three tiles below ---------- */
+.so-profile-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 16px; }
+.so-profile-top > .so-profile-numbers { display: contents; }
+.so-profile-numbers > strong { z-index: 1; grid-area: 1 / 1; font-size: 21px; line-height: 1.25; }
+.so-profile-numbers > strong small { display: block; margin: 2px 0 0; }
+.so-profile-top > .so-profile-photo { grid-area: 1 / 2; }
+.so-profile-photo .so-note-bubble { right: 0; left: auto; }
+.so-profile-numbers > div { z-index: 1; max-width: none; grid-column: 1 / -1; gap: 8px; }
+.so-profile-numbers button { min-width: 0; min-height: 52px; justify-items: center; border-radius: 16px; background: var(--wash); font-size: 12.5px; text-align: center; }

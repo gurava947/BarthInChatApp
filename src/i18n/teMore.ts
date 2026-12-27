@@ -30,7 +30,7 @@ export const teMore: Record<string, string> = {
   "Create": "సృష్టించండి",
   "Notifications, new": "నోటిఫికేషన్లు, కొత్తవి ఉన్నాయి",
   "Posts": "పోస్ట్‌లు",
-  "You're all caught up": "మీరు అన్నీ చూసేశారు",
+  "That is all for now": "మీరు అన్నీ చూసేశారు",
   "You have seen every post for now.": "ప్రస్తుతానికి అన్ని పోస్ట్‌లూ మీరు చూశారు.",
   "No posts yet": "ఇంకా పోస్ట్‌లు లేవు",
   "Share a photo or a thought to start your feed.": "మీ ఫీడ్ మొదలుపెట్టడానికి ఒక ఫోటో లేదా ఆలోచన పంచుకోండి.",

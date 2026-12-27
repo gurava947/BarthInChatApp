@@ -49,16 +49,16 @@ export function HomePage({ hasNews }: { hasNews: boolean }) {
 
   return <section className="so-page so-home" aria-label={t("Home")}>
     <header className="so-bar so-home-bar" ref={header}>
-      <button type="button" className="so-icon" aria-label={t("Create")} onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
       <h1 className="so-wordmark"><Logo height={30} />INChat</h1>
-      <button type="button" className="so-icon" aria-label={hasNews ? t("Notifications, new") : t("Notifications")} onClick={() => openPage("Notifications")}><Glyph name="heart" size={26} />{hasNews && <i className="so-dot" />}</button>
+      <button type="button" className="so-icon" aria-label={hasNews ? t("Notifications, new") : t("Notifications")} onClick={() => openPage("Notifications")}><Glyph name="bell" size={25} />{hasNews && <i className="so-dot" />}</button>
+      <button type="button" className="so-icon so-create-button" aria-label={t("Create")} onClick={() => openCreate("post")}><Glyph name="plus" size={22} /></button>
     </header>
     <PullToRefresh onRefresh={refresh} />
     <StoriesRow />
     <div className="so-feed" aria-label={t("Posts")}>
       {posts.slice(0, drawn).map((post) => <PostCard key={post.id} post={post} askInterest={post.id === askId} onAnswered={onAnswered} />)}
       {drawn < posts.length || feedEnd ? <MoreBelow onNear={more} /> : posts.length
-        ? <div className="so-feed-end"><span><Glyph name="check" size={30} /></span><strong>{t("You're all caught up")}</strong><p>{t("You have seen every post for now.")}</p></div>
+        ? <div className="so-feed-end"><span><Glyph name="check" size={30} /></span><strong>{t("That is all for now")}</strong><p>{t("You have seen every post for now.")}</p></div>
         : <div className="so-empty"><span><Glyph name="gallery" size={34} /></span><strong>{t("No posts yet")}</strong><p>{t("Share a photo or a thought to start your feed.")}</p><button type="button" className="so-primary" onClick={() => openCreate("post")}>{t("Create your first post")}</button></div>}
     </div>
   </section>;

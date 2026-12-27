@@ -266,7 +266,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
         <button type="button" className={`so-reel-action${post.liked ? " is-liked" : ""}`} aria-label={post.liked ? "Unlike reel" : "Like reel"} aria-pressed={post.liked} disabled={likeBusy} onClick={() => void updateLike(!post.liked)}><Glyph name="heart" size={28} filled={post.liked} /><span>{compact(post.likeCount)}</span></button>
         <button type="button" className="so-reel-action" aria-label={`View ${post.commentCount} comments`} onClick={() => sheets.comments(post)}><Glyph name="comment" size={28} /><span>{compact(post.commentCount)}</span></button>
         <button type="button" className={`so-reel-action${post.reposted ? " is-on" : ""}`} aria-label={post.reposted ? "Undo repost" : "Repost reel"} aria-pressed={post.reposted} onClick={() => act("repost", !post.reposted)}><Glyph name="repost" size={28} />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
-        <button type="button" className="so-reel-action" aria-label={`Share reel by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="send" size={28} /></button>
+        <button type="button" className="so-reel-action" aria-label={`Share reel by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="share" size={28} /></button>
         <button type="button" className="so-reel-action" aria-label={post.saved ? "Unsave reel" : "Save reel"} aria-pressed={post.saved} onClick={() => { act("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" size={28} filled={post.saved} /></button>
         <button type="button" className="so-reel-action" aria-label="More options for this reel" onClick={() => sheets.more(post)}><Glyph name="lines" size={28} /></button>
       </div>
@@ -346,7 +346,7 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
         </div>
         : <div className="so-empty so-reel-empty"><span><Glyph name={tab === "friends" ? "users" : "reels"} size={38} /></span>
           {tab === "friends"
-            ? <><p>You're all caught up with reels from your friends.</p><button type="button" className="so-link" onClick={() => setTab("all")}>See more reels</button></>
+            ? <><p>That is every reel from your friends for now.</p><button type="button" className="so-link" onClick={() => setTab("all")}>See more reels</button></>
             : <><strong>No reels yet</strong><p>Share a video and it will appear here.</p><button type="button" className="so-primary" onClick={() => openCreate("reel")}>Create your first reel</button></>}
         </div>}
     </div>
