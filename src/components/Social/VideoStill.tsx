@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { firstPicture } from "../../utils/firstPicture";
 import { nearest, stillOf, videoCopy } from "../../utils/speed";
 
-export function VideoStill({ url, className, label }: { url: string; className?: string; label?: string }) {
-  const still = stillOf(url);
+export function VideoStill({ url, className, label, still: given }: { url: string; className?: string; label?: string; /** An opened picture of an encrypted video. */ still?: string }) {
+  const still = given ?? stillOf(url);
   const [plain, setPlain] = useState(false);
   return plain || !still
     ? <FirstPicture url={nearest(videoCopy(url, 240))} className={className} label={label} />

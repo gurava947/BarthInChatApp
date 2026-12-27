@@ -82,6 +82,8 @@ type CallSignal = {
   fromUserId: string;
   description?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
+  /** Both of the above, sealed for this person. */
+  sealed?: { algorithm: string; ciphertext: string; session_id: string };
 };
 
 function mediaError(error: unknown) {
@@ -198,17 +200,22 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     });
   }, []);
 
-  const sendSignal = useCallback((callId: string, toUserId: string, signal: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => new Promise<void>((resolve, reject) => {
+  const sendSignal = useCallback(async (callId: string, toUserId: string, signal: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => {
+    const plain = { ...signal, description: askForLess(signal.description) };
+    // It holds the keys of the call, so in an encrypted chat only the other person may read it.
+    const sealed = await api.sealSignal(toUserId, callId, plain);
+    return new Promise<void>((resolve, reject) => {
     const socket = socketRef.current;
     if (!socket?.connected) {
       reject(new Error("The call dropped because the connection was lost."));
       return;
     }
-    socket.emit("call:signal", { callId, toUserId, ...signal, description: askForLess(signal.description) }, (response: { error?: string }) => {
+    socket.emit("call:signal", { callId, toUserId, ...(sealed ? { sealed } : plain) }, (response: { error?: string }) => {
       if (response?.error) reject(new Error(response.error));
       else resolve();
     });
-  }), []);
+    });
+  }, []);
 
   const createPeer = useCallback((callId: string, peerId: string, stream: MediaStream) => {
     const connection = new RTCPeerConnection({ iceServers: iceServersNow(), bundlePolicy: "max-bundle", iceCandidatePoolSize: 2 });
@@ -333,11 +340,12 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       }
     });
 
-    socket.on("call:signal", async (event: CallSignal) => {
+    socket.on("call:signal", async (given: CallSignal) => {
       const call = activeCallRef.current;
       const connection = peerRef.current;
-      if (!call || call.id !== event.callId || !connection) return;
+      if (!call || call.id !== given.callId || !connection) return;
       try {
+        const event = { callId: given.callId, ...await api.openSignal(call.peerId, call.id, given) } as CallSignal;
         if (event.description) {
           await connection.setRemoteDescription(new RTCSessionDescription(event.description));
           const waiting = pendingCandidatesRef.current;

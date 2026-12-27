@@ -16,6 +16,8 @@ import { OncePhoto } from "./OncePhoto";
 import { PhotoViewer } from "./PhotoViewer";
 import { EventCover } from "./share/EventCover";
 import { FileBadge, fileSize } from "./share/MediaReview";
+import { saveSealed, useOpenFiles } from "./useOpenFiles";
+import { sealingNow } from "../../services/sealing";
 import { mapLink, TileMap, type Spot } from "./share/TileMap";
 import type { EventPayload, MediaFile, Message, Person, PollPayload, SharedContact } from "../../types";
 
@@ -67,25 +69,29 @@ function FirstFrame({ src, alt, className }: { src: string; alt: string; classNa
   return <canvas ref={canvas} className={className} role="img" aria-label={alt} />;
 }
 
-function Media({ message, files, chatKind }: { message: Message; files: MediaFile[]; chatKind?: GalleryKind }) {
+/** What an encrypted file needs in the chat: photos their lighter copy, videos a picture, sounds themselves, documents a tap. */
+const needInChat = (file: MediaFile) => isVisual(file) ? "small" as const : /^(audio|image|video)\//.test(file.mimeType) ? "whole" as const : "none" as const;
+function Media({ message, files: given, chatKind }: { message: Message; files: MediaFile[]; chatKind?: GalleryKind }) {
   const prefs = usePrefs();
   const [load, setLoad] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   // Photos and videos marked 18+ by their sender stay blurred until a tap, unless Show 18+ content is on.
   const [shown, setShown] = useState(false);
   const covered = isCovered(message, shown);
+  const visual = given.filter(isVisual);
+  // What loads by itself follows the two switches and the size set for the network now (Settings › Auto-download media).
+  const held = !load && !message.sending && visual.some((file) => file.mimeType.startsWith("video/") ? !(prefs.autoLoadVideos && loadsByItself(prefs.autoDownload, "videos", file.sizeBytes)) : !(prefs.autoLoadMedia && loadsByItself(prefs.autoDownload, "photos", file.sizeBytes)));
+  const files = useOpenFiles(given, (file) => held && isVisual(file) ? "none" : needInChat(file));
   const visuals = files.filter(isVisual);
   const others = files.filter((file) => !isVisual(file));
-  // What loads by itself follows the two switches and the size set for the network now (Settings › Auto-download media).
-  const held = !load && !message.sending && visuals.some((file) => file.mimeType.startsWith("video/") ? !(prefs.autoLoadVideos && loadsByItself(prefs.autoDownload, "videos", file.sizeBytes)) : !(prefs.autoLoadMedia && loadsByItself(prefs.autoDownload, "photos", file.sizeBytes)));
   // A photo or video someone sent is saved to the device when it is opened, in the kinds of chat that are switched on.
   const open = (place: number) => {
     const file = visuals[place];
-    if (file && chatKind && message.author === "them") saveToGallery(file, chatKind);
+    if (file && chatKind && message.author === "them") { if (file.sealed) void sealingNow()?.openFile(file).then((url) => saveToGallery({ ...file, url }, chatKind)).catch(() => undefined); else saveToGallery(file, chatKind); }
     setViewing(place);
   };
   return <div className="shared-media-list">
-    {viewing !== null && <PhotoViewer files={visuals} start={viewing} onClose={() => setViewing(null)} />}
+    {viewing !== null && <PhotoViewer files={visual} start={viewing} onClose={() => setViewing(null)} />}
     {visuals.length > 0 && (held
       ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />Load {visuals.length > 1 ? `${visuals.length} items` : visuals[0].mimeType.startsWith("image/") ? "photo" : "video"} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
       : <div className={`album is-${Math.min(visuals.length, 4)}`}>
@@ -95,7 +101,7 @@ function Media({ message, files, chatKind }: { message: Message; files: MediaFil
             ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} /><b className="album-gif">GIF</b></>
             : file.mimeType.startsWith("image/")
               ? <img className="shared-media-image" src={photoCopy(file.url, visuals.length === 1 ? 300 : 190)} alt={file.name} loading="lazy" decoding="async" />
-              : <><VideoStill className="shared-media-video" url={file.url} label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
+              : <><VideoStill className="shared-media-video" url={file.url} still={file.still} label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
           {covered && <span className="adult-cover"><Icon name="eyeOff" size={26} /><strong>18+</strong><small>Tap to show</small></span>}
           {!covered && message.adult && place === 0 && <b className="album-adult">18+</b>}
           {place === 3 && visuals.length > 4 && <b className="album-more">+{visuals.length - 4}</b>}
@@ -108,7 +114,7 @@ function Media({ message, files, chatKind }: { message: Message; files: MediaFil
         ? <div key={file.id} className="round-video-wrap"><RoundVideo file={file} /><Going message={message} /></div>
         : file.mimeType.startsWith("audio/")
           ? <div key={file.id} className="going-wrap"><VoicePlayer url={file.url} name={file.name} size={file.sizeBytes} /><Going message={message} />{message.payload?.kind === "media" && message.payload.transcript && <Transcript text={message.payload.transcript} />}</div>
-          : <a className="shared-media-document" href={file.url} download={file.name} key={file.id} target="_blank" rel="noreferrer">
+          : <a className="shared-media-document" href={file.url || undefined} role={file.sealed ? "button" : undefined} tabIndex={0} onClick={file.sealed ? (event) => { event.preventDefault(); void saveSealed(file).catch(() => undefined); } : undefined} download={file.name} key={file.id} target="_blank" rel="noreferrer">
             <FileBadge name={file.name} /><span><strong>{file.name}</strong><small>{fileSize(file.sizeBytes)}</small></span>{message.sending ? <Going message={message} /> : <Icon name="down" size={20} />}
           </a>)}
   </div>;
@@ -191,7 +197,7 @@ function EventCard({ event, onReply, onCall }: { event: EventPayload; onReply: (
   const day = (date: Date) => date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
   const over = (ends ?? new Date(starts.getTime() + 3_600_000)).getTime() < Date.now();
   return <div className={`shared-event-card${over ? " is-over" : ""}`}>
-    <EventCover name={event.cover} picture={event.coverMedia?.url} />
+    <CoverPhoto event={event} />
     <div className="event-top"><span className="event-day"><b>{starts.getDate()}</b>{starts.toLocaleDateString([], { month: "short" })}</span><span><strong>{event.title}</strong><small>{over ? "Finished" : `${day(starts)}, ${time(starts)}${ends ? ` to ${ends.toDateString() === starts.toDateString() ? "" : `${day(ends)}, `}${time(ends)}` : ""}`}</small></span></div>
     {event.place && <p className="shared-event-place"><Icon name="location" size={16} />{event.place}</p>}
     {event.description && <p className="shared-event-description">{event.description}</p>}
@@ -202,7 +208,13 @@ function EventCard({ event, onReply, onCall }: { event: EventPayload; onReply: (
   </div>;
 }
 
-function Place({ spot, label, accuracy, live, expiresAt }: { spot: Spot | null; label?: string; accuracy: number | null; live: boolean; expiresAt?: string | null }) {
+/** The cover photo of an event, which may be an encrypted file. */
+function CoverPhoto({ event }: { event: EventPayload }) {
+  const [cover] = useOpenFiles(event.coverMedia ? [event.coverMedia] : [], () => "small");
+  return <EventCover name={event.cover} picture={cover?.url} />;
+}
+
+function Place({ sealed, spot, label, accuracy, live, expiresAt }: { sealed?: boolean; spot: Spot | null; label?: string; accuracy: number | null; live: boolean; expiresAt?: string | null }) {
   const { distanceUnit } = usePrefs();
   const [open, setOpen] = useState(false);
   const [center, setCenter] = useState<Spot | null>(null);
@@ -211,7 +223,7 @@ function Place({ spot, label, accuracy, live, expiresAt }: { spot: Spot | null; 
   const near = accuracy !== null ? `Right to about ${Math.max(1, Math.round(accuracy * (feet ? 3.28084 : 1)))} ${feet ? "ft" : "m"}` : "";
   const title = label || (live ? "Live location" : "Location");
   return <div className={`shared-location-card${live && !ended ? " is-live" : ""}`}>
-    {spot ? <button type="button" className="location-picture" aria-label={`Open map: ${title}`} onClick={() => { setCenter(spot); setOpen(true); }}><TileMap spot={spot} zoom={15} /></button> : <span className="location-gone"><Icon name="location" size={26} /></span>}
+    {spot ? <button type="button" className="location-picture" aria-label={`Open map: ${title}`} onClick={() => { setCenter(spot); setOpen(true); }}>{sealed ? <span className="location-gone"><Icon name="location" size={26} />{t("Tap to load the map")}</span> : <TileMap spot={spot} zoom={15} />}</button> : <span className="location-gone"><Icon name="location" size={26} /></span>}
     <div className="shared-location-body">
       <span className="shared-location-title"><strong>{title}</strong>{live && !ended && <em>LIVE</em>}</span>
       <small>{!spot ? (live ? "Sharing has ended" : "This place is not available") : live && expiresAt ? (ended ? "Sharing has ended" : `Until ${new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`) : near}</small>
@@ -247,7 +259,7 @@ export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp,
   if (payload.kind === "location") {
     const { latitude, longitude } = payload;
     const spot = typeof latitude === "number" && typeof longitude === "number" && Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null;
-    return <Place spot={spot} label={payload.label} accuracy={payload.accuracy ?? null} live={Boolean(payload.liveShareId)} expiresAt={payload.expiresAt} />;
+    return <Place sealed={message.sealed} spot={spot} label={payload.label} accuracy={payload.accuracy ?? null} live={Boolean(payload.liveShareId)} expiresAt={payload.expiresAt} />;
   }
   if (payload.kind === "feed") return <div className="shared-feed-card">
     {payload.post

@@ -23,7 +23,7 @@ export async function wakeAt(sendAt) {
   await (await queue).send(scheduleTopic, { sendAt }, { delaySeconds: wait, retentionSeconds: 7 * 86_400 });
 }
 
-export function createScheduled({ database, isValidUser, isGroup, isConnected, emitUserChange, deliver, wake = wakeAt }) {
+export function createScheduled({ database, isValidUser, isGroup, isConnected, emitUserChange, deliver, wake = wakeAt, isSealed = () => false, peopleMark = () => "", sealedEvent = () => null }) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS scheduled_messages (
       id TEXT PRIMARY KEY,
@@ -37,9 +37,14 @@ export function createScheduled({ database, isValidUser, isGroup, isConnected, e
     );
     CREATE INDEX IF NOT EXISTS scheduled_messages_send_at_idx ON scheduled_messages(send_at);
   `);
-  const columns = "id, sender_id AS senderId, recipient_id AS recipientId, body, send_at AS sendAt, failed_at AS failedAt";
+  // For encrypted chats: the sealed message, and who could read it when it was sealed (server/e2ee.mjs). `stale`: that has changed.
+  const present = new Set(database.prepare("PRAGMA table_info(scheduled_messages)").all().map((column) => column.name));
+  for (const [name, type] of [["sealed_json", "TEXT"], ["people_mark", "TEXT"], ["client_id", "TEXT"], ["stale", "INTEGER NOT NULL DEFAULT 0"]]) {
+    if (!present.has(name)) database.exec(`ALTER TABLE scheduled_messages ADD COLUMN ${name} ${type}`);
+  }
+  const columns = "id, sender_id AS senderId, recipient_id AS recipientId, body, send_at AS sendAt, failed_at AS failedAt, sealed_json AS sealedJson, people_mark AS peopleMark, client_id AS clientId, stale";
   const mine = (userId) => database.prepare(`SELECT ${columns} FROM scheduled_messages WHERE sender_id = ? ORDER BY send_at, id`).all(userId)
-    .map(({ id, recipientId, body, sendAt, failedAt }) => ({ id, chatId: recipientId, text: body, sendAt, failed: Boolean(failedAt) }));
+    .map(({ id, recipientId, body, sendAt, failedAt, sealedJson, stale }) => ({ id, chatId: recipientId, text: body, sendAt, failed: Boolean(failedAt), ...(sealedJson ? { sealed: JSON.parse(sealedJson) } : {}), ...(Number(stale) ? { again: true } : {}) }));
 
   function send(row) {
     const stale = new Date(Date.now() - claimMs).toISOString();
@@ -50,9 +55,17 @@ export function createScheduled({ database, isValidUser, isGroup, isConnected, e
       emitUserChange([row.senderId], "scheduled");
       return false;
     }
+    // Someone has a new device, or the group has changed: whoever came cannot read it, whoever left could. The sender seals it again.
+    // The same goes for a plain text that was waiting when its chat became encrypted.
+    if (row.sealedJson ? peopleMark(row.senderId, row.recipientId) !== row.peopleMark : isSealed(row.senderId, row.recipientId)) {
+      database.prepare("UPDATE scheduled_messages SET failed_at = ?, claimed_at = NULL, stale = 1 WHERE id = ?").run(now(), row.id);
+      emitUserChange([row.senderId], "scheduled");
+      return false;
+    }
     try {
       // The message carries the id it waited under, so a second try after a crash finds the first one.
-      deliver({ senderId: row.senderId, recipientId: row.recipientId, body: row.body, clientId: `scheduled-${row.id}` });
+      if (row.sealedJson) deliver({ senderId: row.senderId, recipientId: row.recipientId, kind: "encrypted", body: "", payload: { sealed: JSON.parse(row.sealedJson) }, clientId: row.clientId });
+      else deliver({ senderId: row.senderId, recipientId: row.recipientId, body: row.body, clientId: `scheduled-${row.id}` });
       database.prepare("DELETE FROM scheduled_messages WHERE id = ?").run(row.id);
     } catch (error) {
       database.prepare("UPDATE scheduled_messages SET claimed_at = NULL WHERE id = ?").run(row.id);
@@ -104,14 +117,19 @@ export function createScheduled({ database, isValidUser, isGroup, isConnected, e
       const body = typeof request.body.body === "string" ? request.body.body.trim() : "";
       if (!isValidUser(recipientId) || recipientId === userId || isGroup(userId)) return response.status(400).json({ error: "Choose a chat for this message." });
       if (!isConnected(userId, recipientId)) return response.status(403).json({ error: "Accept this account's connection request before messaging." });
-      if (!body || body.length > 2000) return response.status(400).json({ error: "Text messages must contain 1–2,000 characters." });
+      const sealed = sealedEvent(request.body.sealed);
+      const clientId = typeof request.body.clientId === "string" && /^[\w-]{8,60}$/.test(request.body.clientId) ? request.body.clientId : "";
+      if (isSealed(userId, recipientId) && (!sealed || !clientId || body)) return response.status(409).json({ error: "Update INChat to write in this chat.", code: "update_app" });
+      if (sealed && !isSealed(userId, recipientId)) return response.status(409).json({ error: "This chat is not encrypted yet.", code: "not_sealed" });
+      if (!sealed && (!body || body.length > 2000)) return response.status(400).json({ error: "Text messages must contain 1–2,000 characters." });
       const sendAt = timeFrom(request.body.sendAt, response);
       if (!sendAt) return;
       if (Number(database.prepare("SELECT COUNT(*) AS count FROM scheduled_messages WHERE sender_id = ?").get(userId).count) >= mostWaiting) {
         return response.status(400).json({ error: `Up to ${mostWaiting} messages can wait at once.` });
       }
       const id = randomUUID();
-      database.prepare("INSERT INTO scheduled_messages (id, sender_id, recipient_id, body, send_at, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, userId, recipientId, body, sendAt, now());
+      database.prepare("INSERT INTO scheduled_messages (id, sender_id, recipient_id, body, send_at, created_at, sealed_json, people_mark, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(id, userId, recipientId, body, sendAt, now(), sealed ? JSON.stringify(sealed) : null, sealed ? peopleMark(userId, recipientId) : null, sealed ? clientId : null);
       await wakeSoon(sendAt);
       emitUserChange([userId], "scheduled");
       response.status(201).json({ id, items: mine(userId) });
@@ -122,7 +140,7 @@ export function createScheduled({ database, isValidUser, isGroup, isConnected, e
       if (!row) return;
       const sendAt = timeFrom(request.body.sendAt, response);
       if (!sendAt) return;
-      const { changes } = database.prepare("UPDATE scheduled_messages SET send_at = ?, failed_at = NULL WHERE id = ? AND claimed_at IS NULL").run(sendAt, row.id);
+      const { changes } = database.prepare("UPDATE scheduled_messages SET send_at = ?, failed_at = NULL, stale = 0 WHERE id = ? AND claimed_at IS NULL").run(sendAt, row.id);
       if (!Number(changes)) return response.status(409).json({ error: "This message is being sent now." });
       await wakeSoon(sendAt);
       emitUserChange([userId], "scheduled");
