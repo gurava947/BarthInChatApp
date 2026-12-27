@@ -2,13 +2,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "../Social/Glyph";
 import { PostCard } from "../Social/PostCard";
-import { MoreBelow } from "../Social/MoreBelow";
 import { useSocial } from "../Social/context";
 import { useExtras } from "../../services/extras";
 
 export type PostsView = { title: string; ids: string[]; startId?: string; saved?: boolean };
-
-const cardsAtOnce = 6;
 
 export function PostsPage({ view, onBack }: { view: PostsView; onBack: () => void }) {
   const { feed, loadPost } = useSocial();
@@ -24,8 +21,6 @@ export function PostsPage({ view, onBack }: { view: PostsView; onBack: () => voi
     const byId = new Map(feed.map((post) => [post.id, post]));
     return view.ids.flatMap((id) => byId.get(id) ?? []);
   }, [view, feed, collection]);
-  // A few cards at a time: everything up to the post that was tapped, and more as the end comes near.
-  const [drawn, setDrawn] = useState(() => Math.max(0, posts.findIndex((post) => post.id === view.startId)) + cardsAtOnce);
   // A post older than the ones that are loaded is brought by itself.
   const [looking, setLooking] = useState(false);
   useEffect(() => {
@@ -47,11 +42,10 @@ export function PostsPage({ view, onBack }: { view: PostsView; onBack: () => voi
       <span className="so-icon" aria-hidden="true" />
     </header>
     {view.saved && <div className="so-chips post-filter-chips" role="tablist" aria-label="Saved collections">
-      {[["saved", "All saved"], ...extras.collections.map((item) => [item.id, item.name])].map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={filter === id} onClick={() => { setFilter(id); setDrawn(cardsAtOnce); }}>{label}</button>)}
+      {[["saved", "All saved"], ...extras.collections.map((item) => [item.id, item.name])].map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={filter === id} onClick={() => setFilter(id)}>{label}</button>)}
     </div>}
     <div className="so-feed" ref={list}>
-      {posts.slice(0, drawn).map((post) => <PostCard key={post.id} post={post} />)}
-      {drawn < posts.length && <MoreBelow onNear={() => setDrawn((count) => count + cardsAtOnce)} />}
+      {posts.map((post) => <PostCard key={post.id} post={post} />)}
       {!posts.length && !looking && <div className="so-empty"><span><Glyph name={view.saved ? "save" : "gallery"} size={34} /></span><strong>{view.saved ? "Nothing saved yet" : "This post is not available"}</strong><p>{view.saved ? "Tap the bookmark on a post to keep it here." : "It may have been deleted, or you may not be able to see it."}</p></div>}
     </div>
   </section>;

@@ -53,16 +53,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Opened from a view-once photo in a chat through inchat://once. Gone as soon as the person leaves it. -->
-        <activity android:name=".OnceActivity" android:exported="true" android:launchMode="singleTop" android:noHistory="true" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden" android:theme="@style/Once">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="inchat" android:host="once" />
-            </intent-filter>
-        </activity>
-
         <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
         <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
 

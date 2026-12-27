@@ -1,9 +1,9 @@
 // Settings › Chat folders: which chats a folder shows, its icon and its colour.
 import { useState } from "react";
 import { Icon } from "../Icon";
-import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
+import { Sheet } from "../Chats/Dialogs";
 import { folderEmoji, folderEmojis, folderIcons, folderKinds, inFolder, putIn, takeOut } from "../../utils/folders";
-import { getPrefs, nameColors, setPrefs, usePrefs, type ChatFolder } from "../../utils/prefs";
+import { nameColors, setPrefs, usePrefs, type ChatFolder } from "../../utils/prefs";
 import type { Chat } from "../../types";
 import { FolderLinkSection } from "./FolderLink";
 import { ToggleRow } from "./SettingsSections";
@@ -13,8 +13,6 @@ export function FolderSettings({ chats }: { chats: Chat[] }) {
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("");
   const [editingId, setEditingId] = useState("");
-  const [asking, setAsking] = useState(false);
-  const remove = () => { setAsking(false); setEditingId(""); setPrefs({ folders: folders.filter((folder) => folder.id !== editingId) }); };
   const editing = folders.find((folder) => folder.id === editingId);
   const update = (folder: ChatFolder) => setPrefs({ folders: folders.map((item) => item.id === folder.id ? folder : item) });
 
@@ -56,10 +54,9 @@ export function FolderSettings({ chats }: { chats: Chat[] }) {
       })}
       <FolderLinkSection folder={editing} chats={chats} onChange={update} />
       <div className="tg-sheet-actions">
-        <button type="button" className="is-danger" onClick={() => getPrefs().deleteConfirm ? setAsking(true) : remove()}>Delete folder</button>
+        <button type="button" className="is-danger" onClick={() => { setPrefs({ folders: folders.filter((folder) => folder.id !== editing.id) }); setEditingId(""); }}>Delete folder</button>
         <button type="button" className="is-primary" onClick={() => setEditingId("")}>Done</button>
       </div>
     </Sheet>}
-    {asking && editing && <ConfirmSheet title={`Delete “${editing.name}”?`} message="Only the folder goes. The chats in it stay." action="Delete" onConfirm={remove} onClose={() => setAsking(false)} />}
   </div>;
 }

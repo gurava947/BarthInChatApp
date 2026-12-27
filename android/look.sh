@@ -13,18 +13,6 @@ adb shell pm grant com.gurava947.inchat android.permission.READ_CONTACTS
 adb shell am start -W -a android.intent.action.VIEW -d inchat://contacts > screens/contacts.txt
 sleep 3
 grep -q "Status: ok" screens/contacts.txt
-# The view-once screen: the phone marks its window as secure, and a screenshot of it has nothing on it.
-adb shell am start -W -a android.intent.action.VIEW -d inchat://once --es media none --es user none --es pass none --es caption hidden > screens/once.txt
-sleep 4
-grep -q "Status: ok" screens/once.txt
-adb shell uiautomator dump /sdcard/once.xml && adb pull /sdcard/once.xml screens/once.xml
-grep -q "can no longer be opened" screens/once.xml
-adb shell dumpsys window windows | awk '/Window #/ { mine = /OnceActivity/ } mine && /fl=/' | tee screens/once-flags.txt
-grep -q SECURE screens/once-flags.txt
-adb exec-out screencap -p > screens/once.png || true
-adb shell input keyevent HOME
-sleep 2
-! adb shell dumpsys activity activities | grep -q "Hist .*OnceActivity"
 adb logcat -d -s AndroidRuntime:E > screens/crashes.txt
 cat screens/channels.txt screens/link.txt screens/crashes.txt
 grep -o "text=\"[^\"]*\"" screens/setup.xml
@@ -58,6 +46,8 @@ sleep 1
 adb shell am start -n com.gurava947.inchat/.StartActivity
 sleep 5
 adb exec-out screencap -p > screens/waiting.png
+sleep 1
+adb exec-out screencap -p > screens/waiting-2.png
 echo "while waiting: $(front)"
 front | grep -q com.gurava947.inchat/.StartActivity
 wait
@@ -69,6 +59,5 @@ ls -l screens
 grep -q "opening a page" screens/no-answer.txt
 ! grep -q FATAL screens/no-answer.txt
 front | grep -q com.android.chrome
-# The logo comes in once and then rests (1.22.0), so two pictures of it are alike. What counts is that it is there:
-# a white page alone makes a picture of a few kB.
-test "$(wc -c < screens/waiting.png)" -gt 20000
+# The logo moves.
+! cmp -s screens/waiting.png screens/waiting-2.png

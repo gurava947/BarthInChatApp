@@ -387,17 +387,10 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
       if (!message) return;
       const mediaIds = parse(message.payloadJson, {}).mediaIds ?? [];
       if (message.kind !== "encrypted" || message.senderId === message.userId || !mediaIds.length) return response.status(400).json({ error: "There is nothing to open here." });
-      // The Android app fetches the sealed file itself, with a pass (server/once.mjs); its key never comes here.
-      const pass = request.body?.pass === true ? crypto.randomUUID() : "";
-      const first = database.prepare("INSERT OR IGNORE INTO once_views (message_id, user_id, media_id, pass, opened_at) VALUES (?, ?, ?, ?, ?)").run(message.id, message.userId, mediaIds[0], pass || "sealed", now());
-      if (pass && Number(first.changes) !== 1) return response.status(410).json({ error: "You have already opened this photo." });
+      database.prepare("INSERT OR IGNORE INTO once_views (message_id, user_id, media_id, pass, opened_at) VALUES (?, ?, ?, ?, ?)").run(message.id, message.userId, mediaIds[0], "sealed", now());
       const seen = new Set(database.prepare("SELECT user_id AS id FROM once_views WHERE message_id = ?").all(message.id).map((row) => row.id));
-      if (groups.audience(message.recipientId).filter((id) => id !== message.senderId).every((id) => seen.has(id))) for (const id of mediaIds) {
-        // With a pass the file is still to be fetched: it goes a little later, like the ones that are not sealed.
-        if (pass) database.prepare("UPDATE media_files SET view_once = 2 WHERE id = ?").run(id);
-        else removeMedia(id, message.senderId);
-      }
-      response.json({ opened: true, ...(pass ? { mediaId: mediaIds[0], pass } : {}) });
+      if (groups.audience(message.recipientId).filter((id) => id !== message.senderId).every((id) => seen.has(id))) for (const id of mediaIds) removeMedia(id, message.senderId);
+      response.json({ opened: true });
     });
 
     // ---------- Key backup. Both parts are sealed on the device; only the recovery key opens them. ----------

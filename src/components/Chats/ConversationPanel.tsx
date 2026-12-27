@@ -1,18 +1,20 @@
-import { keepSpot, takeSpot } from "../../utils/lastPlace";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { AttachTray, type AttachChoice } from "./share/AttachTray";
+import { ChatCamera } from "./share/ChatCamera";
+import { MediaReview } from "./share/MediaReview";
+import { ContactsSheet, EventSheet, LocationSheet, PollSheet } from "./share/ShareSheets";
 import type { Spot } from "./share/TileMap";
+import { ChatThemePicker } from "./ChatThemePicker";
 import { CallRow, MessageRow, canForward, tap } from "./MessageRow";
 import { followsApp, themeIdOf } from "../../data/chatThemes";
 import { ChatWall } from "./ChatWall";
 import { formatLastActive } from "../../utils/presence";
 import { dissolve } from "../../utils/dust";
 import { useLayer } from "../../utils/layers";
-import { part } from "../../utils/part";
 import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
@@ -29,6 +31,7 @@ import { sendFiles, sendText } from "../../utils/outbox";
 import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
+import { EmojiPanel } from "./EmojiPanel";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
 import { GroupCodes, SealedLabel, SealedNotice, SealLine, SecurityCode } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
@@ -37,15 +40,6 @@ import { VoiceRecorder } from "./Voice";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { photoCopy } from "../../utils/speed";
 import type { CallEntry, Chat, ChatTheme, EventDraft, MediaFile, Message, User } from "../../types";
-
-const ChatCamera = part(() => import("./share/ChatCamera").then((file) => file.ChatCamera));
-const MediaReview = part(() => import("./share/MediaReview").then((file) => file.MediaReview));
-const ContactsSheet = part(() => import("./share/ShareSheets").then((file) => file.ContactsSheet));
-const EventSheet = part(() => import("./share/ShareSheets").then((file) => file.EventSheet));
-const LocationSheet = part(() => import("./share/ShareSheets").then((file) => file.LocationSheet));
-const PollSheet = part(() => import("./share/ShareSheets").then((file) => file.PollSheet));
-const ChatThemePicker = part(() => import("./ChatThemePicker").then((file) => file.ChatThemePicker));
-const EmojiPanel = part(() => import("./EmojiPanel").then((file) => file.EmojiPanel));
 
 /** How many rows of a chat are drawn at first, and how many more each time the top comes near. */
 const firstRows = 50;
@@ -133,7 +127,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   onRefreshChat: () => Promise<void>;
   onPollVote: (pollId: number, optionId: number, selected: boolean) => void;
   onEventRsvp: (eventId: number, response: "going" | "interested" | "not_going") => void;
-  onShareLocation: (mode: "current" | "live", durationMinutes: number, spot?: Spot, accuracy?: number | null, label?: string) => Promise<void>;
+  onShareLocation: (mode: "current" | "live", durationMinutes: 5 | 10 | 15, spot?: Spot, accuracy?: number | null, label?: string) => Promise<void>;
   onCreatePoll: (question: string, options: string[], multiple: boolean) => Promise<void>;
   onCreateEvent: (event: EventDraft, cover: File | null) => Promise<void>;
   onShareContact: (contactIds: string[]) => Promise<void>;
@@ -166,6 +160,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const panelRef = useRef<HTMLElement>(null);
   const messageAreaRef = useRef<HTMLDivElement>(null);
   const emojiButtonRef = useRef<HTMLButtonElement>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const refreshTouchStart = useRef<{ x: number; y: number } | null>(null);
   const previousChatId = useRef(chat.id);
   const followLatestMessage = useRef(true);
@@ -359,15 +354,14 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setActionError("");
     try {
       await action();
+      await onRefreshChat();
+      return true;
     } catch (error) {
       setActionError(shortText(error instanceof Error ? error.message : "Could not do that. Try again."));
       // What was shown ahead of the server goes back to what the server has.
       void onRefreshChat().catch(() => undefined);
       return false;
     }
-    // The server has the change. Not being able to read the chat again right now does not undo it.
-    await onRefreshChat().catch(() => undefined);
-    return true;
   };
   const react = (message: Message, emoji: string) => {
     if (isSupabaseChatMode) return;
@@ -381,39 +375,22 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     });
     void runAction(() => api.reactToMessage(user.id, message.id, next));
   };
-  const jumpToMessage = (messageId: number, quietly = false) => {
+  const jumpToMessage = (messageId: number) => {
     const find = () => messageAreaRef.current?.querySelector(`[data-message-id="${messageId}"]`);
     // It may be loaded but not drawn yet: the rows from there on are drawn first.
     const place = find() ? -1 : timeline.findIndex((item) => item.type === "message" && item.message.id === messageId);
     if (place >= 0) flushSync(() => showFrom(place - 12));
     const row = find();
     if (!row) {
-      if (!quietly) setActionError("Load older messages to reach that one.");
+      setActionError("Load older messages to reach that one.");
       return;
     }
     followLatestMessage.current = false;
-    row.scrollIntoView(quietly ? { block: "start" } : { block: "center", behavior: "smooth" });
-    if (quietly) return;
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
     row.classList.remove("is-flash");
     void (row as HTMLElement).offsetWidth;
     row.classList.add("is-flash");
   };
-  // INChat opened again: the chat stands where it stood when it was closed.
-  useEffect(() => {
-    const spot = takeSpot(chat.id);
-    if (spot) jumpToMessage(spot, true);
-    const keep = () => {
-      const area = messageAreaRef.current;
-      // A chat made ready behind the list on a phone was not being read.
-      if (document.visibilityState !== "hidden" || !area?.clientHeight || !area.checkVisibility?.({ visibilityProperty: true })) return;
-      if (!document.querySelector(".mobile-chat-open") && window.matchMedia("(max-width: 767px)").matches) return;
-      const top = area.getBoundingClientRect().top;
-      const first = followLatestMessage.current ? undefined : [...area.querySelectorAll<HTMLElement>("[data-message-id]")].find((row) => row.getBoundingClientRect().bottom > top);
-      keepSpot(user.id, chat.id, Number(first?.dataset.messageId ?? 0));
-    };
-    document.addEventListener("visibilitychange", keep);
-    return () => document.removeEventListener("visibilitychange", keep);
-  }, [chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancelCompose = () => {
     if (editing) setDraft("");
     setEditing(null);
@@ -462,17 +439,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const forwardTo = (messages: Message[], target: Chat) => {
     setForwarding(null);
     setSelected([]);
-    const left = messages.map((message) => message.id);
     void runAction(async () => {
-      while (left.length) {
-        await api.forwardMessage(user.id, left[0], target.id);
-        left.shift();
-      }
-    }).then((sent) => {
-      if (sent) setNotice(`Forwarded to ${target.name}.`);
-      // The ones that did not go stay chosen, so trying again does not send the others twice.
-      else setSelected(left);
-    });
+      for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
+    }).then((sent) => { if (sent) setNotice(`Forwarded to ${target.name}.`); });
   };
   const dropTargets = chats.filter((target) => target.id !== chat.id && !target.blocked && !target.unavailable);
   const lifted = useMessageDrag(messageAreaRef, chat.id, {
@@ -803,6 +772,20 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       setDropping(false);
       review(Array.from(event.dataTransfer.files));
     }}
+    onTouchStart={(event) => {
+      const touch = event.changedTouches[0];
+      const target = event.target;
+      touchStart.current = touch.clientX <= 28 && !selected.length && !(target instanceof Element && target.closest("button, input, textarea, select, a, video"))
+        ? { x: touch.clientX, y: touch.clientY }
+        : null;
+    }}
+    onTouchEnd={(event) => {
+      const start = touchStart.current;
+      touchStart.current = null;
+      const touch = event.changedTouches[0];
+      if (start && touch.clientX - start.x > 90 && Math.abs(touch.clientY - start.y) < 70) onBack();
+    }}
+    onTouchCancel={() => { touchStart.current = null; }}
   >
     <div className="chat-top">
     <div className="conversation-head">
@@ -926,7 +909,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
           : item.message.kind === "notice"
             ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? "You" : item.message.senderName ?? chat.name} {item.message.text}</span></div>
             : <MessageRow
-              message={item.message} me={user.id} myName={user.name} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
+              message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
               starts={item.starts} ends={item.ends}
               seen={item.message.author === "me" && item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId)} seenAt={chat.group ? null : chat.peerLastReadAt}
               menu={menuMessageId === item.message.id ? menuOpensDown ? "down" : "up" : ""}

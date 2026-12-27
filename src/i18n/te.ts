@@ -55,8 +55,6 @@ export const te: Record<string, string> = {
   "Questions and answers, report a problem": "ప్రశ్నలు-జవాబులు, సమస్యను తెలపండి",
   "Sign out": "సైన్ అవుట్",
   "You can sign in again at any time": "ఎప్పుడైనా మళ్లీ సైన్ ఇన్ చేయవచ్చు",
-  "Sign out of INChat?": "INChat నుంచి సైన్ అవుట్ అవ్వాలా?",
-  "You can sign in again at any time.": "ఎప్పుడైనా మళ్లీ సైన్ ఇన్ చేయవచ్చు.",
   "No setting matches that.": "దానికి సరిపోయే సెట్టింగ్ లేదు.",
   "Choose a setting": "ఒక సెట్టింగ్ ఎంచుకోండి",
   "Back to settings": "సెట్టింగ్‌లకు తిరిగి",

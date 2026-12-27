@@ -4,6 +4,8 @@ import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { BottomNav } from "./components/Layout";
 import { ChatsPage, NewMessageModal } from "./components/Chats";
+import { CallOverlay } from "./components/Pages/CallOverlay";
+import { LoginPage } from "./components/Pages/LoginPage";
 import { saveNewPassword } from "./services/password";
 import { nameFrom, readLinkProblem, sendPhoneCode, signInWith, verifyPhoneCode } from "./services/auth";
 import { HomePage } from "./components/Pages/HomePage";
@@ -26,23 +28,14 @@ const SettingsPage = lazy(() => import("./components/Pages/SettingsPage").then((
 const NotificationsPage = lazy(() => import("./components/Pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })));
 const PostsPage = lazy(() => import("./components/Pages/PostsPage").then((module) => ({ default: module.PostsPage })));
 const CreatePage = lazy(() => import("./components/Pages/CreatePage").then((module) => ({ default: module.CreatePage })));
-const CallOverlay = part(() => import("./components/Pages/CallOverlay").then((module) => module.CallOverlay));
-const LinkSheet = part(() => import("./components/Pages/Devices").then((module) => module.LinkSheet));
-const NewSignIn = part(() => import("./components/Pages/Devices").then((module) => module.NewSignIn));
-const ThemeOffer = part(() => import("./components/Pages/ThemePanel").then((module) => module.ThemeOffer));
-const FolderInviteSheet = part(() => import("./components/Pages/FolderLink").then((module) => module.FolderInviteSheet));
-const loadLogin = () => import("./components/Pages/LoginPage").then((module) => ({ default: module.LoginPage }));
-const LoginPage = lazy(loadLogin);
 // Warm the other pages in the background once the app is idle, so switching tabs stays instant.
 const preloadPages = () => {
   void import("./components/Pages/ContactsPage"); void import("./components/Pages/ExplorePage");
   void import("./components/Pages/NotificationsPage"); void import("./components/Pages/PostsPage"); void import("./components/Pages/CreatePage");
   void import("./components/Pages/ReelsPage"); void import("./components/Pages/CallsPage");
   void import("./components/Pages/SettingsPage"); void import("./components/Pages/ProfilePage");
-  void loadParts();
 };
 import { Icon } from "./components/Icon";
-import { loadParts, part } from "./utils/part";
 import { api, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
 import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
@@ -58,18 +51,15 @@ import { closeTopLayer } from "./utils/layers";
 import { ConfirmSheet } from "./components/Chats/Dialogs";
 import { LockScreen } from "./components/Security/Passcode";
 import { isLocked, keepOpenWhile, removePasscode, useLock } from "./utils/lock";
+import { LinkSheet, NewSignIn } from "./components/Pages/Devices";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
-import { swipeStep } from "./utils/pageSwipe";
-import { useCover } from "./utils/playing";
-import { keepChat, lastChat } from "./utils/lastPlace";
-import { AppErrorBoundary } from "./components/AppErrorBoundary";
-import { TimeLeft } from "./components/TimeLeft";
-import { worthSending } from "./utils/livePlace";
 import { defaultChatTheme } from "./data/chatThemes";
 import { isThemeId, type ThemeId } from "./theme/themes";
+import { ThemeOffer } from "./components/Pages/ThemePanel";
 import { openOutbox, sendFiles, useOutbox, withOutbox } from "./utils/outbox";
 import { ShareIntoSheet, takeShared, type Shared } from "./components/Chats/ShareInto";
+import { FolderInviteSheet } from "./components/Pages/FolderLink";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { closeChatNotices, showNotice, turnOffPush, turnOnPush } from "./utils/push";
@@ -83,15 +73,12 @@ import { markLanguage, t } from "./i18n";
 import { ApprovalDesk } from "./components/Chats/Sealed";
 import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
-import { forgetKept } from "./services/keptChats";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
 import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
 
 const userStorageKey = "inchat-local-user";
-// Nobody is signed in: the sign-in page is what comes next.
-try { if (!localStorage.getItem(userStorageKey)) void loadLogin().catch(() => undefined); } catch { /* it loads when it is shown */ }
 /** Settings earlier versions kept on the device under their own names. */
 function adoptOldSettings(userId: string) {
   for (const [name, key] of [["show-presence", "showPresence"], ["reels-autoplay", "reelsAutoplay"], ["reels-loop", "loopReels"]] as const) {
@@ -114,7 +101,6 @@ const loadSupabase = async () => (await import("./services/supabase")).supabase;
 async function clearSession() {
   forgetSignIn();
   void forgetMedia();
-  void forgetKept();
   localStorage.removeItem(userStorageKey);
   const failed = await loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(({ error }) => Boolean(error), () => true);
   if (failed) for (const key of Object.keys(localStorage)) if (/^sb-.+-auth-token/.test(key)) localStorage.removeItem(key);
@@ -236,7 +222,7 @@ function App() {
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const toastTimerRef = useRef<number | null>(null);
   const deleteConfirmationResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
-  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; /** Something here answers a long press. */ held: boolean; at: number } | null>(null);
+  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; at: number } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [slideFrom, setSlideFrom] = useState<"" | "left" | "right">("");
   /** The tab that was tapped, while its page is still being drawn. */
@@ -246,7 +232,7 @@ function App() {
   const [liveLocation, setLiveLocation] = useState<ActiveLocationShare | null>(null);
   const liveLocationRef = useRef<ActiveLocationShare | null>(null);
   const locationExpiryTimer = useRef<number | null>(null);
-  const lastPlace = useRef<{ latitude: number; longitude: number; at: number } | null>(null);
+  const lastLocationUpdate = useRef(0);
   const { themeMode, badgeCount, callSound, reelsAutoplay, loopReels, showPresence: showPresenceStatus, language } = usePrefs();
   useEffect(() => markLanguage(language), [language]);
   const { mediaCacheMB } = usePrefs();
@@ -519,9 +505,6 @@ function App() {
     if (chats) setSelectedId((current) => chats.some((chat) => chat.id === current) ? current : (chats[0]?.id ?? ""));
     setServerError("");
   }, [readData]);
-  /** After a change that the server has taken. If only this reading fails, the change itself still stands: calling it a
-      failure made people send the same thing twice. The next live update or refresh brings what was missed. */
-  const catchUp = (scope?: BootstrapScope) => user ? refresh(user.id, scope).catch(() => undefined) : Promise.resolve();
   const retryInitialLoad = async () => {
     if (!user) return;
     setServerError("");
@@ -596,22 +579,18 @@ function App() {
     let active = true;
     let initialDataLoaded = data !== null;
     let pendingInitialLoads = 0;
-    /** The page shows what this device kept; the first answer of the server takes its place whole. */
-    let showsKept = false;
     // The first read brings everything; after that only the half a change touches.
     const load = (scope?: BootstrapScope, recent = 0) => {
       const isInitialLoad = !initialDataLoaded;
       if (isInitialLoad) {
         pendingInitialLoads += 1;
-        if (!showsKept) setIsInitialLoading(true);
+        setIsInitialLoading(true);
       }
       void readData(user.id, isInitialLoad || (scope !== "core" && scope !== "social") ? "all" : scope, isInitialLoad ? 0 : recent).then((next) => {
         if (!active) return;
         initialDataLoaded = true;
         if (!next) return;
-        const inPlace = showsKept;
-        showsKept = false;
-        setData((current) => mergeBootstrap(inPlace ? null : current, next) ?? current);
+        setData((current) => mergeBootstrap(current, next));
         const shares = next.locationShares;
         const currentShare = liveLocationRef.current;
         if (shares && currentShare && !shares.some((share) => share.id === currentShare.id)) {
@@ -631,12 +610,6 @@ function App() {
               if (liveLocationRef.current?.id === restored.id) setActiveLocation(null);
               locationExpiryTimer.current = null;
             }, Math.max(0, Date.parse(restored.expiresAt) - Date.now()));
-            // INChat was closed meanwhile: it goes on by itself when this device may still use the location.
-            void navigator.permissions?.query({ name: "geolocation" }).then(({ state }) => {
-              const share = liveLocationRef.current;
-              if (state !== "granted" || share?.id !== restored.id || share.watchId !== null) return;
-              setActiveLocation({ ...share, watchId: followPlace(user.id, restored.id, restored.expiresAt) });
-            }).catch(() => undefined);
           }
         }
         const chats = next.chats;
@@ -653,14 +626,6 @@ function App() {
     };
 
     load();
-    if (!initialDataLoaded) void api.keptBootstrap(user.id).then((kept) => {
-      const first = kept && mergeBootstrap(null, kept);
-      if (!active || initialDataLoaded || !first) return;
-      showsKept = true;
-      setData((current) => current ?? first);
-      setSelectedId((current) => first.chats.some((chat) => chat.id === current) ? current : (first.chats[0]?.id ?? ""));
-      setIsInitialLoading(false);
-    }).catch(() => undefined);
     // One action can raise several events at once; reload only once for the burst.
     // The burst reads the half of the data its events touch, or both when they touch both. Slow news (who came online)
     // never holds back a quick one (a message).
@@ -1014,7 +979,7 @@ function App() {
   const openPosts = (title: string, ids: string[], startId?: string, saved?: boolean) => pushPage({ page: "Posts", posts: { title, ids, startId, saved } });
   const openReel = (id: string) => pushPage({ page: "Reels", reelId: id });
   const openChat = (id: string) => {
-    if (!data?.chats.some((chat) => chat.id === id)) { notify("Connect first to start a chat."); return; }
+    if (!data?.chats.some((chat) => chat.id === id)) { notify("Follow each other to start a chat."); return; }
     slideScreen("in", () => {
       moveTo({ page: "Chats", selectedId: id }, []);
       setShowNewMessage(false);
@@ -1032,11 +997,10 @@ function App() {
     const back = touch.clientX < 28 && (trail.length > 0 || (page === "Chats" && (mobileChatOpen || showNewMessage)));
     if (!back && (trail.length > 0 || !swipePages.includes(page) || showNewMessage || (page === "Chats" && mobileChatOpen)
       || target.closest(".so-stories, .so-notes, .so-chips, .so-highlights, .so-suggestions, .so-complete, .message-area, .tg-tabs, .so-pager:not([data-at='0'])"))) return;
-    // To the left, a chat may have its own action, and a profile goes to its next tab.
-    const onReel = Boolean(target.closest(".reel-viewer-feed"));
-    const rightOnly = !back && (page === "Profile" || (Boolean(target.closest(".chat-list")) && getPrefs().swipeAction !== "off"));
+    // To the left, a chat has its own action, a reel opens its author, and a profile goes to its next tab.
+    const rightOnly = !back && (page === "Profile" || Boolean(target.closest(".reel-viewer-feed")) || (Boolean(target.closest(".chat-list")) && getPrefs().swipeAction !== "off"));
     if (!back && target.closest(".chat-list") && document.querySelector(".tg-chat-row.is-checked")) return;
-    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, held: rightOnly || onReel || Boolean(target.closest(".chat-list")), at: Date.now() };
+    pageSwipeStart.current = { x: touch.clientX, y: touch.clientY, axis: "", back, rightOnly, at: Date.now() };
   };
   const swipePages: Page[] = ["Home", "Reels", "Chats", "Explore", "Profile"];
   const resetSwipe = (animate: boolean) => {
@@ -1058,7 +1022,7 @@ function App() {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
       start.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
       // Held first: a chat is being carried, or a reel is paused.
-      if ((start.rightOnly && dx < 0) || (start.held && (event.defaultPrevented || Date.now() - start.at > 280))) { pageSwipeStart.current = null; return; }
+      if (start.rightOnly && (dx < 0 || event.defaultPrevented || Date.now() - start.at > 280)) { pageSwipeStart.current = null; return; }
     }
     if (start.axis !== "x") return;
     main.classList.add("is-swiped");
@@ -1076,8 +1040,7 @@ function App() {
     const touch = event.changedTouches[0];
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
-    const step = start.axis === "x" ? swipeStep(deltaX, deltaY, Date.now() - start.at) : 0;
-    if (!step) {
+    if (start.axis !== "x" || Math.abs(deltaX) < 70 || Math.abs(deltaX) < Math.abs(deltaY) * 1.35) {
       resetSwipe(true);
       return;
     }
@@ -1092,7 +1055,7 @@ function App() {
       setCreating({ mode: "story" });
       return;
     }
-    const nextIndex = Math.max(0, Math.min(swipePages.length - 1, currentIndex + step));
+    const nextIndex = Math.max(0, Math.min(swipePages.length - 1, currentIndex + (deltaX < 0 ? 1 : -1)));
     if (nextIndex === currentIndex) {
       resetSwipe(true);
       return;
@@ -1378,14 +1341,14 @@ function App() {
       notify(error instanceof Error ? error.message : "Could not send this message.");
       return;
     }
-    await catchUp("core");
+    await refresh(user.id, "core").catch(() => undefined);
   };
 
   const sendTypedMessage = async (kind: Exclude<MessageKind, "text">, payload: MessagePayloadInput, body = "") => {
     if (!user || !selectedChat) throw new Error("Open a connected conversation before sharing.");
     if (isSupabaseChatMode) throw new Error("Hosted Supabase chat currently supports text messages only.");
     await api.sendMessage(user.id, selectedChat.id, body, kind, payload);
-    await catchUp("core");
+    await refresh(user.id, "core");
   };
 
   const cleanupUploadedMedia = async (userId: string, mediaIds: string[], cause: unknown): Promise<never> => {
@@ -1442,27 +1405,7 @@ function App() {
     setActiveLocation(null);
   };
 
-  /** Sends each new place of a live share until it is stopped. A lost signal or connection only leaves a gap. */
-  const followPlace = (ownerId: string, shareId: string, expiresAt: string) => {
-    const stop = () => void stopLiveLocationShare().catch(() => notify("Could not stop the live location share."));
-    return navigator.geolocation.watchPosition(({ coords }) => {
-      const next = { latitude: coords.latitude, longitude: coords.longitude, at: Date.now() };
-      const before = lastPlace.current;
-      if (next.at >= Date.parse(expiresAt) || !worthSending(before, next, expiresAt)) return;
-      lastPlace.current = next;
-      void api.updateLiveLocation(ownerId, shareId, coords.latitude, coords.longitude, coords.accuracy).catch((error: unknown) => {
-        if (error instanceof OfflineError) { if (lastPlace.current === next) lastPlace.current = before; return; }
-        notify(error instanceof Error ? error.message : "Could not update your live location.");
-        stop();
-      });
-    }, (error) => {
-      if (error.code !== error.PERMISSION_DENIED) return;
-      notify(locationError(error).message);
-      stop();
-    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
-  };
-
-  const shareLocation = async (mode: "current" | "live", durationMinutes: number, spot?: { latitude: number; longitude: number }, accuracyMetres?: number | null, label?: string) => {
+  const shareLocation = async (mode: "current" | "live", durationMinutes: 5 | 10 | 15, spot?: { latitude: number; longitude: number }, accuracyMetres?: number | null, label?: string) => {
     if (!user || !selectedChat) throw new Error("Open a connected conversation before sharing your location.");
     if (isSupabaseChatMode) throw new Error("Location sharing is not enabled in hosted Supabase chat yet.");
     if (spot) return sendTypedMessage("location", { ...spot, ...(accuracyMetres ? { accuracy: Math.min(10000, accuracyMetres) } : {}), ...(label ? { label } : {}) } as MessagePayloadInput);
@@ -1477,10 +1420,21 @@ function App() {
 
     if (liveLocationRef.current) await stopLiveLocationShare();
     const share = await api.startLiveLocation(user.id, selectedChat.id, latitude, longitude, accuracy, durationMinutes);
-    lastPlace.current = { latitude, longitude, at: Date.now() };
     let watchId: number;
     try {
-      watchId = followPlace(user.id, share.shareId, share.expiresAt);
+      watchId = navigator.geolocation.watchPosition((nextPosition) => {
+        const now = Date.now();
+        if (now - lastLocationUpdate.current < 4000) return;
+        lastLocationUpdate.current = now;
+        void api.updateLiveLocation(user.id, share.shareId, nextPosition.coords.latitude, nextPosition.coords.longitude, nextPosition.coords.accuracy)
+          .catch((error: unknown) => {
+            notify(error instanceof Error ? error.message : "Could not update your live location.");
+            void stopLiveLocationShare().catch((stopError: unknown) => notify(stopError instanceof Error ? stopError.message : "Could not stop the live location share."));
+          });
+      }, (error) => {
+        notify(locationError(error).message);
+        void stopLiveLocationShare().catch((stopError: unknown) => notify(stopError instanceof Error ? stopError.message : "Could not stop the live location share."));
+      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
     } catch (error) {
       await api.stopLiveLocation(user.id, share.shareId);
       throw error;
@@ -1494,19 +1448,19 @@ function App() {
       locationExpiryTimer.current = null;
       notify("Live location sharing expired.");
     }, remaining);
-    notify("Live location is on. It pauses while INChat is closed.");
+    notify(`Live location shared for up to ${durationMinutes} minutes. You can stop it at any time.`);
   };
 
   const votePoll = async (pollId: number, optionId: number, selected = true) => {
     if (!user) return;
     await api.votePoll(user.id, pollId, optionId, selected);
-    await catchUp("core");
+    await refresh(user.id, "core");
   };
 
   const rsvpEvent = async (eventId: number, response: "going" | "interested" | "not_going") => {
     if (!user) return;
     await api.rsvpEvent(user.id, eventId, response);
-    await catchUp("core");
+    await refresh(user.id, "core");
   };
 
   const changeChatTheme = async (theme: ChatTheme, everyone = false) => {
@@ -1522,7 +1476,7 @@ function App() {
     } : current);
     try {
       await api.setChatTheme(user.id, contactId, theme, everyone);
-      if (everyone) await catchUp();
+      if (everyone) await refresh(user.id);
     } catch (error) {
       setData((current) => current ? {
         ...current,
@@ -1536,29 +1490,18 @@ function App() {
     notify("Chat theme saved.");
   };
 
-  /** What is on its way to the server. A second tap before the answer would undo the first one, or answer a request twice. */
-  const underway = useRef(new Set<string>());
-  const oneAtATime = async (key: string, work: () => Promise<void>) => {
-    if (underway.current.has(key)) return;
-    underway.current.add(key);
-    try { await work(); } finally { underway.current.delete(key); }
-  };
-  const sendConnectionRequest = (recipientId: string) => oneAtATime(`person:${recipientId}`, async () => {
+  const sendConnectionRequest = async (recipientId: string) => {
     if (!user) return;
-    const show = (from: DirectoryUser["status"], to: DirectoryUser["status"]) => setData((current) => current && ({
-      ...current, directory: current.directory.map((person) => person.id === recipientId && person.status === from ? { ...person, status: to } : person),
-    }));
-    show("available", "outgoing");
     try {
       await api.sendConnectionRequest(user.id, recipientId);
-      void catchUp();
+      await refresh(user.id);
+      notify("Connection request sent.");
     } catch (error) {
-      show("outgoing", "available");
       notify(error instanceof Error ? error.message : "Could not send this connection request.");
     }
-  });
+  };
 
-  const toggleProfileFollow = (followeeId: string, isFollowing: boolean) => oneAtATime(`person:${followeeId}`, async () => {
+  const toggleProfileFollow = async (followeeId: string, isFollowing: boolean) => {
     if (!user) return;
     // The button answers the tap at once; the server's word replaces it, or takes it back.
     // Someone this person is connected with is followed right away; anyone else is asked first.
@@ -1571,19 +1514,19 @@ function App() {
     }));
     try {
       if (isFollowing) await api.unfollowUser(user.id, followeeId);
-      else if ((await api.followUser(user.id, followeeId)).status === "pending") notify("Connection request sent.");
+      else if ((await api.followUser(user.id, followeeId)).status === "pending") notify("Follow request sent.");
     } catch (error) {
-      notify(error instanceof OfflineError ? "You are offline. Try again." : isFollowing ? "Could not disconnect. Try again." : "Could not connect. Try again.");
+      notify(error instanceof OfflineError ? "You are offline. Try again." : isFollowing ? "Could not unfollow. Try again." : "Could not follow. Try again.");
     }
-    await catchUp();
-  });
+    await refresh(user.id).catch(() => undefined);
+  };
 
-  const acceptConnectionRequest = (requestId: number, openChatAfter = true) => oneAtATime(`request:${requestId}`, async () => {
+  const acceptConnectionRequest = async (requestId: number, openChatAfter = true) => {
     if (!user) return;
     const request = data?.incomingRequests.find((item) => item.id === requestId);
     try {
       await api.acceptConnectionRequest(requestId, user.id);
-      await catchUp();
+      await refresh(user.id);
       if (openChatAfter) setShowNewMessage(false);
       if (request && openChatAfter) {
         setSelectedId(request.senderId);
@@ -1593,18 +1536,18 @@ function App() {
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not accept this connection request.");
     }
-  });
+  };
 
-  const declineConnectionRequest = (requestId: number) => oneAtATime(`request:${requestId}`, async () => {
+  const declineConnectionRequest = async (requestId: number) => {
     if (!user) return;
     try {
       await api.declineConnectionRequest(requestId, user.id);
-      await catchUp();
+      await refresh(user.id);
       notify("Connection request declined.");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not decline this connection request.");
     }
-  });
+  };
 
   const startCall = (contactId: string, kind: "voice" | "video") => {
     if (isSupabaseChatMode) {
@@ -1664,7 +1607,7 @@ function App() {
     if (!go) return;
     try {
       const result = await api.clearCallHistory(user.id);
-      await catchUp("core");
+      await refresh(user.id, "core");
       notify(`${result.deletedCalls} call records deleted for both accounts.`);
     } catch (error) {
       undoRemoval();
@@ -1681,13 +1624,13 @@ function App() {
       if (media) return cleanupUploadedMedia(user.id, [media.id], error);
       throw error;
     }
-    await catchUp("social");
+    await refresh(user.id, "social");
   };
 
   const createNote = async (text: string) => {
     if (!user) throw new Error("Sign in before sharing a note.");
     await api.createNote(user.id, text);
-    await catchUp("social");
+    await refresh(user.id, "social");
   };
 
   const deleteUpdate = async (updateId: string) => {
@@ -1701,7 +1644,7 @@ function App() {
   const viewUpdate = async (updateId: string) => {
     if (!user) throw new Error("Sign in before viewing an update.");
     await api.viewUpdate(updateId);
-    await catchUp("social");
+    await refresh(user.id, "social");
   };
 
   const deleteNote = async (noteId: string) => {
@@ -1725,7 +1668,7 @@ function App() {
       throw error;
     }
     files.forEach((item, place) => keepMine(media[place].id, URL.createObjectURL(item)));
-    await catchUp("social");
+    await refresh(user.id, "social");
   };
 
   const loadingPosts = useRef(new Set<string>());
@@ -1792,7 +1735,7 @@ function App() {
   const addFeedComment = async (postId: string, text: string, parentId: string | null = null) => {
     if (!user) throw new Error("Sign in before commenting.");
     const comment = await api.addFeedComment(postId, user.id, text, parentId);
-    await catchUp("social");
+    await refresh(user.id, "social");
     return comment;
   };
 
@@ -1882,7 +1825,7 @@ function App() {
     if (!(await confirmDelete("Your message and call history will be hidden from this account. Other participants keep their copies. Your outgoing live-location shares will stop."))) return;
     try {
       await api.clearStorage(accountId);
-      await catchUp();
+      await refresh(accountId);
       notify("Your message and call history were cleared. Connections were kept.", 5000);
     } catch (error) {
       notify(error instanceof Error ? error.message : "That could not be cleared. Try again.");
@@ -1893,7 +1836,6 @@ function App() {
   const { locked } = useLock();
   const onCall = useRef(false);
   onCall.current = Boolean(callSession.activeCall);
-  useCover(Boolean(storyAuthor || creating || callSession.activeCall));
   useEffect(() => keepOpenWhile(() => onCall.current), []);
   const leaveDevice = (why = "") => {
     // Another account waiting on this device comes in instead.
@@ -1920,10 +1862,9 @@ function App() {
     scrollMemory.current.clear();
   };
 
-  const signOut = async (asked = false) => {
+  const signOut = async () => {
     // Encrypted messages cannot be brought back once the last keys are gone.
-    const loses = sealingNow()?.wouldLose();
-    if ((loses || !asked) && !await confirmDelete(loses ? t("You have no recovery key. If this is your only device, your encrypted messages are lost.") : t("You can sign in again at any time."), t("Sign out of INChat?"), t("Sign out"))) return;
+    if (sealingNow()?.wouldLose() && !await confirmDelete(t("You have no recovery key. If this is your only device, your encrypted messages are lost."), t("Sign out"), t("Sign out"))) return;
     try {
       await stopLiveLocationShare();
     } catch (error) {
@@ -2008,11 +1949,7 @@ function App() {
     if (isThemeId(offered)) { setThemeOffer(offered); window.history.replaceState(window.history.state, "", "/"); return; }
     const id = asked.get("post");
     const name = /^\/profile\/([^/]+)\/?$/.exec(window.location.pathname)?.[1];
-    if (!id && !name) {
-      const last = window.location.search ? "" : lastChat(data.user.id);
-      if (last && data.chats.some((chat) => chat.id === last)) openChat(last);
-      return;
-    }
+    if (!id && !name) return;
     window.history.replaceState(window.history.state, "", "/");
     if (id) {
       if (data.feed.find((post) => post.id === id)?.kind === "reel") openReel(id);
@@ -2033,19 +1970,12 @@ function App() {
     setAnswering("");
     void callSession.acceptCall().catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not answer the call."));
   }, [answering, callSession.activeCall?.id, callSession.activeCall?.status]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (user && linkOpened.current) keepChat(user.id, page === "Chats" && mobileChatOpen ? selectedId : "");
-  }, [user?.id, page, mobileChatOpen, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const openLinkRef = useRef<(link: string) => void>(() => undefined);
   openLinkRef.current = (link) => {
     const asked = new URL(link, window.location.origin).searchParams;
     const chatId = asked.get("chat");
     const target = asked.get("open");
-    if (chatId) {
-      openChat(chatId);
-      // "Reply" on a notification: the keyboard is ready as soon as the chat is there.
-      if (asked.get("reply") === "1") window.setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer-wrap textarea")?.focus(), 400);
-    }
+    if (chatId) openChat(chatId);
     else if (asked.get("link")) setLinking(asked.get("link")!);
     else if (asked.get("call") && asked.get("answer") === "1") setAnswering(asked.get("call")!);
     else if (target === "calls") openPage("Calls");
@@ -2079,7 +2009,7 @@ function App() {
       setUser(named);
     }
     localStorage.removeItem(`inchat-profile-${user.id}`);
-    await catchUp();
+    await refresh(user.id);
     notify("Profile updated.");
   };
   useEffect(() => {
@@ -2099,7 +2029,7 @@ function App() {
   }, [data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">Checking your secure session…</section></div>;
-  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<Suspense fallback={null}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></Suspense></div>;
+  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />Back to {waitingAccounts("")[0].name}</button>}<LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></div>;
   const callScreen = callSession.activeCall && <CallOverlay
       theme={data?.chatPreferences.find((preference) => preference.contactId === callSession.activeCall?.peerId)?.theme ?? defaultChatTheme}
       darkMode={darkMode}
@@ -2128,7 +2058,7 @@ function App() {
     />;
   const confirmation = deleteConfirmation && <ConfirmSheet title={deleteConfirmation.title} message={deleteConfirmation.message} action={deleteConfirmation.action ?? "Delete"} onClose={() => setDeleteConfirmation(null)} onCancel={() => resolveDeleteConfirmation(false)} onConfirm={() => resolveDeleteConfirmation(true)} />;
   // While it is locked nothing else is on the page at all, so there is nothing to look behind.
-  if (locked) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LockScreen onForgot={() => void signOut(true)} />{callScreen}{confirmation}</div>;
+  if (locked) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LockScreen onForgot={() => void signOut()} />{callScreen}{confirmation}</div>;
   if (!data && !isInitialLoading) return <div className="app-shell loading-shell">
     <main className="loading-error-main">
       <section className="loading-error-card" role="alert">
@@ -2136,14 +2066,14 @@ function App() {
         <p>{serverError || "Your chats could not be loaded. Try again."}</p>
         <div className="loading-error-actions">
           <button className="primary-button" type="button" onClick={() => void retryInitialLoad()}>Retry connection</button>
-          <button className="text-button" type="button" onClick={() => void signOut()}>Sign out</button>
+          <button className="text-button" type="button" onClick={signOut}>Sign out</button>
         </div>
       </section>
     </main>
   </div>;
   if (!data) return <div className={`app-shell is-authenticated so-loading${darkMode ? " theme-dark" : ""}`} aria-busy="true" aria-label="Loading INChat" role="status">
     <main className="main-content"><section className="so-page so-home">
-      <header className="so-bar so-home-bar"><h1 className="so-wordmark"><Logo height={30} />INChat</h1></header>
+      <header className="so-bar so-home-bar"><span className="so-icon" /><h1 className="so-wordmark"><Logo height={30} />INChat</h1><span className="so-icon" /></header>
       <div className="so-stories">{Array.from({ length: 6 }, (_, index) => <div className="so-story" key={index}><span className="skeleton-block" /></div>)}</div>
       {Array.from({ length: 2 }, (_, index) => <div className="so-post" key={index}><div className="so-row is-loading"><span className="skeleton-block" /><span className="skeleton-block" /></div><span className="skeleton-block so-media" /></div>)}
     </section></main>
@@ -2168,7 +2098,7 @@ function App() {
     openCreate: (mode, options) => { if (isSupabaseChatMode) notify("Sharing posts is not available in hosted Supabase chat."); else setCreating({ mode, options }); },
     openStory: setStoryAuthor,
     react: feedAction, comment: addFeedComment, loadComments: loadFeedComments, sharePost: shareFeedPost, updatePost: updateFeedPost, deletePost: deleteFeedPost,
-    sendText: async (chatId, text) => { await api.sendMessage(user.id, chatId, text); await catchUp(); },
+    sendText: async (chatId, text) => { await api.sendMessage(user.id, chatId, text); await refresh(user.id); },
     publishStory: publishUpdate, viewStory: viewUpdate, deleteStory: deleteUpdate, createPost: createFeedPost, createNote, deleteNote,
     refresh: () => refresh(user.id), notify,
   };
@@ -2199,9 +2129,8 @@ function App() {
     {!isSupabaseChatMode && notificationsOn && !isMobileChat && page !== "Reels" && <GetTheApp />}
     {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}
     <ProgressHost />
-    {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>}, <TimeLeft until={liveLocation.expiresAt} /></span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}
+    {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>} until {new Date(liveLocation.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}
     <main ref={mainRef} key={screenKey} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>
-      <AppErrorBoundary part>
       <Suspense fallback={<div className="page-skeleton" aria-busy="true" aria-label="Loading"><span /><span /><span /><span /></div>}>
       {page === "Home" && <HomePage hasNews={hasNews || data.incomingRequests.some((request) => request.createdAt > (localStorage.getItem(seenKey(user.id)) ?? ""))} />}
       {page === "Notifications" && <NotificationsPage load={openNotifications} onBack={goBack} deviceAlerts={notificationsOn} onToggleDeviceAlerts={() => void toggleNotifications()} />}
@@ -2223,9 +2152,8 @@ function App() {
         if (mode === "system" || mode === "schedule") return;
         setDarkMode(mode === "dark");
         localStorage.setItem(`inchat-theme-${user.id}`, mode);
-      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={() => void signOut()} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} onOpenChat={openChat} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
+      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} onOpenChat={openChat} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
       </Suspense>
-      </AppErrorBoundary>
     </main>
     <Shortcuts onPage={openPage} onNewMessage={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} onStep={(by) => {
       const order = shownChats.filter((chat) => !chat.archived);
@@ -2235,7 +2163,7 @@ function App() {
     }} />
     {callScreen}
     <BottomNav page={navPage} onNavigate={(next) => openPage(next)} supabaseChatMode={isSupabaseChatMode} unreadCount={badgeCount ? unreadMessageCount : 0} />
-    {storyAuthor && <AppErrorBoundary part key={storyAuthor}><StoryViewer authorId={storyAuthor} onClose={() => setStoryAuthor(null)} /></AppErrorBoundary>}
+    {storyAuthor && <StoryViewer key={storyAuthor} authorId={storyAuthor} onClose={() => setStoryAuthor(null)} />}
     {creating && <Suspense fallback={<div className="so-create" aria-busy="true" />}><CreatePage mode={creating.mode} options={creating.options} onClose={(shared) => {
       setCreating(null);
       if (shared === "reel") openPage("Reels");

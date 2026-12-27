@@ -1,4 +1,3 @@
-import { TimeLeft } from "../TimeLeft";
 import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { VoicePlayer } from "./Voice";
@@ -16,7 +15,7 @@ import { Sheet } from "./Dialogs";
 import { OncePhoto } from "./OncePhoto";
 import { PhotoViewer } from "./PhotoViewer";
 import { EventCover } from "./share/EventCover";
-import { FileBadge, fileSize } from "./share/FileBadge";
+import { FileBadge, fileSize } from "./share/MediaReview";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { sealingNow } from "../../services/sealing";
 import { mapLink, TileMap, type Spot } from "./share/TileMap";
@@ -227,7 +226,7 @@ function Place({ sealed, spot, label, accuracy, live, expiresAt }: { sealed?: bo
     {spot ? <button type="button" className="location-picture" aria-label={`Open map: ${title}`} onClick={() => { setCenter(spot); setOpen(true); }}>{sealed ? <span className="location-gone"><Icon name="location" size={26} />{t("Tap to load the map")}</span> : <TileMap spot={spot} zoom={15} />}</button> : <span className="location-gone"><Icon name="location" size={26} /></span>}
     <div className="shared-location-body">
       <span className="shared-location-title"><strong>{title}</strong>{live && !ended && <em>LIVE</em>}</span>
-      <small>{!spot ? (live ? "Sharing has ended" : "This place is not available") : live && expiresAt ? <TimeLeft until={expiresAt} /> : near}</small>
+      <small>{!spot ? (live ? "Sharing has ended" : "This place is not available") : live && expiresAt ? (ended ? "Sharing has ended" : `Until ${new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`) : near}</small>
     </div>
     {spot && <div className="card-actions"><a className="shared-location-open" href={mapLink(spot)} target="_blank" rel="noreferrer noopener">Open in Maps</a></div>}
     {open && spot && center && <Sheet title={title} className="share-sheet is-map" onClose={() => setOpen(false)}>

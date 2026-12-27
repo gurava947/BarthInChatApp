@@ -341,13 +341,6 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
   .app-shell .toggle, .app-shell .profile-avatar-link.message-avatar-link { position: relative; }
   .app-shell .toggle::before { content: ""; position: absolute; inset: -9px -4px; }
   .app-shell .profile-avatar-link.message-avatar-link::before { content: ""; position: absolute; inset: -10px; }
-  /* The rest keep their size on the page and take the finger a little outside their edge: 48px where there is room. */
-  :where(.icon-button, .so-icon, .so-follow, .so-sound, .so-notice-reply, .row-button, .soft-button, .composer-tool, .send-button, .so-chips > button, .tg-tabs > button, .so-field button, .so-section-head button, .so-reply-to button, .hidden-word-chip button, .undo-delete-bar button, .call-top-icon, .round-button) { position: relative; }
-  :is(.icon-button, .so-icon, .so-follow, .so-sound, .so-interest-close, .so-story-add, .so-notice-reply, .row-button, .soft-button, .composer-tool, .send-button, .so-field button, .so-section-head button, .so-reply-to button, .hidden-word-chip button, .undo-delete-bar button, .call-top-icon, .round-button, .so-chips > button, .tg-tabs > button)::after { content: ""; position: absolute; inset: -4px; }
-  :is(.so-follow, .row-button, .soft-button, .undo-delete-bar button, .so-chips > button, .tg-tabs > button)::after { inset: -6px 0; }
-  :is(.so-sound, .so-interest-close, .so-field button, .so-notice-reply, .so-section-head button, .so-suggestions article > .so-icon, .so-complete article > .so-icon)::after { inset: -8px; }
-  :is(.so-reply-to button, .hidden-word-chip button)::after { inset: -11px; }
-  button.so-story-add::after { inset: -4px -8px -10px -4px; }
   .text-button { min-height: 44px; padding: 0 12px; font-size: 13px; }
   .clear-search { width: 40px; height: 40px; }
   .call-history-redial { min-height: 44px; }

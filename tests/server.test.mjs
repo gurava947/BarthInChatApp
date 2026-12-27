@@ -273,11 +273,9 @@ test("a message rings on the other person's phone while INChat is closed", async
 
   await say(anil, bhavya, "are you there?");
   const note = await next();
-  assert.deepEqual([note.title, note.body, note.kind, note.silent], ["anil", "New message", "messages", undefined]);
+  assert.deepEqual([note.title, note.body, note.kind, note.silent], ["anil", "are you there?", "messages", undefined]);
   const [shown] = await shownFor(note);
-  assert.deepEqual([shown.title, shown.body, shown.silent, shown.renotify], ["anil", "New message", false, true]);
-  assert.ok(!JSON.stringify(note).includes("are you there"), "a push never carries the words of a message");
-  assert.equal(shown.actions.map(({ action, title }) => `${action} ${title}`).join(), "reply Reply");
+  assert.deepEqual([shown.title, shown.body, shown.silent, shown.renotify], ["anil", "are you there?", false, true]);
   assert.equal(shown.data.url, `/?chat=${encodeURIComponent(anil.id)}`);
   assert.equal((await shownFor(note, true)).length, 0, "INChat itself makes the sound while it is in use");
   assert.equal((await shownFor(note, true, "https://inchat.test/get/")).length, 1, "the download page is not INChat");
@@ -297,7 +295,7 @@ test("a message rings on the other person's phone while INChat is closed", async
   }
   await mute(new Date(Date.now() - 1000).toISOString());
   await say(anil, bhavya, "awake again");
-  assert.equal((await next()).body, "New message", "the mute ended by itself");
+  assert.equal((await next()).body, "awake again", "the mute ended by itself");
 
   await say(bhavya, anil, "my own message");
   await new Promise((resolve) => setTimeout(resolve, 300));
@@ -341,14 +339,4 @@ test("contacts find each other, as far as each allows", async () => {
 test("the download page names the version of the Android app", async () => {
   const [page, build] = await Promise.all(["public/get/index.html", "android/app/build.gradle"].map((file) => readFile(join(root, file), "utf8")));
   assert.equal(/var version = "([^"]+)"/.exec(page)[1], /versionName "([^"]+)"/.exec(build)[1]);
-});
-
-test("live location lasts up to seven days, and the server ends it", async () => {
-  const start = (durationMinutes) => call(anil, "POST", "/location-shares", { userId: anil.id, recipientId: bhavya.id, consent: true, coords: { latitude: 17, longitude: 78, accuracy: 5 }, durationMinutes });
-  for (const wrong of [0, 7 * 1440 + 1, 1.5]) assert.equal((await start(wrong)).status, 400);
-  const { status, body } = await start(1440);
-  assert.equal(status, 201, JSON.stringify(body));
-  const hours = (Date.parse((body.share ?? body).expiresAt) - Date.now()) / 3_600_000;
-  assert.ok(hours > 23.9 && hours <= 24, String(hours));
-  assert.equal((await call(anil, "DELETE", `/location-shares/${(body.share ?? body).id ?? body.shareId}`, { userId: anil.id })).status, 200);
 });

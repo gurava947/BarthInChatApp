@@ -1,47 +1,58 @@
-// A photo that can be opened one time. The chat has only this button; the Android app shows the photo itself, on a screen that
-// cannot be captured (utils/once.ts).
-import { useRef, useState } from "react";
+// A photo that can be opened one time. The chat has only this button; the photo itself is asked for when it is opened.
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
 import { api } from "../../services/api";
-import { onceLink, onceWay } from "../../utils/once";
+import { useLayer } from "../../utils/layers";
 import { shortText } from "../../utils/shortText";
 import type { Message } from "../../types";
 
+function OnceViewer({ url, caption, onClose }: { url: string; caption: string; onClose: () => void }) {
+  const [state, setState] = useState<"loading" | "shown" | "failed">("loading");
+  const [tries, setTries] = useState(0);
+  useLayer(onClose);
+  // Leaving the app closes it, so it does not stay behind in the list of open apps.
+  useEffect(() => {
+    const hide = () => { if (document.hidden) onClose(); };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [onClose]);
+  return createPortal(<div className="once-viewer" role="dialog" aria-modal="true" aria-label="View once photo" onClick={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}>
+    <header><span className="once-mark" aria-hidden="true">1</span><span>View once</span><button type="button" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
+    <div>
+      {state === "loading" && <i className="busy-ring" role="status" aria-label="Loading" />}
+      {state === "failed"
+        ? <p role="alert">The photo did not load.<button type="button" onClick={() => { setState("loading"); setTries(tries + 1); }}>Try again</button></p>
+        : <img key={tries} src={tries ? `${url}&try=${tries}` : url} alt="" draggable={false} hidden={state !== "shown"} onLoad={() => setState("shown")} onError={() => setState("failed")} />}
+    </div>
+    {caption && <p className="once-caption">{caption}</p>}
+    <small>When you close this photo, you cannot open it again.</small>
+  </div>, document.querySelector(".app-shell") ?? document.body);
+}
+
 export function OncePhoto({ message, me, opened }: { message: Message; me: string; opened: boolean }) {
+  const [photo, setPhoto] = useState<{ url: string; caption: string } | null>(null);
   const [seen, setSeen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  const [getApp, setGetApp] = useState(false);
-  /** The photo is ready, but the browser wants another tap before it lets this page open an app. */
-  const [ready, setReady] = useState("");
-  const opening = useRef(false);
+  const [error, setError] = useState("");
+  const [close] = useState(() => () => setPhoto(null));
   const mine = message.author === "me";
-  const over = (opened || seen) && !ready;
-  const show = (link: string) => { setReady(""); setSeen(true); window.location.href = link; };
+  const over = opened || seen;
   const open = async () => {
-    if (ready) return show(ready);
-    if (getApp) { window.location.href = "/get/"; return; }
-    if (opening.current) return;
-    opening.current = true;
     setBusy(true);
-    setNote("");
+    setError("");
     try {
-      // Asked first: a photo that cannot be shown here stays unopened.
-      const way = await onceWay();
-      if (way === "get") { setGetApp(true); setNote("Tap to get the newest INChat app"); }
-      else if (!way) setNote("Open it in the INChat Android app");
-      else {
-        const link = onceLink(me, await api.passOnce(me, message.id));
-        if (navigator.userActivation?.isActive === false) setReady(link);
-        else show(link);
-      }
-    } catch (cause) { setNote(shortText(cause instanceof Error ? cause.message : "The photo could not be opened.")); }
-    opening.current = false;
+      setPhoto(await api.openOnce(me, message.id));
+      setSeen(true);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "The photo could not be opened."); }
     setBusy(false);
   };
-  const label = over ? "Opened" : mine ? "Photo" : busy ? "Opening…" : ready ? "Tap to see it now" : "View photo";
-  return <button type="button" className={`once-photo${over ? " is-over" : ""}`} disabled={mine || over || busy} onClick={() => void open()}>
-    <span className="once-mark" aria-hidden="true">{over ? <Icon name="check" size={14} /> : "1"}</span>
-    <span><strong>{label}</strong><small>{note || (over ? "View once photo" : mine ? "Can be viewed once" : "Opens one time")}</small></span>
-  </button>;
+  const label = over ? "Opened" : mine ? "Photo" : busy ? "Opening…" : "View photo";
+  return <>
+    <button type="button" className={`once-photo${over ? " is-over" : ""}`} disabled={mine || over || busy} onClick={() => void open()}>
+      <span className="once-mark" aria-hidden="true">{over ? <Icon name="check" size={14} /> : "1"}</span>
+      <span><strong>{label}</strong><small>{error ? shortText(error) : over ? "View once photo" : mine ? "Can be viewed once" : "Opens one time"}</small></span>
+    </button>
+    {photo && <OnceViewer url={photo.url} caption={photo.caption} onClose={close} />}
+  </>;
 }

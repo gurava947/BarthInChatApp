@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Icon } from "../Icon";
-import { Toggle, TryAgain } from "./SettingsSections";
+import { Toggle } from "./SettingsSections";
 import { api } from "../../services/api";
 import type { Automation } from "../../types";
 
@@ -31,16 +31,12 @@ export function AutomationCard() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
-  const [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
-    setProblem("");
-    void api.automation().then((answer) => { if (live) { setSaved(answer); setDraft(draftOf(answer)); } })
-      .catch((cause: unknown) => { if (live) setProblem(cause instanceof Error ? cause.message : "This could not be loaded."); });
+    void api.automation().then((answer) => { if (live) { setSaved(answer); setDraft(draftOf(answer)); } }).catch(() => undefined);
     return () => { live = false; };
-  }, [tries]);
-  if (!saved || !draft) return <section className="account-card automation-card"><header><Icon name="reply" /><div><h2>Chat automation</h2>{!problem && <p role="status">Loading…</p>}</div></header>{problem && <TryAgain problem={problem} onAgain={() => setTries(tries + 1)} />}</section>;
+  }, []);
+  if (!saved || !draft) return <section className="account-card automation-card"><header><Icon name="reply" /><div><h2>Chat automation</h2><p>Loading…</p></div></header></section>;
   const change = (part: Partial<Draft>) => { setDraft({ ...draft, ...part }); setStatus(""); };
   const changed = significant(draft) !== significant(draftOf(saved));
   const submit = (event: FormEvent) => {

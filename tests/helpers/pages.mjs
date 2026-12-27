@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { startWorld } from "./e2ee.mjs";
@@ -94,6 +94,6 @@ export async function startPages(options) {
     return page;
   };
   const person = async (name) => { const email = `${name}@test.app`; const { body } = await world.call({ email }, "POST", "/login", { name, email }); return { name, email, id: body.user.id }; };
-  const stop = async () => { for (const page of pages) page.close(); await world.stop(); for (const name of await readdir(dirname(bundle))) if (name.startsWith(basename(bundle))) await rm(join(dirname(bundle), name), { recursive: true, force: true }); };
+  const stop = async () => { for (const page of pages) page.close(); await world.stop(); await rm(bundle, { recursive: true, force: true }); };
   return { world, open, person, stop };
 }
