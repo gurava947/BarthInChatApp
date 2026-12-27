@@ -326,7 +326,6 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
       if (ack.length) database.prepare(`DELETE FROM e2ee_waiting WHERE user_id = ? AND device_id = ? AND id IN (${ack.map(() => "?").join(", ")})`).run(userId, deviceId, ...ack);
       const rows = database.prepare("SELECT id, event_json AS event FROM e2ee_waiting WHERE user_id = ? AND device_id = ? ORDER BY id LIMIT ?").all(userId, deviceId, pageOfEvents + 1);
       const spare = database.prepare("SELECT used FROM e2ee_one_time_keys WHERE user_id = ? AND device_id = ? AND fallback = 1").get(userId, deviceId);
-      const backup = database.prepare("SELECT locked_json AS locked FROM e2ee_backups WHERE user_id = ?").get(userId);
       response.json({
         events: rows.slice(0, pageOfEvents).map((row) => ({ id: Number(row.id), event: parse(row.event, {}) })),
         more: rows.length > pageOfEvents,
@@ -334,8 +333,7 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
         unusedFallback: spare && !Number(spare.used) ? ["signed_curve25519"] : [],
         identity: Boolean(identityRow.get(userId)),
         uploaded: Boolean(database.prepare("SELECT 1 FROM e2ee_devices WHERE user_id = ? AND device_id = ?").get(userId, deviceId)),
-        backup: Boolean(backup),
-        passkey: Boolean(parse(backup?.locked, {}).passkeys?.length),
+        backup: Boolean(database.prepare("SELECT 1 FROM e2ee_backups WHERE user_id = ?").get(userId)),
         state: state(),
       });
     });
@@ -395,7 +393,7 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
       response.json({ opened: true });
     });
 
-    // ---------- Key backup. Both parts are sealed on the device; only the recovery key or a passkey of theirs opens them. ----------
+    // ---------- Key backup. Both parts are sealed on the device; only the recovery key opens them. ----------
     app.get("/api/e2ee/backup", (request, response) => {
       const [userId] = me(request);
       const row = database.prepare("SELECT version, auth_json AS auth, locked_json AS locked FROM e2ee_backups WHERE user_id = ?").get(userId);
@@ -413,19 +411,6 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
       database.prepare("DELETE FROM e2ee_backup_keys WHERE user_id = ? AND version != ?").run(userId, version);
       wake([userId]);
       response.json({ version });
-    });
-    app.put("/api/e2ee/backup/passkey", (request, response) => {
-      const [userId] = me(request);
-      const { version, passkey } = request.body;
-      const base64 = (value, most) => typeof value === "string" && value.length <= most && /^[A-Za-z0-9+/=]+$/.test(value);
-      if (!/^[\w-]{16,1400}$/.test(passkey?.id ?? "") || !base64(passkey.iv, 40) || !base64(passkey.salt, 100) || !base64(passkey.data, 4000)) return bad(response);
-      const row = database.prepare("SELECT locked_json AS locked FROM e2ee_backups WHERE user_id = ? AND version = ?").get(userId, String(version));
-      if (!row) return response.status(409).json({ error: "This backup was replaced.", code: "no-backup" });
-      const locked = parse(row.locked, {});
-      const passkeys = [...(locked.passkeys ?? []).filter((one) => one.id !== passkey.id), { id: passkey.id, iv: passkey.iv, salt: passkey.salt, data: passkey.data }].slice(-5);
-      database.prepare("UPDATE e2ee_backups SET locked_json = ? WHERE user_id = ? AND version = ?").run(JSON.stringify({ ...locked, passkeys }), userId, version);
-      wake([userId]);
-      response.json({ passkeys: passkeys.length });
     });
     app.put("/api/e2ee/backup/keys", (request, response) => {
       const [userId] = me(request);

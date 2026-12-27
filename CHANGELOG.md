@@ -2,11 +2,6 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
-## 1.20.0 (2026-12-27)
-
-- Encrypted chats are set up once with a fingerprint or face. On a new phone with the same Google or Apple account, that opens the older messages. The recovery key still works.
-- An encrypted chat reminds you of this setup until it is done, or for three days after "Later".
-
 ## 1.19.0 (2026-12-27)
 
 End-to-end encryption, behind the server setting `INCHAT_E2EE=1`. It is off by default, and with it off nothing changes. How it works and what is checked: `docs/e2ee.md`.
