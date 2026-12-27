@@ -105,7 +105,7 @@ export type Message = {
   /** It came encrypted. */
   sealed?: boolean;
   /** Why an encrypted chat does not show this message, or shows it with a warning (docs/e2ee.md). */
-  problem?: "waiting" | "changed" | "replayed" | "untrusted" | "plain" | "notes";
+  problem?: "waiting" | "changed" | "replayed" | "untrusted" | "restored" | "plain" | "notes";
   forwardedFrom?: string | null;
   forwardedId?: string | null;
   senderName?: string | null;

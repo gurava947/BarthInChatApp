@@ -4,7 +4,9 @@
 .sealed-problem .material-icon, .sealed-problem svg { flex: 0 0 auto; margin-top: 2px; }
 .sealed-problem.is-waiting { opacity: .75; }
 .sealed-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 8px 8px; padding: 10px 12px; border-radius: 14px; background: var(--green-faint); color: inherit; }
-.sealed-notice > span { flex: 1 1 180px; min-width: 0; display: grid; gap: 2px; }
+.sealed-restored { display: inline-flex; vertical-align: -1px; margin-right: 3px; }
+.sealed-restored-note { display: flex; align-items: center; gap: 6px; padding: 8px 12px; color: var(--muted); font-size: 12px; }
+.sealed-notice > span:has(strong) { flex: 1 1 180px; min-width: 0; display: grid; gap: 2px; }
 .sealed-notice strong { font-size: 13.5px; }
 .sealed-notice small { color: var(--muted); font-size: 12.5px; line-height: 1.35; }
 .sealed-notice button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 700; cursor: pointer; }
@@ -24,3 +26,16 @@
 .sealed-key, .sealed-key-input { display: block; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--line, rgba(128, 128, 128, .35)); border-radius: 12px; background: transparent; color: inherit; font: 600 15px/1.7 ui-monospace, monospace; word-break: break-word; user-select: all; }
 .sealed-key-input { margin-bottom: 12px; text-transform: uppercase; }
 .sealed-check { display: flex; align-items: center; gap: 8px; margin: 14px 0; font-size: 14px; }
+/* On a phone the name needs the room: the header keeps the lock, and the words stand at the start of the chat. */
+@media (max-width: 760px) {
+  .conversation-actions .sealed-label { min-width: 30px; min-height: 40px; justify-content: center; }
+  .conversation-actions .sealed-label > span:last-child { display: none; }
+}
+.chat-welcome .sealed-label { margin: 6px auto 0; font-size: 12.5px; }
+.sealed-sheet .tg-sheet-actions button { white-space: nowrap; }
+.sealed-sheet .tg-sheet-actions:has(button + button) { grid-auto-columns: auto; }
+.sealed-settings { padding: 18px 16px; }
+.sealed-settings header { display: flex; align-items: flex-start; gap: 14px; margin: 0 0 10px; }
+.sealed-settings header h2 { margin: 0 0 2px; font-size: 16px; font-weight: 650; line-height: 1.35; }
+.sealed-settings header p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.sealed-settings .sealed-text { color: var(--muted); font-size: 13.5px; }

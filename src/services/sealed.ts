@@ -83,7 +83,11 @@ function ask<T>(call: string, ...args: unknown[]): Promise<T> {
     worker!.postMessage({ kind: "ask", id, call, args } satisfies ToWorker);
   });
 }
-const errorOf = ({ code, users }: { code: string; users?: string[] }) => code === "offline" ? new OfflineError("You are offline. Check your connection and try again.") : new SealedError(code, users);
+const errorOf = ({ code, users }: { code: string; users?: string[] }) => {
+  if (code === "offline") return new OfflineError("You are offline. Check your connection and try again.");
+  if (code === "identity-changed" && users?.length) void checkPeople(users);
+  return new SealedError(code, users);
+};
 
 async function answerNet({ id, method, path, body }: Extract<FromWorker, { kind: "net" }>) {
   const target = worker;
@@ -144,7 +148,7 @@ const syncSoon = () => {
     syncing = true;
     syncedAt = Date.now();
     const done = () => { syncing = false; if (syncAgain) { syncAgain = false; syncSoon(); } };
-    void ask("sync").then(done, done);
+    void ask("sync").then(recheck, () => undefined).then(done, done);
   }, 40);
 };
 
@@ -161,6 +165,7 @@ function close() {
   for (const address of opened.values()) void address.then((url) => URL.revokeObjectURL(url), () => undefined);
   opened.clear();
   changedPeople = {};
+  watched = [];
   status = { state: "starting", backup: false, canRecover: false, approvals: [], rooms: [] };
   tell();
 }
@@ -264,7 +269,7 @@ async function openAll(items: { room: Room; raw: RawMessage }[]) {
     const answer = found.get(raw.id);
     const before = known.get(raw.id);
     const content = answer?.content as Content | undefined ?? before?.content;
-    const problem = isEncrypted(raw) ? answer ? answer.problem ?? (answer.unproven ? "untrusted" : answer.notesRefused ? "notes" : undefined) : "waiting" : answer?.notesRefused ? "notes" : undefined;
+    const problem = isEncrypted(raw) ? answer ? answer.problem ?? (answer.unproven ? "restored" : answer.notesRefused ? "notes" : undefined) : "waiting" : answer?.notesRefused ? "notes" : undefined;
     if (problem === "waiting" || answer?.notesWaiting) missing = true;
     known.set(raw.id, { room, raw, by: itemOf(room, raw).by, content, problem, notes: answer ? answer.notes.map(({ by, content }) => ({ by, note: content as unknown as Note })) : before?.notes ?? [], seal: answer?.notesWaiting ? "" : sealOf(raw) });
     if (content?.mid) byMid.set(content.mid, raw.id);
@@ -296,6 +301,7 @@ export const problemWords: Record<NonNullable<Message["problem"]>, string> = {
   changed: "This message was changed on the way, so it is not shown.",
   replayed: "This is a copy of an older message, so it is not shown.",
   untrusted: "This came from a device that is not confirmed.",
+  restored: "Restored with your keys",
   plain: "This message was not encrypted, so it is not shown.",
   notes: "A reaction or answer here could not be checked.",
 };
@@ -640,7 +646,11 @@ export const acceptIdentity = async (userId: string) => { await ask("acceptIdent
 export const acceptMembers = async (chatId: string) => { const room = rooms.get(chatId)!; await ask("acceptMembers", roomName(room), room.others); };
 /** Who came into the group since this device last wrote there. */
 export const newMembers = async (chatId: string) => { const room = rooms.get(chatId); return room ? ask<string[]>("newMembers", roomName(room), room.others) : []; };
-/** Looks whether someone in the open chat has other keys than before. */
+/** The people of the chat that is open: new keys of theirs are noticed as soon as they are heard of. */
+let watched: string[] = [];
+const recheck = () => watched.length ? checkPeople(watched) : undefined;
+export const watchPeople = (userIds: string[]) => { watched = userIds; return checkPeople(userIds); };
+/** Looks whether any of these people has other keys than before. */
 export async function checkPeople(userIds: string[]) {
   if (status.state !== "ready") return;
   const changed = await ask<string[]>("changedPeople", userIds).catch(() => [] as string[]);

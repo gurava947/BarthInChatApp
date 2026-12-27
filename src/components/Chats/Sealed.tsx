@@ -27,7 +27,7 @@ const Problem = ({ children }: { children: string }) => children ? <p className=
 
 /** In the place of a message that could not be opened, or under one that could not be checked. */
 export function MessageProblem({ message }: { message: Message }) {
-  if (!message.problem) return null;
+  if (!message.problem || message.problem === "restored") return null;
   const words = sealingNow()?.problemWords[message.problem] ?? "Waiting for this message";
   return <span className={`sealed-problem${message.problem === "waiting" ? " is-waiting" : ""}`}><Icon name={message.problem === "waiting" ? "timer" : "warning"} size={15} />{t(words)}</span>;
 }
@@ -35,7 +35,7 @@ export function MessageProblem({ message }: { message: Message }) {
 /** Every kind of message in an encrypted chat is sealed, so the chat itself is what decides. */
 export const isCoveredChat = (chat: Chat) => chat.sealed?.on === true;
 export function SealedLabel({ chat, onOpen }: { chat: Chat; onOpen: () => void }) {
-  return isCoveredChat(chat) ? <button type="button" className="sealed-label" onClick={onOpen}><Icon name="lock" size={11} />{t("End-to-end encrypted")}</button> : null;
+  return isCoveredChat(chat) ? <button type="button" className="sealed-label" aria-label={t("End-to-end encrypted")} title={t("End-to-end encrypted")} onClick={onOpen}><Icon name="lock" size={13} /><span>{t("End-to-end encrypted")}</span></button> : null;
 }
 export const SealLine = () => <div className="day-divider sealed-line"><span><Icon name="lock" size={12} /> {t("Messages before this point are not end-to-end encrypted")}</span></div>;
 
@@ -48,11 +48,11 @@ export function SealedNotice({ chat, onCode }: { chat: Chat; onCode: (userId: st
   const ids = people.map((one) => one.id).join();
   const on = chat.sealed?.on === true;
   const ready = view?.status.state === "ready";
-  useEffect(() => { if (on && ready) void sealingNow()?.checkPeople(ids.split(",").filter(Boolean)); }, [on, ready, ids, chat.lastMessageAt]);
+  useEffect(() => { if (on && ready) void sealingNow()?.watchPeople(ids.split(",").filter(Boolean)); }, [on, ready, ids, chat.lastMessageAt]);
   const newcomers = useNewcomers(chat, on && ready, ids);
   if (!on || !view) return null;
   if (view.status.state === "approve" || view.status.state === "replaced") return <>
-    <div className="sealed-notice" role="status"><Icon name="lock" size={18} /><span><strong>{t("Approve this device")}</strong><small>{t("Its encrypted messages open after that.")}</small></span><button type="button" onClick={() => setEntering(true)}>{t("Continue")}</button></div>
+    <div className="sealed-notice" role="status"><Icon name="lock" size={18} /><span><strong>{t("Approve this device")}</strong><small>{t("Then your encrypted messages open here.")}</small></span><button type="button" onClick={() => setEntering(true)}>{t("Continue")}</button></div>
     {entering && <EnterDevice onClose={() => setEntering(false)} />}
   </>;
   const changed = people.find((one) => view.changed[one.id]);
@@ -105,7 +105,6 @@ export function SecurityCode({ userId, name, onClose }: { userId: string; name: 
     <div className="tg-sheet-actions">
       {code && <button type="button" onClick={() => { setResult(""); setScanning(true); }}><Icon name="scan" size={17} /> {t("Scan")}</button>}
       {code && !code.verified && <button type="button" className="primary-button" disabled={busy} onClick={confirm}>{t("They are the same")}</button>}
-      <button type="button" onClick={onClose}>{t("Close")}</button>
     </div>
   </Sheet>;
 }

@@ -186,7 +186,7 @@ export class Engine {
       const come = await this.machine.receiveSyncChanges(
         JSON.stringify(answer.events.map(({ event }) => event).filter((event) => event.type.startsWith("m."))),
         new DeviceLists(), new Map(Object.entries(answer.counts)), new Set(answer.unusedFallback), new DecryptionSettings(TrustRequirement.CrossSigned));
-      for (const one of come) if (one instanceof DecryptedToDeviceEvent && one.encryptionInfo.isSenderVerified()) await this.learnRooms(one.rawEvent);
+      for (const one of come) if (one instanceof DecryptedToDeviceEvent && one.encryptionInfo.isSenderVerified()) { await this.learnRooms(one.rawEvent); await this.learnForwarded(one.rawEvent); }
       ack = answer.events.map(({ id }) => id);
       await this.pump();
       if (!answer.more && !ack.length) break;
@@ -214,6 +214,14 @@ export class Engine {
       await this.net("POST", "/to-device", { type: "m.room.encrypted", messages: { [matrixId(this.userId)]: { [id]: JSON.parse(content) as Json } } });
       await this.kv.put([[`t:${id}`, this.rooms.size]]);
     }
+  }
+  /** An approved device of this account hands older keys on. They no longer prove who made them, like the ones from the backup. */
+  private async learnForwarded(raw: string) {
+    const event = JSON.parse(raw) as { type: string; sender: string; content: { session_id?: unknown } };
+    const id = event.content.session_id;
+    if (event.type !== "m.forwarded_room_key" || event.sender !== matrixId(this.userId) || typeof id !== "string") return;
+    this.imported.add(id);
+    await this.kv.put([[`i:${id}`, 1]]);
   }
   private async learnRooms(raw: string) {
     const event = JSON.parse(raw) as { type: string; sender: string; content: { rooms?: unknown } };
@@ -414,7 +422,7 @@ export class Engine {
     try {
       answer = await this.machine.decryptRoomEvent(event, inRoom(room), new DecryptionSettings(TrustRequirement.CrossSigned));
     } catch (cause) {
-      // A key that came back from the backup has lost the proof of who made it when that device is gone. It is opened and marked.
+      // A key that came from the backup or from another device of this account has lost the proof of who made it when that device is gone. It is opened and marked.
       const code = cause instanceof MegolmDecryptionError ? cause.code : -1;
       if (code !== 3 || !this.imported.has(sealed.session_id)) throw cause;
       answer = await this.machine.decryptRoomEvent(event, inRoom(room), new DecryptionSettings(TrustRequirement.Untrusted));

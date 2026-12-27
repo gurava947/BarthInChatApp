@@ -54,7 +54,7 @@ An item is ticked only after its test passes.
 - [x] Saved Messages
 
 ## Phase 3: media, calls, scheduled, away
-- [ ] Files, their names and types are sealed before upload; smaller copies and thumbnails are made on the device (sealing is tested; the smaller copies need a real browser)
+- [ ] Files, their names and types are sealed before upload; smaller copies and thumbnails are made on the device (sealing is tested, and a sealed photo was seen on both sides; the size of the smaller copies and videos are not checked)
 - [x] View-once photos
 - [x] Event covers
 - [x] Call setup goes through the encrypted channel
@@ -63,21 +63,21 @@ An item is ticked only after its test passes.
 
 ## Phase 4: recovery and trust
 - [x] Encrypted key backup that only the recovery key opens
-- [ ] Security code screen for each chat, with QR compare (the codes are tested; the screen and the camera are not)
-- [ ] Notice when a contact's keys change (the stop is tested; the screen is not)
-- [ ] Line in each chat: "Messages before this point are not end-to-end encrypted" (written, not seen)
-- [ ] "End-to-end encrypted" label only where every message type is covered (written, not seen)
+- [ ] Security code screen for each chat, with QR compare (the codes are tested and the screen was seen; scanning with a camera is not checked)
+- [x] Notice when a contact's keys change, as soon as the open chat hears of it
+- [x] Line in each chat: "Messages before this point are not end-to-end encrypted"
+- [x] "End-to-end encrypted" label only where every message type is covered
 
 ## Tests
-Node runs the app's own code on whole devices against a real server: `tests/e2ee.test.mjs`, `tests/app.test.mjs`, `tests/app-groups.test.mjs`. There is no browser in them. They also passed on Postgres 16 (`INCHAT_TEST_DATABASE_URL`), except the four that need a file store, which that setup does not have.
+Node runs the app's own code on whole devices against a real server: `tests/e2ee.test.mjs`, `tests/app.test.mjs`, `tests/app-groups.test.mjs`. There is no browser in them; `tests/browser/look.mjs` opens the screens in one. They also passed on Postgres 16 (`INCHAT_TEST_DATABASE_URL`), except the four that need a file store, which that setup does not have.
 - [x] A unique phrase in every message type is not in the database, logs, push payloads or network requests
 - [x] Dishonest server: swapped key, hidden device, changed message, replay, plain message in an encrypted chat
 - [x] Two accounts with two devices each: send, edit, forward, offline, out of order
 - [x] Group join and leave, device removal, sign-out wipe, reinstall with and without the recovery key
 - [x] All tests that were there before still pass
-- [ ] Typing and scrolling are no slower (not measured in a browser)
+- [ ] Typing and scrolling are no slower (measured in a browser at phone size on a computer: 16.7 ms in the middle for both, one frame, and 20 to 21 ms at worst for scrolling; not compared with the version before, nor measured on a phone)
 - [x] New text in English and Telugu; CHANGELOG.md
-- [ ] Screens looked at in a browser
+- [ ] Screens looked at in a browser (`tests/browser/look.mjs`). Seen: chat, label, old-messages line, photo, security code, approving a device, recovery key, starting over, changed code, someone new in a group, the sign-out warning, Telugu settings. Not seen: video, calls, view once, scheduled, the message banner
 
 ## Limits: what is still not encrypted or not fully met
 - The server sees who writes to whom and when, sizes, that files are attached, who is in a group and its name, read receipts, typing, and the time set for disappearing messages. "Only what delivery needs" is therefore not fully met.
@@ -87,7 +87,8 @@ Node runs the app's own code on whole devices against a real server: `tests/e2ee
 - Messages from before encryption, calls' own records (who, when, how long), stories, posts, Reels and profiles are not encrypted by this work.
 - A shared post is a post on the server: opening its picture tells the server which one. Choosing a place on the map, and tapping a map open, asks OpenStreetMap.
 - The key store is locked with a key that scripts cannot read out, but whoever controls the browser profile can use the app as its owner.
-- Messages that came back from the backup can be marked "not confirmed" when the device that sent them is gone.
+- Messages opened with keys from the backup, or from another device of the same account, are marked "Restored with your keys": their sender cannot be proven again.
 - A message that someone else deleted while this device was away stays in its encrypted store until the chat is cleared or the account is signed out.
+- Someone new in a group sees "Waiting for this message" in place of older messages, although those never open for them.
 - Reminders of encrypted events come only while INChat is open.
 - `style-src 'unsafe-inline'` and pictures from any https address are still allowed by the Content Security Policy.

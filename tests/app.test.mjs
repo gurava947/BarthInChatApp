@@ -41,6 +41,9 @@ test("two people with two devices each: send, answer, edit, and what was sent wh
   assert.equal((await a2.chat(ravi.id, 2)).messages.at(-1).problem, "waiting");
   await assert.rejects(a2.send(ravi.id, phrase), /Approve this device first/);
   await Promise.all([approve(a2, a1), approve(r2, r1)]);
+  // The approved device hands over the older keys; what they open is marked, because its sender cannot be proven again.
+  const older = await until(async () => (await a2.chat(ravi.id, 2)).messages.find((message) => message.text === `${phrase} hello`), "the older message");
+  assert.equal(older.problem, "restored");
   const first = await a2.send(ravi.id, `${phrase} from the second device`);
   for (const page of [a1, r1, r2]) assert.equal((await last(page, page.who === anna ? ravi.id : anna.id)).text, `${phrase} from the second device`);
   await r1.send(anna.id, `${phrase} an answer`, "text", null, { replyToId: first.id });
@@ -230,12 +233,13 @@ test("the security code: the same on both sides, and a contact who started over 
   assert.equal(one.qr, two.qr);
   await a1.do(({ app }, id) => app.sealingNow().verify(id), ravi.id);
   assert.equal((await code(a1, ravi.id)).verified, true);
+  await a1.do(({ app }, id) => app.sealingNow().watchPeople([id]), ravi.id);
   await r2.do(({ app }) => app.sealingNow().startOver());
   await a1.do(() => window.dispatchEvent(new Event("online")));
   await wait(400);
-  await assert.rejects(a1.send(ravi.id, phrase), /security code changed/);
-  await a1.do(({ app }, id) => app.sealingNow().checkPeople([id]), ravi.id);
+  // The open chat says so by itself, before anything is written.
   assert.equal(await a1.do(({ app }, id) => app.sealingNow().now().changed[id], ravi.id), true);
+  await assert.rejects(a1.send(ravi.id, phrase), /security code changed/);
   await a1.do(({ app }, id) => app.sealingNow().acceptIdentity(id), ravi.id);
   await a1.send(ravi.id, `${phrase} after the change`);
   assert.equal((await last(r2, anna.id)).text, `${phrase} after the change`);
