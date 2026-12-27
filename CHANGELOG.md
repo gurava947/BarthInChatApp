@@ -2,7 +2,7 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
-## 1.22.0 (not live yet)
+## 1.22.0
 
 Faster opening, simpler moves, INChat's own names. Android app 1.4.
 
@@ -18,7 +18,7 @@ Faster opening, simpler moves, INChat's own names. Android app 1.4.
 - The Settings pages speak Telugu when Telugu is chosen; many rows were still in English.
 - Swiping a chat row to archive is off at first; Chat settings turns it on.
 
-## 1.21.0 (not live yet)
+## 1.21.0 (went live with 1.22.0)
 
 Bug fixes, a lighter start, and INChat's own shapes. Android app 1.3.
 
