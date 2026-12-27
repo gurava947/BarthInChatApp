@@ -215,36 +215,6 @@ test("the recovery key brings everything back on a new device; nothing else does
   for (const form of [key, key.replaceAll(" ", ""), key.toLowerCase()]) assert.ok(!all.includes(form));
 });
 
-test("a passkey opens the backup beside the recovery key, and only for whoever holds its secret", async () => {
-  const esha = await world.device("esha", "", { fresh: true });
-  await world.connect(anil, esha);
-  await world.send(anil, esha.id, { text: "kept by a passkey" });
-  await world.read(esha, anil.id);
-  const secret = crypto.getRandomValues(new Uint8Array(32));
-  const id = "passkey-number-one";
-  await assert.rejects(esha.engine.addPasskey(id, secret), { code: "no-backup" });
-  const key = await esha.engine.createRecovery();
-  await esha.engine.addPasskey(id, secret);
-  assert.equal(esha.engine.status().passkey, true);
-  const phone = await world.device("esha", "-new");
-  assert.equal(phone.status.passkey, true);
-  assert.deepEqual(await phone.engine.passkeys(), [id]);
-  await assert.rejects(phone.engine.usePasskey(id, crypto.getRandomValues(new Uint8Array(32))), { code: "no-passkey" });
-  await assert.rejects(phone.engine.usePasskey("another-passkey-id", secret), { code: "no-backup" });
-  await phone.engine.usePasskey(id, secret);
-  assert.equal(phone.engine.status().state, "ready");
-  assert.deepEqual(textOf((await world.read(phone, anil.id)).opened), ["kept by a passkey"]);
-  // The recovery key still opens it, and a new recovery key ends the passkey with the old backup.
-  const tablet = await world.device("esha", "-tablet");
-  await tablet.engine.useRecovery(key);
-  assert.equal(tablet.engine.status().state, "ready");
-  const all = await world.everything();
-  for (const form of ["base64", "base64url", "hex"]) assert.ok(!all.includes(Buffer.from(secret).toString(form)));
-  await tablet.engine.createRecovery();
-  assert.equal(tablet.engine.status().passkey, false);
-  assert.deepEqual(await tablet.engine.passkeys(), []);
-});
-
 test("a contact that starts over is noticed: nothing is sent until the change is accepted", async () => {
   const { divya } = world;
   await world.connect(anil, divya);

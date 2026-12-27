@@ -33,8 +33,6 @@ export type Status = {
   backup: boolean;
   /** The account has a backup, so a recovery key exists. */
   canRecover: boolean;
-  /** A passkey opens that backup too. */
-  passkey: boolean;
   approvals: Approval[];
   /** Chats that this device knows to be encrypted, whatever the server says. */
   rooms: string[];
@@ -89,16 +87,15 @@ export async function readRecoveryKey(text: string): Promise<Uint8Array> {
   if (bytes.length !== 34 || check[0] !== bytes[32] || check[1] !== bytes[33]) throw new SealError("wrong-key");
   return secret;
 }
-/** The key that locks the account's secrets, made from the recovery key or a passkey's secret by the browser (HKDF, AES-GCM). */
-async function lockKey(secret: Uint8Array, salt: Uint8Array, userId: string, kind: "recovery" | "passkey") {
+/** The key that locks the account's secrets, made from the recovery key by the browser (HKDF, AES-GCM). */
+async function lockKey(secret: Uint8Array, salt: Uint8Array, userId: string) {
   const base = await crypto.subtle.importKey("raw", secret as BufferSource, "HKDF", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: new TextEncoder().encode(`INChat ${kind} 1 ${userId}`) }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: salt as BufferSource, info: new TextEncoder().encode(`INChat recovery 1 ${userId}`) }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
 
 type Record1 = { room: string; c: string; content: Inside; by: string; unproven?: boolean };
-type SyncAnswer = { events: { id: number; event: Json & { type: string; user?: string } }[]; more: boolean; counts: Record<string, number>; unusedFallback: string[]; identity: boolean; uploaded: boolean; backup: boolean; passkey?: boolean };
-type Locked = { iv: string; salt: string; data: string };
-type Backup = { version: string; auth: { public_key: string }; locked: Locked & { passkeys?: (Locked & { id: string })[] } };
+type SyncAnswer = { events: { id: number; event: Json & { type: string; user?: string } }[]; more: boolean; counts: Record<string, number>; unusedFallback: string[]; identity: boolean; uploaded: boolean; backup: boolean };
+type Backup = { version: string; auth: { public_key: string }; locked: { iv: string; salt: string; data: string } };
 type Asked = { request: VerificationRequest; sas?: Sas; mine: boolean; accepted: boolean; confirmed: boolean };
 
 export class Engine {
@@ -112,7 +109,7 @@ export class Engine {
   private asked = new Map<string, Asked>();
   private rooms = new Set<string>();
   private imported = new Set<string>();
-  private seen = { identity: false, backup: false, passkey: false };
+  private seen = { identity: false, backup: false };
   private state: Status["state"] = "starting";
   private backupOn = false;
   private offered: string | null = null;
@@ -144,7 +141,7 @@ export class Engine {
   close() { this.closed = true; this.machine?.close(); }
 
   status(): Status {
-    return { state: this.state, backup: this.backupOn, canRecover: this.seen.backup, passkey: this.seen.backup && this.seen.passkey, approvals: [...this.asked].map(([id, item]) => this.approvalView(id, item)), rooms: [...this.rooms] };
+    return { state: this.state, backup: this.backupOn, canRecover: this.seen.backup, approvals: [...this.asked].map(([id, item]) => this.approvalView(id, item)), rooms: [...this.rooms] };
   }
 
   // ---------- Talking to the server ----------
@@ -179,7 +176,7 @@ export class Engine {
     let ack: number[] = [];
     for (let turn = 0; turn < 50; turn += 1) {
       const answer = await this.net<SyncAnswer>("POST", "/sync", { ack });
-      this.seen = { identity: answer.identity, backup: answer.backup, passkey: answer.passkey === true };
+      this.seen = { identity: answer.identity, backup: answer.backup };
       const changed = [...new Set(answer.events.filter(({ event }) => event.type === "inchat.keys_changed" && event.user).map(({ event }) => event.user!))];
       // Whoever writes to this device must be known to it, so that their message can be checked against their keys.
       const writers = [...new Set(answer.events.map(({ event }) => event.sender).filter((id): id is string => typeof id === "string"))];
@@ -601,17 +598,20 @@ export class Engine {
     return this.serial(async () => {
       if (this.state !== "ready") throw new SealError("not-approved");
       const secret = crypto.getRandomValues(new Uint8Array(32));
+      const salt = crypto.getRandomValues(new Uint8Array(32));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
       const version = crypto.randomUUID();
       const key = BackupDecryptionKey.createRandomKey();
-      const locked = await this.lockSecrets(key, secret, "recovery", version);
+      const bundle = await (await this.machine.exportSecretsBundle());
+      const plain = new TextEncoder().encode(JSON.stringify({ master: bundle.masterKey, self: bundle.selfSigningKey, user: bundle.userSigningKey, backup: key.toBase64() }));
+      const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(version) }, await lockKey(secret, salt, this.userId), plain));
       await this.machine.disableBackup();
       const publicKey = key.megolmV1PublicKey.publicKeyBase64;
-      await this.net("PUT", "/backup", { version, auth: { public_key: publicKey }, locked });
+      await this.net("PUT", "/backup", { version, auth: { public_key: publicKey }, locked: { iv: toBase64(iv), salt: toBase64(salt), data: toBase64(data) } });
       await this.machine.saveBackupDecryptionKey(key, version);
       await this.machine.enableBackupV1(publicKey, version);
       this.backupOn = true;
       this.seen.backup = true;
-      this.seen.passkey = false;
       await this.shareBackupKey();
       await this.backUp();
       this.onChange("status");
@@ -682,50 +682,17 @@ export class Engine {
     }
     this.onChange("keys");
   }
-  private async lockSecrets(key: BackupDecryptionKey, secret: Uint8Array, kind: "recovery" | "passkey", bound: string): Promise<Locked> {
-    const bundle = await this.machine.exportSecretsBundle();
-    const plain = new TextEncoder().encode(JSON.stringify({ master: bundle.masterKey, self: bundle.selfSigningKey, user: bundle.userSigningKey, backup: key.toBase64() }));
-    const salt = crypto.getRandomValues(new Uint8Array(32));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(bound) }, await lockKey(secret, salt, this.userId, kind), plain));
-    return { iv: toBase64(iv), salt: toBase64(salt), data: toBase64(data) };
-  }
-  /** The passkeys that open the backup, by their ids. */
-  async passkeys() {
-    const { backup } = await this.net<{ backup: Backup | null }>("GET", "/backup");
-    return (backup?.locked.passkeys ?? []).map((one) => one.id);
-  }
-  /** Locks the account's secrets once more, with what a passkey gave on this device. The recovery key stays as it is. */
-  addPasskey(id: string, secret: Uint8Array) {
-    return this.serial(async () => {
-      if (this.state !== "ready") throw new SealError("not-approved");
-      const { backup } = await this.net<{ backup: Backup | null }>("GET", "/backup");
-      const key = (await this.machine.getBackupKeys()).decryptionKey;
-      if (!backup || !key || key.megolmV1PublicKey.publicKeyBase64 !== backup.auth.public_key) throw new SealError("no-backup");
-      await this.net("PUT", "/backup/passkey", { version: backup.version, passkey: { id, ...await this.lockSecrets(key, secret, "passkey", `${backup.version} ${id}`) } });
-      this.seen.passkey = true;
-      this.onChange("status");
-    });
-  }
-  /** The same way in as with the recovery key, with the passkey in its place. */
-  usePasskey(id: string, secret: Uint8Array) {
-    return this.enterWith("passkey", secret, id);
-  }
   /** A device without any other to ask: the recovery key opens the account's secrets, signs this device and brings the keys back. */
   useRecovery(text: string) {
-    return readRecoveryKey(text).then((secret) => this.enterWith("recovery", secret));
-  }
-  private enterWith(kind: "recovery" | "passkey", secret: Uint8Array, id = "") {
     return this.serial(async () => {
+      const secret = await readRecoveryKey(text);
       const { backup } = await this.net<{ backup: Backup | null }>("GET", "/backup");
-      const locked = kind === "recovery" ? backup?.locked : backup?.locked.passkeys?.find((one) => one.id === id);
-      if (!backup || !locked) throw new SealError("no-backup");
-      const bound = kind === "recovery" ? backup.version : `${backup.version} ${id}`;
+      if (!backup) throw new SealError("no-backup");
       let bundle: { master: string; self: string; user: string; backup: string };
       try {
-        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(locked.iv) as BufferSource, additionalData: new TextEncoder().encode(bound) }, await lockKey(secret, fromBase64(locked.salt), this.userId, kind), fromBase64(locked.data) as BufferSource);
+        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(backup.locked.iv) as BufferSource, additionalData: new TextEncoder().encode(backup.version) }, await lockKey(secret, fromBase64(backup.locked.salt), this.userId), fromBase64(backup.locked.data) as BufferSource);
         bundle = JSON.parse(new TextDecoder().decode(plain)) as typeof bundle;
-      } catch { throw new SealError(kind === "recovery" ? "wrong-key" : "no-passkey"); }
+      } catch { throw new SealError("wrong-key"); }
       await this.readKeysOf([this.userId]);
       // The identity the server shows must be the one these secrets belong to.
       const held = await this.machine.importCrossSigningKeys(bundle.master, bundle.self, bundle.user).catch(() => null);
