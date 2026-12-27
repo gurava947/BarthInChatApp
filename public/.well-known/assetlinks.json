@@ -1,0 +1,6 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": { "namespace": "android_app", "package_name": "com.gurava947.inchat", "sha256_cert_fingerprints": ["58:7E:CA:EB:32:18:89:75:B0:DA:2D:78:2D:4E:46:CD:FE:26:C1:D3:74:18:93:2B:59:29:BB:4D:A4:C8:A9:69"] }
+  }
+]

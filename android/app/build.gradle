@@ -1,0 +1,24 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.gurava947.inchat"
+    compileSdk 36
+    defaultConfig {
+        applicationId "com.gurava947.inchat"
+        minSdk 24
+        targetSdk 35
+        // Raise both for every new APK: a phone only updates to a higher versionCode.
+        versionCode 1
+        versionName "1.0"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile("proguard-android-optimize.txt") } }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.6.2"
+    implementation "androidx.browser:browser:1.8.0"
+}

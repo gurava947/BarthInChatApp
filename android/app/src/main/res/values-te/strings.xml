@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_messages">మెసేజ్‌లు</string>
+    <string name="channel_calls">కాల్స్</string>
+    <string name="channel_quiet">సౌండ్ లేని మెసేజ్‌లు</string>
+    <string name="setup_title">ప్రతి మెసేజ్‌కు సౌండ్</string>
+    <string name="setup_text">ఇవి ఒక్కసారి అనుమతించండి. INChat మూసి ఉన్నా, స్క్రీన్ ఆఫ్‌లో ఉన్నా మెసేజ్ సౌండ్ వస్తుంది.</string>
+    <string name="notices_title">నోటిఫికేషన్లు</string>
+    <string name="notices_text">కొత్త మెసేజ్‌లు సౌండ్‌తో చూపించడానికి</string>
+    <string name="battery_title">బ్యాక్‌గ్రౌండ్‌లో నడవడం</string>
+    <string name="battery_text">INChat‌కు బ్యాటరీ పరిమితి లేకుండా</string>
+    <string name="autostart_title">ఆటో స్టార్ట్</string>
+    <string name="autostart_text">లిస్ట్‌లో INChat వెతికి ఆన్ చేయండి</string>
+    <string name="sound_title">మెసేజ్ సౌండ్</string>
+    <string name="sound_text">వేరే టోన్ ఎంచుకోండి, లేదా సైలెంట్ చేయండి</string>
+    <string name="allow">అనుమతించు</string>
+    <string name="ready">అయింది</string>
+    <string name="change">మార్చు</string>
+    <string name="open">INChat తెరవండి</string>
+</resources>

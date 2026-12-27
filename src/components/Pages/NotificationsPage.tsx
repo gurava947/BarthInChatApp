@@ -1,4 +1,5 @@
 // Notifications: what other people did with your posts, grouped by age, plus the alert settings.
+import { MuteAll } from "../Layout/MessageAlerts";
 import { useEffect, useState } from "react";
 import { Glyph, type GlyphName } from "../Social/Glyph";
 import { Face, FaceButton, FollowButton, ago, errorText, useSocial } from "../Social/context";
@@ -138,7 +139,7 @@ function NotificationSettings({ view, onView, deviceAlerts, onToggleDeviceAlerts
       <div className="so-days">{weekDays.map((letter, day) => <button type="button" key={dayNames[day]} aria-label={dayNames[day]} aria-pressed={prefs.sleep.days.includes(day)} disabled={!prefs.sleep.on} onClick={() => sleep({ days: prefs.sleep.days.includes(day) ? prefs.sleep.days.filter((item) => item !== day) : [...prefs.sleep.days, day] })}>{letter}</button>)}</div>
     </> : <>
       <button type="button" className="so-setting" onClick={() => onView("sleep")}><span><strong>Sleep mode</strong><small>{prefs.sleep.on ? `On · ${prefs.sleep.start} – ${prefs.sleep.end}` : "Automatically pause notifications at night"}</small></span><Glyph name="right" size={20} /></button>
-      {line("Pause notifications", "Temporarily stop alerts", prefs.paused, () => save({ paused: !prefs.paused }))}
+      <MuteAll />
       {line("Messages only", "Only alerts about new messages and requests", prefs.messagesOnly, () => save({ messagesOnly: !prefs.messagesOnly }))}
       {line("From profiles you follow only", "Only alerts about people you follow", prefs.followedOnly, () => save({ followedOnly: !prefs.followedOnly }))}
       <p className="so-group-title">Your content</p>

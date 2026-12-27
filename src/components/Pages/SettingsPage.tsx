@@ -32,7 +32,8 @@ import { setPrefs, setupTips, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
 import { saveNewPassword } from "../../services/password";
 import { addressOf, isPhoneAccount, loginProviders, providers } from "../../services/auth";
-import { pushState, type PushState } from "../../utils/push";
+import { onAndroid, onHomeScreen, openPhoneSetup, pushState, type PushState } from "../../utils/push";
+import { MuteAll } from "../Layout/MessageAlerts";
 import { TwoFactorSettings } from "./TwoFactor";
 import type { IconName } from "../../types";
 
@@ -518,11 +519,15 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "notifications" && <>
           {toggleRow("bell", "Notifications", "Messages and calls, also while INChat is closed", notificationsOn, onToggleNotifications)}
           <PushHint key={String(notificationsOn)} userId={user.id} on={notificationsOn} />
+          <MuteAll />
+          {onAndroid() && (onHomeScreen()
+            ? <SettingRow icon="power" title={t("Background, auto start and tone")} description={t("The phone's own permissions, so that messages ring while INChat is closed")} onClick={openPhoneSetup} />
+            : <SettingRow icon="download" title={t("Get the INChat app")} description={t("Its own message sound, also with the screen off")} onClick={() => { window.location.href = "/get/"; }} />)}
           {toggleRow("eye", "Message preview", "Show the message text inside alerts", prefs.messagePreview, () => setPrefs({ messagePreview: !prefs.messagePreview }))}
           {toggleRow("volumeUp", "Message sound", "Play a tone for new messages", prefs.messageSound, () => setPrefs({ messageSound: !prefs.messageSound }))}
           {toggleRow("call", "Call sound", "Ring for incoming calls", prefs.callSound, () => setPrefs({ callSound: !prefs.callSound }))}
           {toggleRow("chat", "Badge counter", "Unread count on the Chats tab and page title", prefs.badgeCount, () => setPrefs({ badgeCount: !prefs.badgeCount }))}
-          <p className="settings-hint">Mute a single chat from its ⋮ menu.</p>
+          <p className="settings-hint">{t("Mute a single chat from its ⋮ menu. While INChat is open, its sound follows the media volume of the phone.")}</p>
         </>}
         {section === "privacy" && (isSupabaseChatMode ? <OlderTwoFactor /> : <PrivacySection userId={user.id} privacy={privacy} showPresence={showPresenceStatus} onPresence={onTogglePresenceStatus} onPrivacy={setPrivacy} onError={setLoadError} onOpen={openSub} />)}
         {section === "twoStep" && isPhoneAccount(user.email) && <p className="settings-hint">Two-step sign-in is not ready for accounts that sign in with a phone number. The text message code is the lock for now.</p>}

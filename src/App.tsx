@@ -63,7 +63,7 @@ import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
 import { closeChatNotices, showNotice, turnOffPush, turnOnPush } from "./utils/push";
 import { alertPlan } from "./utils/messageAlert";
-import { AskForAlerts, MessageBanner, type Banner } from "./components/Layout/MessageAlerts";
+import { AskForAlerts, GetTheApp, MessageBanner, type Banner } from "./components/Layout/MessageAlerts";
 import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
@@ -745,7 +745,7 @@ function App() {
       const group = chatId === event.recipientId ? chatNames.current.get(chatId) : undefined;
       const title = isLocked() ? "INChat" : [event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat", group].filter(Boolean).join(" · ");
       const text = isLocked() || !prefs.messagePreview ? t("New message") : event.summary || event.body || t("New message");
-      if (plan.banner) setBanner({ key: event.messageId ?? Date.now(), chatId, senderId: event.senderId, title, text });
+      if (plan.banner) setBanner({ key: event.messageId ?? Date.now(), chatId, title, text });
       if (plan.notice) void showNotice(title, { body: text, tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, silent: !prefs.messageSound });
     });
     socket.on("device:new", (device?: { id?: string; name?: string; place?: string }) => {
@@ -2079,6 +2079,7 @@ function App() {
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
     {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
     {!isSupabaseChatMode && !notificationsOn && !isMobileChat && page !== "Reels" && <AskForAlerts key={`ask-${user.id}`} userId={user.id} onTurnOn={turnOnNotifications} />}
+    {!isSupabaseChatMode && notificationsOn && !isMobileChat && page !== "Reels" && <GetTheApp />}
     {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}
     <ProgressHost />
     {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>} until {new Date(liveLocation.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}

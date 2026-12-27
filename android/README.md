@@ -1,0 +1,13 @@
+# INChat for Android
+
+A small app that opens https://barth-in-chat-app.vercel.app full screen through Chrome (Trusted Web Activity). Changes to the web app reach it by themselves; a new APK is needed only when something in this folder changes.
+
+- `StartActivity` opens INChat. The first time, `SetupActivity` asks for notifications, no battery limit and auto start.
+- `NoticeService` shows the notifications that Chrome receives, in the channels of `Channels` (messages, messages without sound, calls).
+
+New version: raise `versionCode` and `versionName` in `app/build.gradle`, then
+
+    gradle -p android assembleRelease lintRelease
+    apksigner sign --ks inchat.jks --out public/inchat.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+The key is not in this repository. A phone updates the app only when it was signed with the same key, and `public/.well-known/assetlinks.json` names its fingerprint.

@@ -2,6 +2,22 @@
 // ‌ is the joiner-breaker that keeps an English word and its Telugu ending apart, as in te.ts.
 export const teMore: Record<string, string> = {
   // Notifications
+  "now": "ఇప్పుడే",
+  "Get the INChat app": "INChat యాప్ ఇన్‌స్టాల్ చేయండి",
+  "Its own message sound, also with the screen off": "స్క్రీన్ ఆఫ్‌లో ఉన్నా మెసేజ్ సౌండ్ వస్తుంది",
+  "Download": "డౌన్‌లోడ్",
+  "Background, auto start and tone": "బ్యాక్‌గ్రౌండ్, ఆటో స్టార్ట్, టోన్",
+  "The phone's own permissions, so that messages ring while INChat is closed": "INChat మూసి ఉన్నా సౌండ్ రావడానికి ఫోన్ పర్మిషన్లు",
+  "Mute everything": "అన్నిటినీ మ్యూట్ చేయండి",
+  "No message notifications or sounds. Calls still ring.": "మెసేజ్ నోటిఫికేషన్లు, సౌండ్‌లు రావు. కాల్స్ మోగుతాయి.",
+  "Muted until you turn it on": "మీరు ఆన్ చేసే వరకు మ్యూట్‌లో ఉంటుంది",
+  "Muted until {time}": "{time} వరకు మ్యూట్‌లో ఉంటుంది",
+  "1 hour": "1 గంట",
+  "8 hours": "8 గంటలు",
+  "1 day": "1 రోజు",
+  "Until I turn it on": "నేను ఆన్ చేసే వరకు",
+  "Unmute": "మ్యూట్ తీసేయండి",
+  "Mute a single chat from its ⋮ menu. While INChat is open, its sound follows the media volume of the phone.": "ఒక్క చాట్‌ను దాని ⋮ మెనూ నుంచి మ్యూట్ చేయండి. INChat తెరిచి ఉన్నప్పుడు సౌండ్ ఫోన్ మీడియా వాల్యూమ్ ప్రకారం వస్తుంది.",
   "New message": "కొత్త మెసేజ్",
   "Turn on notifications": "నోటిఫికేషన్లు ఆన్ చేయండి",
   "Hear a sound when a message comes, also while INChat is closed.": "INChat మూసి ఉన్నా, మెసేజ్ రాగానే సౌండ్ వస్తుంది.",
