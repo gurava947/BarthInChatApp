@@ -1,4 +1,6 @@
 // Notifications: what other people did with your posts, grouped by age, plus the alert settings.
+import { t } from "../../i18n";
+import { labels } from "../../i18n/labels";
 import { MuteAll } from "../Layout/MessageAlerts";
 import { useEffect, useState } from "react";
 import { Glyph, type GlyphName } from "../Social/Glyph";
@@ -76,7 +78,7 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
       : item.others.length === 1 ? <><strong>{item.actorName}</strong> and <strong>{item.others[0].actorName}</strong></>
         : <><strong>{item.actorName}</strong>, <strong>{item.others[0].actorName}</strong> and {item.others.length - 1} other{item.others.length > 2 ? "s" : ""}</>;
     const what = item.postKind === "reel" ? "reel" : "post";
-    return <>{who} {item.type === "like" ? `liked your ${what}.` : item.type === "repost" ? `reposted your ${what}.` : item.type === "comment" ? `commented: ${item.text}` : item.type === "reply" ? `replied to your comment: ${item.text}` : item.type === "mention" ? `mentioned you${item.text ? `: ${item.text}` : "."}` : item.type === "follow" ? "started following you." : "accepted your request."}</>;
+    return <>{who} {item.type === "like" ? `liked your ${what}.` : item.type === "repost" ? `reposted your ${what}.` : item.type === "comment" ? `commented: ${item.text}` : item.type === "reply" ? `replied to your comment: ${item.text}` : item.type === "mention" ? `mentioned you${item.text ? `: ${item.text}` : "."}` : item.type === "follow" ? t("connected with you.") : "accepted your request."}</>;
   };
   return <section className="so-page so-notifications" aria-label="Notifications">
     <header className="so-bar is-left">
@@ -87,10 +89,10 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
     <PullToRefresh onRefresh={reload} />
     {items === null && problem && <div className="so-empty" role="alert"><strong>Notifications did not load</strong><p>{problem}</p><button type="button" className="so-quiet" onClick={() => void reload()}>Try again</button></div>}
     {items === null && !problem && Array.from({ length: 7 }, (_, index) => <div className="so-row is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
-    {requests.length > 0 && <><h2 className="so-group-title">Follow requests</h2>{requests.map((request) => <div className="so-row" key={request.id}>
+    {requests.length > 0 && <><h2 className="so-group-title">{labels.requests}</h2>{requests.map((request) => <div className="so-row" key={request.id}>
       <FaceButton id={request.senderId} name={request.senderName} size={46} />
       <button type="button" className="so-row-main" onClick={() => openProfile(request.senderId)}><span><strong>{request.senderName}</strong><small>wants to connect · {ago(request.createdAt)}</small></span></button>
-      <button type="button" className="so-follow" onClick={() => void answerRequest(request.id, true)}>Confirm</button>
+      <button type="button" className="so-follow" onClick={() => void answerRequest(request.id, true)}>{labels.accept}</button>
       <button type="button" className="so-icon" aria-label={`Delete request from ${request.senderName}`} onClick={() => void answerRequest(request.id, false)}><Glyph name="close" size={16} /></button>
     </div>)}</>}
     {sections.map((section) => <div key={section.title}><h2 className="so-group-title">{section.title}</h2>
@@ -106,7 +108,7 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
       </div>)}
     </div>)}
     {notFollowed.length > 0 && <>
-      <h2 className="so-group-title">People you don't follow back</h2>
+      <h2 className="so-group-title">{t("Not connected back yet")}</h2>
       {notFollowed.slice(0, showAll ? undefined : 3).map(([id, name]) => <div className="so-row" key={id}>
         <FaceButton id={id} name={name} size={46} />
         <button type="button" className="so-row-main" onClick={() => openProfile(id)}><span><strong>{name}</strong></span></button>
@@ -149,7 +151,7 @@ function NotificationSettings({ view, onView, deviceAlerts, onToggleDeviceAlerts
       <button type="button" className="so-setting" onClick={() => onView("sleep")}><span><strong>Sleep mode</strong><small>{prefs.sleep.on ? `On · ${prefs.sleep.start} – ${prefs.sleep.end}` : "Automatically pause notifications at night"}</small></span><Glyph name="right" size={20} /></button>
       <MuteAll />
       {line("Messages only", "Only alerts about new messages and requests", prefs.messagesOnly, () => save({ messagesOnly: !prefs.messagesOnly }))}
-      {line("From profiles you follow only", "Only alerts about people you follow", prefs.followedOnly, () => save({ followedOnly: !prefs.followedOnly }))}
+      {line(t("Only from people you are connected with"), t("No alerts about anyone else"), prefs.followedOnly, () => save({ followedOnly: !prefs.followedOnly }))}
       <p className="so-group-title">Your content</p>
       {kind("heart", "Likes", "likes")}
       {kind("comment", "Comments and replies", "comments")}
@@ -159,8 +161,8 @@ function NotificationSettings({ view, onView, deviceAlerts, onToggleDeviceAlerts
       {simple("text", "Message preview", all.messagePreview, () => setPrefs({ messagePreview: !all.messagePreview }))}
       {simple("sound", "Message sound", all.messageSound, () => setPrefs({ messageSound: !all.messageSound }))}
       {simple("call", "Call ringtone", all.callSound, () => setPrefs({ callSound: !all.callSound }))}
-      {kind("addUser", "Follow requests", "requests")}
-      {kind("users", "New followers", "follows")}
+      {kind("addUser", labels.requests, "requests")}
+      {kind("users", t("New people in your circle"), "follows")}
       <p className="so-group-title">This device</p>
       {simple("bell", "Device alerts", deviceAlerts, onToggleDeviceAlerts)}
       {simple("comment", "Unread count on the app", all.badgeCount, () => setPrefs({ badgeCount: !all.badgeCount }))}

@@ -998,7 +998,7 @@ function App() {
   const openPosts = (title: string, ids: string[], startId?: string, saved?: boolean) => pushPage({ page: "Posts", posts: { title, ids, startId, saved } });
   const openReel = (id: string) => pushPage({ page: "Reels", reelId: id });
   const openChat = (id: string) => {
-    if (!data?.chats.some((chat) => chat.id === id)) { notify("Follow each other to start a chat."); return; }
+    if (!data?.chats.some((chat) => chat.id === id)) { notify("Connect first to start a chat."); return; }
     slideScreen("in", () => {
       moveTo({ page: "Chats", selectedId: id }, []);
       setShowNewMessage(false);
@@ -1555,9 +1555,9 @@ function App() {
     }));
     try {
       if (isFollowing) await api.unfollowUser(user.id, followeeId);
-      else if ((await api.followUser(user.id, followeeId)).status === "pending") notify("Follow request sent.");
+      else if ((await api.followUser(user.id, followeeId)).status === "pending") notify("Connection request sent.");
     } catch (error) {
-      notify(error instanceof OfflineError ? "You are offline. Try again." : isFollowing ? "Could not unfollow. Try again." : "Could not follow. Try again.");
+      notify(error instanceof OfflineError ? "You are offline. Try again." : isFollowing ? "Could not disconnect. Try again." : "Could not connect. Try again.");
     }
     await catchUp();
   });

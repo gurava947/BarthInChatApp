@@ -154,7 +154,7 @@ function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) 
     <label className="so-field"><Glyph name="search" size={18} /><input value={query} placeholder="Search" aria-label="Search chats to share with" onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="so-share-grid">
       {people.map((chat) => <ShareTarget key={chat.id} id={chat.id} name={chat.name} picked={picked.has(chat.id)} onPick={pick} />)}
-      {!people.length && <p className="so-hint">{chats.length ? "No chat matches this search." : "Follow people and accept requests to share posts in a chat."}</p>}
+      {!people.length && <p className="so-hint">{chats.length ? "No chat matches this search." : "Connect with people to share posts in a chat."}</p>}
     </div>
     {picked.size > 0
       ? <button type="button" className="so-primary so-share-send" onClick={send}>{picked.size > 1 ? "Send separately" : "Send"}</button>

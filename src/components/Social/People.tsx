@@ -1,4 +1,5 @@
 // Finding people: the same card and the same button wherever someone can be found.
+import { labels } from "../../i18n/labels";
 import { useEffect, useMemo, useState } from "react";
 import { Scanner } from "../Form/Scanner";
 import { Icon } from "../Icon";
@@ -17,7 +18,7 @@ export function ConnectButton({ person }: { person: DirectoryUser }) {
   const [busy, setBusy] = useState(false);
   const request = requests.find((item) => item.senderId === person.id);
   const step = person.status === "connected" ? "message" : person.status === "outgoing" ? "requested" : request ? "accept" : "connect";
-  const label = { message: "Message", requested: "Requested", accept: "Accept", connect: "Connect" }[step];
+  const label = { message: t("Message"), requested: labels.requested, accept: labels.accept, connect: labels.connect }[step];
   const go = async () => {
     if (step === "message") { openChat(person.id); return; }
     if (busy || step === "requested") return;
