@@ -764,7 +764,9 @@ export const api = {
   checkLink: (url: string) => request<{ embeddable: boolean; url: string; reason?: string }>(`/link-check?url=${encodeURIComponent(url)}&origin=${encodeURIComponent(window.location.origin)}`),
   /** Where files came from (a chat, a story, a profile), for the storage list. Up to 500 media ids a call. */
   storagePlaces: (userId: string, ids: string[]) => request<{ places: Record<string, StoragePlace> }>("/storage/places", { method: "POST", body: JSON.stringify({ userId, ids }) }),
-  fromContacts: (emails: string[], phones: string[]) => request<{ ids: string[] }>("/people/from-contacts", { method: "POST", body: JSON.stringify({ emails, phones }) }),
+  /** `all` when these are every contact of the phone and not a few chosen ones. */
+  fromContacts: (emails: string[], phones: string[], all = false) => request<{ ids: string[] }>("/people/from-contacts", { method: "POST", body: JSON.stringify({ emails, phones, all }) }),
+  forgetContacts: () => request<{ ok: boolean }>("/people/from-contacts", { method: "DELETE" }),
   findByEmail: (email: string) => request<{ id: string | null }>(`/people/by-email?email=${encodeURIComponent(email)}`),
   getPrefs: (userId: string) => request<{ prefs: Record<string, unknown>; updatedAt: string | null }>(`/prefs?userId=${encodeURIComponent(userId)}`),
   savePrefs: (userId: string, prefs: Record<string, unknown>, source: string) => request<{ updatedAt: string }>("/prefs", { method: "PUT", body: JSON.stringify({ userId, prefs, source }) }),

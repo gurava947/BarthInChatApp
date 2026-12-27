@@ -2,6 +2,10 @@ import { useState } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import { formatLastActive } from "../../utils/presence";
+import { PhoneContacts } from "../Social/People";
+import { useSocial } from "../Social/context";
+import { inviteFriends } from "../../utils/invite";
+import { t } from "../../i18n";
 import type { Chat } from "../../types";
 
 export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenCalls, onAdd, notify, onOpenProfile, onBack }: {
@@ -14,6 +18,7 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
   onOpenProfile: (userId: string) => void;
   onBack: () => void;
 }) {
+  const { user } = useSocial();
   const [query, setQuery] = useState("");
   const [byName, setByName] = useState(false);
   const needle = query.trim().toLowerCase();
@@ -21,17 +26,6 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
   const people = contacts.filter((chat) => !chat.group && chat.name.toLowerCase().includes(needle))
     .sort((first, second) => byName ? first.name.localeCompare(second.name) : seenAt(second) - seenAt(first));
   const status = (chat: Chat) => !showPresenceStatus || chat.presenceHidden ? "last seen recently" : chat.online ? "online" : formatLastActive(chat.lastSeenAt);
-
-  const invite = async () => {
-    const link = window.location.origin;
-    try {
-      if (navigator.share) return await navigator.share({ title: "INChat", text: "Chat with me on INChat", url: link });
-      await navigator.clipboard.writeText(link);
-      notify("Invite link copied.");
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) notify(`Share this link: ${link}`);
-    }
-  };
 
   return <section className="page-section contacts-page">
     <div className="tg-head">
@@ -41,9 +35,10 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
     </div>
     <label className="search-box"><Icon name="search" size={19} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search contacts" aria-label="Search contacts" /></label>
     {!needle && <div className="surface-card contacts-card">
-      <button type="button" className="tg-row" onClick={() => void invite()}><Icon name="invite" size={20} /><span>Invite friends</span></button>
+      <button type="button" className="tg-row" onClick={() => void inviteFriends(user.username, notify)}><Icon name="invite" size={20} /><span>{t("Invite friends")}</span></button>
       <button type="button" className="tg-row" onClick={onOpenCalls}><Icon name="call" size={20} /><span>Recent calls</span></button>
     </div>}
+    {!needle && <PhoneContacts onOpen={onOpenProfile} onInvite={() => void inviteFriends(user.username, notify)} />}
     <p className="tg-caption">{byName ? "Sorted by name" : "Sorted by last seen"}</p>
     <div className="surface-card contacts-card">
       {people.map((contact) => <div className="contact-row" key={contact.id}>

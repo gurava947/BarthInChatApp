@@ -47,3 +47,19 @@
 /* "Add audio": the notes and the faces stand in one column. */
 .so-audio-sheet .tg-row > :first-child:not(.so-face) { width: 34px; height: 34px; flex: 0 0 auto; padding: 7px; box-sizing: border-box; border-radius: 50%; background: var(--wash); }
 .so-audio-sheet .tg-row > span:last-child { min-width: 0; overflow: hidden; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A phone number for one's own profile, asked where friends look for each other. */
+.my-number { margin: 6px 16px 12px; padding: 14px 16px; display: grid; gap: 10px; border-radius: 20px; background: var(--wash); }
+.my-number label { display: grid; gap: 2px; }
+.my-number small { color: var(--muted); font-size: 13.5px; line-height: 1.4; }
+.my-number > div { display: flex; gap: 8px; }
+.my-number input { min-width: 0; flex: 1; height: 46px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
+.my-number button { height: 46px; padding: 0 20px; border-radius: 999px; background: var(--grad); color: var(--on-grad); font: inherit; font-weight: 650; cursor: pointer; }
+.my-number button:disabled { opacity: .45; }
+.my-number p { margin: 0; color: var(--danger); font-size: 14px; }
+
+/* ---------- Settings › Permissions ---------- */
+.permission-mark { padding: 6px 13px; flex: 0 0 auto; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 13.5px; font-weight: 650; white-space: nowrap; }
+.permission-mark[data-state="on"] { padding-inline: 0; background: none; color: var(--muted); }
+.permission-mark[data-state="blocked"] { background: color-mix(in srgb, var(--danger) 13%, transparent); color: var(--danger); }
+.permission-forget { min-height: 40px; margin: 0 0 6px 62px; }

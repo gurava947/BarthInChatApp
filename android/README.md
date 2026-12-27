@@ -4,8 +4,9 @@ A small app that opens https://barth-in-chat-app.vercel.app full screen through 
 
 - `StartActivity` opens INChat. The first time, `SetupActivity` asks for notifications, no battery limit and auto start.
 - `NoticeService` shows the notifications that Chrome receives, in the channels of `Channels` (messages, messages without sound, calls).
+- `ContactsActivity` reads the numbers and email addresses of the phone's contacts when INChat asks (`inchat://contacts`) and gives them to INChat's page.
 
-New version: raise `versionCode` and `versionName` in `app/build.gradle`, then
+New version: raise `versionCode` and `versionName` in `app/build.gradle` and `version` in `public/get/index.html`, then
 
     gradle -p android assembleRelease lintRelease
     apksigner sign --ks inchat.jks --out public/inchat.apk android/app/build/outputs/apk/release/app-release-unsigned.apk

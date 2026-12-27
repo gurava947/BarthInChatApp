@@ -1,4 +1,4 @@
-const CACHE_NAME = "inchat-shell-v9";
+const CACHE_NAME = "inchat-shell-v10";
 // Right after a new version goes live a file can be answered with the page itself. Kept under the name of a script, that page
 // stopped INChat from opening on this device, every time.
 const isPage = (response) => /text\/html/.test(response.headers.get("content-type") || "");
@@ -140,7 +140,29 @@ self.addEventListener("fetch", (event) => {
 });
 
 // Notifications while INChat is closed.
-const appWindows = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+// The download page is a tab of this site too, but nothing of INChat can open in it.
+const isDownloadPage = (page) => /^\/get(\/|$)/.test(new URL(page.url).pathname);
+const appWindows = async () => (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((page) => !isDownloadPage(page));
+
+// The installed app and the browser's tabs share this worker. Pages inside the app say so when they open (src/main.tsx),
+// so that a notification opens the app and not a tab that was left behind.
+const state = () => caches.open("inchat-state");
+const installedApp = () => state().then((cache) => cache.match("/app-pages")).then((found) => found?.json()).catch(() => null);
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "inchat:app" || !event.source?.id) return;
+  event.waitUntil(installedApp().then(async (known) => {
+    const ids = [event.source.id, ...(known?.ids ?? [])].slice(0, 8);
+    await (await state()).put("/app-pages", new Response(JSON.stringify({ ids, at: Date.now() })));
+  }));
+});
+/** The page a notification should use. None when the app is installed but not open: a new window then opens in the app. */
+async function pageToOpen() {
+  const pages = await appWindows();
+  const app = await installedApp();
+  const known = app && app.at > Date.now() - 30 * 86_400_000;
+  const usable = known ? pages.filter((page) => app.ids.includes(page.id)) : pages;
+  return usable.find((page) => page.focused) || usable[0];
+}
 
 async function notify(note) {
   const shown = await self.registration.getNotifications({ tag: note.tag });
@@ -185,8 +207,7 @@ self.addEventListener("notificationclick", (event) => {
     return;
   }
   const link = (note.url || "/") + (event.action === "accept" ? "&answer=1" : "");
-  event.waitUntil(appWindows().then((pages) => {
-    const page = pages.find((item) => item.focused) || pages[0];
+  event.waitUntil(pageToOpen().then((page) => {
     if (!page) return self.clients.openWindow(link);
     page.postMessage({ type: "inchat:open", url: link });
     return page.focus();

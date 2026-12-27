@@ -1530,6 +1530,7 @@ app.get("/api/bootstrap", (request, response) => {
       connections: [["SELECT user_a_id AS a, user_b_id AS b FROM connections", []]],
       outgoing: [["SELECT recipient_id AS contactId FROM connection_requests WHERE sender_id = ? AND status = 'pending'", [userId]]],
       people: [["SELECT id, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid' ORDER BY name COLLATE NOCASE", [userId]]],
+      contactMatches: [["SELECT owner_id AS ownerId, person_id AS personId FROM contact_matches WHERE owner_id = ? OR person_id = ?", [userId, userId]]],
       followed: [["SELECT followee_id AS id FROM follows WHERE follower_id = ? AND status = 'accepted'", [userId]]],
       notes: [[`
         SELECT notes.id, notes.author_id AS authorId, users.name AS authorName, notes.body,
@@ -1687,6 +1688,10 @@ app.get("/api/bootstrap", (request, response) => {
       if (connectedIds.has(a) && b !== userId) mutual.set(b, (mutual.get(b) ?? 0) + 1);
       if (connectedIds.has(b) && a !== userId) mutual.set(a, (mutual.get(a) ?? 0) + 1);
     }
+    // People from someone's phone contacts are suggested to both, as long as the other person may be found that way.
+    const inMyContacts = new Set(first.contactMatches.filter((row) => row.ownerId === userId).map((row) => row.personId));
+    const haveMe = new Set(first.contactMatches.filter((row) => row.personId === userId).map((row) => row.ownerId));
+    const contactMark = (id) => !(inMyContacts.has(id) || haveMe.has(id)) || !(features.allows(id, userId, "findByPhone") || features.allows(id, userId, "email")) ? "" : inMyContacts.has(id) ? "mine" : "theirs";
     const directory = first.people.map((contact) => {
       const [bg, fg] = avatarColors(contact.name);
       const status = connectedIds.has(contact.id)
@@ -1704,6 +1709,7 @@ app.get("/api/bootstrap", (request, response) => {
         online: isOnline(contact.id),
         lastSeenAt: contact.lastSeenAt,
         mutual: mutual.get(contact.id) ?? 0,
+        contact: contactMark(contact.id),
         status,
         ...(profiles.get(contact.id) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }),
       };

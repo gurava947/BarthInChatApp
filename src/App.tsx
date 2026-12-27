@@ -16,6 +16,7 @@ import { StoryViewer } from "./components/Social/Stories";
 import type { CreateOptions } from "./components/Pages/CreatePage";
 import type { PostsView } from "./components/Pages/PostsPage";
 import type { Section as SettingsSection } from "./components/Pages/SettingsPage";
+import { takeInviter } from "./utils/invite";
 import { cleanUsername } from "./utils/username";
 // Pages other than Home and Chats load on first visit, so the app opens faster.
 const CallsPage = lazy(() => import("./components/Pages/CallsPage").then((module) => ({ default: module.CallsPage })));
@@ -1886,6 +1887,10 @@ function App() {
     if (!data || linkOpened.current || isSupabaseChatMode) return;
     linkOpened.current = true;
     const asked = new URLSearchParams(window.location.search);
+    // Someone invited this person: their profile comes first, with Connect on it (public/get/index.html keeps the name).
+    const inviter = window.location.search ? "" : takeInviter().toLowerCase();
+    const host = inviter ? data.directory.find((item) => item.username?.toLowerCase() === inviter && item.status !== "connected") : undefined;
+    if (host) { openProfile(host.id); return; }
     if (asked.has("share")) {
       window.history.replaceState(window.history.state, "", "/");
       void takeShared().then((found) => found ? setShared(found) : notify("Nothing came through from the other app. Try sharing again."), () => notify("What was shared could not be read."));
@@ -1936,6 +1941,7 @@ function App() {
     else if (asked.get("call") && asked.get("answer") === "1") setAnswering(asked.get("call")!);
     else if (target === "calls") openPage("Calls");
     else if (target === "notifications") openPage("Notifications");
+    else if (target === "contacts") openPage("Contacts");
     else if (target === "messages") openPage("Chats");
     else if (target === "settings") openPage("Settings");
     else if (target === "search") openPage("Explore");

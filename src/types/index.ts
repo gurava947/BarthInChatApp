@@ -174,6 +174,8 @@ export type DirectoryUser = {
   status: "available" | "outgoing" | "incoming" | "connected";
   /** How many friends are shared with this person. */
   mutual?: number;
+  /** Found through phone contacts: "mine" is in this person's, "theirs" has this person in theirs. */
+  contact?: "" | "mine" | "theirs";
   /** A private account this person cannot see posts of yet. */
   private?: boolean;
   avatarUrl?: string;

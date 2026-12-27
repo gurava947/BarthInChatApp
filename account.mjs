@@ -104,6 +104,12 @@ export function createAccount({ database, keepAlive }) {
       remind_at TEXT NOT NULL,
       PRIMARY KEY (message_id, user_id)
     );
+    CREATE TABLE IF NOT EXISTS contact_matches (
+      owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      person_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (owner_id, person_id)
+    );
   `);
   const push = createPush({ database, keepAlive });
 
@@ -440,34 +446,46 @@ export function createAccount({ database, keepAlive }) {
       response.json({ id: person && allows(person.id, userId, "email") ? person.id : null });
     });
 
-    // Finding people from the contacts on a phone. Each person decides whether their email or number may find them.
+    // Finding people from the contacts on a phone. Each person decides whether their email or number may find them. The
+    // contacts themselves are not kept, only who was found: those people are suggested, and see this person suggested too.
     const contactLookups = new Map();
     const digitsOf = (value) => String(value ?? "").replace(/\D/g, "");
-    const samePhone = (a, b) => a === b || (a.length >= 10 && b.length >= 10 && a.slice(-10) === b.slice(-10));
+    /** With or without a country code, a number is the same number. */
+    const phoneKey = (digits) => digits.slice(-10);
     app.post("/api/people/from-contacts", (request, response) => {
       const userId = known(request, response);
       if (!userId) return;
-      const list = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string").slice(0, 300) : [];
-      const emails = [...new Set(list(request.body?.emails).map((email) => email.trim().toLowerCase().slice(0, 254)).filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith("@groups.invalid") && !email.endsWith(phoneEmailDomain)))];
-      const phones = [...new Set(list(request.body?.phones).map(digitsOf).filter((digits) => digits.length >= 6 && digits.length <= 15))];
-      if (!emails.length && !phones.length) return response.json({ ids: [] });
+      const list = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string").slice(0, 5000) : [];
+      const emails = new Set(list(request.body?.emails).map((email) => email.trim().toLowerCase().slice(0, 254)).filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith("@groups.invalid") && !email.endsWith(phoneEmailDomain)));
+      const phones = new Set(list(request.body?.phones).map(digitsOf).filter((digits) => digits.length >= 6 && digits.length <= 15).map(phoneKey));
+      if (!emails.size && !phones.size) return response.json({ ids: [] });
       const recent = (contactLookups.get(userId) ?? []).filter((at) => at > Date.now() - 3_600_000);
       if (recent.length >= 10) return response.status(429).json({ error: "Too many searches. Wait an hour and try again." });
       if (contactLookups.size > 5000) contactLookups.clear();
       contactLookups.set(userId, [...recent, Date.now()]);
       const ids = new Set();
-      const byEmail = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE AND id != ?");
-      for (const email of emails) {
-        const person = byEmail.get(email, userId);
-        if (person && allows(person.id, userId, "email")) ids.add(person.id);
-      }
-      if (phones.length) {
-        for (const row of database.prepare("SELECT user_id AS id, phone FROM profiles WHERE phone != '' AND user_id != ?").all(userId)) {
-          const digits = digitsOf(row.phone);
-          if (digits.length >= 6 && phones.some((phone) => samePhone(phone, digits)) && allows(row.id, userId, "findByPhone")) ids.add(row.id);
+      if (emails.size) {
+        for (const row of database.prepare("SELECT id, email FROM users WHERE id != ?").all(userId)) {
+          if (emails.has(row.email.toLowerCase()) && allows(row.id, userId, "email")) ids.add(row.id);
         }
       }
+      if (phones.size) {
+        for (const row of database.prepare("SELECT user_id AS id, phone FROM profiles WHERE phone != '' AND user_id != ?").all(userId)) {
+          const digits = digitsOf(row.phone);
+          if (digits.length >= 6 && phones.has(phoneKey(digits)) && allows(row.id, userId, "findByPhone")) ids.add(row.id);
+        }
+      }
+      // The whole address book takes the place of what was found before; a few chosen contacts are added to it.
+      if (request.body?.all === true) database.prepare("DELETE FROM contact_matches WHERE owner_id = ?").run(userId);
+      const keep = database.prepare("INSERT OR IGNORE INTO contact_matches (owner_id, person_id, created_at) VALUES (?, ?, ?)");
+      for (const id of ids) keep.run(userId, id, now());
       response.json({ ids: [...ids] });
+    });
+    app.delete("/api/people/from-contacts", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      database.prepare("DELETE FROM contact_matches WHERE owner_id = ?").run(userId);
+      response.json({ ok: true });
     });
 
     app.get("/api/prefs", (request, response) => {
