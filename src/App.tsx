@@ -1498,11 +1498,15 @@ function App() {
 
   const sendConnectionRequest = async (recipientId: string) => {
     if (!user) return;
+    const show = (from: DirectoryUser["status"], to: DirectoryUser["status"]) => setData((current) => current && ({
+      ...current, directory: current.directory.map((person) => person.id === recipientId && person.status === from ? { ...person, status: to } : person),
+    }));
+    show("available", "outgoing");
     try {
       await api.sendConnectionRequest(user.id, recipientId);
-      await refresh(user.id);
-      notify("Connection request sent.");
+      void catchUp();
     } catch (error) {
+      show("outgoing", "available");
       notify(error instanceof Error ? error.message : "Could not send this connection request.");
     }
   };

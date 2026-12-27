@@ -25,7 +25,7 @@ export function ConnectButton({ person }: { person: DirectoryUser }) {
     try { await (step === "accept" ? answerRequest(request!.id, true) : connect(person.id)); } finally { setBusy(false); }
   };
   return <button type="button" className="connect-button" data-step={step} aria-busy={busy} disabled={step === "requested"} aria-label={`${label} ${person.name}`} onClick={() => void go()}>
-    <span key={busy ? "busy" : step}>{busy ? <i className="spin" /> : <>{step === "requested" && <Icon name="check" size={16} />}{label}</>}</span>
+    <span key={busy && step === "accept" ? "busy" : step}>{busy && step === "accept" ? <i className="spin" /> : <>{step === "requested" && <Icon name="check" size={16} />}{label}</>}</span>
   </button>;
 }
 
