@@ -908,7 +908,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
           : item.message.kind === "notice"
             ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? "You" : item.message.senderName ?? chat.name} {item.message.text}</span></div>
             : <MessageRow
-              message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
+              message={item.message} me={user.id} myName={user.name} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
               starts={item.starts} ends={item.ends}
               seen={item.message.author === "me" && item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId)} seenAt={chat.group ? null : chat.peerLastReadAt}
               menu={menuMessageId === item.message.id ? menuOpensDown ? "down" : "up" : ""}
