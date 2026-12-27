@@ -24,10 +24,13 @@ front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivit
 adb shell am force-stop com.gurava947.inchat
 adb shell am start -W -n com.gurava947.inchat/.SetupActivity
 sleep 2
-adb shell input swipe 500 1500 500 300 && sleep 2
+# The test phone has a small screen, so the swipe follows its size.
+size=$(adb shell wm size | tail -1 | grep -oE "[0-9]+x[0-9]+"); w=${size%x*}; h=${size#*x}
+for i in 1 2 3; do adb shell input swipe $((w / 2)) $((h * 7 / 10)) $((w / 2)) $((h / 5)) 300; sleep 1; done
 adb shell uiautomator dump /sdcard/setup.xml && adb pull /sdcard/setup.xml screens/setup-end.xml
 adb shell input tap $(grep -o 'resource-id="com.gurava947.inchat:id/done"[^>]*bounds="[^"]*"' screens/setup-end.xml | sed -E 's/.*\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\].*/\1 \2 \3 \4/' | awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
 sleep 10
+adb exec-out screencap -p > screens/opened.png
 echo "opened: $(front)"
 front | grep -q com.android.chrome
 adb root && sleep 3 && adb wait-for-device
