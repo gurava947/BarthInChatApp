@@ -88,7 +88,6 @@ export function resetDataUsage() {
   listeners.forEach((listener) => listener());
 }
 
-export const readDataUsage = () => totals;
 export const usageSince = () => since;
 export function useDataUsage() {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => totals);
