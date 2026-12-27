@@ -2,7 +2,7 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
-## 1.20.0 (not released yet)
+## 1.20.0 (2026-12-27)
 
 - Encrypted chats are set up once with a fingerprint or face. On a new phone with the same Google or Apple account, that opens the older messages. The recovery key still works.
 - An encrypted chat reminds you of this setup until it is done, or for three days after "Later".
