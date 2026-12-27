@@ -9,7 +9,7 @@ import { getImageCropGeometry } from "../../utils/cropImage";
 import type { ImageCropSettings } from "../../utils/cropImage";
 import { cleanUsername, handle } from "../../utils/username";
 import { ProfileOptions } from "./ProfileOptions";
-import { GradientQr } from "./SettingsSections";
+import { GradientQr } from "../Form/GradientQr";
 import { ThemeToggle } from "../Layout/ThemeToggle";
 import { Glyph, type GlyphName } from "../Social/Glyph";
 import { Face, FaceButton, FollowButton, useSocial } from "../Social/context";
