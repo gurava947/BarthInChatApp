@@ -4,6 +4,7 @@ import test from "node:test";
 import { swipeStep } from "../src/utils/pageSwipe.ts";
 import { coverPage, isCovered, leavesNow, pickPlaying, showsNow } from "../src/utils/playing.ts";
 import { lengthText, longestLive, minutesUntil, timeLeft, worthSending } from "../src/utils/livePlace.ts";
+import { addPart, stillTrue } from "../src/services/keptChats.ts";
 
 test("one swipe is one page, however fast or far", () => {
   assert.equal(swipeStep(-90, 5, 300), 1);
@@ -68,4 +69,18 @@ test("live location sends a move, not a phone lying still", () => {
   assert.equal(worthSending(first, { ...first, latitude: 17.001, at: at + 21_000 }, end), true);
   assert.equal(worthSending(first, { ...first, at: at + 60_000 }, end), false);
   assert.equal(worthSending(first, { ...first, at: at + 300_000 }, end), true);
+});
+
+test("what the phone keeps of the chats: the last messages, nothing that disappears, nothing that has ended", () => {
+  const messages = (from, to) => Array.from({ length: to - from + 1 }, (_, at) => ({ id: from + at }));
+  const whole = { user: {}, chats: [{ id: "a", messages: messages(1, 50) }, { id: "b", disappearSeconds: 60, preview: "secret", messages: messages(1, 3) }] };
+  const kept = addPart(null, whole, false);
+  assert.deepEqual([kept.chats[1].messages.length, kept.chats[1].preview], [0, ""]);
+  const later = addPart(kept, { user: {}, chats: [{ id: "a", messages: messages(45, 70) }] }, true);
+  assert.deepEqual([later.chats.length, later.chats[0].messages[0].id, later.chats[0].messages.at(-1).id], [1, 11, 70]);
+  const deleted = addPart(later, { user: {}, chats: [{ id: "a", messages: messages(1, 2) }] }, false);
+  assert.equal(deleted.chats[0].messages.length, 2, "a full answer takes the place of the old one, so deleted messages go");
+  const now = Date.parse("2026-01-02T00:00:00Z");
+  const old = stillTrue({ user: {}, updates: [{ expiresAt: "2026-01-01T00:00:00Z" }, { expiresAt: "2026-01-03T00:00:00Z" }], locationShares: [{ expiresAt: "2026-01-03T00:00:00Z" }] }, now);
+  assert.deepEqual([old.updates.length, old.locationShares.length], [1, 0]);
 });

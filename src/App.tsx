@@ -83,6 +83,7 @@ import { markLanguage, t } from "./i18n";
 import { ApprovalDesk } from "./components/Chats/Sealed";
 import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
+import { forgetKept } from "./services/keptChats";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
 import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
@@ -113,6 +114,7 @@ const loadSupabase = async () => (await import("./services/supabase")).supabase;
 async function clearSession() {
   forgetSignIn();
   void forgetMedia();
+  void forgetKept();
   localStorage.removeItem(userStorageKey);
   const failed = await loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(({ error }) => Boolean(error), () => true);
   if (failed) for (const key of Object.keys(localStorage)) if (/^sb-.+-auth-token/.test(key)) localStorage.removeItem(key);
@@ -594,18 +596,22 @@ function App() {
     let active = true;
     let initialDataLoaded = data !== null;
     let pendingInitialLoads = 0;
+    /** The page shows what this device kept; the first answer of the server takes its place whole. */
+    let showsKept = false;
     // The first read brings everything; after that only the half a change touches.
     const load = (scope?: BootstrapScope, recent = 0) => {
       const isInitialLoad = !initialDataLoaded;
       if (isInitialLoad) {
         pendingInitialLoads += 1;
-        setIsInitialLoading(true);
+        if (!showsKept) setIsInitialLoading(true);
       }
       void readData(user.id, isInitialLoad || (scope !== "core" && scope !== "social") ? "all" : scope, isInitialLoad ? 0 : recent).then((next) => {
         if (!active) return;
         initialDataLoaded = true;
         if (!next) return;
-        setData((current) => mergeBootstrap(current, next));
+        const inPlace = showsKept;
+        showsKept = false;
+        setData((current) => mergeBootstrap(inPlace ? null : current, next) ?? current);
         const shares = next.locationShares;
         const currentShare = liveLocationRef.current;
         if (shares && currentShare && !shares.some((share) => share.id === currentShare.id)) {
@@ -647,6 +653,14 @@ function App() {
     };
 
     load();
+    if (!initialDataLoaded) void api.keptBootstrap(user.id).then((kept) => {
+      const first = kept && mergeBootstrap(null, kept);
+      if (!active || initialDataLoaded || !first) return;
+      showsKept = true;
+      setData((current) => current ?? first);
+      setSelectedId((current) => first.chats.some((chat) => chat.id === current) ? current : (first.chats[0]?.id ?? ""));
+      setIsInitialLoading(false);
+    }).catch(() => undefined);
     // One action can raise several events at once; reload only once for the burst.
     // The burst reads the half of the data its events touch, or both when they touch both. Slow news (who came online)
     // never holds back a quick one (a message).
