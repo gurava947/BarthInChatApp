@@ -11,9 +11,7 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.SurfaceHolder;
@@ -41,10 +39,7 @@ class OpeningView extends SurfaceView implements SurfaceHolder.Callback, Runnabl
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Paint words = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Bitmap mark;
-    private final Bitmap name;
-    private final String made;
     private final Path blades = new Path();
     private final Path shield = new Path();
     private final Path[] cloth = new Path[8];
@@ -61,12 +56,7 @@ class OpeningView extends SurfaceView implements SurfaceHolder.Callback, Runnabl
         BitmapFactory.Options same = new BitmapFactory.Options();
         same.inScaled = false;
         mark = BitmapFactory.decodeResource(getResources(), R.drawable.open_mark, same);
-        name = BitmapFactory.decodeResource(getResources(), R.drawable.open_word, same);
-        made = getResources().getString(R.string.made_in_india);
         cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-        words.setColor(0xFF5B6475);
-        words.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        words.setTextAlign(Paint.Align.CENTER);
         blades.addCircle(152, 138, 44, Path.Direction.CW);
         shield.moveTo(0, -1);
         shield.cubicTo(.3f, -.8f, .6f, -.7f, .85f, -.68f);
@@ -180,34 +170,17 @@ class OpeningView extends SurfaceView implements SurfaceHolder.Callback, Runnabl
         }
 
         float density = getResources().getDisplayMetrics().density;
-        float size = Math.min(width * .66f, 300 * density) / LOGO;
+        float size = Math.min(width * .78f, 360 * density) / LOGO;
         float pop = .55f + .45f * easeOutBack(time / .7f);
         canvas.save();
-        canvas.translate(width / 2, height * .47f + (float) Math.sin(time * 1.7) * 3 * density);
+        canvas.translate(width / 2, height / 2 + (float) Math.sin(time * 1.7) * 3 * density);
         canvas.scale(size, size);
         canvas.save();
         canvas.scale(pop, pop);
-        canvas.translate(-LOGO / 2, -273);
+        canvas.translate(-LOGO / 2, -217.5f);
         paintMark(canvas, time);
         canvas.restore();
-        float word = easeOut((time - .45f) / .6f);
-        paint.setShader(null);
-        paint.setAlpha((int) (255 * word));
-        canvas.drawBitmap(name, null, new RectF(-215, 173 + 24 * (1 - word), 215, 265 + 24 * (1 - word)), paint);
         canvas.restore();
-
-        float line = easeOut((time - .8f) / .6f);
-        float below = height * .47f + 265 * size + 30 * density;
-        float dash = 18 * density;
-        int[] colours = {0xFFF58A2A, 0xFFD5DAE3, 0xFF2F9C3C};
-        for (int part = 0; part < 3; part++) {
-            plain(colours[part]).setAlpha((int) (255 * line));
-            float left = width / 2 + (part - 1.5f) * (dash + 3 * density) + 1.5f * density;
-            canvas.drawRoundRect(left, below, left + dash, below + 3 * density, 2 * density, 2 * density, paint);
-        }
-        words.setTextSize(13 * getResources().getDisplayMetrics().scaledDensity);
-        words.setAlpha((int) (255 * line));
-        canvas.drawText(made, width / 2, below + 26 * density, words);
     }
 
     private void paintCloth(Canvas canvas, float time, int side, int[] colours) {

@@ -17,7 +17,6 @@
     <string name="allow">Allow</string>
     <string name="ready">Done</string>
     <string name="change">Change</string>
-    <string name="made_in_india" translatable="false">Made in India</string>
     <string name="no_browser">INChat needs Chrome. Install or turn on Chrome, then open INChat again.</string>
     <string name="open">Open INChat</string>
     <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://barth-in-chat-app.vercel.app\" } }]</string>
