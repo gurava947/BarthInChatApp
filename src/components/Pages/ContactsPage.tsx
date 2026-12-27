@@ -18,7 +18,7 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
   onOpenProfile: (userId: string) => void;
   onBack: () => void;
 }) {
-  const { user } = useSocial();
+  const { username } = useSocial();
   const [query, setQuery] = useState("");
   const [byName, setByName] = useState(false);
   const needle = query.trim().toLowerCase();
@@ -35,10 +35,10 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
     </div>
     <label className="search-box"><Icon name="search" size={19} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search contacts" aria-label="Search contacts" /></label>
     {!needle && <div className="surface-card contacts-card">
-      <button type="button" className="tg-row" onClick={() => void inviteFriends(user.username, notify)}><Icon name="invite" size={20} /><span>{t("Invite friends")}</span></button>
+      <button type="button" className="tg-row" onClick={() => void inviteFriends(username, notify)}><Icon name="invite" size={20} /><span>{t("Invite friends")}</span></button>
       <button type="button" className="tg-row" onClick={onOpenCalls}><Icon name="call" size={20} /><span>Recent calls</span></button>
     </div>}
-    {!needle && <PhoneContacts onOpen={onOpenProfile} onInvite={() => void inviteFriends(user.username, notify)} />}
+    {!needle && <PhoneContacts onOpen={onOpenProfile} onInvite={() => void inviteFriends(username, notify)} />}
     <p className="tg-caption">{byName ? "Sorted by name" : "Sorted by last seen"}</p>
     <div className="surface-card contacts-card">
       {people.map((contact) => <div className="contact-row" key={contact.id}>

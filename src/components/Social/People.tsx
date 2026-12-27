@@ -97,12 +97,13 @@ export function ContactsQuestion({ onAgree, onClose }: { onAgree: () => void; on
 
 /** Without a number on their profile, friends who only have this person's number cannot find them. */
 function MyNumber() {
-  const { user } = useSocial();
+  const { user, phone: saved } = useSocial();
   const [phone, setPhone] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "saved">("idle");
   const [error, setError] = useState("");
-  if (user.phone || isSupabaseChatMode) return null;
+  if (isSupabaseChatMode) return null;
   if (state === "saved") return <p className="phone-contacts-note" role="status">{t("Saved. Friends who have your number can find you now.")}</p>;
+  if (saved) return null;
   const save = async () => {
     setState("busy");
     setError("");

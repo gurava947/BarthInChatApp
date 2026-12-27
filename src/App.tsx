@@ -2048,7 +2048,7 @@ function App() {
       : data.incomingRequests.some((request) => request.senderId === id) ? "incoming"
         : people.get(id)?.status === "outgoing" ? "requested" : "none";
   const social: Social = {
-    user, username: data.user.username || storedUsername(user), avatarUrl: profileAvatarUrl, people, chats: data.chats, feed: data.feed, updates: data.updates, notes: data.notes, requests: data.incomingRequests, following: data.following,
+    user, phone: data.user.phone ?? "", username: data.user.username || storedUsername(user), avatarUrl: profileAvatarUrl, people, chats: data.chats, feed: data.feed, updates: data.updates, notes: data.notes, requests: data.incomingRequests, following: data.following,
     autoplay: reelsAutoplay, loopReels, followState,
     toggleFollow: (id) => toggleProfileFollow(id, acceptedFollows.current.has(id)),
     connect: sendConnectionRequest,
