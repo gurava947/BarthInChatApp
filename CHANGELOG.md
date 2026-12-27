@@ -2,7 +2,7 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
-## 1.19.0 (not released yet)
+## 1.19.0 (2026-12-27)
 
 End-to-end encryption, behind the server setting `INCHAT_E2EE=1`. It is off by default, and with it off nothing changes. How it works and what is checked: `docs/e2ee.md`.
 
