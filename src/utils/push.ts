@@ -86,7 +86,7 @@ export async function closeChatNotices(chatId: string) {
   shown?.filter((notice) => notice.tag === `chat-${chatId}` || notice.tag === `chat-${chatId}~quiet`).forEach((notice) => notice.close());
 }
 
-/** Opens the permissions page of the Android app (android/, SetupActivity); without the app, the page to download it. */
-export function openPhoneSetup() {
-  window.location.href = `intent://setup#Intent;scheme=inchat;package=com.gurava947.inchat;S.browser_fallback_url=${encodeURIComponent(`${window.location.origin}/get/`)};end`;
+/** Opens the permissions page of the Android app (android/, SetupActivity), or only the phone's auto start list; without the app, the page to download it. */
+export function openPhoneSetup(only: "" | "autostart" = "") {
+  window.location.href = `intent://setup${only && `/${only}`}#Intent;scheme=inchat;package=com.gurava947.inchat;S.browser_fallback_url=${encodeURIComponent(`${window.location.origin}/get/`)};end`;
 }

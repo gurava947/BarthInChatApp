@@ -1,9 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Start" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@drawable/start</item>
-        <item name="android:statusBarColor">@color/page</item>
-        <item name="android:navigationBarColor">@color/page</item>
-    </style>
     <style name="Setup" parent="android:Theme.DeviceDefault.NoActionBar" />
 </resources>

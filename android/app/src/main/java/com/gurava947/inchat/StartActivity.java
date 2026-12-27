@@ -3,10 +3,12 @@ package com.gurava947.inchat;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.View;
 import android.widget.Toast;
 
 import androidx.browser.customtabs.CustomTabsIntent;
@@ -20,12 +22,12 @@ import com.google.androidbrowserhelper.trusted.TwaLauncher;
  *
  * The browser helper asks Chrome's service for a session and opens INChat when the answer comes, however long that takes.
  * Some phones (Xiaomi and others that limit auto start) do not let one app start another's service after the recent apps
- * were cleared: the answer never comes, and this page stayed on the screen for good. So it asks once more, and then opens
- * INChat as a browser page, which needs no answer and starts Chrome for the next time.
+ * were cleared: the answer takes many seconds or never comes. Meanwhile OpeningView shows the logo at work. It asks once
+ * more, and then opens INChat as a browser page, which needs no answer and starts Chrome for the next time.
  */
 public class StartActivity extends LauncherActivity {
-    private static final long ASK_AGAIN_MS = 2_000;
-    private static final long OPEN_ANYWAY_MS = 4_500;
+    private static final long ASK_AGAIN_MS = 8_000;
+    private static final long OPEN_ANYWAY_MS = 15_000;
 
     private final Handler clock = new Handler(Looper.getMainLooper());
     private TwaLauncher launcher;
@@ -39,6 +41,11 @@ public class StartActivity extends LauncherActivity {
             startActivity(new Intent(this, SetupActivity.class));
             finish();
         }
+        if (isFinishing()) return;
+        // Drawn from edge to edge, with dark signs in the phone's own bars on the white.
+        int bars = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(Build.VERSION.SDK_INT >= 26 ? bars | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : bars);
+        setContentView(new OpeningView(this));
     }
 
     @Override
@@ -65,6 +72,13 @@ public class StartActivity extends LauncherActivity {
     protected void onPause() {
         clock.removeCallbacksAndMessages(null);
         super.onPause();
+    }
+
+    // Something opens, so nothing is left to wait for. Without this a late answer and the page below could both open.
+    @Override
+    public void startActivity(Intent intent, Bundle options) {
+        clock.removeCallbacksAndMessages(null);
+        super.startActivity(intent, options);
     }
 
     private void askAgain() {

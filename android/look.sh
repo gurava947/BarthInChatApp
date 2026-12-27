@@ -38,16 +38,26 @@ front | grep -q com.android.chrome
 adb root && sleep 3 && adb wait-for-device
 adb shell input keyevent HOME
 adb shell am force-stop com.gurava947.inchat
-adb shell 'kill -STOP $(pidof com.android.chrome)'
+adb shell am force-stop com.android.chrome
 adb logcat -c
+# Chrome is held still every time it starts, so its answer never comes.
+adb shell 'end=$(($(date +%s) + 17)); while [ $(date +%s) -lt $end ]; do p=$(pidof com.android.chrome) && kill -STOP $p; sleep 0.05; done' &
+sleep 1
 adb shell am start -n com.gurava947.inchat/.StartActivity
-sleep 3
+sleep 5
 adb exec-out screencap -p > screens/waiting.png
-sleep 5
-adb shell 'kill -CONT $(pidof com.android.chrome)'
-sleep 5
+sleep 1
+adb exec-out screencap -p > screens/waiting-2.png
+echo "while waiting: $(front)"
+front | grep -q com.gurava947.inchat/.StartActivity
+wait
+adb shell 'p=$(pidof com.android.chrome) && kill -CONT $p' || true
+sleep 12
 echo "after no answer: $(front)"
 adb logcat -d -s INChat:W AndroidRuntime:E | tee screens/no-answer.txt
+ls -l screens
 grep -q "opening a page" screens/no-answer.txt
 ! grep -q FATAL screens/no-answer.txt
 front | grep -q com.android.chrome
+# The logo moves.
+! cmp -s screens/waiting.png screens/waiting-2.png

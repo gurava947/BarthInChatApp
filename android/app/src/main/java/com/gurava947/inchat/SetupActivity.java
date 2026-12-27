@@ -42,16 +42,38 @@ public class SetupActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Channels.create(this);
+        if (onlyAutoStart(getIntent())) {
+            openAutoStart();
+            finish();
+            return;
+        }
         setContentView(R.layout.setup);
         findViewById(R.id.notices).setOnClickListener((view) -> askNotices());
         findViewById(R.id.battery).setOnClickListener((view) -> askBattery());
         findViewById(R.id.autostart).setOnClickListener((view) -> openAutoStart());
         findViewById(R.id.sound).setOnClickListener((view) -> openSound());
         findViewById(R.id.done).setOnClickListener((view) -> {
+            boolean cameFromChat = isDone(this) && !isTaskRoot();
             getSharedPreferences(STORE, MODE_PRIVATE).edit().putBoolean("done", true).apply();
+            // INChat is right behind this page. Opening it once more would pile up the same pages.
+            if (cameFromChat) {
+                finish();
+                return;
+            }
             startActivity(new Intent(this, StartActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             finish();
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (onlyAutoStart(intent)) openAutoStart();
+    }
+
+    /** inchat://setup/autostart, from Settings › Permissions in INChat: straight to the phone's own list. */
+    private static boolean onlyAutoStart(Intent intent) {
+        return intent.getData() != null && "/autostart".equals(intent.getData().getPath());
     }
 
     @Override

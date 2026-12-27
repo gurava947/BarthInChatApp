@@ -2,10 +2,12 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
-## 1.17.1 (2026-12-27)
+## 1.18.0 (2026-12-27)
 
-- Android app 1.2. Fixed: after the recent apps were cleared, tapping INChat could show nothing at all. The app waited, see-through, for an answer of Chrome that some phones hold back. It shows the logo now, asks again after 2 seconds, and after 4.5 seconds opens INChat as a page in Chrome.
-- Fixed: "Open INChat" at the end of the permission page could close the app instead of opening INChat.
+- Opening INChat: a white page with the logo at work, between waves in saffron, white and green, for as long as loading takes. The lens turns, the camera flashes, both shields light up, and the play button sends rings. The first time in the installed app it stays five seconds, after that it goes as soon as the app is ready. The Android app shows the same picture while Chrome starts.
+- Android app 1.2. Fixed: after the recent apps were cleared, tapping INChat showed nothing for many seconds, or for good. It asks Chrome again after 8 seconds, and after 15 seconds opens INChat as a page in Chrome.
+- Fixed: Settings › Permissions › Auto start led back to the permission page again and again. It opens the phone's own auto start list now, and then says Done.
+- Fixed: "Open INChat" on the permission page could close the app instead of opening INChat.
 - The auto start step says to turn on Chrome as well, because INChat opens and gets its messages through it.
 
 ## 1.17.0 (2026-12-27)
