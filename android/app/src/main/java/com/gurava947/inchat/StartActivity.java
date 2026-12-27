@@ -8,7 +8,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.browser.customtabs.CustomTabsIntent;
@@ -22,7 +24,7 @@ import com.google.androidbrowserhelper.trusted.TwaLauncher;
  *
  * The browser helper asks Chrome's service for a session and opens INChat when the answer comes, however long that takes.
  * Some phones (Xiaomi and others that limit auto start) do not let one app start another's service after the recent apps
- * were cleared: the answer takes many seconds or never comes. Meanwhile OpeningView shows the logo at work. It asks once
+ * were cleared: the answer takes many seconds or never comes. Meanwhile OpeningView shows the opening film. It asks once
  * more, and then opens INChat as a browser page, which needs no answer and starts Chrome for the next time.
  */
 public class StartActivity extends LauncherActivity {
@@ -45,7 +47,7 @@ public class StartActivity extends LauncherActivity {
         // Drawn from edge to edge, with dark signs in the phone's own bars on the white.
         int bars = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
         getWindow().getDecorView().setSystemUiVisibility(Build.VERSION.SDK_INT >= 26 ? bars | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : bars);
-        setContentView(new OpeningView(this));
+        setContentView(new OpeningView(this), new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
     }
 
     @Override
