@@ -132,7 +132,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   onRefreshChat: () => Promise<void>;
   onPollVote: (pollId: number, optionId: number, selected: boolean) => void;
   onEventRsvp: (eventId: number, response: "going" | "interested" | "not_going") => void;
-  onShareLocation: (mode: "current" | "live", durationMinutes: 5 | 10 | 15, spot?: Spot, accuracy?: number | null, label?: string) => Promise<void>;
+  onShareLocation: (mode: "current" | "live", durationMinutes: number, spot?: Spot, accuracy?: number | null, label?: string) => Promise<void>;
   onCreatePoll: (question: string, options: string[], multiple: boolean) => Promise<void>;
   onCreateEvent: (event: EventDraft, cover: File | null) => Promise<void>;
   onShareContact: (contactIds: string[]) => Promise<void>;

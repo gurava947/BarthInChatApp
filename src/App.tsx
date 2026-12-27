@@ -60,6 +60,10 @@ import { LockScreen } from "./components/Security/Passcode";
 import { isLocked, keepOpenWhile, removePasscode, useLock } from "./utils/lock";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
+import { swipeStep } from "./utils/pageSwipe";
+import { useCover } from "./utils/playing";
+import { TimeLeft } from "./components/TimeLeft";
+import { worthSending } from "./utils/livePlace";
 import { defaultChatTheme } from "./data/chatThemes";
 import { isThemeId, type ThemeId } from "./theme/themes";
 import { openOutbox, sendFiles, useOutbox, withOutbox } from "./utils/outbox";
@@ -238,7 +242,7 @@ function App() {
   const [liveLocation, setLiveLocation] = useState<ActiveLocationShare | null>(null);
   const liveLocationRef = useRef<ActiveLocationShare | null>(null);
   const locationExpiryTimer = useRef<number | null>(null);
-  const lastLocationUpdate = useRef(0);
+  const lastPlace = useRef<{ latitude: number; longitude: number; at: number } | null>(null);
   const { themeMode, badgeCount, callSound, reelsAutoplay, loopReels, showPresence: showPresenceStatus, language } = usePrefs();
   useEffect(() => markLanguage(language), [language]);
   const { mediaCacheMB } = usePrefs();
@@ -619,6 +623,12 @@ function App() {
               if (liveLocationRef.current?.id === restored.id) setActiveLocation(null);
               locationExpiryTimer.current = null;
             }, Math.max(0, Date.parse(restored.expiresAt) - Date.now()));
+            // INChat was closed meanwhile: it goes on by itself when this device may still use the location.
+            void navigator.permissions?.query({ name: "geolocation" }).then(({ state }) => {
+              const share = liveLocationRef.current;
+              if (state !== "granted" || share?.id !== restored.id || share.watchId !== null) return;
+              setActiveLocation({ ...share, watchId: followPlace(user.id, restored.id, restored.expiresAt) });
+            }).catch(() => undefined);
           }
         }
         const chats = next.chats;
@@ -1414,7 +1424,27 @@ function App() {
     setActiveLocation(null);
   };
 
-  const shareLocation = async (mode: "current" | "live", durationMinutes: 5 | 10 | 15, spot?: { latitude: number; longitude: number }, accuracyMetres?: number | null, label?: string) => {
+  /** Sends each new place of a live share until it is stopped. A lost signal or connection only leaves a gap. */
+  const followPlace = (ownerId: string, shareId: string, expiresAt: string) => {
+    const stop = () => void stopLiveLocationShare().catch(() => notify("Could not stop the live location share."));
+    return navigator.geolocation.watchPosition(({ coords }) => {
+      const next = { latitude: coords.latitude, longitude: coords.longitude, at: Date.now() };
+      const before = lastPlace.current;
+      if (next.at >= Date.parse(expiresAt) || !worthSending(before, next, expiresAt)) return;
+      lastPlace.current = next;
+      void api.updateLiveLocation(ownerId, shareId, coords.latitude, coords.longitude, coords.accuracy).catch((error: unknown) => {
+        if (error instanceof OfflineError) { if (lastPlace.current === next) lastPlace.current = before; return; }
+        notify(error instanceof Error ? error.message : "Could not update your live location.");
+        stop();
+      });
+    }, (error) => {
+      if (error.code !== error.PERMISSION_DENIED) return;
+      notify(locationError(error).message);
+      stop();
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+  };
+
+  const shareLocation = async (mode: "current" | "live", durationMinutes: number, spot?: { latitude: number; longitude: number }, accuracyMetres?: number | null, label?: string) => {
     if (!user || !selectedChat) throw new Error("Open a connected conversation before sharing your location.");
     if (isSupabaseChatMode) throw new Error("Location sharing is not enabled in hosted Supabase chat yet.");
     if (spot) return sendTypedMessage("location", { ...spot, ...(accuracyMetres ? { accuracy: Math.min(10000, accuracyMetres) } : {}), ...(label ? { label } : {}) } as MessagePayloadInput);
@@ -1431,19 +1461,8 @@ function App() {
     const share = await api.startLiveLocation(user.id, selectedChat.id, latitude, longitude, accuracy, durationMinutes);
     let watchId: number;
     try {
-      watchId = navigator.geolocation.watchPosition((nextPosition) => {
-        const now = Date.now();
-        if (now - lastLocationUpdate.current < 4000) return;
-        lastLocationUpdate.current = now;
-        void api.updateLiveLocation(user.id, share.shareId, nextPosition.coords.latitude, nextPosition.coords.longitude, nextPosition.coords.accuracy)
-          .catch((error: unknown) => {
-            notify(error instanceof Error ? error.message : "Could not update your live location.");
-            void stopLiveLocationShare().catch((stopError: unknown) => notify(stopError instanceof Error ? stopError.message : "Could not stop the live location share."));
-          });
-      }, (error) => {
-        notify(locationError(error).message);
-        void stopLiveLocationShare().catch((stopError: unknown) => notify(stopError instanceof Error ? stopError.message : "Could not stop the live location share."));
-      }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    lastPlace.current = { latitude, longitude, at: Date.now() };
+      watchId = followPlace(user.id, share.shareId, share.expiresAt);
     } catch (error) {
       await api.stopLiveLocation(user.id, share.shareId);
       throw error;
@@ -1457,7 +1476,7 @@ function App() {
       locationExpiryTimer.current = null;
       notify("Live location sharing expired.");
     }, remaining);
-    notify(`Live location shared for up to ${durationMinutes} minutes. You can stop it at any time.`);
+    notify("Live location is on. It pauses while INChat is closed.");
   };
 
   const votePoll = async (pollId: number, optionId: number, selected = true) => {
@@ -2145,7 +2164,7 @@ function App() {
     {!isSupabaseChatMode && notificationsOn && !isMobileChat && page !== "Reels" && <GetTheApp />}
     {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}
     <ProgressHost />
-    {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>} until {new Date(liveLocation.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}
+    {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>Sharing live location with <strong>{liveLocation.contactName}</strong></> : <><strong>{liveLocation.contactName}</strong> is sharing live location with you</>}, <TimeLeft until={liveLocation.expiresAt} /></span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify("Live location sharing stopped.")).catch((error: unknown) => notify(error instanceof Error ? error.message : "Could not stop live location sharing."))}>Stop sharing</button>}</div>}
     <main ref={mainRef} key={screenKey} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>
       <Suspense fallback={<div className="page-skeleton" aria-busy="true" aria-label="Loading"><span /><span /><span /><span /></div>}>
       {page === "Home" && <HomePage hasNews={hasNews || data.incomingRequests.some((request) => request.createdAt > (localStorage.getItem(seenKey(user.id)) ?? ""))} />}

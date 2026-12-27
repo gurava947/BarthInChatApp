@@ -104,6 +104,8 @@ html.theme-dark .share-sheet input:is([type="date"], [type="time"]) { color-sche
 .share-switch input:checked::after { translate: 20px; }
 .share-pick { display: grid; gap: 6px; }
 .share-pick > span { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.share-until { width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; }
+.share-note { color: var(--muted); font-size: 12px; }
 .share-pick > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .app-shell.app-shell .share-pick button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--field); color: var(--ink); font: inherit; font-size: 13.5px; cursor: pointer; }
 .app-shell.app-shell .share-pick button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 650; }

@@ -2638,8 +2638,8 @@ app.post("/api/location-shares", (request, response) => {
     return response.status(400).json({ error: "Valid senderId and recipientId accounts plus explicit consent: true are required." });
   }
   if (!isConnected(senderId, recipientId)) return response.status(403).json({ error: "Live location can only be shared with an accepted connection." });
-  if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 15) {
-    return response.status(400).json({ error: "expiresInMinutes must be an integer from 1 to 15." });
+  if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 7 * 1440) {
+    return response.status(400).json({ error: "Choose a time of at most 7 days." });
   }
   if (hasCoordinates && (
     !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||

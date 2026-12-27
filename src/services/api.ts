@@ -814,7 +814,7 @@ export const api = {
     method: "POST",
     body: JSON.stringify({ userId, response }),
   }),
-  startLiveLocation: async (userId: string, recipientId: string, latitude: number, longitude: number, accuracy: number | null, durationMinutes: 5 | 10 | 15) => {
+  startLiveLocation: async (userId: string, recipientId: string, latitude: number, longitude: number, accuracy: number | null, durationMinutes: number) => {
     const sealing = await sealingOf(userId, recipientId);
     if (sealing) return sealing.startLive(recipientId, { latitude, longitude, accuracy }, durationMinutes);
     const result = await request<{ share: { id: string; expiresAt: string } }>("/location-shares", {
