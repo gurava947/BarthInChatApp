@@ -1,4 +1,5 @@
 import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
+import { keepAnswer, keptAnswer } from "./keptChats";
 import { isSupabaseChatMode } from "./chatBackend";
 import { compressVideo, worthCompressing } from "./compressVideo";
 import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipart";
@@ -607,7 +608,16 @@ export const api = {
   /** `recent`: only the last messages of each chat; the older ones that are shown already stay (see mergeBootstrap). */
   bootstrap: async (userId: string, scope: BootstrapScope = "all", recent = 0): Promise<BootstrapPart> => isSupabaseChatMode
     ? await (await import("./supabaseChat")).loadSupabaseChatBootstrap(userId)
-    : opened(userId, normalizeBootstrap(await early(userId, request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`)))),
+    : opened(userId, normalizeBootstrap(await early(userId, request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`).then((answer) => {
+      keepAnswer(userId, answer, scope === "all" && !recent, recent > 0);
+      return answer;
+    })))),
+  /** The chats as this device last had them, to show while the server is asked. */
+  keptBootstrap: async (userId: string): Promise<BootstrapPart | null> => {
+    if (isSupabaseChatMode) return null;
+    const kept = await keptAnswer(userId);
+    return kept && opened(userId, normalizeBootstrap(kept));
+  },
   loadOlderMessages: async (contactId: string, beforeMessageId: number) => {
     if (isSupabaseChatMode) return (await import("./supabaseChat")).loadOlderSupabaseMessages(contactId, beforeMessageId);
     const result = await request<{ messages: Message[]; hasMore: boolean }>(
