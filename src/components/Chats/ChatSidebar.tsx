@@ -34,7 +34,7 @@ type Flags = { muted?: boolean; muteSeconds?: number; pinned?: boolean; archived
 type Undo = { text: string; seconds: number; undo: () => void; commit?: () => void };
 
 const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: IconName }> = {
-  archive: { label: "Archive", icon: "archive" },
+  store: { label: "Archive", icon: "archive" },
   pin: { label: "Pin", icon: "pin" },
   mute: { label: "Mute", icon: "mute" },
   delete: { label: "Delete", icon: "delete" },
@@ -326,7 +326,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   };
   const swipe = (chat: Chat) => {
     if (isSupabaseChatMode) return;
-    if (prefs.swipeAction === "archive") void archive([chat], !chat.archived);
+    if (prefs.swipeAction === "store") void archive([chat], !chat.archived);
     else if (prefs.swipeAction === "pin") void setFlags([chat], { pinned: !chat.pinned });
     else if (prefs.swipeAction === "mute") void setFlags([chat], { muted: !chat.muted });
     else if (prefs.swipeAction === "read") markRead([chat]);

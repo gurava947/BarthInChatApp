@@ -143,13 +143,13 @@ export function PowerSettings() {
 }
 
 const swipes: Record<SwipeAction, { label: string; icon: IconName }> = {
-  archive: { label: "Archive", icon: "archive" },
+  off: { label: "Change page", icon: "close" },
+  store: { label: "Archive", icon: "archive" },
   pin: { label: "Pin", icon: "pin" },
   mute: { label: "Mute", icon: "mute" },
   delete: { label: "Delete", icon: "delete" },
   read: { label: "Mark read", icon: "checkAll" },
   folder: { label: "Add to folder", icon: "folder" },
-  off: { label: "Off", icon: "close" },
 };
 const tall = 44;
 

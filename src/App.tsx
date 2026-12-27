@@ -232,7 +232,7 @@ function App() {
   const typingExpiryTimersRef = useRef(new Map<string, number>());
   const toastTimerRef = useRef<number | null>(null);
   const deleteConfirmationResolverRef = useRef<((confirmed: boolean) => void) | null>(null);
-  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; at: number } | null>(null);
+  const pageSwipeStart = useRef<{ x: number; y: number; axis: "" | "x" | "y"; back: boolean; rightOnly: boolean; /** Something here answers a long press. */ held: boolean; at: number } | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [slideFrom, setSlideFrom] = useState<"" | "left" | "right">("");
   /** The tab that was tapped, while its page is still being drawn. */
@@ -1042,7 +1042,7 @@ function App() {
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
       start.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
       // Held first: a chat is being carried, or a reel is paused.
-      if (start.rightOnly && (dx < 0 || event.defaultPrevented || Date.now() - start.at > 280)) { pageSwipeStart.current = null; return; }
+      if ((start.rightOnly && dx < 0) || (start.held && (event.defaultPrevented || Date.now() - start.at > 280))) { pageSwipeStart.current = null; return; }
     }
     if (start.axis !== "x") return;
     main.classList.add("is-swiped");
@@ -1060,7 +1060,8 @@ function App() {
     const touch = event.changedTouches[0];
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
-    if (start.axis !== "x" || Math.abs(deltaX) < 70 || Math.abs(deltaX) < Math.abs(deltaY) * 1.35) {
+    const step = start.axis === "x" ? swipeStep(deltaX, deltaY, Date.now() - start.at) : 0;
+    if (!step) {
       resetSwipe(true);
       return;
     }
@@ -1075,7 +1076,7 @@ function App() {
       setCreating({ mode: "story" });
       return;
     }
-    const nextIndex = Math.max(0, Math.min(swipePages.length - 1, currentIndex + (deltaX < 0 ? 1 : -1)));
+    const nextIndex = Math.max(0, Math.min(swipePages.length - 1, currentIndex + step));
     if (nextIndex === currentIndex) {
       resetSwipe(true);
       return;
