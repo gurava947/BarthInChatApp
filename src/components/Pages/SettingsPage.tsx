@@ -348,7 +348,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
           <span className="account-field-top"><span>Bio</span><small>{details.bio.length}/150</small></span>
           <span className="account-input-wrap"><textarea rows={3} value={details.bio} maxLength={150} placeholder="A few words about you" onChange={(event) => setDetails({ ...details, bio: event.target.value })} /></span>
         </label>
-        <button className="account-save is-wide" type="submit">Save profile details</button>
+        <button className="account-save is-wide" type="submit" disabled={busy}>Save profile details</button>
       </form>
     </section>
 

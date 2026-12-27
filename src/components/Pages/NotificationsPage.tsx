@@ -40,7 +40,14 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
   const [view, setView] = useState<"list" | "settings" | "sleep">("list");
   const [showAll, setShowAll] = useState(false);
   const [hidden, setHidden] = useState<string[]>([]);
-  const reload = () => load().then(setItems).catch((cause: unknown) => { setItems((current) => current ?? []); notify(errorText(cause, "Could not load notifications.")); });
+  const [problem, setProblem] = useState("");
+  const reload = () => {
+    setProblem("");
+    return load().then(setItems).catch((cause: unknown) => {
+      setProblem(errorText(cause, "Could not load notifications."));
+      if (items) notify(errorText(cause, "Could not load notifications."));
+    });
+  };
   useEffect(() => { void reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayer(() => setView(view === "sleep" ? "settings" : "list"), view !== "list");
@@ -78,7 +85,8 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
       <button type="button" className="so-icon" aria-label="Notification settings" onClick={() => setView("settings")}><Glyph name="bell" /></button>
     </header>
     <PullToRefresh onRefresh={reload} />
-    {items === null && Array.from({ length: 7 }, (_, index) => <div className="so-row is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
+    {items === null && problem && <div className="so-empty" role="alert"><strong>Notifications did not load</strong><p>{problem}</p><button type="button" className="so-quiet" onClick={() => void reload()}>Try again</button></div>}
+    {items === null && !problem && Array.from({ length: 7 }, (_, index) => <div className="so-row is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
     {requests.length > 0 && <><h2 className="so-group-title">Follow requests</h2>{requests.map((request) => <div className="so-row" key={request.id}>
       <FaceButton id={request.senderId} name={request.senderName} size={46} />
       <button type="button" className="so-row-main" onClick={() => openProfile(request.senderId)}><span><strong>{request.senderName}</strong><small>wants to connect · {ago(request.createdAt)}</small></span></button>

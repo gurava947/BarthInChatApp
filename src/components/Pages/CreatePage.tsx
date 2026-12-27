@@ -98,7 +98,8 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
-  useLayer(() => onClose());
+  // Back does what the buttons on the screen do: nothing while it is being shared, then to the camera, then away.
+  useLayer(() => { if (busy) return; if (captured || textStory !== null) reset(); else onClose(); });
   useEffect(() => {
     if (!recording) { setElapsed(0); return; }
     const from = Date.now();

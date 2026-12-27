@@ -182,7 +182,9 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   };
   const finishCropDrag = () => { cropDrag.current = null; };
   const selectPhoto = (file: File | undefined) => {
-    if (!file || !file.type.startsWith("image/") || file.size > 8 * 1024 * 1024) return;
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { setProfileSaveError("Choose a JPG, PNG or WebP photo."); return; }
+    if (file.size > 8 * 1024 * 1024) { setProfileSaveError("This photo is over 8 MB. Choose a smaller one."); return; }
     const reader = new FileReader();
     reader.onload = () => { setPhotoDraft(typeof reader.result === "string" ? reader.result : ""); setPhotoDimensions(null); setCropZoom(1); setCropOffset({ x: 0, y: 0 }); setProfileSaveError(""); };
     reader.readAsDataURL(file);
@@ -286,8 +288,8 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
         <strong>{fields.name}{fields.pronouns && <small>{fields.pronouns}</small>}</strong>
         <div aria-label="Activity totals">
           <button type="button" onClick={() => root.current?.querySelector(".so-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })}><b>{info?.posts ?? myPosts.length}</b>posts</button>
-          <button type="button" disabled={!info?.visible} onClick={() => setModal("followers")}><b>{info?.followerCount ?? 0}</b>followers</button>
-          <button type="button" disabled={!info?.visible} onClick={() => setModal("following")}><b>{info?.followingCount ?? 0}</b>following</button>
+          <button type="button" disabled={!info?.visible} onClick={() => setModal("followers")}><b>{info?.followerCount ?? "–"}</b>followers</button>
+          <button type="button" disabled={!info?.visible} onClick={() => setModal("following")}><b>{info?.followingCount ?? "–"}</b>following</button>
         </div>
       </div>
     </div>
