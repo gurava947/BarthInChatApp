@@ -124,11 +124,33 @@ export function openSealing(userId: string, deviceId: string, send: Request) {
   live = openLive(userId);
   live.on("e2ee:sync", syncSoon);
   live.on("connect", syncSoon);
+  // Live updates can be missed. While two devices are being introduced nobody should wait for one.
+  window.addEventListener("online", syncSoon);
+  watching = window.setInterval(() => {
+    const introducing = status.approvals.some((one) => one.phase !== "done" && one.phase !== "cancelled");
+    if (!document.hidden && (introducing || Date.now() - syncedAt > 60_000)) syncSoon();
+  }, 4000);
 }
+let watching = 0;
+let syncedAt = 0;
 let syncTimer = 0;
-const syncSoon = () => { window.clearTimeout(syncTimer); syncTimer = window.setTimeout(() => void ask("sync").catch(() => undefined), 40); };
+let syncing = false;
+let syncAgain = false;
+/** Fetches what waits for this device. While one round is under way, any number of calls make one more. */
+const syncSoon = () => {
+  if (syncing) { syncAgain = true; return; }
+  window.clearTimeout(syncTimer);
+  syncTimer = window.setTimeout(() => {
+    syncing = true;
+    syncedAt = Date.now();
+    const done = () => { syncing = false; if (syncAgain) { syncAgain = false; syncSoon(); } };
+    void ask("sync").then(done, done);
+  }, 40);
+};
 
 function close() {
+  window.clearInterval(watching);
+  window.removeEventListener("online", syncSoon);
   worker?.terminate();
   live?.close();
   worker = null;

@@ -17,7 +17,8 @@ export const last = async (page, chatId) => (await page.chat(chatId)).messages.a
 export const until = async (work, what = "it") => { for (let tries = 0; tries < 60; tries += 1) { const value = await work(); if (value) return value; await wait(60); } throw new Error(`Waited too long for ${what}.`); };
 /** Both devices show the same pictures, and the person says yes on both. */
 export async function approve(fresh, old) {
-  const state = (page) => page.do(({ app }) => app.sealingNow().now().status);
+  // Coming online makes a page ask for news, also where the test has no live updates (Postgres).
+  const state = (page) => page.do(({ app }) => { window.dispatchEvent(new Event("online")); return app.sealingNow().now().status; });
   await fresh.do(({ app }) => app.sealingNow().askApproval());
   const asked = await until(async () => (await state(old)).approvals[0], "the question on the old device");
   await old.do(({ app }, id) => app.sealingNow().acceptApproval(id), asked.id);

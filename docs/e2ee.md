@@ -69,7 +69,7 @@ An item is ticked only after its test passes.
 - [ ] "End-to-end encrypted" label only where every message type is covered (written, not seen)
 
 ## Tests
-Node runs the app's own code on whole devices against a real server: `tests/e2ee.test.mjs`, `tests/app.test.mjs`, `tests/app-groups.test.mjs`. There is no browser in them.
+Node runs the app's own code on whole devices against a real server: `tests/e2ee.test.mjs`, `tests/app.test.mjs`, `tests/app-groups.test.mjs`. There is no browser in them. They also passed on Postgres 16 (`INCHAT_TEST_DATABASE_URL`), except the four that need a file store, which that setup does not have.
 - [x] A unique phrase in every message type is not in the database, logs, push payloads or network requests
 - [x] Dishonest server: swapped key, hidden device, changed message, replay, plain message in an encrypted chat
 - [x] Two accounts with two devices each: send, edit, forward, offline, out of order

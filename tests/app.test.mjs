@@ -231,7 +231,8 @@ test("the security code: the same on both sides, and a contact who started over 
   await a1.do(({ app }, id) => app.sealingNow().verify(id), ravi.id);
   assert.equal((await code(a1, ravi.id)).verified, true);
   await r2.do(({ app }) => app.sealingNow().startOver());
-  await wait(250);
+  await a1.do(() => window.dispatchEvent(new Event("online")));
+  await wait(400);
   await assert.rejects(a1.send(ravi.id, phrase), /security code changed/);
   await a1.do(({ app }, id) => app.sealingNow().checkPeople([id]), ravi.id);
   assert.equal(await a1.do(({ app }, id) => app.sealingNow().now().changed[id], ravi.id), true);

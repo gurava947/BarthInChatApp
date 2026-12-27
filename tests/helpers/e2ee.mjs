@@ -11,6 +11,7 @@ import { startAuth, tokenFor } from "./auth.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
+/** INCHAT_TEST_DATABASE_URL runs it on Postgres, in the schema INCHAT_DB_SCHEMA, instead of on a file. */
 export async function startWorld({ env = {}, port = 3900 + (process.pid % 90) } = {}) {
   const base = `http://127.0.0.1:${port}/api`;
   const folder = await mkdtemp(join(tmpdir(), "inchat-e2ee-"));
@@ -23,7 +24,7 @@ export async function startWorld({ env = {}, port = 3900 + (process.pid % 90) } 
   });
   await new Promise((resolve) => pushService.listen(0, "127.0.0.1", resolve));
   world.pushOrigin = `http://127.0.0.1:${pushService.address().port}`;
-  const server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, INCHAT_E2EE: "1", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_PUSH_TEST_ORIGIN: world.pushOrigin, INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", ...env } });
+  const server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, INCHAT_E2EE: "1", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_PUSH_TEST_ORIGIN: world.pushOrigin, ...(process.env.INCHAT_TEST_DATABASE_URL ? { INCHAT_HOSTED: "1", DATABASE_URL: process.env.INCHAT_TEST_DATABASE_URL } : { INCHAT_HOSTED: "", DATABASE_URL: "" }), VERCEL: "", ...env } });
   for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { world.log += part; });
   for (let tries = 0; ; tries += 1) {
     if (await fetch(`${base}/health`).then((answer) => answer.ok, () => false)) break;
