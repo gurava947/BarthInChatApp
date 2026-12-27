@@ -3,7 +3,7 @@ const CACHE_NAME = "inchat-shell-v13";
 // stopped INChat from opening on this device, every time.
 const isPage = (response) => /text\/html/.test(response.headers.get("content-type") || "");
 const MEDIA_CACHE = "inchat-media";
-const APP_SHELL = ["/", "/index.html", "/boot.js", "/opening.js", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=115", "/brand/mark.svg", "/brand/logo.svg", "/brand/open-mark.webp", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
+const APP_SHELL = ["/", "/index.html", "/boot.js", "/opening.js", "/favicon.svg", "/manifest.webmanifest", "/fonts/material-symbols-rounded.woff2?v=116", "/brand/mark.svg", "/brand/logo.svg", "/brand/open-mark.webp", "/brand/logo-night.svg", "/icon-192.png", "/badge.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

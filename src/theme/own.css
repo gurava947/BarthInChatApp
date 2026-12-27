@@ -21,7 +21,7 @@
 .so-actions { gap: 6px; padding: 8px 8px 4px; }
 .so-actions button { min-width: 44px; min-height: 38px; padding: 0 11px; position: relative; border-radius: 13px; background: var(--wash); }
 .so-actions button::after { content: ""; position: absolute; inset: -5px -3px; }
-.so-actions .so-glyph { width: 21px; height: 21px; }
+.so-actions .so-glyph { width: 21px !important; height: 21px !important; font-size: 21px !important; }
 .so-actions .so-action-save { margin-left: 0; }
 .so-actions .so-action-share { margin-left: auto; background: var(--accent-soft); color: var(--accent); }
 .so-feed-end { border-top: 0; }
@@ -53,7 +53,7 @@
 .so-profile-corner > * { pointer-events: auto; }
 .app-shell .so-profile-corner :is(.so-icon, .theme-toggle) { width: 44px; height: 44px; border: 0; border-radius: 15px; background: color-mix(in srgb, var(--app-bg) 82%, transparent); color: var(--ink); }
 .so-profile-corner .so-follow { min-height: 44px; border-radius: 15px; animation: ui-pop .18s ease-out; }
-.so-profile-numbers > strong small svg { margin-right: 3px; vertical-align: -1px; }
+.so-profile-numbers > strong small .so-glyph { display: inline-block; margin-right: 3px; vertical-align: -1px; }
 /* Phones go back with a swipe or their own Back; the cross stays reachable for screen readers. */
 @media (pointer: coarse) { .so-profile-close:not(:focus-visible) { position: absolute; width: 1px !important; height: 1px !important; overflow: hidden; opacity: 0; pointer-events: none; } }
 .so-profile-top > .so-profile-numbers { display: contents; }

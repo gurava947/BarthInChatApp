@@ -277,7 +277,7 @@ test("a message rings on the other person's phone while INChat is closed", async
   const [shown] = await shownFor(note);
   assert.deepEqual([shown.title, shown.body, shown.silent, shown.renotify], ["anil", "New message", false, true]);
   assert.ok(!JSON.stringify(note).includes("are you there"), "a push never carries the words of a message");
-  assert.deepEqual(shown.actions.map(({ action, title }) => `${action} ${title}`), ["reply Reply"]);
+  assert.equal(shown.actions.map(({ action, title }) => `${action} ${title}`).join(), "reply Reply");
   assert.equal(shown.data.url, `/?chat=${encodeURIComponent(anil.id)}`);
   assert.equal((await shownFor(note, true)).length, 0, "INChat itself makes the sound while it is in use");
   assert.equal((await shownFor(note, true, "https://inchat.test/get/")).length, 1, "the download page is not INChat");

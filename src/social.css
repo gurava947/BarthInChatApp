@@ -14,8 +14,8 @@ html.theme-dark, body.theme-dark { background: #0c1014; }
 .so-page h1, .so-page h2 { letter-spacing: -.2px; }
 /* Side swipes belong to the app, not to the browser's own back and forward gesture. */
 html, body { overscroll-behavior-x: none; }
-.so-glyph { display: block; flex: 0 0 auto; overflow: visible; }
-.so-glyph.is-filled { stroke-width: 1.4; }
+.so-glyph { display: block; flex: 0 0 auto; overflow: hidden; line-height: 1; }
+.so-glyph.is-filled { --icon-fill: 1; --icon-weight: 600; }
 
 /* ---------- Bottom bar ---------- */
 .app-shell.app-shell .so-nav { min-height: var(--nav); height: var(--nav); box-sizing: border-box; padding: 0 6px env(safe-area-inset-bottom); gap: 0; background: var(--app-bg); box-shadow: none; backdrop-filter: none; }
@@ -110,7 +110,7 @@ html, body { overscroll-behavior-x: none; }
 .so-ring.so-ring.is-outline { padding: 2px; border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent) !important; background: transparent; color: var(--ink); }
 .so-ring.is-outline > span { display: grid; width: 62px; height: 62px; place-items: center; }
 .so-story-add { position: absolute; top: 49px; right: 0; display: grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 0; background: transparent; cursor: pointer; }
-.so-story-add .so-glyph { box-sizing: content-box; padding: 3px; border: 3px solid var(--app-bg); border-radius: 50%; background: var(--ink); color: var(--app-bg); stroke-width: 3; }
+.so-story-add .so-glyph { box-sizing: content-box; padding: 3px; border: 3px solid var(--app-bg); border-radius: 50%; background: var(--ink); color: var(--app-bg); --icon-weight: 700; }
 .so-story-suggest { position: absolute; right: 0; bottom: 2px; display: grid; width: 22px; height: 22px; place-items: center; border: 3px solid var(--app-bg); border-radius: 50%; background: var(--blue); color: #fff; }
 .so-post { padding-bottom: 10px; border-top: 1px solid var(--line); scroll-margin-top: var(--bar); }
 .so-home .so-post:first-child, .so-posts .so-post:first-child { border-top: 0; }
@@ -192,7 +192,7 @@ span.so-media.skeleton-block { display: block; height: 340px; }
 .so-tile > video { background: #000; }
 .so-tile:active { opacity: .75; }
 .so-tile-text { display: -webkit-box; width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; padding: 12px 10px; background: var(--grad); font-size: 13px; font-weight: 600; line-height: 1.35; text-align: left; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 7; }
-.so-tile-kind { position: absolute; top: 7px; right: 7px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); --glyph-cut: #444; }
+.so-tile-kind { position: absolute; top: 7px; right: 7px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5)); }
 .app-shell.app-shell .so-tile > :is(small, i) { color: #fff; }
 .so-tile > small { position: absolute; bottom: 6px; left: 7px; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px rgba(0, 0, 0, .7); }
 .so-search-bar { display: flex; gap: 4px; padding: 5px 8px; }
