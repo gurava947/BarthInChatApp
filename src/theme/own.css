@@ -63,3 +63,9 @@
 .so-profile-photo .so-note-bubble { right: 0; left: auto; }
 .so-profile-numbers > div { z-index: 1; max-width: none; grid-column: 1 / -1; gap: 8px; }
 .so-profile-numbers button { min-width: 0; min-height: 52px; justify-items: center; border-radius: 16px; background: var(--wash); font-size: 12.5px; text-align: center; }
+
+/* ---------- Pinned chats: one soft block above the others ---------- */
+.app-shell.app-shell.is-chats-page .tg-chat-row.is-pinned:not(.selected, .is-checked) .tg-chat-content { background: var(--wash); }
+.app-shell .tg-chat-row.is-pinned:has(+ .is-pinned) { border-bottom-right-radius: 6px; border-bottom-left-radius: 6px; }
+.app-shell .tg-chat-row.is-pinned + .is-pinned { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.app-shell .tg-chat-row.is-pinned:not(:has(+ .is-pinned)) { margin-bottom: 8px; }
