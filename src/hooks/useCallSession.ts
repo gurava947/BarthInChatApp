@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { openLive, type LiveConnection } from "../services/live";
+import { keepPresent, openLive, type LiveConnection } from "../services/live";
 import { api } from "../services/api";
 import { isSupabaseChatMode } from "../services/chatBackend";
 import type { User } from "../types";
@@ -8,6 +8,8 @@ import { afterStartup } from "../services/startup";
 import { getPrefs } from "../utils/prefs";
 import { isSlow } from "../utils/frames";
 import { askForClearSound, lookAfterCall, preferSturdyAudio } from "../services/callQuality";
+import { ladder, mobileRung, savingRung } from "../services/callLadder";
+import { keepChoice, lastChoice, routesOf, type Routes } from "../utils/speaker";
 
 /** Settings › Calls › Use less data: always, or on mobile data and slow or data-saving connections. */
 export function savingCallData() {
@@ -18,16 +20,25 @@ export function savingCallData() {
 }
 const lowVideo: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { max: 15 } };
 const lowBits = { video: 300_000, audio: 24_000 };
+/** The best picture and sound this call may use now: full HD only on Wi-Fi (or a cable) and on a phone that keeps up. */
+export function topRung() {
+  if (savingCallData()) return savingRung;
+  const type = (navigator as Navigator & { connection?: { type?: string } }).connection?.type;
+  // Computers do not tell what they are connected to; phones that do not tell might be on mobile data.
+  const wifi = type ? type === "wifi" || type === "ethernet" : !/android|iphone|ipad|mobile/i.test(navigator.userAgent);
+  return wifi && !weakPhone() ? ladder.length - 1 : mobileRung;
+}
+const weakPhone = () => isSlow() || (navigator.hardwareConcurrency ?? 8) <= 4;
 /** The camera is opened at a size the phone can carry; what is sent from it follows the connection (services/callQuality.ts). */
 function cameraWish(): MediaTrackConstraints {
   if (savingCallData()) return lowVideo;
-  const light = isSlow() || (navigator.hardwareConcurrency ?? 8) <= 4;
+  const light = weakPhone();
   return { facingMode: "user", width: { ideal: light ? 640 : 1280 }, height: { ideal: light ? 480 : 720 }, frameRate: { ideal: 30, max: 30 } };
 }
 /** Tells the other side, in the description sent to it, how to send its sound, and to send less when data is being saved. */
 export function askForLess(description: RTCSessionDescriptionInit | undefined) {
   if (!description?.sdp) return description;
-  if (!savingCallData()) return { ...description, sdp: askForClearSound(description.sdp, 64_000) };
+  if (!savingCallData()) return { ...description, sdp: askForClearSound(description.sdp, 96_000) };
   const sections = askForClearSound(description.sdp, lowBits.audio).split(/(?=\r?\nm=)/);
   const sdp = sections.map((section) => {
     if (/^\r?\nm=video/.test(section) && !/\r?\nb=AS:/.test(section)) return section.replace(/(\r?\nc=[^\r\n]*)/, `$1\r\nb=AS:${lowBits.video / 1000}`);
@@ -133,6 +144,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const acceptingRef = useRef(false);
   const connectedAtRef = useRef<number | null>(null);
   const connectionTimerRef = useRef<number | null>(null);
+  const [routes, setRoutes] = useState<Routes | null>(null);
+  const [loud, setLoud] = useState(true);
+  const routingRef = useRef(false);
   /** Stops looking after the quality of the call. */
   const careRef = useRef<(() => void) | null>(null);
 
@@ -169,6 +183,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     setCameraEnabled(true);
     setCameraCount(0);
     setCameraFacing("user");
+    setRoutes(null);
+    setLoud(true);
+    keepPresent(false);
   }, []);
 
   const emitWithAck = useCallback(<T,>(event: string, payload: object) => new Promise<T>((resolve, reject) => {
@@ -244,7 +261,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     /** Looks for another way to the other person while the call goes on. The one who called asks, so the two never ask at once. */
     const findNewPath = () => {
       if (peerRef.current !== connection || connection.connectionState === "connected" || !["stable", "have-local-offer"].includes(connection.signalingState)) return;
-      if (activeCallRef.current?.direction !== "outgoing" || restarts >= 4) return;
+      if (activeCallRef.current?.direction !== "outgoing" || restarts >= 8) return;
       restarts += 1;
       void connection.createOffer({ iceRestart: true })
         .then((offer) => connection.setLocalDescription(offer))
@@ -259,13 +276,14 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         connectionTimerRef.current = null;
         restarts = 0;
         connectedAtRef.current ??= Date.now();
-        careRef.current ??= lookAfterCall(connection, savingCallData);
+        careRef.current ??= lookAfterCall(connection, topRung);
         updateCall({ status: "connected", connectedAt: connectedAtRef.current });
       } else if (connection.connectionState === "disconnected" || connection.connectionState === "failed") {
         if (connectedAtRef.current !== null) updateCall({ status: "connecting" });
         // A short gap (a lift, a change from Wi-Fi to mobile data) mends itself or with a new path; only a long one ends the call.
         const failed = connection.connectionState === "failed";
-        window.setTimeout(findNewPath, failed ? 0 : 2500);
+        window.setTimeout(findNewPath, failed ? 0 : 1500);
+        window.addEventListener("online", findNewPath, { once: true });
         if (connectionTimerRef.current === null) connectionTimerRef.current = window.setTimeout(() => {
           connectionTimerRef.current = null;
           if (peerRef.current !== connection || connection.connectionState === "connected") return;
@@ -273,7 +291,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
           socketRef.current?.emit("call:end", { callId, status: "failed" });
           releaseMedia();
           onHistoryChanged();
-        }, 25_000);
+        }, 45_000);
       }
     };
     return connection;
@@ -511,10 +529,10 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       let track: MediaStreamTrack;
       let failed = false;
       try {
-        track = await open({ facingMode: { exact: nextFacing } });
+        track = await open({ ...cameraWish(), facingMode: { exact: nextFacing } });
       } catch {
         try {
-          track = await open({ deviceId: { exact: nextCamera.deviceId } });
+          track = await open({ ...cameraWish(), facingMode: undefined, deviceId: { exact: nextCamera.deviceId } });
         } catch {
           failed = true;
           track = await open(oldId ? { deviceId: { exact: oldId } } : {});
@@ -535,6 +553,74 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       flippingRef.current = false;
     }
   }, [cameraFacing]);
+
+  /** Sends the sound to the loudspeaker or to the normal one. */
+  const routeTo = useCallback(async (nextLoud: boolean, given: Routes | null = routes) => {
+    if (!given) throw new Error("This browser cannot switch the speaker. Use the volume keys, or connect a headset.");
+    if (routingRef.current) return;
+    routingRef.current = true;
+    try {
+      // The other way, the call screen moves the sound by itself (CallOverlay, setSinkId).
+      if (given.by === "input") {
+        const stream = localStreamRef.current;
+        const oldTrack = stream?.getAudioTracks()[0];
+        if (!stream || !oldTrack) return;
+        const open = async (deviceId?: string) => (await navigator.mediaDevices.getUserMedia({
+          audio: { ...audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport), ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+        })).getAudioTracks()[0];
+        // Android moves the sound only when the microphone that is running is let go first.
+        oldTrack.stop();
+        let failed = false;
+        const track = await open(nextLoud ? given.loud : given.normal).catch(() => { failed = true; return open(); });
+        if (localStreamRef.current !== stream) { track.stop(); return; }
+        track.enabled = oldTrack.enabled;
+        if ("contentHint" in track) track.contentHint = "speech";
+        await peerRef.current?.getSenders().find((sender) => sender.track?.kind === "audio")?.replaceTrack(track);
+        const nextStream = new MediaStream([track, ...stream.getVideoTracks()]);
+        localStreamRef.current = nextStream;
+        setLocalStream(nextStream);
+        if (failed) throw new Error("The speaker could not be switched.");
+      }
+      setLoud(nextLoud);
+    } finally {
+      routingRef.current = false;
+    }
+  }, [audioSettingsSupport, audioTouchUp, noiseSuppression, routes]);
+  const toggleSpeaker = useCallback(async () => {
+    const kind = activeCallRef.current?.kind;
+    await routeTo(!loud);
+    if (kind) keepChoice(kind, !loud);
+  }, [loud, routeTo]);
+  // Which speakers there are is known once the microphone is open, and changes when a headset comes or goes.
+  const microphoneOpen = Boolean(localStream);
+  useEffect(() => {
+    if (!microphoneOpen) return;
+    keepPresent(true);
+    let over = false;
+    const look = async (first: boolean) => {
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (over) return;
+      const found = routesOf(devices, typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype);
+      setRoutes(found);
+      const kind = activeCallRef.current?.kind;
+      if (first && found && kind && lastChoice(kind) === false) await routeTo(false, found).catch(() => undefined);
+    };
+    void look(true);
+    const changed = () => void look(false);
+    navigator.mediaDevices.addEventListener?.("devicechange", changed);
+    return () => { over = true; navigator.mediaDevices.removeEventListener?.("devicechange", changed); };
+  }, [microphoneOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Closing the page hangs up at once; anything shorter than that does not end a call (server/calls.mjs).
+  const inCall = Boolean(activeCall);
+  useEffect(() => {
+    if (!inCall) return;
+    const leave = (event: PageTransitionEvent) => {
+      const call = activeCallRef.current;
+      if (call && !event.persisted && !(call.direction === "incoming" && call.status === "incoming")) socketRef.current?.emit("call:end", { callId: call.id });
+    };
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
+  }, [inCall]);
 
   const toggleNoiseSuppression = useCallback(async () => {
     if (!audioSettingsSupport.noiseSuppression) throw new Error("Noise suppression is not supported by this browser.");
@@ -572,6 +658,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     toggleMicrophone,
     toggleCamera,
     toggleCameraFacing,
+    loudSpeaker: loud,
+    sinkId: routes?.by === "output" ? (loud ? routes.loud : routes.normal) : "",
+    toggleSpeaker,
     toggleNoiseSuppression,
     toggleAudioTouchUp,
   };

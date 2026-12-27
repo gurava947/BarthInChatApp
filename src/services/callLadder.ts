@@ -9,9 +9,12 @@ export const ladder: readonly Rung[] = [
   { height: 480, fps: 30, video: 900_000, audio: 40_000 },
   { height: 720, fps: 30, video: 1_700_000, audio: 48_000 },
   { height: 720, fps: 30, video: 2_600_000, audio: 64_000 },
+  { height: 1080, fps: 30, video: 4_500_000, audio: 96_000 },
 ];
 /** Where a call starts: a clear small picture on nearly every connection, and better within seconds on a good one. */
 export const firstRung = 2;
+/** Without Wi-Fi it stops at 720p: full HD would eat mobile data and warm the phone. */
+export const mobileRung = ladder.length - 2;
 /** With "Use less data" on, it never climbs past this. */
 export const savingRung = 1;
 

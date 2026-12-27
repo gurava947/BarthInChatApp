@@ -2,6 +2,18 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.24.0 (not live yet)
+
+Voice and video calls.
+
+- The small call window: a tap opens the whole call, a second finger may be put down anywhere to resize it, the corner is easier to grab, and what is in the window grows with it.
+- A button switches between the loudspeaker and the normal speaker (or a headset), where the browser can. The last choice is kept. "Mute call audio" is now in the call settings.
+- The caller hears it ring. An incoming call has a ringtone of its own, and a button that mutes the ringing without declining.
+- Android app 1.7: the phone's own ringtone rings until the call is answered, also while INChat is open. The notice has a Mute button.
+- Up to full HD (1080p) on Wi-Fi, when both the line and the phone carry it; 720p on mobile data. The back camera opens in the same quality as the front one.
+- A call no longer ends because another tab or device of the same account closed, or because a page missed a few check-ins. A lost connection has 45 seconds to come back.
+- Smoother: no blur over the video, and the sound no longer breaks off when the call is made small.
+
 ## 1.23.0 (2026-12-27)
 
 Speed and movement. Pages, names and features stay as they are. Some of it is speed work from 1.22.0, which was taken back; nothing else of that version is in here.

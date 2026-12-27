@@ -10,6 +10,7 @@ import { themeById, themeVariables } from "../../theme/themes";
 import { usePrefs } from "../../utils/prefs";
 import type { ChatTheme } from "../../types";
 import { useLayer } from "../../utils/layers";
+import { ringBack } from "../../utils/callSounds";
 
 type CallOverlayProps = {
   peerOnline: boolean;
@@ -41,6 +42,12 @@ type CallOverlayProps = {
   onToggleMicrophone: () => void;
   onToggleCamera: () => void;
   onToggleCameraFacing: () => Promise<void>;
+  loudSpeaker: boolean;
+  /** Where the sound comes out, for browsers that let a page choose it. */
+  sinkId: string;
+  onToggleSpeaker: () => Promise<void>;
+  ringMuted: boolean;
+  onMuteRing: () => void;
   onToggleNoiseSuppression: () => Promise<void>;
   onToggleAudioTouchUp: () => Promise<void>;
   onError: (message: string) => void;
@@ -73,7 +80,7 @@ function AudioSetting({ title, description, checked, supported, disabled, icon, 
   checked: boolean;
   supported: boolean;
   disabled: boolean;
-  icon: "noiseSuppression" | "touchUp";
+  icon: "noiseSuppression" | "touchUp" | "volumeOff";
   onClick: () => void;
 }) {
   return <div className="call-setting-row">
@@ -116,6 +123,11 @@ export function CallOverlay({
   onToggleMicrophone,
   onToggleCamera,
   onToggleCameraFacing,
+  loudSpeaker,
+  sinkId,
+  onToggleSpeaker,
+  ringMuted,
+  onMuteRing,
   onToggleNoiseSuppression,
   onToggleAudioTouchUp,
   onError,
@@ -141,7 +153,7 @@ export function CallOverlay({
   const night = darkMode || withPicture;
   const skin = useMemo(() => themeVariables(themeById(themeId), night) as CSSProperties, [themeId, night]);
   const ownWall = theme.wallpaper !== "none" || !followsApp(theme);
-  const floating = useFloating(small, withPicture ? 1.36 : 0.5, withPicture ? { start: 148, least: 104, most: 1200 } : { start: 196, least: 176, most: 420 });
+  const floating = useFloating(small, withPicture ? 1.36 : 0.5, withPicture ? { start: 160, least: 104, most: 1200 } : { start: 216, least: 176, most: 420 }, () => setMinimized(false));
   const full = !small && !ringing;
   const popOut = () => {
     const video = remoteVideo.current;
@@ -163,20 +175,27 @@ export function CallOverlay({
 
   useEffect(() => {
     if (remoteAudio.current && remoteStream) {
-      remoteAudio.current.srcObject = remoteStream;
+      // Given again, the same sound would break off for a moment each time the call is made small.
+      if (remoteAudio.current.srcObject !== remoteStream) remoteAudio.current.srcObject = remoteStream;
       remoteAudio.current.muted = speakerMuted;
       void remoteAudio.current.play().then(() => setPlaybackBlocked(false)).catch(() => setPlaybackBlocked(true));
     }
     if (call.kind === "video" && remoteVideo.current && remoteStream) {
-      remoteVideo.current.srcObject = remoteStream;
+      if (remoteVideo.current.srcObject !== remoteStream) remoteVideo.current.srcObject = remoteStream;
       remoteVideo.current.muted = true;
       void remoteVideo.current.play().catch(() => undefined);
     }
   }, [call.kind, minimized, remoteStream, speakerMuted]);
+  useEffect(() => {
+    const sound = remoteAudio.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (sinkId) void sound?.setSinkId?.(sinkId).catch(() => onError("The speaker could not be switched."));
+  }, [sinkId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The caller hears it ring until the other side answers.
+  useEffect(() => { if (call.status === "outgoing" && !speakerMuted) return ringBack(); }, [call.status, speakerMuted]);
 
   useEffect(() => {
     if (!localVideo.current || !localStream) return;
-    localVideo.current.srcObject = localStream;
+    if (localVideo.current.srcObject !== localStream) localVideo.current.srcObject = localStream;
     void localVideo.current.play().then(() => setLocalPreviewBlocked(false)).catch(() => setLocalPreviewBlocked(true));
   }, [localStream, small, remoteStream]);
 
@@ -199,7 +218,7 @@ export function CallOverlay({
         : "Contacting…";
 
   const dialing = call.status === "outgoing" || call.status === "connecting";
-  return <Skin.Provider value={skin}><div ref={floating.box} className={`call-overlay skin${night ? " theme-dark" : ""}${dialing ? " is-dialing" : ""}${call.kind === "video" ? " video-call-overlay" : ""}${small ? ` is-small call-mini-bar${withPicture ? " has-picture" : ""}${floating.moving ? " is-moving" : ""}` : ""}${ringing ? " is-ringing" : ""}`} style={{ ...skin, ...floating.style }} {...floating.drag} onDoubleClick={small ? () => setMinimized(false) : undefined}>
+  return <Skin.Provider value={skin}><div ref={floating.box} className={`call-overlay skin${night ? " theme-dark" : ""}${dialing ? " is-dialing" : ""}${call.kind === "video" ? " video-call-overlay" : ""}${small ? ` is-small call-mini-bar${withPicture ? " has-picture" : ""}${floating.moving ? " is-moving" : ""}` : ""}${ringing ? " is-ringing" : ""}`} style={{ ...skin, ...floating.style }} {...floating.drag}>
     <section className={`call-window${call.kind === "video" ? " immersive-video-call" : " immersive-audio-call"}`} role={full ? "dialog" : "group"} aria-modal={full ? true : undefined} aria-label={`${call.kind} call with ${call.peerName}`}>
       {full && <header className="call-topbar">
         <button className="call-top-icon" type="button" aria-label="Minimize call" onClick={() => { if (call.status === "incoming") setOpened(false); else setMinimized(true); }}><Icon name="minimize" size={24} /></button>
@@ -239,18 +258,20 @@ export function CallOverlay({
       </>}
       <div className="call-controls">
         {call.status === "incoming" ? <>
+          <ControlButton icon={ringMuted ? "volumeOff" : "volumeUp"} label={ringMuted ? "Ringing is muted" : "Mute ringing"} active={ringMuted} disabled={ringMuted} onClick={onMuteRing} />
           <ControlButton icon="callEnd" label="Decline call" danger onClick={onFinish} />
           <ControlButton icon="call" label={`Accept ${call.kind} call`} onClick={accept} />
         </> : <>
           {localStream && <ControlButton icon={muted ? "micOff" : "mic"} label={muted ? "Unmute microphone" : "Mute microphone"} active={muted} onClick={onToggleMicrophone} />}
           {full && call.kind === "video" && localStream && <ControlButton icon={cameraEnabled ? "video" : "videoOff"} label={cameraEnabled ? "Turn camera off" : "Turn camera on"} active={!cameraEnabled} onClick={onToggleCamera} />}
           {full && call.kind === "video" && localStream && cameraSwitchSupported && <ControlButton icon="flipCamera" label="Switch camera" onClick={() => runSetting(onToggleCameraFacing)} />}
-          {full && <ControlButton icon={speakerMuted ? "volumeOff" : "volumeUp"} label={speakerMuted ? "Unmute call audio" : "Mute call audio"} active={speakerMuted} onClick={() => setSpeakerMuted((value) => !value)} />}
+          {full && <ControlButton icon="volumeUp" label={loudSpeaker ? "Switch to the normal speaker" : "Switch to the loudspeaker"} active={loudSpeaker} onClick={() => runSetting(onToggleSpeaker)} />}
           <ControlButton icon="callEnd" label={call.status === "outgoing" ? "Cancel call" : "End call"} danger onClick={onFinish} />
         </>}
       </div>
 
       {settingsOpen && <Sheet title="Call settings" onClose={() => setSettingsOpen(false)} className="call-settings-sheet">
+        <AudioSetting title="Mute call audio" description="You do not hear the other person" checked={speakerMuted} supported disabled={false} icon="volumeOff" onClick={() => setSpeakerMuted((value) => !value)} />
         <AudioSetting title="Noise suppression" description="Reduce background noise from your microphone" checked={noiseSuppression} supported={audioSettingsSupport.noiseSuppression} disabled={!localStream} icon="noiseSuppression" onClick={() => runSetting(onToggleNoiseSuppression)} />
         <AudioSetting title="Audio touch-up" description="Adjust microphone level automatically" checked={audioTouchUp} supported={audioSettingsSupport.audioTouchUp} disabled={!localStream} icon="touchUp" onClick={() => runSetting(onToggleAudioTouchUp)} />
       </Sheet>}
