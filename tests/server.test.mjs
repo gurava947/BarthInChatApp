@@ -158,3 +158,69 @@ test("older posts come in pages, one post may hold several photos, and people wh
   assert.equal(readdirSync(join(folder, "uploads")).length, files - 3, "all three photos go with the post");
   assert.equal((await notices(bhavya)).length, 0);
 });
+
+test("a scheduled message waits, can be moved or deleted, and goes out once at its time", async () => {
+  const soon = (ms) => new Date(Date.now() + ms).toISOString();
+  const plan = (who, to, body, sendAt) => call(who, "POST", "/scheduled", { userId: who.id, recipientId: to.id, body, sendAt });
+  const waiting = async (who) => (await call(who, "GET", "/scheduled")).body.items;
+  const texts = async () => (await chatOf(bhavya, anil)).messages.map((message) => message.text);
+
+  assert.equal((await plan(anil, bhavya, "too late", soon(-1000))).status, 400);
+  assert.equal((await plan(anil, bhavya, "far off", soon(400 * 86_400_000))).status, 400);
+  assert.equal((await plan(anil, bhavya, "  ", soon(60_000))).status, 400);
+  assert.equal((await plan(chandu, anil, "stranger", soon(60_000))).status, 403);
+
+  const later = await plan(anil, bhavya, "good night", soon(3_600_000));
+  assert.equal(later.status, 201, JSON.stringify(later.body));
+  const gone = await plan(anil, bhavya, "never sent", soon(3_600_000));
+  assert.deepEqual((await waiting(anil)).map((item) => item.text).sort(), ["good night", "never sent"]);
+  assert.deepEqual(await waiting(bhavya), [], "the other person does not see what waits");
+  assert.equal((await call(bhavya, "DELETE", `/scheduled/${later.body.id}`)).status, 404, "nor can they touch it");
+  assert.equal((await call(anil, "DELETE", `/scheduled/${gone.body.id}`)).status, 200);
+  assert.ok(!(await texts()).includes("good night"));
+
+  assert.equal((await call(anil, "PATCH", `/scheduled/${later.body.id}`, { sendAt: soon(600) })).status, 200);
+  for (let tries = 0; !(await texts()).includes("good night"); tries += 1) {
+    assert.ok(tries < 60, `It never went out:\n${log}`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.deepEqual(await waiting(anil), []);
+  await new Promise((resolve) => setTimeout(resolve, 2300));
+  assert.equal((await texts()).filter((text) => text === "good night").length, 1);
+
+  const now = await plan(anil, bhavya, "send this now", soon(3_600_000));
+  assert.equal((await call(anil, "POST", `/scheduled/${now.body.id}/send`)).status, 200);
+  assert.ok((await texts()).includes("send this now"));
+  assert.equal((await call(anil, "POST", `/scheduled/${now.body.id}/send`)).status, 404);
+});
+
+test("a view-once photo opens one time, for the other person only", async () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const upload = async () => (await call(anil, "POST", "/media", png, { "Content-Type": "image/png", "X-User-Id": anil.id, "X-File-Name": "secret.png" })).body.media.id;
+  const send = (mediaIds) => call(anil, "POST", "/messages", { senderId: anil.id, recipientId: bhavya.id, body: "our secret", kind: "media", payload: { mediaIds, once: true } });
+  assert.equal((await send([await upload(), await upload()])).status, 400, "one photo at a time");
+
+  const mediaId = await upload();
+  const sent = await send([mediaId]);
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  const seenBy = async (who, other) => (await chatOf(who, other)).messages.find((message) => message.id === Number(sent.body.id));
+  const theirs = await seenBy(bhavya, anil);
+  assert.deepEqual(theirs.payload, { kind: "media", files: [], once: { opened: false } });
+  assert.ok(!JSON.stringify((await call(bhavya, "GET", `/bootstrap?userId=${bhavya.id}`)).body).match(new RegExp(`${mediaId}|our secret`)), "neither the file nor the caption is given away");
+  assert.equal((await call(bhavya, "GET", `/media/${mediaId}?userId=${bhavya.id}`)).status, 403);
+  assert.equal((await call(anil, "GET", `/media/${mediaId}?userId=${anil.id}`)).status, 403);
+  assert.ok((await call(bhavya, "POST", `/messages/${sent.body.id}/forward`, { userId: bhavya.id, recipientId: anil.id })).status >= 400);
+
+  assert.equal((await call(anil, "POST", `/messages/${sent.body.id}/open`)).status, 404, "not for the sender");
+  assert.equal((await call(chandu, "POST", `/messages/${sent.body.id}/open`)).status, 404, "not for others");
+  const opened = await Promise.all([1, 2, 3].map(() => call(bhavya, "POST", `/messages/${sent.body.id}/open`)));
+  assert.deepEqual(opened.map((answer) => answer.status).sort(), [200, 410, 410]);
+  const { url, caption } = opened.find((answer) => answer.status === 200).body;
+  assert.equal(caption, "our secret");
+  const photo = await call(bhavya, "GET", url.replace("/api", ""));
+  assert.equal(photo.status, 200);
+  assert.match(photo.headers.get("cache-control"), /no-store/);
+  assert.equal((await call(anil, "GET", url.replace("/api", "").replace(encodeURIComponent(bhavya.id), encodeURIComponent(anil.id)))).status, 403);
+  assert.equal((await seenBy(bhavya, anil)).payload.once.opened, true);
+  assert.equal((await seenBy(anil, bhavya)).payload.once.opened, true);
+});

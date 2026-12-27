@@ -136,3 +136,49 @@ html.theme-dark .share-sheet input:is([type="date"], [type="time"]) { color-sche
 .location-choice strong { display: block; font-size: 15.5px; }
 .location-choice small { color: var(--muted); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .media-review, .chat-camera { animation: none !important; } }
+
+/* ---------- Photos that open one time ---------- */
+.once-mark { width: 26px; height: 26px; flex: 0 0 auto; display: grid; place-items: center; box-sizing: border-box; border: 2px dashed currentColor; border-radius: 50%; font-size: 13px; font-weight: 800; line-height: 1; }
+.once-photo { min-width: 170px; min-height: 48px; padding: 6px 14px 6px 8px; display: flex; align-items: center; gap: 11px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.once-photo:disabled { cursor: default; opacity: 1; }
+.once-photo > span:last-child { display: grid; min-width: 0; }
+.once-photo strong { font-size: 15px; font-weight: 650; }
+.once-photo small { font-size: 12px; opacity: .75; }
+.once-photo.is-over { opacity: .65; }
+.once-photo.is-over .once-mark { border-style: solid; }
+.once-toggle { width: 46px; height: 46px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #1f242d; color: #fff; cursor: pointer; }
+.once-toggle[aria-pressed="true"] { background: #fff; color: #15171c; }
+.once-note { margin: 8px 16px 0; color: #c6cad0; font-size: 13px; text-align: center; }
+.once-viewer { position: fixed; z-index: 96; inset: 0; display: flex; flex-direction: column; background: #000; color: #fff; animation: review-in .22s ease-out; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.once-viewer .material-icon { color: inherit; }
+.once-viewer > header { padding: calc(10px + env(safe-area-inset-top)) 12px 8px 16px; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 650; }
+.once-viewer > header button { width: 44px; height: 44px; margin-left: auto; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; cursor: pointer; }
+.once-viewer > div { min-height: 0; flex: 1; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
+.once-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; }
+.once-viewer > div p { display: grid; gap: 12px; justify-items: center; }
+.once-viewer > div p button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: #fff; color: #15171c; font-weight: 650; cursor: pointer; }
+.once-caption { max-height: 24dvh; margin: 0; padding: 12px 18px 0; overflow-y: auto; font-size: 16px; text-align: center; overflow-wrap: anywhere; }
+.once-viewer > small { padding: 12px 18px calc(16px + env(safe-area-inset-bottom)); color: #a8adb4; font-size: 12.5px; text-align: center; }
+
+/* ---------- Scheduled messages ---------- */
+.scheduled-line { width: 100%; min-height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--accent, var(--green)); font: inherit; font-size: 13.5px; font-weight: 650; text-align: left; cursor: pointer; }
+.scheduled-line.is-failed { color: var(--danger, #d43c4c); }
+.scheduled-line .material-icon { color: inherit; }
+.time-wheels { position: relative; height: 200px; margin: 6px 4px 10px; display: grid; grid-template-columns: 1.9fr 1fr 1fr 1fr; gap: 4px; }
+.time-wheels::before { content: ""; position: absolute; inset: 80px 0; border-radius: 14px; background: var(--wash, var(--green-faint)); }
+.time-wheel { position: relative; height: 200px; padding: 80px 0; box-sizing: border-box; overflow-y: scroll; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none; outline-offset: -2px; border-radius: 14px; -webkit-mask: linear-gradient(transparent, #000 38%, #000 62%, transparent); mask: linear-gradient(transparent, #000 38%, #000 62%, transparent); }
+.time-wheel::-webkit-scrollbar { display: none; }
+.time-wheel span { height: 40px; display: grid; place-items: center; color: var(--muted); font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; scroll-snap-align: center; cursor: pointer; }
+.time-wheel span.is-chosen { color: var(--ink); font-weight: 700; }
+.schedule-actions { padding: 6px 4px 2px; display: grid; gap: 6px; }
+.schedule-actions button { min-height: 50px; border-radius: 999px; font-size: 16px; font-weight: 650; }
+.schedule-cancel { border: 0; background: none; color: var(--ink); font-family: inherit; cursor: pointer; }
+.schedule-error { margin: 4px 10px 8px; color: var(--danger, #d43c4c); font-size: 13.5px; }
+.scheduled-item { margin: 0 4px 10px; padding: 12px 14px; border-radius: 18px; background: var(--wash, var(--green-faint)); }
+.scheduled-item small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.scheduled-item small.is-failed { color: var(--danger, #d43c4c); }
+.scheduled-item small .material-icon { color: inherit; }
+.scheduled-item p { max-height: 7.2em; margin: 6px 0 10px; overflow-y: auto; font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.scheduled-item > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.scheduled-item > div button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.scheduled-item > div button.is-danger { color: var(--danger, #d43c4c); }

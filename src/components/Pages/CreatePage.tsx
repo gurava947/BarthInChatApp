@@ -34,6 +34,7 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
   const [flash, setFlash] = useState(false);
   const [facing, setFacing] = useState<"user" | "environment">("environment");
   const [cameraError, setCameraError] = useState("");
+  const [cameraOn, setCameraOn] = useState(false);
   const [count, setCount] = useState(0);
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -57,6 +58,7 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
     if (!needsCamera) return;
     let cancelled = false;
     setCameraError("");
+    setCameraOn(false);
     const start = async () => {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("The camera is not available in this browser.");
       const video = { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -241,7 +243,8 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
       if (dy > 90 && dy > Math.abs(dx)) onClose();
       else if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)) { const to = order[order.indexOf(mode) + (dx < 0 ? 1 : -1)]; if (to) switchMode(to); }
     }}>
-      <video ref={view} className={facing === "user" ? "is-mirrored" : ""} style={{ filter: filterCss(filter) }} autoPlay muted playsInline aria-label="Camera preview" />
+      <video ref={view} className={facing === "user" ? "is-mirrored" : ""} style={{ filter: filterCss(filter) }} autoPlay muted playsInline onPlaying={() => setCameraOn(true)} aria-label="Camera preview" />
+      {!cameraOn && !cameraError && <div className="so-camera-wait" role="status"><i className="busy-ring" /><span>Starting the camera…</span></div>}
       {cameraError && <div className="so-camera-error" role="alert"><Glyph name="gallery" size={40} /><p>{cameraError}</p><button type="button" className="so-primary" onClick={() => gallery.current?.click()}>Open gallery</button></div>}
       {count > 0 && <span className="so-count" key={count} aria-live="assertive">{count}</span>}
       <header>
@@ -316,7 +319,7 @@ function Templates({ reels, opened, onOpen, onUse, onClose }: { reels: FeedPost[
   const [tab, setTab] = useState<"browse" | "saved">("browse");
   const [seconds, setSeconds] = useState(0);
   const saveButton = (post: FeedPost) => <button type="button" className="so-icon" aria-label={post.saved ? "Unsave template" : "Save template"} onClick={(event) => { event.stopPropagation(); void react(post.id, "save", !post.saved).catch((cause: unknown) => notify(errorText(cause))); }}><Glyph name="save" size={22} filled={post.saved} /></button>;
-  const row = (title: string, list: FeedPost[]) => list.length > 0 && <section key={title}><h2>{title}</h2><div className="so-template-row">{list.map((post) => <div className="so-template" key={post.id}>
+  const row = (title: string, list: FeedPost[]) => list.length > 0 && <section key={title}><h2>{title}</h2><div className="so-template-grid">{list.map((post) => <div className="so-template" key={post.id}>
     <button type="button" aria-label={`Open the template by ${post.authorName}`} onClick={() => onOpen(post)}>{post.media && <VideoStill url={post.media.url} />}</button>
     <span><Face id={post.authorId} name={post.authorName} size={26} /><span><strong>{post.authorName}</strong><small>Original audio</small></span></span>
     {saveButton(post)}
@@ -338,7 +341,7 @@ function Templates({ reels, opened, onOpen, onUse, onClose }: { reels: FeedPost[
     <header className="so-bar"><button type="button" className="so-icon" aria-label="Close" onClick={onClose}><Glyph name="close" size={24} /></button>
       <div role="tablist" aria-label="Templates"><button type="button" role="tab" aria-selected={tab === "browse"} onClick={() => setTab("browse")}>Browse</button><button type="button" role="tab" aria-selected={tab === "saved"} onClick={() => setTab("saved")}>Saved</button></div><span className="so-icon" aria-hidden="true" /></header>
     {tab === "browse"
-      ? <>{row("Recommended for you", reels.slice(0, 12))}{row("Trending", [...reels].sort((first, second) => second.likeCount + second.commentCount - first.likeCount - first.commentCount).slice(0, 12))}</>
+      ? <>{row("Recommended for you", reels.slice(0, 4))}{row("Trending", reels.slice(4).sort((first, second) => second.likeCount + second.commentCount - first.likeCount - first.commentCount).slice(0, 16))}</>
       : row("Saved templates", reels.filter((post) => post.saved))}
     {!(tab === "browse" ? reels : reels.filter((post) => post.saved)).length && <div className="so-empty"><span><Glyph name="reels" size={34} /></span><strong>{tab === "browse" ? "No templates yet" : "No saved templates"}</strong><p>{tab === "browse" ? "Reels people share on INChat become templates you can use." : "Tap the bookmark on a template to keep it here."}</p></div>}
   </div>;

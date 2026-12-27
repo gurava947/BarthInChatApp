@@ -93,7 +93,9 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method === "GET" && url.origin === self.location.origin && url.pathname.startsWith("/api/media/")
-    && !request.headers.has("range") && url.searchParams.get("download") !== "1") {
+    && !request.headers.has("range") && url.searchParams.get("download") !== "1"
+    // A view-once photo is never kept on the device.
+    && !url.searchParams.has("once")) {
     event.respondWith(mediaFromCache(request, event.clientId).catch(() => fetch(request)));
     return;
   }

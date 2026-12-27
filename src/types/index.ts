@@ -68,15 +68,17 @@ export type EventDraft = {
 };
 export type MessagePayload =
   | { kind: "text" }
-  | { kind: "media"; files: MediaFile[]; transcript?: string }
+  | { kind: "media"; files: MediaFile[]; transcript?: string; /** A photo that opens one time: no files come with it. */ once?: { opened: boolean } }
   | { kind: "contact"; contact: SharedContact | null; contacts?: SharedContact[] }
   | { kind: "feed"; post: { id: string; kind: "post" | "reel"; authorName: string; caption: string; media: MediaFile | null } | null }
   | { kind: "poll"; poll: PollPayload }
   | { kind: "event"; event: EventPayload }
   | { kind: "location"; latitude: number | null; longitude: number | null; accuracy: number | null; liveShareId?: string; expiresAt?: string | null; label?: string }
   | { kind: "notice"; notice: string };
+/** A message that waits for its time. `failed`: its time came, and it could not be sent. */
+export type ScheduledMessage = { id: string; chatId: string; text: string; sendAt: string; failed: boolean };
 export type MessagePayloadInput =
-  | { mediaIds: string[] }
+  | { mediaIds: string[]; transcript?: string; once?: true }
   | { contactId: string }
   | { contactIds: string[] }
   | { postId: string }

@@ -83,7 +83,7 @@ export function PostComposer({ onDone, onClose }: { onDone: () => void; onClose:
     <header className="so-bar">
       <button type="button" className="so-icon" aria-label="Close post composer" disabled={busy} onClick={onClose}><Glyph name="close" /></button>
       <h1>New post</h1>
-      <button type="submit" className="so-link" disabled={busy || (!caption.trim() && !file)}>{busy ? "Sharing…" : "Share"}</button>
+      <button type="submit" className="so-share" disabled={busy || (!caption.trim() && !file)}>{busy ? "Sharing…" : "Share"}</button>
     </header>
     <div className="so-composer-body">
       <input ref={input} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple tabIndex={-1} aria-hidden="true" onChange={choose} />

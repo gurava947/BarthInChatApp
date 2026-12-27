@@ -12,6 +12,7 @@ import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { initialsOf, useSocial } from "../Social/context";
 import { Sheet } from "./Dialogs";
+import { OncePhoto } from "./OncePhoto";
 import { PhotoViewer } from "./PhotoViewer";
 import { EventCover } from "./share/EventCover";
 import { FileBadge, fileSize } from "./share/MediaReview";
@@ -235,6 +236,7 @@ export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp,
 }) {
   const payload = message.payload;
   if (!payload) return null;
+  if (payload.kind === "media" && payload.once) return <div className="going-wrap"><OncePhoto message={message} me={me} opened={payload.once.opened} /><Going message={message} /></div>;
   if (payload.kind === "media") return <Media message={message} files={payload.files} chatKind={chatKind} />;
   if (payload.kind === "poll") return <Poll poll={payload.poll} onVote={(optionId, selected) => onPollVote(payload.poll.id, optionId, selected)} />;
   if (payload.kind === "event") return <EventCard event={payload.event} onReply={(answer) => onEventRsvp(payload.event.id, answer)} onCall={onCall} />;

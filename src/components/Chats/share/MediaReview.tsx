@@ -55,17 +55,20 @@ async function shrinkPhoto(file: File, hd: boolean): Promise<File> {
 }
 
 /** Look over what is about to be sent: swipe through, edit, add a caption, choose HD. */
-export function MediaReview({ files: first, to, asDocument = false, onSend, onClose }: {
+export function MediaReview({ files: first, to, asDocument = false, mayOnce = false, onSend, onClose }: {
   files: File[];
   to: string;
   asDocument?: boolean;
-  onSend: (files: File[], caption: string) => void;
+  /** Photos can be sent here so that they open one time. */
+  mayOnce?: boolean;
+  onSend: (files: File[], caption: string, once: boolean) => void;
   onClose: () => void;
 }) {
   const [files, setFiles] = useState(() => first.slice(0, mostFiles));
   const [index, setIndex] = useState(0);
   const [caption, setCaption] = useState("");
   const [hd, setHd] = useState(() => getPrefs().hdPhotos);
+  const [once, setOnce] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
@@ -89,6 +92,7 @@ export function MediaReview({ files: first, to, asDocument = false, onSend, onCl
   const at = Math.min(index, files.length - 1);
   const file = files[at];
   const round = files.length === 1 && file.name.startsWith("videonote-");
+  const canOnce = mayOnce && !asDocument && files.every(isPhoto);
   const remove = (position: number) => {
     if (files.length === 1) return onClose();
     setFiles((all) => all.filter((_, place) => place !== position));
@@ -105,7 +109,7 @@ export function MediaReview({ files: first, to, asDocument = false, onSend, onCl
     if (busy) return;
     setBusy(true);
     const ready = asDocument ? files : await Promise.all(files.map((item) => readyPhoto(item, hd)));
-    onSend(ready, caption.trim());
+    onSend(ready, caption.trim(), canOnce && once);
   };
 
   return createPortal(<div className={`media-review${round ? " is-round" : ""}`} role="dialog" aria-modal="true" aria-label={`Send to ${to}`} onTouchStart={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
@@ -132,8 +136,10 @@ export function MediaReview({ files: first, to, asDocument = false, onSend, onCl
         </button>)}
         {files.length < mostFiles && <button type="button" className="add-more" aria-label="Add more" onClick={() => addRef.current?.click()}><Icon name="plus" /></button>}
       </div>}
+      {canOnce && once && <p className="once-note" role="status">{files.length > 1 ? "Each photo can be opened one time." : "This photo can be opened one time."} A screenshot can still be taken.</p>}
       <form className="media-review-send" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         {!round && <textarea rows={1} maxLength={1000} value={caption} placeholder="Add a caption" aria-label="Caption" onChange={(event) => setCaption(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />}
+        {canOnce && <button type="button" className="once-toggle" aria-pressed={once} aria-label="View once" title={once ? "Opens one time" : "Stays in the chat"} onClick={() => setOnce(!once)}><span className="once-mark" aria-hidden="true">1</span></button>}
         <span className="media-review-to">{to}</span>
         <button type="submit" className="send-button" aria-label="Send" disabled={busy}>{busy ? <i className="busy-ring" /> : <Icon name="send" size={22} />}</button>
       </form>

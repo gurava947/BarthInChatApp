@@ -3,7 +3,7 @@ import { MessageText } from "./MessageText";
 import { Sheet } from "./Dialogs";
 import type { Chat, Message } from "../../types";
 
-const about = (message: Message) => message.payload?.kind === "media" ? message.payload.files.every((file) => file.mimeType.startsWith("image/")) ? "📷 Photo" : message.payload.files.some((file) => file.mimeType.startsWith("audio/")) ? "🎤 Voice message" : "📎 File"
+const about = (message: Message) => message.payload?.kind === "media" ? message.payload.once ? "📷 View once photo" : message.payload.files.every((file) => file.mimeType.startsWith("image/")) ? "📷 Photo" : message.payload.files.some((file) => file.mimeType.startsWith("audio/")) ? "🎤 Voice message" : "📎 File"
   : { poll: "📊 Poll", event: "📅 Event", location: "📍 Location", contact: "👤 Contact", feed: "🖼️ Post" }[message.kind as string] ?? message.kind;
 
 /** The last messages of a chat, without opening it or telling anyone they were read. */

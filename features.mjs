@@ -399,6 +399,7 @@ export function createFeatures({ database, mediaStore }) {
       }
       let payload = {};
       try { payload = JSON.parse(message.payloadJson ?? "{}") ?? {}; } catch { /* keep the empty payload */ }
+      if (payload.once) return response.status(400).json({ error: "A view-once photo cannot be forwarded." });
       const forwardable = ["text", "media", "feed", "contact"].includes(message.kind) || (message.kind === "location" && !payload.shareId);
       if (!forwardable) return response.status(400).json({ error: "This kind of message cannot be forwarded." });
       const createdAt = new Date().toISOString();

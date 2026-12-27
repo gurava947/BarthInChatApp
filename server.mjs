@@ -13,6 +13,8 @@ import { createGifs } from "./server/gifs.mjs";
 import { createLinkCheck } from "./server/linkcheck.mjs";
 import { createPlaces } from "./server/places.mjs";
 import { createAutomation } from "./server/automation.mjs";
+import { createOnce } from "./server/once.mjs";
+import { createScheduled } from "./server/scheduled.mjs";
 import { createPhotoCopies } from "./server/photos.mjs";
 import { createRenditions } from "./server/renditions.mjs";
 import { createDevices } from "./server/devices.mjs";
@@ -654,6 +656,19 @@ gifs.register({ app, authEnabled: Boolean(supabaseAuth) });
 createLinkCheck().register({ app, authEnabled: Boolean(supabaseAuth) });
 createPlaces({ database, avatarOwner: account.avatarOwner, isMember: groups.isMember }).register({ app, authEnabled: Boolean(supabaseAuth) });
 const automation = createAutomation({ database, isGroup: (id) => Boolean(groups.groupOf(id)) });
+const once = createOnce({ database, isConnected: (a, b) => isConnected(a, b), audience: groups.audience, emitUserChange: (...args) => emitUserChange(...args) });
+once.register({ app, authEnabled: Boolean(supabaseAuth) });
+const scheduled = createScheduled({
+  database,
+  isValidUser: (id) => isValidUser(id),
+  isGroup: (id) => Boolean(groups.groupOf(id)),
+  isConnected: (a, b) => isConnected(a, b),
+  emitUserChange: (...args) => emitUserChange(...args),
+  deliver: (message) => sentAlready(message.senderId, message.clientId) ?? saveMessage({ kind: "text", payload: {}, ...message }),
+});
+scheduled.register({ app, authEnabled: Boolean(supabaseAuth) });
+/** Sends the scheduled messages that are due: called by the queue (api/scheduled-send.mjs). */
+app.locals.runScheduled = () => scheduled.runDue();
 automation.register({ app, authEnabled: Boolean(supabaseAuth), emitUserChange: (...args) => emitUserChange(...args) });
 devices.register({
   app,
@@ -799,6 +814,7 @@ function expireEphemeral() {
   try {
     remindPeople();
     cleanExpiredEphemeral();
+    for (const photo of once.finished()) removeMedia(photo.id, photo.ownerId);
     for (const share of expiredShares) {
       io.to(`user:${share.recipientId}`).emit("location:expired", { id: share.id, senderId: share.senderId });
       emitUserChange([share.senderId, share.recipientId], "location-share", { shareId: share.id });
@@ -808,6 +824,11 @@ function expireEphemeral() {
   }
 }
 if (!hosted) setInterval(expireEphemeral, 60_000).unref();
+function sendScheduled() {
+  try { scheduled.runDue(); } catch (error) { console.error("Scheduled messages could not be sent; they are tried again:", error); }
+}
+// A server that keeps running looks for itself; on Vercel a queue and the pages that check in do it.
+if (!process.env.VERCEL) setInterval(sendScheduled, hosted ? 15_000 : 2_000).unref();
 
 const allowedMediaTypes = new Map([
   ["image/jpeg", ".jpg"],
@@ -972,6 +993,7 @@ function closePage() {
 function messagePayload(message, userId) {
   const payload = parseJson(message.payloadJson, {});
   if (message.kind === "media") {
+    if (payload.once === true) return once.view(payload, (message.senderId ?? userId) === userId, userId);
     return {
       kind: "media",
       files: (payload.mediaIds ?? []).map((mediaId) => mediaById(mediaId, userId)).filter(Boolean),
@@ -1310,6 +1332,7 @@ app.post("/api/login", (request, response) => {
 function chatPreview(message) {
   if (message.kind === "notice") return message.author === "me" ? `You ${message.text}` : message.text;
   const { files, poll, event, contacts } = message.payload ?? {};
+  if (message.payload?.once) return "📷 View once photo";
   if (message.kind === "media" && files?.length) {
     const [first] = files;
     const label = first.name.startsWith("sticker-") ? "Sticker" : first.name.startsWith("videonote-") ? "📹 Video message"
@@ -2100,12 +2123,15 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const media = database.prepare("SELECT * FROM media_files WHERE id = ?").get(request.params.mediaId);
   if (!media) return response.status(404).json({ error: "Media file not found." });
+  // A view-once photo opens with the pass of one look and in no other way, not even for the one who sent it.
+  const viewOnce = Number(media.view_once) > 0;
+  if (viewOnce && !(isValidUser(userId) && once.allows(media.id, userId, request.query.once))) return response.status(403).json({ error: "This photo could be opened once." });
   // Each check asks the database something, and a far-away database makes each question slow: ask the likeliest first and stop at the first yes.
   const isPublicPostMedia = () => isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM post_media WHERE media_id = ?").get(media.id, media.id)) && canSeePosts(media.owner_id, userId);
   const isConnectedStoryMedia = () => userId &&
     database.prepare("SELECT author_id AS authorId, audience FROM stories WHERE media_id = ? AND expires_at > ?").all(media.id, new Date().toISOString())
       .some((story) => isConnected(media.owner_id, userId) && features.canSeeStory(story.authorId, userId, story.audience));
-  const mayRead = media.owner_id === userId ||
+  const mayRead = viewOnce || media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
     isPublicPostMedia() || isConnectedStoryMedia() || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId)));
@@ -2128,7 +2154,7 @@ app.get("/api/media/:mediaId", async (request, response) => {
   // moved forward goes on from the parts it already has: for those the browser needs a name for the exact bytes (ETag).
   // The original sent in place of a copy that is still being made is kept for a few minutes only.
   const tag = `"${copy && !isVideo ? `${media.id}-w${request.query.w}` : storedName}"`;
-  const keepFor = wish !== undefined && !copy ? "private, max-age=300" : "private, max-age=604800, immutable";
+  const keepFor = viewOnce ? "private, no-store" : wish !== undefined && !copy ? "private, max-age=300" : "private, max-age=604800, immutable";
   if (request.get("if-none-match") === tag) {
     response.setHeader("ETag", tag);
     response.setHeader("Cache-Control", keepFor);
@@ -2141,7 +2167,7 @@ app.get("/api/media/:mediaId", async (request, response) => {
   if (typeof mediaStore.urlFor === "function" && !copy?.body && storedBytes > largeFileBytes) {
     const link = await mediaStore.urlFor(storedName);
     if (link) {
-      response.setHeader("Cache-Control", wish !== undefined && !copy ? "private, no-store" : `private, max-age=${link.seconds}`);
+      response.setHeader("Cache-Control", viewOnce || wish !== undefined && !copy ? "private, no-store" : `private, max-age=${link.seconds}`);
       return response.redirect(302, link.url);
     }
   }
@@ -2662,6 +2688,7 @@ function reminderTime(event) {
 /** One line that says what a message is, for a notification. */
 function messageSummary(kind, body, payload) {
   if (kind === "text") return body;
+  if (payload.once) return "📷 View once photo";
   if (kind === "media") {
     const files = rowsFor("SELECT original_name AS name, mime_type AS type FROM media_files WHERE id IN (?)", payload.mediaIds ?? []);
     const first = files[0];
@@ -2694,10 +2721,43 @@ function pushMessage({ id, senderId, recipientId, kind, body, payload }) {
   }
 }
 
+/** A message that has arrived before under the sender's own id for it. */
+const sentAlready = (senderId, clientId) => database.prepare("SELECT id, created_at AS createdAt, content_type AS kind, metadata_json AS payloadJson FROM messages WHERE sender_id = ? AND client_id = ?").get(senderId, clientId) ?? null;
+
+/** Keeps a message that was checked and tells everyone in the chat. */
+function saveMessage({ senderId, recipientId, kind, body, payload, clientId = null, replyToId }) {
+  const createdAt = new Date().toISOString();
+  const previousMessage = database.prepare(`
+    SELECT COALESCE(MAX(id), 0) AS id FROM messages
+    WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+  `).get(senderId, recipientId, recipientId, senderId).id;
+  database.prepare(`
+    INSERT OR IGNORE INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
+  `).run(recipientId, senderId, previousMessage, createdAt);
+  const result = database.prepare(`
+    INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json, client_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(senderId, recipientId, body || "", createdAt, kind, Object.keys(payload).length ? JSON.stringify(payload) : null, clientId);
+  const id = Number(result.lastInsertRowid);
+  features.setReply(id, replyToId, senderId, recipientId);
+  database.prepare(`
+    INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
+  `).run(senderId, recipientId, id, createdAt);
+  for (const mediaId of payload.mediaIds ?? []) {
+    database.prepare("UPDATE media_files SET recipient_id = ? WHERE id = ? AND owner_id = ?").run(recipientId, mediaId, senderId);
+  }
+  if (kind === "event" && payload.remindMinutes) account.setReminder(id, senderId, reminderTime(payload));
+  emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, recipientId, body, kind, createdAt, clientId });
+  pushMessage({ id, senderId, recipientId, kind, body, payload });
+  automation.answer(senderId, recipientId);
+  return { id, createdAt };
+}
+
 app.post("/api/messages", (request, response) => {
   const { senderId, recipientId } = request.body;
   const kind = request.body.kind ?? "text";
-  const body = typeof request.body.body === "string" ? request.body.body.trim() : "";
+  let body = typeof request.body.body === "string" ? request.body.body.trim() : "";
   let payload = request.body.payload && typeof request.body.payload === "object" && !Array.isArray(request.body.payload)
     ? { ...request.body.payload }
     : {};
@@ -2712,7 +2772,7 @@ app.post("/api/messages", (request, response) => {
     return response.status(400).json({ error: "This kind of message cannot be sent." });
   }
   const clientId = typeof request.body.clientId === "string" && /^[\w-]{8,60}$/.test(request.body.clientId) ? request.body.clientId : null;
-  const already = clientId && database.prepare("SELECT id, created_at AS createdAt, content_type AS kind, metadata_json AS payloadJson FROM messages WHERE sender_id = ? AND client_id = ?").get(senderId, clientId);
+  const already = clientId && sentAlready(senderId, clientId);
   if (already) return response.json({ id: already.id, createdAt: already.createdAt, kind: already.kind, payload: messagePayload(already, senderId) });
   if (kind === "text" && (!body || body.length > 2000)) return response.status(400).json({ error: "Text messages must contain 1–2,000 characters." });
   if (kind !== "text" && body.length > 2000) return response.status(400).json({ error: "Message text must be at most 2,000 characters." });
@@ -2725,9 +2785,19 @@ app.post("/api/messages", (request, response) => {
     const files = mediaIds.map((id) => database.prepare("SELECT id FROM media_files WHERE id = ? AND owner_id = ? AND recipient_id IS NULL").get(id, senderId));
     if (files.some((file) => !file)) return response.status(404).json({ error: "Every mediaId must be an unshared upload owned by senderId." });
     // A voice message can carry the words written down while it was recorded.
+    const viewOnce = payload.once === true;
+    if (viewOnce && (mediaIds.length !== 1 || groups.groupOf(recipientId)?.kind === "saved" || !database.prepare("SELECT 1 FROM media_files WHERE id = ? AND mime_type IN ('image/jpeg', 'image/png', 'image/webp')").get(mediaIds[0]))) {
+      return response.status(400).json({ error: "Only a photo can be sent to view once, one at a time." });
+    }
     const transcript = typeof payload.transcript === "string" ? payload.transcript.replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, 4000) : "";
     payload = { mediaIds: [...new Set(mediaIds)], ...(transcript ? { transcript } : {}) };
     if (payload.mediaIds.length !== mediaIds.length) return response.status(400).json({ error: "Duplicate mediaIds are not allowed." });
+    if (viewOnce) {
+      // The words under it are part of what is seen once, so they do not stand in the chat.
+      payload = { mediaIds: payload.mediaIds, once: true, ...(body ? { caption: body } : {}) };
+      body = "";
+      once.mark(mediaIds[0]);
+    }
   } else if (kind === "feed") {
     const postId = typeof payload.postId === "string" ? payload.postId : "";
     if (!database.prepare("SELECT 1 FROM posts WHERE id = ?").get(postId)) {
@@ -2789,33 +2859,8 @@ app.post("/api/messages", (request, response) => {
     };
   }
 
-  const createdAt = new Date().toISOString();
-  const previousMessage = database.prepare(`
-    SELECT COALESCE(MAX(id), 0) AS id FROM messages
-    WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
-  `).get(senderId, recipientId, recipientId, senderId).id;
-  database.prepare(`
-    INSERT OR IGNORE INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
-  `).run(recipientId, senderId, previousMessage, createdAt);
-  const result = database.prepare(`
-    INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json, client_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(senderId, recipientId, body || "", createdAt, kind, Object.keys(payload).length ? JSON.stringify(payload) : null, clientId);
-  const id = Number(result.lastInsertRowid);
-  features.setReply(id, request.body.replyToId, senderId, recipientId);
-  database.prepare(`
-    INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
-  `).run(senderId, recipientId, id, createdAt);
-  for (const mediaId of payload.mediaIds ?? []) {
-    database.prepare("UPDATE media_files SET recipient_id = ? WHERE id = ? AND owner_id = ?").run(recipientId, mediaId, senderId);
-  }
-  if (kind === "event" && payload.remindMinutes) account.setReminder(id, senderId, reminderTime(payload));
-  const message = { id, kind, payloadJson: JSON.stringify(payload) };
-  emitUserChange([senderId, recipientId], "message", { messageId: id, senderId, recipientId, body, kind, createdAt, clientId });
-  pushMessage({ id, senderId, recipientId, kind, body, payload });
-  automation.answer(senderId, recipientId);
-  response.status(201).json({ id, createdAt, kind, payload: messagePayload(message, senderId) });
+  const { id, createdAt } = saveMessage({ senderId, recipientId, kind, body, payload, clientId, replyToId: request.body.replyToId });
+  response.status(201).json({ id, createdAt, kind, payload: messagePayload({ id, kind, payloadJson: JSON.stringify(payload) }, senderId) });
 });
 
 app.delete("/api/messages/:messageId", (request, response) => {
@@ -3325,7 +3370,12 @@ function registerSocketHandlers(socket, userId) {
 // Hosted servers keep no timers, so expired items and unanswered or abandoned calls are tidied up
 // whenever a page checks in (every 20 seconds per open page).
 let lastEphemeralCleanup = 0;
+let lastScheduledLook = 0;
 function hostedHousekeeping() {
+  if (Date.now() - lastScheduledLook >= 15_000) {
+    lastScheduledLook = Date.now();
+    sendScheduled();
+  }
   if (Date.now() - lastEphemeralCleanup >= 60_000) {
     lastEphemeralCleanup = Date.now();
     expireEphemeral();

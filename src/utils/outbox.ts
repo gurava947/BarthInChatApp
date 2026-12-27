@@ -6,7 +6,7 @@ import { keepMine } from "./speed";
 import type { Chat, MediaFile, Message } from "../types";
 
 type Quote = NonNullable<Message["replyTo"]>;
-type Waiting = { id: number; clientId: string; chatId: string; text: string; createdAt: string; replyTo?: Quote; state: "sending" | "queued" | "failed" | "sent"; error?: string; files?: MediaFile[]; progress?: number };
+type Waiting = { id: number; clientId: string; chatId: string; text: string; createdAt: string; replyTo?: Quote; state: "sending" | "queued" | "failed" | "sent"; error?: string; files?: MediaFile[]; progress?: number; once?: boolean };
 /** The files themselves stay in memory: they cannot be kept after the app is closed. */
 const loads = new Map<string, { files: File[]; /** The id of each file that has arrived, by its place. */ uploaded: (string | undefined)[]; stop: AbortController; running: boolean; transcript?: string }>();
 
@@ -99,8 +99,8 @@ async function runFiles(clientId: string) {
     patch(clientId, { progress: 0.99 });
     const mediaIds = load.uploaded as string[];
     // The saved message shows the files that are here already instead of loading them back.
-    load.files.forEach((file, place) => { if (/^(image|video)\//.test(file.type)) keepMine(mediaIds[place], URL.createObjectURL(file)); });
-    await api.sendMessage(owner, item.chatId, item.text, "media", { mediaIds, ...(load.transcript ? { transcript: load.transcript } : {}) }, { clientId, ...(item.replyTo ? { replyToId: item.replyTo.id } : {}) });
+    if (!item.once) load.files.forEach((file, place) => { if (/^(image|video)\//.test(file.type)) keepMine(mediaIds[place], URL.createObjectURL(file)); });
+    await api.sendMessage(owner, item.chatId, item.text, "media", { mediaIds, ...(load.transcript ? { transcript: load.transcript } : {}), ...(item.once ? { once: true as const } : {}) }, { clientId, ...(item.replyTo ? { replyToId: item.replyTo.id } : {}) });
     if (owner !== account) return;
     patch(clientId, { state: "sent" });
     void afterSend().catch(() => undefined).then(() => forget(clientId));
@@ -145,14 +145,14 @@ export function sendText(chatId: string, text: string, replyTo?: Quote) {
   void run();
 }
 /** Photos, videos, sounds and documents: they show at once and upload behind the scenes. */
-export function sendFiles(chatId: string, files: File[], caption = "", replyTo?: Quote, transcript?: string) {
+export function sendFiles(chatId: string, files: File[], caption = "", replyTo?: Quote, transcript?: string, once = false) {
   lastId = Math.max(lastId + 1, Date.now());
   playSound("send");
   const clientId = crypto.randomUUID?.() ?? `f-${lastId}-${Math.random().toString(36).slice(2)}`;
   leftAt.set(clientId, Date.now());
   loads.set(clientId, { files, uploaded: [], stop: new AbortController(), running: false, transcript });
   change([...items, {
-    id: -lastId, clientId, chatId, text: caption, createdAt: new Date().toISOString(), replyTo, state: "queued", progress: 0,
+    id: -lastId, clientId, chatId, text: caption, createdAt: new Date().toISOString(), replyTo, state: "queued", progress: 0, ...(once ? { once } : {}),
     files: files.map((file, place) => ({ id: `${clientId}-${place}`, name: file.name, mimeType: file.type.split(";")[0] || "application/octet-stream", sizeBytes: file.size, url: URL.createObjectURL(file) })),
   }]);
   void runFiles(clientId);
@@ -182,7 +182,7 @@ export function withOutbox(chats: Chat[], waiting: Waiting[]): Chat[] {
   return chats.map((chat) => {
     const saved = new Set(chat.messages.map((message) => message.clientId).filter(Boolean));
     const extra = waiting.filter((item) => item.chatId === chat.id && !saved.has(item.clientId)).map((item): Message => ({
-      id: item.id, author: "me", text: item.text, kind: item.files ? "media" : "text", ...(item.files ? { payload: { kind: "media" as const, files: item.files }, progress: item.progress } : {}), clientId: item.clientId, createdAt: item.createdAt,
+      id: item.id, author: "me", text: item.once ? "" : item.text, kind: item.files ? "media" : "text", ...(item.files ? { payload: { kind: "media" as const, ...(item.once ? { files: [], once: { opened: false } } : { files: item.files }) }, progress: item.progress } : {}), clientId: item.clientId, createdAt: item.createdAt,
       time: new Date(item.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
       replyTo: item.replyTo ?? null, error: item.error,
       sending: item.state === "failed" ? "failed" : item.state === "sent" ? undefined : "queued",

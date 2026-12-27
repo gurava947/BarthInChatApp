@@ -10,6 +10,16 @@
     "api/index.mjs": {
       "maxDuration": 60,
       "includeFiles": "server/**"
+    },
+    "api/scheduled-send.mjs": {
+      "maxDuration": 60,
+      "includeFiles": "server/**",
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "scheduled-messages"
+        }
+      ]
     }
   },
   "rewrites": [
