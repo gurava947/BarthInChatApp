@@ -267,13 +267,6 @@ button.so-setting { cursor: pointer; }
 
 /* ---------- Profile ---------- */
 .app-shell.app-shell .so-profile.profile-page { width: 100% !important; max-width: 935px !important; padding: 0 0 20px !important; margin: 0 auto !important; }
-.so-profile-bar:not(.is-left) { grid-template-columns: 44px minmax(0, 1fr) 40px 44px; }
-.so-profile-bar:not(.is-left) h1 { padding-left: 40px; }
-.so-profile-bar h1 { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.so-profile-bar.is-left h1 { justify-content: flex-start; }
-.so-profile-bar h1 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.so-profile-bar .theme-toggle { border-color: transparent; background: transparent; }
-.so-profile-bar .so-follow { margin-right: 4px; animation: ui-pop .18s ease-out; }
 .so-profile-top { display: flex; align-items: center; gap: 18px; padding: 12px 16px 6px; }
 .so-profile-photo { position: relative; flex: 0 0 auto; padding-top: 6px; }
 .so-profile-photo .so-ring { margin-left: -4px; }
