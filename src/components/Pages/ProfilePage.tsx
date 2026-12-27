@@ -9,7 +9,7 @@ import { getImageCropGeometry } from "../../utils/cropImage";
 import type { ImageCropSettings } from "../../utils/cropImage";
 import { cleanUsername, handle } from "../../utils/username";
 import { ProfileOptions } from "./ProfileOptions";
-import { GradientQr } from "./SettingsSections";
+import { GradientQr, TryAgain } from "./SettingsSections";
 import { ThemeToggle } from "../Layout/ThemeToggle";
 import { Glyph, type GlyphName } from "../Social/Glyph";
 import { Face, FaceButton, FollowButton, useSocial } from "../Social/context";
@@ -102,7 +102,9 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const reposts = (info?.repostedIds ?? feed.filter((post) => isOwnProfile && post.reposted).map((post) => post.id)).flatMap((id) => feed.filter((post) => post.id === id));
   const stories = groupStories(updates, viewer.id).find((group) => group.authorId === user.id);
   const note = notes.find((item) => item.authorId === user.id);
-  const loadInfo = () => api.profileInfo(user.id, viewer.id).then(setInfo).catch(() => undefined);
+  const [infoProblem, setInfoProblem] = useState("");
+  const loadInfo = () => api.profileInfo(user.id, viewer.id).then((found) => { setInfo(found); setInfoProblem(""); })
+    .catch((cause: unknown) => setInfoProblem(cause instanceof Error ? cause.message : "This profile did not load."));
   const statsKey = `${user.id}:${state}:${myPosts.length}`;
   useEffect(() => { void loadInfo(); }, [statsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // Once the big button has scrolled away, a small one shows in the top bar.
@@ -298,6 +300,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
       {look.birthday && <span><Icon name="cake" size={15} />{birthdayText(look.birthday)}</span>}
       {look.phone && <a href={`tel:${look.phone.replace(/[^\d+]/g, "")}`}><span><Icon name="phone" size={15} />{look.phone}</span></a>}
     </p>}
+    {infoProblem && !info && <TryAgain problem={infoProblem} onAgain={() => { setInfoProblem(""); void loadInfo(); }} />}
     <ChannelLink title={info?.channelTitle} url={info?.channelUrl} />
     <div className="so-profile-actions">
       {isOwnProfile

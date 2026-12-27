@@ -3,7 +3,7 @@ import { buzz } from "../../utils/prefs";
 import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { Scanner } from "../Form/Scanner";
 import { Icon } from "../Icon";
-import { Choices, Toggle } from "./SettingsSections";
+import { Choices, Toggle, TryAgain } from "./SettingsSections";
 import { api } from "../../services/api";
 import { linkIdIn } from "../../utils/scan";
 import type { Device, DeviceList } from "../../types";
@@ -61,7 +61,8 @@ export function DeviceSettings() {
       <Choices label="Sign out when unused for" value={list.unusedDays} options={[[7, "1 week"], [30, "1 month"], [90, "3 months"], [180, "6 months"], [365, "1 year"]]} onChange={(days) => void run(api.setUnusedDays(days))} />
       <p className="settings-hint">A device that is not used for this long is signed out by itself.</p>
     </>}
-    {error && <p className="feed-error" role="alert">{error}</p>}
+    {!list && !error && <p className="tg-empty" role="status">Loading…</p>}
+    {error && (list ? <p className="feed-error" role="alert">{error}</p> : <TryAgain problem={error} onAgain={() => { setError(""); void run(api.devices()); }} />)}
     {shown && <Sheet title={shown.current ? "This device" : "Device"} className="device-sheet" onClose={() => setOpen("")}>
       <div className="device-card">
         <span className="device-icon" data-kind={shown.phone ? "phone" : "computer"}><DeviceIcon device={shown} size={34} /></span>
@@ -125,15 +126,18 @@ export function LinkSheet({ id, onClose }: { id: string; onClose: () => void }) 
 /** Told at once on every signed-in device when the account is opened somewhere new. */
 export function NewSignIn({ device, onClose }: { device: { id: string; name: string; place: string }; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
   const answer = async (action: () => Promise<unknown>) => {
     setBusy(true);
-    await action().catch(() => undefined);
+    setProblem("");
+    // The card stays until the answer has arrived: a stranger's device that was not signed out must not look as if it was.
+    try { await action(); } catch (cause) { setProblem(reason(cause)); setBusy(false); return; }
     window.dispatchEvent(new Event("inchat:devices"));
     onClose();
   };
   return <div className="news-card" role="alert">
     <span className="question-icon" aria-hidden="true"><Icon name="shield" size={22} /></span>
-    <span><strong>New sign-in</strong><small>{[device.name, device.place].filter(Boolean).join(", ")}. Was it you?</small></span>
+    <span><strong>New sign-in</strong><small>{[device.name, device.place].filter(Boolean).join(", ")}. Was it you?</small>{problem && <small role="alert">Not done: {problem}</small>}</span>
     <div><button type="button" disabled={busy} onClick={() => void answer(() => api.changeDevice(device.id, { confirmed: true }))}>It was me</button><button type="button" className="is-danger" disabled={busy} onClick={() => void answer(() => api.endDevice(device.id))}>Sign it out</button></div>
   </div>;
 }
