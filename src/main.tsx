@@ -3,7 +3,8 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./styles.css";
-import { applyPrefs, prefsAccount } from "./utils/prefs";
+import { applyPrefs, getPrefs, prefsAccount } from "./utils/prefs";
+import { loadWords } from "./i18n";
 import { watchDataUsage } from "./utils/dataUsage";
 import { sweepOldFiles } from "./utils/deviceStorage";
 import { watchBattery } from "./utils/battery";
@@ -42,10 +43,12 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 document.getElementById("app-stuck")?.remove();
 try { sessionStorage.removeItem("inchat-repaired"); } catch { /* not kept */ }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const start = () => ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <AppErrorBoundary>
       <App />
     </AppErrorBoundary>
   </React.StrictMode>,
 );
+// In Telugu the words are there before the first screen, so that nothing changes its language while it is read.
+if (getPrefs().language === "te") void loadWords().then(start); else start();

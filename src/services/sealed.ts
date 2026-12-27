@@ -677,5 +677,4 @@ let view: View = { me, status, changed: changedPeople };
 const snapshot = () => view.me === me && view.status === status && view.changed === changedPeople ? view : view = { me, status, changed: changedPeople };
 export const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const now = snapshot;
-export const useSealing = () => useSyncExternalStore(subscribe, snapshot);
 export type { Status, ServerInfo };

@@ -1,11 +1,13 @@
 // INChat's own words in English or Telugu. The English sentence is the key, so anything not translated yet stays readable.
-import { getPrefs, setPrefs } from "../utils/prefs";
-import { te } from "./te";
-import { teMore } from "./teMore";
-import { teSealed } from "./teSealed";
+import { getPrefs, setPrefs, showAgain } from "../utils/prefs";
 
-/** te.ts wins when several files have the same sentence. */
-const words: Record<string, string> = { ...teSealed, ...teMore, ...te };
+/** The Telugu words come only to a phone that shows Telugu. */
+let words: Record<string, string> = {};
+let coming: Promise<void> | null = null;
+export function loadWords(): Promise<void> {
+  coming ??= import("./telugu").then(({ telugu }) => { words = telugu; showAgain(); }, () => { coming = null; });
+  return coming;
+}
 
 export type Language = "en" | "te";
 export const languages: { id: Language; name: string; english: string }[] = [
@@ -15,11 +17,13 @@ export const languages: { id: Language; name: string; english: string }[] = [
 
 /** The words for the chosen language. `{name}` parts are filled from `values`. */
 export function t(text: string, values?: Record<string, string | number>) {
+  if (getPrefs().language === "te" && !coming) void loadWords();
   const said = getPrefs().language === "te" ? words[text] ?? text : text;
   return values ? said.replace(/\{(\w+)\}/g, (whole, key: string) => key in values ? String(values[key]) : whole) : said;
 }
 
-export function setLanguage(language: Language) {
+export async function setLanguage(language: Language) {
+  if (language === "te") await loadWords();
   setPrefs({ language });
 }
 

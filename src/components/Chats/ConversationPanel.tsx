@@ -29,7 +29,7 @@ import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
-import { GroupCodes, SealedLabel, SealedNotice, SealLine, SecurityCode } from "./Sealed";
+import { SealedLabel, SealedNotice, SealLine } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
@@ -44,6 +44,8 @@ const EventSheet = part(() => import("./share/ShareSheets").then((file) => file.
 const LocationSheet = part(() => import("./share/ShareSheets").then((file) => file.LocationSheet));
 const PollSheet = part(() => import("./share/ShareSheets").then((file) => file.PollSheet));
 const ChatThemePicker = part(() => import("./ChatThemePicker").then((file) => file.ChatThemePicker));
+const GroupCodes = part(() => import("./SealedSheets").then((file) => file.GroupCodes));
+const SecurityCode = part(() => import("./SealedSheets").then((file) => file.SecurityCode));
 const EmojiPanel = part(() => import("./EmojiPanel").then((file) => file.EmojiPanel));
 
 /** How many rows of a chat are drawn at first, and how many more each time the top comes near. */

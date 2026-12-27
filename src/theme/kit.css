@@ -69,12 +69,12 @@ button { border: 0; }
 @media (max-width: 640px) { .tg-backdrop[data-leaving]:not(.is-question) > .tg-sheet { animation: kit-sink .24s cubic-bezier(.4, 0, .9, .6) forwards; } }
 
 /* ---------- Buttons ---------- */
-:is(.primary-button, .so-primary, .account-save, .two-step-start, .login-submit, .pill-button, .theme-bar .is-main, .two-step-actions .is-main) {
+:is(.primary-button, .so-primary, .account-save, .login-submit, .pill-button, .theme-bar .is-main) {
   min-height: 46px; padding: 0 22px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; background: var(--grad); color: var(--on-grad); box-shadow: none; font: inherit; font-size: 15px; font-weight: 650; line-height: 1.2; letter-spacing: -.1px; text-align: center; cursor: pointer; transform: none;
 }
-:is(.primary-button, .so-primary, .account-save, .two-step-start, .login-submit, .pill-button, .theme-bar .is-main, .two-step-actions .is-main):disabled { background: var(--wash-deep); color: var(--muted); opacity: 1; cursor: default; }
+:is(.primary-button, .so-primary, .account-save, .login-submit, .pill-button, .theme-bar .is-main):disabled { background: var(--wash-deep); color: var(--muted); opacity: 1; cursor: default; }
 .so-primary.is-light { background: #fff; color: #111; }
-:is(.so-follow, .connection-state-button, .chat-cell-button) { min-height: 36px; height: auto; padding: 0 18px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; cursor: pointer; }
+:is(.so-follow) { min-height: 36px; height: auto; padding: 0 18px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; cursor: pointer; }
 .so-follow.is-quiet { background: var(--wash); color: var(--ink); }
 .so-follow.is-outline { padding: 0 16px; background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--wash-deep); }
 .so-reel-author .so-follow { min-height: 32px; background: transparent; color: #fff; box-shadow: inset 0 0 0 1.2px rgba(255, 255, 255, .8); }
@@ -85,11 +85,11 @@ button { border: 0; }
 .so-icon:not(.new-chat-button) { color: inherit; }
 @media (hover: hover) {
   :is(.icon-button, .so-icon):not(.new-chat-button):hover { background: var(--wash); color: inherit; }
-  :is(.primary-button, .so-primary, .account-save, .two-step-start, .login-submit, .pill-button, .tg-sheet-actions button, .so-follow):hover:not(:disabled) { filter: brightness(1.06); }
+  :is(.primary-button, .so-primary, .account-save, .login-submit, .pill-button, .tg-sheet-actions button, .so-follow):hover:not(:disabled) { filter: brightness(1.06); }
 }
 
 /* ---------- Fields ---------- */
-:is(.tg-field, .sheet-form :is(input:not([type="checkbox"], [type="range"], [type="file"]), textarea), .settings-form :is(input, textarea), .two-step-field input) {
+:is(.tg-field, .sheet-form :is(input:not([type="checkbox"], [type="range"], [type="file"]), textarea), .settings-form :is(input, textarea)) {
   width: 100%; min-height: 48px; padding: 12px 16px; border: 1.5px solid transparent; border-radius: 16px; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; box-sizing: border-box; transition: border-color .18s, box-shadow .18s, background-color .18s;
 }
 :is(.sheet-form, .settings-form) textarea, textarea.tg-field { min-height: 92px; resize: none; }

@@ -10,7 +10,6 @@ import { HomePage } from "./components/Pages/HomePage";
 import { Shortcuts } from "./components/Layout/Shortcuts";
 import { SocialProvider, type CreateMode, type FollowState, type Social } from "./components/Social/context";
 import { PostSheets } from "./components/Social/PostSheets";
-import { StoryViewer } from "./components/Social/Stories";
 import type { CreateOptions } from "./components/Pages/CreatePage";
 import type { PostsView } from "./components/Pages/PostsPage";
 import type { Section as SettingsSection } from "./components/Pages/SettingsPage";
@@ -30,6 +29,8 @@ const CallOverlay = part(() => import("./components/Pages/CallOverlay").then((mo
 const LinkSheet = part(() => import("./components/Pages/Devices").then((module) => module.LinkSheet));
 const NewSignIn = part(() => import("./components/Pages/Devices").then((module) => module.NewSignIn));
 const ThemeOffer = part(() => import("./components/Pages/ThemePanel").then((module) => module.ThemeOffer));
+const StoryViewer = part(() => import("./components/Social/StoryViewer").then((module) => module.StoryViewer));
+const ApprovalDesk = part(() => import("./components/Chats/SealedSheets").then((module) => module.ApprovalDesk));
 const FolderInviteSheet = part(() => import("./components/Pages/FolderLink").then((module) => module.FolderInviteSheet));
 const loadLogin = () => import("./components/Pages/LoginPage").then((module) => ({ default: module.LoginPage }));
 const LoginPage = lazy(loadLogin);
@@ -74,7 +75,6 @@ import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/pre
 import { checkRing } from "./utils/ringHere";
 import { armStartup, openStartup } from "./services/startup";
 import { markLanguage, t } from "./i18n";
-import { ApprovalDesk } from "./components/Chats/Sealed";
 import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { forgetKept } from "./services/keptChats";

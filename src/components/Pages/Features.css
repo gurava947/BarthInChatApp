@@ -86,15 +86,6 @@
 .reel-viewer-media-area > .reel-viewer-unavailable { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; }
 
 /* Exact interaction polish: keep story actions separate from author-profile navigation. */
-.status-ring .status-avatar-action { position: relative; width: 100%; height: 100%; min-width: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; line-height: 0; cursor: pointer; touch-action: manipulation; }
-.status-ring .status-avatar-action > .status-avatar { width: 100%; height: 100%; overflow: hidden; border-radius: 50%; }
-.status-ring .status-avatar-action:hover,
-.status-ring .status-avatar-action:active { background: transparent !important; box-shadow: none !important; }
-.status-ring .status-avatar-action:disabled { opacity: .65; cursor: wait; }
-.status-story-action { padding: 0; display: flex; align-items: center; flex-direction: column; gap: 4px; border: 0; border-radius: 999px; background: transparent; color: inherit; text-align: center; cursor: pointer; }
-.status-story-action:hover,
-.status-story-action:active { background: transparent !important; box-shadow: none !important; }
-.status-story-action:disabled { opacity: .55; cursor: wait; }
 
 /* Strong, consistent INCHAT gradient for the requested active tabs and key actions. */
 .call-history-clear,

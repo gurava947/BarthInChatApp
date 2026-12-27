@@ -1,6 +1,6 @@
 // Finding people: the same card and the same button wherever someone can be found.
 import { useEffect, useMemo, useState } from "react";
-import { Scanner } from "../Form/Scanner";
+import { part } from "../../utils/part";
 import { Icon } from "../Icon";
 import { Face, useSocial } from "./context";
 import { api, isSupabaseChatMode } from "../../services/api";
@@ -10,6 +10,8 @@ import type { DirectoryUser } from "../../types";
 import { t } from "../../i18n";
 import { ConfirmSheet } from "../Chats/Dialogs";
 import { askAppForContacts, contactsWay, findContacts, pickContacts, takeContacts } from "../../utils/contacts";
+
+const Scanner = part(() => import("../Form/Scanner").then((file) => file.Scanner));
 
 /** Connect, Requested, Accept or Message: the next step with this person. The pill grows or shrinks as it changes. */
 export function ConnectButton({ person }: { person: DirectoryUser }) {

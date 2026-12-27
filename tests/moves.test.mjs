@@ -3,6 +3,8 @@ import test from "node:test";
 import { coverPage, isCovered, leavesNow, pickPlaying, showsNow } from "../src/utils/playing.ts";
 import { addPart, stillTrue } from "../src/services/keptChats.ts";
 
+const player = () => ({ paused: true, play() { this.paused = false; return Promise.resolve(); }, pause() { this.paused = true; } });
+
 test("only the video that shows the most plays", () => {
   const a = player(), b = player();
   showsNow(a, 0.6);

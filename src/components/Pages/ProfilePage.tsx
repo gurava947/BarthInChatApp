@@ -91,7 +91,6 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const [older, setOlder] = useState(true);
   useEffect(() => setOlder(true), [user.id]);
   const moreOfThem = feedEnd && older ? <MoreBelow near="60% 0px" onNear={() => void loadOlderPosts(user.id).then(setOlder, () => setOlder(false))} /> : null;
-  const posts = myPosts.filter((post) => post.kind === "post");
   const reels = myPosts.filter((post) => post.kind === "reel");
   const state = followState(user.id);
   const locked = !isOwnProfile && (people.get(user.id)?.private ?? false);

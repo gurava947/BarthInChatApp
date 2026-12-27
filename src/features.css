@@ -315,7 +315,6 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .settings-hero-meta small:last-child { color: var(--accent, var(--green)); font-weight: 600; }
 
 /* Updates: the "+" badge sits on the ring, not on the initials. */
-.status-ring .status-avatar-action .status-plus { right: -6px !important; bottom: -6px !important; }
 
 /* Message menu and reactions never wider than the screen. */
 .message-menu { max-width: calc(100vw - 16px); }
@@ -523,14 +522,10 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .theme-dark .tg-unread.is-muted { background: #3a3a3c; color: #e5e5ea; }
 .live-location-bar { width: min(760px, calc(100% - 24px)) !important; }
 .live-location-bar span { text-align: left; }
-.theme-dark :is(.status-plus, .connection-state-button:hover:not(:disabled)) { background: var(--accent); color: #fff; }
 /* Chats fill the space beside the rail: no stray gaps at the top or right */
 @media (min-width: 721px) { .app-shell.is-chats-page > .main-content { padding-top: 0 !important; padding-right: 0 !important; padding-left: 0 !important; } }
 @media (min-width: 768px) { .app-shell.is-chats-page > .main-content { padding-bottom: 0 !important; } }
 /* Updates: names stay under their avatar, header wraps cleanly on phones */
-.status-list .status-name, .status-card strong, .status-item strong { display: block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-story-action { min-width: 0; max-width: 112px; }
-.status-story-action strong, .status-story-action small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Chat list: breathing room between chat cards and below the folder tabs */
 .chat-list { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; }

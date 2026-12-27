@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import QRCode from "qrcode";
 
 /** A QR code painted with the INChat gradient, on a white card so every scanner can read it. */
 export function GradientQr({ value, label, name }: { value: string; label: string; name?: string }) {
   const [mask, setMask] = useState("");
   useEffect(() => {
     let active = true;
-    void QRCode.toDataURL(value, { width: 520, margin: 1, errorCorrectionLevel: "H", color: { dark: "#000000ff", light: "#00000000" } })
+    void import("qrcode").then(({ default: QRCode }) => QRCode.toDataURL(value, { width: 520, margin: 1, errorCorrectionLevel: "H", color: { dark: "#000000ff", light: "#00000000" } }))
       .then((url) => { if (active) setMask(url); }).catch(() => { if (active) setMask(""); });
     return () => { active = false; };
   }, [value]);

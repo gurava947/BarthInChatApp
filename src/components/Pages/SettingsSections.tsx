@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../Icon";
-import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
+import { ConfirmSheet } from "../Chats/Dialogs";
 import { api } from "../../services/api";
 import { appIcons, chatLookDefaults, nameColors, setPrefs, tryTheme, usePrefs, type Prefs, quickReactions } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";

@@ -306,6 +306,8 @@ export function applyPrefs() {
 }
 
 export const getPrefs = () => current;
+/** Draws what reads the settings once more, when something they lead to has arrived (the words of a language). */
+export function showAgain() { current = { ...current }; listeners.forEach((listener) => listener()); }
 
 /** True while the quiet hours from Notifications › Sleep mode are running. */
 export function isSleeping(now = new Date(), sleep = current.notifications.sleep) {
