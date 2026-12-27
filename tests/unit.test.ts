@@ -158,3 +158,12 @@ test("the words of encrypted chats have their Telugu", async () => {
   assert.ok(said.length > 40);
   assert.deepEqual(said.filter((text) => !(text in { ...teMore, ...te, ...teSealed })), []);
 });
+test("nothing on the page can be selected, except what is typed and what is shown to be copied", () => {
+  const css = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
+  const base = css("index.css");
+  assert.match(base, /:root \{[^}]*[^-]user-select: none/);
+  assert.match(base, /:where\(input, textarea[^{]*\{[^}]*[^-]user-select: text/);
+  for (const [file, name] of [["index.css", ".totp-secret"], ["components/Chats/sealed.css", ".sealed-key"], ["theme/settings.css", ".folder-link code"]]) {
+    assert.ok(css(file).split("\n").some((line) => line.startsWith(name) && /-webkit-user-select: all; user-select: all/.test(line)), name);
+  }
+});
