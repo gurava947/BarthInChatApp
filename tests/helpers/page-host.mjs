@@ -1,6 +1,7 @@
 // One page of the app in a process of its own: the app's real services, worker and device store, with stand-ins for what only a
 // browser has (IndexedDB from fake-indexeddb, a Worker in the same thread). tests/helpers/pages.mjs starts it and asks.
 import "fake-indexeddb/auto";
+import { cp } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
 const [, , site, bundle] = process.argv;
@@ -54,8 +55,14 @@ globalThis.XMLHttpRequest = class {
 let instance = 0;
 const locks = { held: new Set(), async request(name, work) { while (this.held.has(name)) await new Promise((resolve) => setTimeout(resolve, 5)); this.held.add(name); try { return await work(); } finally { this.held.delete(name); } } };
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks, onLine: true, language: "en", userAgent: "test page", maxTouchPoints: 0 } });
+const workers = new Set();
+// A browser closes a page's stores with the page.
+const stores = new Set();
+const openStore = IDBFactory.prototype.open;
+IDBFactory.prototype.open = function open(...input) { const asked = openStore.apply(this, input); asked.addEventListener("success", () => stores.add(asked.result)); return asked; };
 globalThis.Worker = class {
   constructor() {
+    workers.add(this);
     const scope = globalThis.self = Object.assign(Object.create(globalThis), { postMessage: (data, move) => queueMicrotask(() => this.live && this.onmessage?.({ data: structuredClone(data, { transfer: move ?? [] }) })), close: () => undefined });
     this.live = true;
     this.waiting = import(`${pathToFileURL(`${bundle}/worker.js`).href}?${++instance}`).then(() => scope);
@@ -69,7 +76,16 @@ const page = {
   get app() { return app; }, saved, traffic, state: {},
   tamper: (work) => { tamper = work; },
   /** The page is loaded again: everything in memory is gone, the device's stores stay. */
-  async reload() { app.sealingNow()?.stopForTest?.(); app = await import(`${pathToFileURL(`${bundle}/app.js`).href}?${++instance}`); },
+  async reload() {
+    for (const worker of workers) worker.terminate();
+    workers.clear();
+    for (const store of stores) store.close();
+    stores.clear();
+    // Every file is loaded anew, also those that the app fetches on demand: a copy of the bundle has addresses of its own.
+    const copy = `${bundle}-again-${process.pid}-${++instance}`;
+    await cp(bundle, copy, { recursive: true });
+    app = await import(pathToFileURL(`${copy}/app.js`).href);
+  },
 };
 process.on("message", async ({ id, code, args }) => {
   try {

@@ -263,7 +263,10 @@ test("installed again: with the recovery key everything is back, without it noth
 
 test("the page is loaded again: everything is still there", async () => {
   await a1.do((page) => page.reload());
+  await a1.do(({ state }) => { state.again = 0; window.addEventListener("inchat:sealed", () => { state.again += 1; }); });
   await a1.read();
+  await wait(300);
+  assert.equal(await a1.do(({ state }) => state.again), 0, "what the device kept is enough: the chats are not read twice");
   assert.equal((await last(a1, ravi.id)).text, `${phrase} after the change`);
 });
 
