@@ -1,7 +1,8 @@
 // Search: a photo and video grid, and people or posts once something is typed.
 import { VideoStill } from "../Social/VideoStill";
 import { t } from "../../i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { MoreBelow } from "../Social/MoreBelow";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Glyph } from "../Social/Glyph";
 import { compact, useSocial } from "../Social/context";
 import { PullToRefresh } from "../Social/usePull";
@@ -21,14 +22,27 @@ function readRecent(userId: string): string[] {
   }
 }
 
-export function PostTile({ post, onOpen }: { post: FeedPost; onOpen: () => void }) {
+const PostTile = memo(function PostTile({ post, onOpen }: { post: FeedPost; onOpen: (post: FeedPost) => void }) {
   const type = post.media?.mimeType ?? "";
-  return <button type="button" className="so-tile" data-post-id={post.id} aria-label={t("Open {kind} by {author}: {caption}", { kind: t(post.kind), author: post.authorName, caption: post.caption || t("No caption") })} onClick={onOpen}>
+  return <button type="button" className="so-tile" data-post-id={post.id} aria-label={t("Open {kind} by {author}: {caption}", { kind: t(post.kind), author: post.authorName, caption: post.caption || t("No caption") })} onClick={() => onOpen(post)}>
     {type.startsWith("image/") ? <img src={photoCopy(post.media!.url, 140)} alt="" loading="lazy" decoding="async" /> : post.media && type.startsWith("video/") ? <VideoStill url={post.media.url} /> : <span className="so-tile-text">{post.caption}</span>}
     {post.kind === "reel" && <i className="so-tile-kind"><Glyph name="reels" size={17} filled /></i>}
     {post.gallery && <i className="so-tile-kind"><Glyph name="gallery" size={17} /></i>}
     {post.likeCount > 0 && <small><Glyph name="heart" size={12} filled />{compact(post.likeCount)}</small>}
   </button>;
+});
+
+const tilesAtOnce = 24;
+/** A grid of posts. A screenful is drawn at first and more on the way down; `paused` while the grid is out of sight. */
+export function PostGrid({ posts, onOpen, label, paused = false }: { posts: FeedPost[]; onOpen: (post: FeedPost) => void; label?: string; paused?: boolean }) {
+  const [drawn, setDrawn] = useState(tilesAtOnce);
+  const run = useRef(onOpen);
+  run.current = onOpen;
+  const open = useCallback((post: FeedPost) => run.current(post), []);
+  return <>
+    <div className="so-grid" aria-label={label}>{posts.slice(0, drawn).map((post) => <PostTile key={post.id} post={post} onOpen={open} />)}</div>
+    {!paused && drawn < posts.length && <MoreBelow onNear={() => setDrawn((count) => count + tilesAtOnce)} />}
+  </>;
 }
 
 /** What was typed when a result was opened, so going back shows the results again. */
@@ -94,7 +108,7 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
     {!searching && <>
       <PullToRefresh onRefresh={refresh} />
       {grid.length
-        ? <div className="so-grid">{grid.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, grid, "Explore")} />)}</div>
+        ? <PostGrid posts={grid} onOpen={(post) => open(post, grid, "Explore")} />
         : <div className="so-empty"><span><Glyph name="gallery" size={34} /></span><strong>{t("Nothing to explore yet")}</strong><p>{t("Photos and reels people share will show here.")}</p></div>}
     </>}
     {searching && <div className="tg-tabs search-tabs" role="tablist" aria-label={t("What to search")}>{(["All", "People", "Posts", "Reels"] as const).map((name) => <button type="button" role="tab" key={name} aria-selected={tab === name} onClick={() => setTab(name)}>{t(name)}</button>)}</div>}
@@ -111,7 +125,7 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
       {shownPersons.length > 0 && !needle.startsWith("#") && <><div className="so-section-head"><strong>{needle ? t("People") : t("Suggested for you")}</strong>{persons.length > shownPersons.length && <button type="button" onClick={() => setTab("People")}>{t("See all")}</button>}</div>
         {shownPersons.map((person) => <PersonCard key={person.id} person={person} onOpen={visit} />)}</>}
       {looking && <PeopleSkeleton />}
-      {shownPosts.length > 0 && <><div className="so-section-head"><strong>{t(tab === "All" ? "Posts and reels" : tab)}</strong></div><div className="so-grid">{shownPosts.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, shownPosts, "Posts")} />)}</div></>}
+      {shownPosts.length > 0 && <><div className="so-section-head"><strong>{t(tab === "All" ? "Posts and reels" : tab)}</strong></div><PostGrid posts={shownPosts} onOpen={(post) => open(post, shownPosts, "Posts")} /></>}
       {!looking && (needle || tab !== "All") && (!persons.length || needle.startsWith("#")) && !shownPosts.length && <div className="so-empty"><span><Glyph name="search" size={34} /></span><strong>{needle ? t("No results") : t("Nothing here yet")}</strong>{needle && <p>{t("Nothing matches “{query}”.", { query: query.trim() })}</p>}</div>}
     </div>}
     {scanning && <ScanPerson onOpen={visit} onClose={() => setScanning(false)} />}

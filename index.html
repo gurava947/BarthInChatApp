@@ -109,7 +109,7 @@
               film.playsInline = true;
               film.src = URL.createObjectURL(file) + (first ? "" : "#t=5");
               film.addEventListener("playing", function () { film.classList.add("is-on"); });
-              film.addEventListener("ended", function () { film.currentTime = 5; film.play().catch(function () {}); });
+              film.addEventListener("ended", function () { if (!film || splash.dataset.done) return; film.currentTime = 5; film.play().catch(function () {}); });
               splash.appendChild(film);
               film.play().catch(function () {});
             }).catch(function () {});
@@ -123,7 +123,17 @@
             clearInterval(waiting);
             splash.dataset.done = "1";
             splash.classList.add("is-hidden");
-            setTimeout(function () { if (film) URL.revokeObjectURL(film.src.split("#")[0]); splash.remove(); }, 400);
+            setTimeout(function () {
+              splash.remove();
+              if (!film) return;
+              // Gives the phone's video decoder back at once. Left to the browser, it stays taken while people scroll.
+              var link = film.src.split("#")[0];
+              film.pause();
+              film.removeAttribute("src");
+              film.load();
+              URL.revokeObjectURL(link);
+              film = null;
+            }, 400);
           };
           waiting = setInterval(leave, 100);
           leave();

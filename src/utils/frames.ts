@@ -76,5 +76,6 @@ export function watchFrames(onChange: () => void) {
   // A phone that was slow within the last day starts out light.
   try { if (Date.now() - Number(localStorage.getItem(key) ?? 0) < 86_400_000) remember(true); } catch { /* private window */ }
   window.setTimeout(() => void measure(), 3500);
-  for (const name of ["touchmove", "wheel", "pointerup"]) window.addEventListener(name, () => void count(), { passive: true });
+  // Not after a tap: that would count the drawing of a new page as a slow phone.
+  for (const name of ["touchmove", "wheel"]) window.addEventListener(name, () => void count(), { passive: true });
 }

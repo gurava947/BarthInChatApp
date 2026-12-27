@@ -498,8 +498,8 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 /* Tab changes slide in from the side of the swipe */
 .main-content.slide-from-right { animation: slide-from-right .26s cubic-bezier(.2, .8, .2, 1); }
 .main-content.slide-from-left { animation: slide-from-left .26s cubic-bezier(.2, .8, .2, 1); }
-@keyframes slide-from-right { from { opacity: .4; transform: translate3d(40%, 0, 0); } }
-@keyframes slide-from-left { from { opacity: .4; transform: translate3d(-40%, 0, 0); } }
+@keyframes slide-from-right { from { transform: translate3d(100%, 0, 0); } }
+@keyframes slide-from-left { from { transform: translate3d(-100%, 0, 0); } }
 .main-content { will-change: auto; }
 .no-animations .main-content.slide-from-right, .no-animations .main-content.slide-from-left { animation: none; }
 

@@ -16,7 +16,7 @@ import { Face, FaceButton, FollowButton, useSocial } from "../Social/context";
 import { groupStories } from "../Social/Stories";
 import { PullToRefresh } from "../Social/usePull";
 import { Sheet } from "../Chats/Dialogs";
-import { PostTile } from "./ExplorePage";
+import { PostGrid } from "./ExplorePage";
 import { MoreBelow } from "../Social/MoreBelow";
 import { api, ApiError } from "../../services/api";
 import { setPrefs, usePrefs, type SetupTip } from "../../utils/prefs";
@@ -224,6 +224,8 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
     if (from.axis !== "x") return;
     const atEdge = (dx > 0 && place === 0) || (dx < 0 && place === tabs.length - 1);
     from.dx = dx;
+    // From the first tab of one's own profile a swipe to the right goes to the next page of INChat (App.tsx).
+    if (isOwnProfile && place === 0 && dx > 0) return shift(0, false);
     shift(atEdge ? dx * 0.2 : dx, false);
   };
   const onTouchEnd = () => {
@@ -238,7 +240,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
     if (post.kind === "reel") openReel(post.id);
     else openPosts(tab === "reposts" ? "Reposts" : "Posts", list.filter((item) => item.kind === "post").map((item) => item.id), post.id);
   };
-  const grid = (list: FeedPost[]) => <div className="so-grid" aria-label={`${fields.name}'s ${tab}`}>{list.map((post) => <PostTile key={post.id} post={post} onOpen={() => open(post, list)} />)}</div>;
+  const grid = (list: FeedPost[], of: typeof tab) => <PostGrid posts={list} label={`${fields.name}'s ${of}`} paused={of !== tab} onOpen={(post) => open(post, list)} />;
   const empty = (glyph: GlyphName, title: string, text: string, action?: ReactNode) => <div className="so-empty"><span><Glyph name={glyph} size={34} /></span><strong>{title}</strong>{text && <p>{text}</p>}{action}</div>;
   const suggestions = directory.filter((person) => person.id !== user.id && followState(person.id) === "none" && !hiddenSuggestions.includes(person.id))
     .sort((a, b) => Number(Boolean(b.contact)) - Number(Boolean(a.contact))).slice(0, 12);
@@ -311,14 +313,14 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
         {isOwnProfile && <div className="so-story"><button type="button" className="so-ring is-empty is-outline" aria-label="New highlight" onClick={() => openCreate("story")}><span><Glyph name="plus" size={26} /></span></button><small>New</small></div>}
       </div>}
       <div className="so-tabs" role="tablist" aria-label="Profile content" style={{ ["--place" as string]: place, ["--tabs" as string]: tabs.length }}>{tabs.map((item) => <button type="button" role="tab" key={item.id} aria-label={item.label} aria-selected={tab === item.id} onClick={() => setTab(item.id)}><Glyph name={item.glyph} filled={tab === item.id && (item.id === "reels" || item.id === "people")} /></button>)}</div>
-      <div className="so-pager" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+      <div className="so-pager" data-at={place} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
         <div className="so-track" ref={track}>
           {tabs.map((item, index) => <div className={`so-panel${item.id === tab ? " is-active" : ""}`} role="tabpanel" aria-label={item.label} aria-hidden={item.id !== tab} key={item.id} ref={(element) => { panels.current[index] = element; }}>
-            {item.id === "posts" && (myPosts.length ? <>{grid(myPosts)}{moreOfThem}</> : moreOfThem ? moreOfThem : isOwnProfile
+            {item.id === "posts" && (myPosts.length ? <>{grid(myPosts, "posts")}{moreOfThem}</> : moreOfThem ? moreOfThem : isOwnProfile
               ? empty("gallery", "Create your first post", "Share your point of view.", <button type="button" className="so-primary" onClick={() => openCreate("post")}>Create</button>)
               : empty("gallery", "No posts yet", ""))}
-            {item.id === "reels" && (reels.length ? grid(reels) : empty("reels", isOwnProfile ? "Create your first reel" : "No reels yet", isOwnProfile ? "Share a short video." : "", isOwnProfile ? <button type="button" className="so-primary" onClick={() => openCreate("reel")}>Create</button> : undefined))}
-            {item.id === "reposts" && (reposts.length ? grid(reposts) : empty("repost", "No reposts yet", isOwnProfile ? "Posts and reels you repost show here." : ""))}
+            {item.id === "reels" && (reels.length ? grid(reels, "reels") : empty("reels", isOwnProfile ? "Create your first reel" : "No reels yet", isOwnProfile ? "Share a short video." : "", isOwnProfile ? <button type="button" className="so-primary" onClick={() => openCreate("reel")}>Create</button> : undefined))}
+            {item.id === "reposts" && (reposts.length ? grid(reposts, "reposts") : empty("repost", "No reposts yet", isOwnProfile ? "Posts and reels you repost show here." : ""))}
             {item.id === "people" && (connectionsList.length ? connectionsList.map((person) => <div className="so-row" key={person.id}><FaceButton id={person.id} name={person.name} size={46} /><button type="button" className="so-row-main" onClick={() => onOpenProfile(person.id)}><span><strong>{person.name}</strong><small>{handle(person)}</small></span></button><FollowButton id={person.id} name={person.name} /></div>)
               : empty("users", "No connections yet", "Find people and connect to see them here.", <button type="button" className="so-primary" onClick={() => setModal("discover")}>Find people</button>))}
           </div>)}
