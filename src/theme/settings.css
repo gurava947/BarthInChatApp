@@ -138,3 +138,4 @@
 .folder-link-make { gap: 10px; }
 .folder-invite-head { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
 .folder-invite .tg-row small { color: var(--muted); }
+.load-problem { padding: 4px 16px 12px; display: grid; justify-items: start; gap: 4px; }

@@ -332,3 +332,27 @@ test("the phrase is in no request, no push, no log and nowhere on the server", a
   for (const note of notes.slice(1)) assert.match(note.body, /^New message from (anna|meena)$/);
   assert.ok(!JSON.stringify(notes).includes(phrase));
 });
+
+test("a list saved before the account's lists arrived does not wipe what the account already has", async () => {
+  const fresh = await pages.open(meena);
+  await fresh.do(async ({ app, state }) => { await app.api.saveExtras(state.me, { hiddenWords: ["spoiler", "lottery"] }); });
+  const lists = await fresh.do(async ({ app, state }) => {
+    const { extras, api } = app;
+    // The first reading fails, as it does without a connection.
+    const read = api.getSettings;
+    api.getSettings = () => Promise.reject(new Error("no connection"));
+    extras.loadExtras(state.me);
+    const refused = await extras.saveExtras(state.me, (now) => ({ hiddenWords: [...now.hiddenWords, "first"] })).then(() => "saved", () => "refused");
+    api.getSettings = read;
+    await Promise.all([
+      extras.saveExtras(state.me, (now) => ({ hiddenWords: [...now.hiddenWords, "second"] })),
+      extras.toggleInList(state.me, "favorites", "someone", true),
+      extras.toggleInList(state.me, "favorites", "another", true),
+    ]);
+    return { refused, words: extras.getExtras().hiddenWords, favorites: extras.getExtras().favorites, kept: (await api.getSettings(state.me)).extras.hiddenWords };
+  });
+  assert.equal(lists.refused, "refused");
+  assert.deepEqual(lists.words, ["spoiler", "lottery", "second"]);
+  assert.deepEqual(lists.kept, lists.words);
+  assert.deepEqual(lists.favorites, ["someone", "another"]);
+});

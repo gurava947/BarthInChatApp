@@ -37,6 +37,11 @@ export function SettingRow({ icon, title, description, trailing, onClick }: { ic
     : <div className="setting-row">{contents}</div>;
 }
 
+/** A list or a card that did not load: what went wrong, and a button that asks again. */
+export function TryAgain({ problem, onAgain }: { problem: string; onAgain: () => void }) {
+  return <div className="load-problem" role="alert"><p className="feed-error">{problem}</p><button type="button" className="row-button" onClick={onAgain}>Try again</button></div>;
+}
+
 /** A modern dropdown: the current choice on a pill, options in a floating list with a check mark. */
 export function Choices<Value extends string | number>({ label, value, options, onChange }: { label: string; value: Value; options: readonly (readonly [Value, string])[]; onChange: (value: Value) => void }) {
   const [open, setOpen] = useState(false);
@@ -166,6 +171,7 @@ function useOverview(userId: string) {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let active = true;
+    setError("");
     api.accountOverview(userId).then((next) => { if (active) setOverview(next); })
       .catch((cause: unknown) => { if (active) setError(errorText(cause, "Could not load these settings.")); });
     return () => { active = false; };
@@ -174,16 +180,17 @@ function useOverview(userId: string) {
     setError("");
     return work.then(() => setVersion((value) => value + 1)).catch((cause: unknown) => setError(errorText(cause, "That change could not be saved.")));
   };
-  return { overview, error, run };
+  return { overview, error, run, again: () => setVersion((value) => value + 1) };
 }
 
 export function BlockedUsers({ userId, onChanged }: { userId: string; onChanged: () => void }) {
-  const { overview, error, run } = useOverview(userId);
+  const { overview, error, run, again } = useOverview(userId);
   return <>
     <Heading>Blocked users</Heading>
     {overview?.blocked.map((person) => <div className="tg-row" key={person.id}><Icon name="block" size={18} /><span>{person.name}</span><button type="button" onClick={() => void run(api.setBlocked(userId, person.id, false)).then(onChanged)}>Unblock</button></div>)}
+    {!overview && !error && <p className="tg-empty" role="status">Loading…</p>}
     {overview && !overview.blocked.length && <p className="settings-hint">Nobody is blocked.</p>}
-    {error && <p className="feed-error" role="alert">{error}</p>}
+    {error && (overview ? <p className="feed-error" role="alert">{error}</p> : <TryAgain problem={error} onAgain={again} />)}
   </>;
 }
 

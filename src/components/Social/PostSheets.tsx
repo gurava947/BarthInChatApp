@@ -179,7 +179,7 @@ function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
     const target = extras.collections.find((item) => item.id === id);
     if (!target) return;
     const added = !target.postIds.includes(post.id);
-    saveExtras(user.id, { collections: extras.collections.map((item) => item.id !== id ? item : { ...item, postIds: added ? [post.id, ...item.postIds] : item.postIds.filter((other) => other !== post.id) }) })
+    saveExtras(user.id, (now) => ({ collections: now.collections.map((item) => item.id !== id ? item : { ...item, postIds: added ? [post.id, ...item.postIds.filter((other) => other !== post.id)] : item.postIds.filter((other) => other !== post.id) }) }))
       .then(() => notify(added ? `Saved to ${target.name}` : `Removed from ${target.name}`)).catch(fail);
   };
   const create = async (event: FormEvent) => {
@@ -188,7 +188,7 @@ function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
     setBusy(true);
     try {
       const id = `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      await saveExtras(user.id, { collections: [...extras.collections, { id, name: name.trim(), postIds: [post.id] }] });
+      await saveExtras(user.id, (now) => ({ collections: [...now.collections, { id, name: name.trim(), postIds: [post.id] }] }));
       notify(`Saved to ${name.trim()}`);
       onClose();
     } catch (cause) {
