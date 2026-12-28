@@ -29,7 +29,10 @@ export const useSealingView = (): SealingView | null => useSyncExternalStore(sub
 
 /** Signing out of an account that used encryption: its keys, opened messages, drafts, unsent messages and kept files leave this device. */
 export async function wipeAccount(userId: string) {
-  if (!userId || (!loaded && !knowsSealed(userId))) return;
+  if (!userId) return;
+  // Files still waiting to go leave with the account, encrypted or not.
+  await (await import("../utils/outbox")).dropFiles(userId);
+  if (!loaded && !knowsSealed(userId)) return;
   const [sealing, { wipeOutbox }, { wipeDrafts }, { forgetMedia }] = await Promise.all([loadSealing(), import("../utils/outbox"), import("../utils/drafts"), import("../utils/mediaCache")]);
   wipeOutbox(userId);
   wipeDrafts(userId);
