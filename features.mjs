@@ -431,8 +431,8 @@ export function createFeatures({ database, mediaStore }) {
             console.error("Could not copy a forwarded file:", error);
             continue;
           }
-          database.prepare("INSERT INTO media_files (id, owner_id, recipient_id, original_name, mime_type, byte_size, storage_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-            .run(id, message.userId, recipientId, media.original_name, media.mime_type, media.byte_size, storageName, createdAt);
+          database.prepare("INSERT INTO media_files (id, owner_id, recipient_id, original_name, mime_type, byte_size, storage_name, created_at, width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(id, message.userId, recipientId, media.original_name, media.mime_type, media.byte_size, storageName, createdAt, media.width, media.height);
           mediaIds.push(id);
         }
         payload = { mediaIds };

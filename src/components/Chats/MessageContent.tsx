@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { VoicePlayer } from "./Voice";
 import { VideoStill } from "../Social/VideoStill";
 import { fittingVideo, photoCopy, stillOf } from "../../utils/speed";
@@ -54,7 +54,7 @@ function RoundVideo({ file }: { file: MediaFile }) {
 }
 
 /** The first picture of a GIF, drawn once, so the GIF stands still until it is opened. */
-function FirstFrame({ src, alt, className }: { src: string; alt: string; className: string }) {
+function FirstFrame({ src, alt, className, style }: { src: string; alt: string; className: string; style?: CSSProperties }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const picture = new Image();
@@ -68,7 +68,7 @@ function FirstFrame({ src, alt, className }: { src: string; alt: string; classNa
     picture.src = src;
     return () => { picture.onload = null; };
   }, [src]);
-  return <canvas ref={canvas} className={className} role="img" aria-label={alt} />;
+  return <canvas ref={canvas} style={style} className={className} role="img" aria-label={alt} />;
 }
 
 /** What an encrypted file needs in the chat: photos their lighter copy, videos a picture, sounds themselves, documents a tap. */
@@ -92,6 +92,10 @@ function Media({ message, files: given, chatKind }: { message: Message; files: M
     if (file && chatKind && message.author === "them") { if (file.sealed) void sealingNow()?.openFile(file).then((url) => saveToGallery({ ...file, url }, chatKind)).catch(() => undefined); else saveToGallery(file, chatKind); }
     setViewing(place);
   };
+  // A single photo or video keeps its place before it loads: by its own shape where that is known, else a 4:3 box.
+  const lone = visuals.length === 1 ? visuals[0] : undefined;
+  const width = lone?.width ?? lone?.sealed?.width, height = lone?.height ?? lone?.sealed?.height;
+  const shape = !lone ? undefined : width && height ? { aspectRatio: `${width} / ${height}` } : lone.url.startsWith("blob:") && !lone.sealed ? undefined : { aspectRatio: "4 / 3" };
   return <div className="shared-media-list">
     {viewing !== null && <PhotoViewer files={visual} start={viewing} onClose={() => setViewing(null)} />}
     {visuals.length > 0 && (held
@@ -100,10 +104,10 @@ function Media({ message, files: given, chatKind }: { message: Message; files: M
         {/* By place: a photo that has just been sent keeps its picture when the saved message takes over. */}
         {visuals.slice(0, 4).map((file, place) => <button type="button" key={place} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? t("Photo or video marked 18+. Tap to show") : t("Open {name}", { name: file.name })} onClick={() => covered ? setShown(true) : open(place)}>
           {file.mimeType === "image/gif" && !mayMove("gifs")
-            ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} /><b className="album-gif">{t("GIF")}</b></>
+            ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} style={shape} /><b className="album-gif">{t("GIF")}</b></>
             : file.mimeType.startsWith("image/")
-              ? <img className="shared-media-image" src={photoCopy(file.url, visuals.length === 1 ? 300 : 190)} alt={file.name} loading="lazy" decoding="async" />
-              : <><VideoStill className="shared-media-video" url={file.url} still={file.still} label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
+              ? <img className="shared-media-image" style={shape} src={photoCopy(file.url, visuals.length === 1 ? 300 : 190)} alt={file.name} loading="lazy" decoding="async" />
+              : <><VideoStill className="shared-media-video" style={shape} url={file.url} still={file.still} label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
           {covered && <span className="adult-cover"><Icon name="eyeOff" size={26} /><strong>18+</strong><small>{t("Tap to show")}</small></span>}
           {!covered && message.adult && place === 0 && <b className="album-adult">18+</b>}
           {place === 3 && visuals.length > 4 && <b className="album-more">+{visuals.length - 4}</b>}

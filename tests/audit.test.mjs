@@ -326,6 +326,23 @@ test("without a connection a part of the app comes from the browser's own copy",
   assert.deepEqual(asked, ["no-cache", "force-cache"]);
 });
 
+test("a picture keeps its size, in the chat and when it is forwarded", async () => {
+  const send = async (headers) => (await call(anil, "POST", "/media", png, { "Content-Type": "image/png", "X-User-Id": anil.id, "X-File-Name": "wide.png", ...headers })).body.media;
+  const sized = await send({ "X-Media-Width": "640", "X-Media-Height": "480" });
+  assert.deepEqual([sized.width, sized.height], [640, 480]);
+  const odd = await send({ "X-Media-Width": "-5", "X-Media-Height": "tall" });
+  assert.deepEqual([odd.width, odd.height], [undefined, undefined]);
+  const sent = await call(anil, "POST", "/messages", { senderId: anil.id, recipientId: bhavya.id, body: "", kind: "media", payload: { mediaIds: [sized.id] } });
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  const sizeIn = async (who, peer, id) => (await chatOf(who, peer)).messages.find((message) => message.id === id).payload.files.map((file) => [file.width, file.height]);
+  assert.deepEqual(await sizeIn(bhavya, anil.id, sent.body.id), [[640, 480]]);
+  const passed = await call(bhavya, "POST", `/messages/${sent.body.id}/forward`, { userId: bhavya.id, recipientId: anil.id });
+  assert.ok(passed.status < 300, JSON.stringify(passed.body));
+  const last = (await chatOf(anil, bhavya.id)).messages.at(-1);
+  assert.notEqual(last.payload.files[0].id, sized.id);
+  assert.deepEqual([last.payload.files[0].width, last.payload.files[0].height], [640, 480]);
+});
+
 test("one account can sign in only so often", async () => {
   const lim = await person("lim");
   for (let number = 1; number < 60; number += 1) await person("lim");

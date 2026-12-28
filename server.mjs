@@ -346,6 +346,11 @@ database.exec(`
   );
 `);
 
+// A picture's size as its sender's device measured it, so that a chat keeps its place while it loads.
+if (!database.prepare("PRAGMA table_info(media_files)").all().some((column) => column.name === "width")) {
+  database.exec("ALTER TABLE media_files ADD COLUMN width INTEGER");
+  database.exec("ALTER TABLE media_files ADD COLUMN height INTEGER");
+}
 if (!database.prepare("PRAGMA table_info(stories)").all().some((column) => column.name === "audience")) {
   database.exec("ALTER TABLE stories ADD COLUMN audience TEXT NOT NULL DEFAULT 'all'");
 }
@@ -430,7 +435,7 @@ app.use((request, response, next) => {
     response.setHeader("Vary", "Origin");
   }
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-  response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-User-Id, X-File-Name");
+  response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-User-Id, X-File-Name, X-Media-Width, X-Media-Height");
   if (request.method === "OPTIONS") return response.sendStatus(204);
   next();
 });
@@ -1010,6 +1015,7 @@ function publicMedia(media, viewerId = media.owner_id) {
     name: media.original_name,
     mimeType: media.mime_type,
     sizeBytes: media.byte_size,
+    ...(media.width ? { width: Number(media.width), height: Number(media.height) } : {}),
     // The copies of this video that are ready: 0 is a still picture, 240, 480 and 720 are lighter videos (?h=).
     ...(Number(media.copies) ? { copies: [0, 240, 480, 720].filter((_, place) => Number(media.copies) & 1 << place) } : {}),
   };
@@ -2103,12 +2109,18 @@ function checkUpload(mimeType, originalName) {
   return { extension: expectedExtension };
 }
 
-function saveMediaRow(ownerId, originalName, mimeType, byteSize, storageName, bytes = null) {
+/** A picture's or video's width and height in pixels from its sender, or nothing. */
+function pictureSize(mimeType, width, height) {
+  const sides = [Number(width), Number(height)];
+  return /^(image|video)\//.test(mimeType) && sides.every((side) => Number.isInteger(side) && side > 0 && side <= 30_000) ? sides : [null, null];
+}
+
+function saveMediaRow(ownerId, originalName, mimeType, byteSize, storageName, size, bytes = null) {
   const id = randomUUID();
   database.prepare(`
-    INSERT INTO media_files (id, owner_id, original_name, mime_type, byte_size, storage_name, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(id, ownerId, originalName, mimeType, byteSize, storageName, new Date().toISOString());
+    INSERT INTO media_files (id, owner_id, original_name, mime_type, byte_size, storage_name, created_at, width, height)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, ownerId, originalName, mimeType, byteSize, storageName, new Date().toISOString(), ...size);
   if (mimeType.startsWith("video/")) renditions.poke();
   // A photo that came through here is still in memory: its small copies are made at once.
   else if (bytes) photos.prepare({ id, mime_type: mimeType, byte_size: byteSize, storage_name: storageName }, bytes);
@@ -2136,7 +2148,7 @@ app.post("/api/media", express.raw({ type: () => true, limit: maximumUploadBytes
   await mediaStore.put(storageName, request.body, mimeType);
   let id;
   try {
-    id = saveMediaRow(ownerId, originalName, mimeType, request.body.length, storageName, request.body);
+    id = saveMediaRow(ownerId, originalName, mimeType, request.body.length, storageName, pictureSize(mimeType, request.get("x-media-width"), request.get("x-media-height")), request.body);
   } catch (error) {
     mediaStore.remove(storageName);
     throw error;
@@ -2188,7 +2200,7 @@ if (typeof mediaStore.signUpload === "function") {
       mediaStore.remove(target.storageName);
       return response.status(415).json({ error: "The file signature does not match Content-Type." });
     }
-    response.status(201).json({ media: mediaById(saveMediaRow(request.authenticatedLocalUserId, name, mimeType, file.size, target.storageName)) });
+    response.status(201).json({ media: mediaById(saveMediaRow(request.authenticatedLocalUserId, name, mimeType, file.size, target.storageName, pictureSize(mimeType, request.body.width, request.body.height))) });
   });
 
   // A bucket takes a big file in parts of 5 MB (server/media-store.mjs): the browser sends several at a time, and a part that

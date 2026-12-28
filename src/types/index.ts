@@ -28,7 +28,7 @@ export type Automation = { enabled: boolean; message: string; mode: "always" | "
 export type Device = { id: string; name: string; place: string; phone: boolean; linked: boolean; confirmed: boolean; calls: boolean; current: boolean; createdAt: string; seenAt: string };
 export type DeviceList = { devices: Device[]; unusedDays: number };
 
-export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string; /** The copies of this video that the server has: 0 is a still picture, 240, 480 and 720 lighter videos. */ copies?: number[]; /** A file of an encrypted chat: how to open it, and a tiny picture to show meanwhile. */ sealed?: SealedFile; /** An opened picture of a sealed video, for the chat. */ still?: string };
+export type MediaFile = { id: string; name: string; mimeType: string; sizeBytes: number; url: string; /** A picture's size in pixels, as its sender measured it. */ width?: number; height?: number; /** The copies of this video that the server has: 0 is a still picture, 240, 480 and 720 lighter videos. */ copies?: number[]; /** A file of an encrypted chat: how to open it, and a tiny picture to show meanwhile. */ sealed?: SealedFile; /** An opened picture of a sealed video, for the chat. */ still?: string };
 /** What only the people of the chat know about an encrypted file. `small`: a lighter copy made by the sender's device. */
 export type SealedFile = { key: string; thumb?: string; width?: number; height?: number; small?: { id: string; key: string; mimeType: string } };
 /** Where a file that a device keeps came from: a chat, a story or post, or a profile photo (Settings › Storage usage). */

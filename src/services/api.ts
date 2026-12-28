@@ -287,7 +287,7 @@ async function putInParts(userId: string, key: File, file: File, onProgress?: Up
   return pathname;
 }
 
-async function uploadToStorage(userId: string, key: File, file: File, info: ServerInfo, onProgress?: UploadProgress, signal?: AbortSignal): Promise<MediaFile> {
+async function uploadToStorage(userId: string, key: File, file: File, info: ServerInfo, onProgress?: UploadProgress, signal?: AbortSignal, pixels?: Pixels | null): Promise<MediaFile> {
   const mimeType = file.type;
   let pathname = "";
   // An earlier try of this file ended after the parts were joined: only the last step is left.
@@ -326,13 +326,13 @@ async function uploadToStorage(userId: string, key: File, file: File, info: Serv
   try {
     result = await request<{ media: MediaFile }>("/media/complete", {
       method: "POST",
-      body: JSON.stringify({ pathname, name: file.name, mimeType }),
+      body: JSON.stringify({ pathname, name: file.name, mimeType, ...pixels }),
     });
   } catch (error) {
     // The file of an earlier try is gone from the bucket, or was saved already without the answer reaching this device: send it again.
     if (afterJoin && error instanceof ApiError && (error.status === 404 || error.status === 409)) {
       openUploads.delete(key);
-      return uploadToStorage(userId, key, file, info, onProgress, signal);
+      return uploadToStorage(userId, key, file, info, onProgress, signal, pixels);
     }
     throw error;
   }
@@ -511,6 +511,33 @@ async function ask<T>(path: string, body: unknown): Promise<T> {
   return result;
 }
 
+type Pixels = { width: number; height: number };
+
+/** A photo's or video's width and height, so that the chat keeps its place while it loads; nothing where they cannot be read soon. */
+async function pixelsOf(file: File): Promise<Pixels | null> {
+  if (file.type.startsWith("image/")) {
+    const picture = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
+    if (!picture) return null;
+    const size = { width: picture.width, height: picture.height };
+    picture.close();
+    return size;
+  }
+  if (!file.type.startsWith("video/")) return null;
+  const video = document.createElement("video");
+  const url = URL.createObjectURL(file);
+  video.preload = "metadata";
+  const size = await new Promise<Pixels | null>((resolve) => {
+    const timer = window.setTimeout(() => resolve(null), 4000);
+    video.onloadedmetadata = () => { window.clearTimeout(timer); resolve(video.videoWidth ? { width: video.videoWidth, height: video.videoHeight } : null); };
+    video.onerror = () => { window.clearTimeout(timer); resolve(null); };
+    video.src = url;
+  });
+  video.removeAttribute("src");
+  video.load();
+  URL.revokeObjectURL(url);
+  return size;
+}
+
 /** Sends one file up: shrunk if it is a big video, sealed if it is for an encrypted chat. */
 async function uploadFile(userId: string, original: File, onProgress?: UploadProgress, signal?: AbortSignal, sealing: Sealing | null = null): Promise<MediaFile> {
   const ready = readyFile(original);
@@ -554,11 +581,14 @@ async function uploadFile(userId: string, original: File, onProgress?: UploadPro
     return sealed.keep(media, small);
   };
   const send = onProgress ? (fraction: number, phase: UploadPhase = "uploading") => show(from + fraction * (1 - from), phase) : undefined;
+  // The server does not learn the shape of a sealed picture: the message itself carries it.
+  const pixels = sealed ? null : await pixelsOf(file);
   if (file.size > largeFileBytes && info?.uploads === "direct") {
-    return arrived(await uploadToStorage(userId, original, file, info, send, signal));
+    return arrived(await uploadToStorage(userId, original, file, info, send, signal, pixels));
   }
   const headers = await authorizationHeaders();
   headers.set("Content-Type", file.type);
+  if (pixels) { headers.set("X-Media-Width", String(pixels.width)); headers.set("X-Media-Height", String(pixels.height)); }
   headers.set("X-User-Id", userId);
   headers.set("X-File-Name", encodeURIComponent(file.name));
   // XMLHttpRequest, because fetch cannot report upload progress.
