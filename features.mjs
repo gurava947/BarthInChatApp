@@ -84,7 +84,7 @@ export function createFeatures({ database, mediaStore }) {
     database.exec("ALTER TABLE user_settings ADD COLUMN extras_json TEXT");
   }
   const metaRow = database.prepare("SELECT reply_to_id AS replyToId, forwarded_from AS forwardedFrom, forwarded_id AS forwardedId, edited_at AS editedAt, pinned_at AS pinnedAt, adult_at AS adultAt, auto_at AS autoAt FROM message_meta WHERE message_id = ?");
-  const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ? AND peer_id = ?");
+  const flagsRow = database.prepare("SELECT muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds, disappear_since AS disappearSince FROM chat_flags WHERE user_id = ? AND peer_id = ?");
   const extrasRow = database.prepare("SELECT extras_json AS json FROM user_settings WHERE user_id = ?");
 
   const contactRows = database.prepare("SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?");
@@ -109,7 +109,7 @@ export function createFeatures({ database, mediaStore }) {
     boxBlockedBy: [["SELECT user_id AS id FROM blocks WHERE blocked_id = ?", [viewerId]]],
     boxBlocking: [["SELECT blocked_id AS id FROM blocks WHERE user_id = ?", [viewerId]]],
     boxSettings: [["SELECT user_id AS userId, privacy_json AS privacy, extras_json AS extras FROM user_settings", []]],
-    boxFlags: [["SELECT peer_id AS peerId, muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds FROM chat_flags WHERE user_id = ?", [viewerId]]],
+    boxFlags: [["SELECT peer_id AS peerId, muted, pinned, archived, muted_until AS mutedUntil, disappear_seconds AS disappearSeconds, disappear_since AS disappearSince FROM chat_flags WHERE user_id = ?", [viewerId]]],
   });
   /** What the box needs to know about these messages. The replies they quote come next (replyQueries): they need the answer to this. */
   const messageQueries = (messageIds) => ({
@@ -307,6 +307,8 @@ export function createFeatures({ database, mediaStore }) {
       pinned: Boolean(flags?.pinned),
       archived: Boolean(flags?.archived),
       disappearSeconds: Number(flags?.disappearSeconds ?? 0),
+      // The page removes a message itself when its time is up (src/utils/expiry.ts).
+      ...(flags?.disappearSeconds && flags.disappearSince ? { disappearSince: flags.disappearSince } : {}),
       ...(showSeen ? {} : { online: false, lastSeenAt: null, presenceHidden: true }),
       ...(showReads ? {} : { peerLastReadMessageId: 0, peerLastReadAt: null }),
     };

@@ -7,6 +7,7 @@ import { readContacts } from "../src/utils/contactList.ts";
 import { fit, pinched, restingPlace, springStep, widest } from "../src/utils/floating.ts";
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
 import { withOlderPosts } from "../src/utils/olderPosts.ts";
+import { dueNow } from "../src/utils/expiry.ts";
 import { listTime } from "../src/utils/listTime.ts";
 import { withPresence } from "../src/utils/presence.ts";
 import { isProblem, shortText } from "../src/utils/shortText.ts";
@@ -205,4 +206,14 @@ test("two deletes inside the undo time each keep their own bar and clock", async
   context.mock.timers.tick(5000);
   assert.equal(await fourth, false);
   assert.equal(await queue({ label: "none" }, 0), false, "with no undo time it goes at once");
+});
+
+test("a disappearing message is due by its own time, and only one sent after the timer was set", () => {
+  const at = (hour: number) => new Date(Date.UTC(2026, 11, 28, hour)).toISOString();
+  const message = (id: number, createdAt: string) => ({ id, createdAt }) as never;
+  const chat = { disappearSeconds: 86_400, disappearSince: at(2), messages: [message(1, at(1)), message(2, at(3)), message(3, at(5)), message(-4, at(3))] };
+  const now = Date.parse(at(3)) + 86_400_000;
+  assert.deepEqual(dueNow([chat], now), { due: [2], next: Date.parse(at(5)) + 86_400_000 });
+  assert.deepEqual(dueNow([{ ...chat, disappearSeconds: 0 }], now + 1e9), { due: [], next: null });
+  assert.deepEqual(dueNow([{ ...chat, disappearSince: undefined }], now + 1e9), { due: [], next: null });
 });

@@ -52,6 +52,7 @@ import { animateRemoval } from "./utils/animateRemoval";
 import { withRing, type Ring } from "./utils/progress";
 import { keepMine } from "./utils/speed";
 import { bringBack, markGone, withoutGone, type GoneKind } from "./utils/gone";
+import { dueNow } from "./utils/expiry";
 import { isProblem, shortText } from "./utils/shortText";
 import { ProgressHost } from "./components/ProgressRing";
 import { slideScreen } from "./utils/screens";
@@ -554,6 +555,22 @@ function App() {
       throw error;
     }
   };
+  // A disappearing message leaves the screen when its time is up, also with its chat open; then the server is asked for the rest.
+  const [expiryTurn, setExpiryTurn] = useState(0);
+  useEffect(() => {
+    if (!data || !user) return;
+    const { due, next } = dueNow(data.chats);
+    if (due.length) {
+      markGone("message", due);
+      void sealingNow()?.forgetMessages(due);
+      setData((current) => current && withoutGone(current));
+      void refresh(user.id, "core").catch(() => undefined);
+      return;
+    }
+    if (next === null) return;
+    const timer = window.setTimeout(() => setExpiryTurn((turn) => turn + 1), Math.min(next - Date.now(), 2 ** 31 - 1));
+    return () => window.clearTimeout(timer);
+  }, [data?.chats, user?.id, expiryTurn, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const callSession = useCallSession(user, refreshCurrentUser, notify);
   const emitTyping = useCallback((recipientId: string, typing: boolean) => {
     if (isSupabaseChatMode) {

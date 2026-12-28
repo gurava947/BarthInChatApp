@@ -158,6 +158,8 @@ export type Chat = {
   pinned?: boolean;
   archived?: boolean;
   disappearSeconds?: number;
+  /** When the timer was set: messages sent from then on disappear. */
+  disappearSince?: string;
   presenceHidden?: boolean;
   lastMessageAt?: string | null;
   avatarUrl?: string;

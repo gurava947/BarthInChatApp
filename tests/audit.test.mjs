@@ -106,6 +106,10 @@ test("messages that ran out of time take their files with them, and open chats d
   const sent = await call(anil, "POST", "/messages", { senderId: anil.id, recipientId: bhavya.id, body: "", kind: "media", payload: { mediaIds: [mediaId] } });
   assert.equal(sent.status, 201, JSON.stringify(sent.body));
   const id = Number(sent.body.id);
+  // The page removes it by its own clock too, so the chat says since when the timer runs.
+  const timed = await chatOf(anil, bhavya.id);
+  assert.equal(timed.disappearSeconds, 86_400);
+  assert.ok(Date.parse(timed.disappearSince) <= Date.parse(timed.messages.find((message) => message.id === id).createdAt));
   assert.equal((await call(anil, "GET", `/media/${mediaId}?userId=${anil.id}`)).status, 200);
   const socket = local.skip ? null : await live(bhavya);
   try {
