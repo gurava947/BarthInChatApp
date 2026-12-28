@@ -209,6 +209,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const sentCount = useMemo(() => chat.messages.reduce((count, message) => count + Number(message.author === "me"), 0), [chat.messages]);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
+  // The words of a message being changed are kept apart from the draft: an edit that is left never becomes a new message.
+  const [editText, setEditText] = useState("");
+  const written = editing ? editText : draft;
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [deleteTargets, setDeleteTargets] = useState<Message[] | null>(null);
@@ -253,7 +256,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     field.style.height = "auto";
     if (field.value && field.scrollHeight) field.style.height = `${Math.min(field.scrollHeight + 2, 130)}px`;
   }, []);
-  useLayoutEffect(fitComposer, [draft, fitComposer]);
+  useLayoutEffect(fitComposer, [written, fitComposer]);
   // It is measured again once it shows, and when its width changes.
   const composerWatch = useRef<ResizeObserver | null>(null);
   const composerRef = useCallback((field: HTMLTextAreaElement | null) => {
@@ -317,7 +320,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setIsRecordingVoice(true);
   };
   const startReply = (message: Message) => {
-    if (editing) setDraft("");
     setEditing(null);
     setReplyingTo(message);
     composerInputRef.current?.focus();
@@ -417,7 +419,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     row.classList.add("is-flash");
   };
   const cancelCompose = () => {
-    if (editing) setDraft("");
     setEditing(null);
     setReplyingTo(null);
   };
@@ -604,7 +605,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     closeMenu: () => setMenuMessageId(null),
     react,
     reply: startReply,
-    edit: (message: Message) => { setReplyingTo(null); setEditing(message); setDraft(message.text); composerInputRef.current?.focus(); },
+    edit: (message: Message) => { setReplyingTo(null); setEditing(message); setEditText(message.text); composerInputRef.current?.focus(); },
     forward: (message: Message) => setForwarding([message]),
     remove: (message: Message) => requestDelete([message]),
     pin: (message: Message) => { onPatchMessage(message.id, (shown) => ({ ...shown, pinned: !message.pinned })); void runAction(() => api.pinMessage(user.id, message.id, !message.pinned)); },
@@ -696,7 +697,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }
   };
   const updateDraft = (value: string) => {
-    setDraft(value);
+    if (editing) setEditText(value);
+    else setDraft(value);
     if (!value.trim()) {
       stopTyping();
       return;
@@ -729,10 +731,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setEmojiOpen(false);
     if (isSupabaseChatMode) return onSend(event);
     event.preventDefault();
-    const text = draft.trim();
+    const text = written.trim();
     if (!text) return;
     const target = editing;
-    setDraft("");
+    if (!target) setDraft("");
     setEditing(null);
     setReplyingTo(null);
     if (!target) {
@@ -743,7 +745,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     onPatchMessage(target.id, (shown) => ({ ...shown, text, editedAt: new Date().toISOString() }));
     void runAction(() => api.editMessage(user.id, target.id, text)).then((saved) => {
       if (saved) return;
-      setDraft(text);
+      setEditText(text);
       setEditing(target);
     });
   };
@@ -976,7 +978,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             setEmojiOpen(!emojiOpen);
           }}><Icon name={emojiOpen ? "keyboard" : "smile"} /></button>
           {/* Hosted (Supabase) chat sends text only, so attachments and voice notes are not offered there. */}
-          <textarea ref={composerRef} rows={1} value={draft} onFocus={() => { setEmojiOpen(false); setToolsOpen(false); }} onPaste={(event) => {
+          <textarea ref={composerRef} rows={1} value={written} onFocus={() => { setEmojiOpen(false); setToolsOpen(false); }} onPaste={(event) => {
             const files = Array.from(event.clipboardData.files);
             if (!files.length || !canShareFiles) return;
             event.preventDefault();
@@ -995,7 +997,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
           }}><Icon name="attach" /></button>}
           {!isSupabaseChatMode && !editing && !draft && <button type="button" className="composer-tool camera-tool" aria-label={t("Open camera")} onClick={() => { setToolsOpen(false); setEmojiOpen(false); setSharing("camera"); }}><Icon name="camera" /></button>}
           {canSchedule && <button type="button" className="composer-tool schedule-tool" aria-label={t("Schedule message")} onClick={askWhen}><Icon name="timer" /></button>}
-          {draft.trim() || editing || isSupabaseChatMode
+          {written.trim() || editing || isSupabaseChatMode
             ? <button key="send" type="submit" className="send-button composer-swap" title={canSchedule ? t("Hold to schedule") : undefined} onContextMenu={(event) => { event.preventDefault(); if (!sendHold.current.held) { window.clearTimeout(sendHold.current.timer); sendHold.current.held = true; askWhen(); } }} onPointerDown={(event) => {
                 window.clearTimeout(sendHold.current.timer);
                 sendHold.current.held = false;
@@ -1004,7 +1006,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
                 // The finger that held the button lets go of it: that is not a tap on Send. A key press has no pointer before it.
                 if (sendHold.current.held && event.detail) event.preventDefault();
                 sendHold.current.held = false;
-              }} aria-label={editing ? t("Save edit") : t("Send message")} disabled={!draft.trim()}><Icon name={editing ? "check" : "send"} size={19} /></button>
+              }} aria-label={editing ? t("Save edit") : t("Send message")} disabled={!written.trim()}><Icon name={editing ? "check" : "send"} size={19} /></button>
             : <button key="mic" type="button" className="send-button composer-swap voice-message-button" aria-label={t("Record voice message")} title={t("Hold to record, or tap")} onContextMenu={(event) => event.preventDefault()} onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 event.currentTarget.releasePointerCapture(event.pointerId);
@@ -1012,8 +1014,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               }} onClick={(event) => { event.preventDefault(); startVoice(null); }}><Icon name="mic" size={19} /></button>}
         </form>}
       {emojiOpen && !selectedMessages.length && !chat.blocked && !chat.unavailable && !isRecordingVoice && <EmojiPanel
-        onPick={(emoji) => updateDraft(`${draft}${emoji}`)}
-        onBackspace={() => updateDraft(draft.replace(lastGrapheme, ""))}
+        onPick={(emoji) => updateDraft(`${written}${emoji}`)}
+        onBackspace={() => updateDraft(written.replace(lastGrapheme, ""))}
         gifs={recentGifs}
         onSticker={isSupabaseChatMode ? undefined : (file) => { setEmojiOpen(false); send([file]); }}
       />}
