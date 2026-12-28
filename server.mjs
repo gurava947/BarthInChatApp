@@ -757,16 +757,18 @@ function initials(name) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
+// Clients that do not format createdAt themselves show this text as it is, so it is in India's time: a host's own zone is UTC.
+const displayZone = "Asia/Kolkata";
+const dayText = new Intl.DateTimeFormat("en-CA", { timeZone: displayZone, year: "numeric", month: "2-digit", day: "2-digit" });
+const clockText = new Intl.DateTimeFormat("en", { timeZone: displayZone, hour: "numeric", minute: "2-digit" });
+const dateText = new Intl.DateTimeFormat("en", { timeZone: displayZone, month: "short", day: "numeric" });
+
 function displayTime(isoDate) {
   const date = new Date(isoDate);
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) {
-    return new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(date);
-  }
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(date);
+  const day = dayText.format(date);
+  if (day === dayText.format(Date.now())) return clockText.format(date);
+  if (day === dayText.format(Date.now() - 86_400_000)) return "Yesterday";
+  return dateText.format(date);
 }
 
 function storageQuery() {

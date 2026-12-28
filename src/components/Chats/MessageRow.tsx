@@ -191,10 +191,10 @@ export const CallRow = memo(function CallRow({ call, phase, timestamp, name, act
           aria-label={`Call ${name} by ${call.kind === "video" ? "video" : "audio"}`}
           title={`Call ${name} by ${call.kind === "video" ? "video" : "audio"}`}
         >
-          <span className={`call-history-icon status-${call.status}`} title={`${call.kind === "video" ? "Video" : "Audio"} call ${phase === "started" ? "started" : callOutcome(call)} · ${phase === "ended" ? messageTimestamp(timestamp) : call.time}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
+          <span className={`call-history-icon status-${call.status}`} title={`${call.kind === "video" ? "Video" : "Audio"} call ${phase === "started" ? "started" : callOutcome(call)} · ${messageTimestamp(timestamp)}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
           <span className="call-history-copy">
             <strong>{call.kind === "video" ? t("Video") : t("Audio")} call {phase === "started" ? "started" : callOutcome(call)}</strong>
-            <small>{phase === "ended" && call.status === "completed" ? `Duration ${durationLabel(call.durationSeconds)} · ` : ""}{phase === "ended" ? messageTimestamp(timestamp) : call.time}</small>
+            <small>{phase === "ended" && call.status === "completed" ? `Duration ${durationLabel(call.durationSeconds)} · ` : ""}{messageTimestamp(timestamp)}</small>
           </span>
         </button>;
 });
