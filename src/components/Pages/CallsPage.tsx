@@ -15,11 +15,15 @@ function CallRow({ entry, onCall, onDeleteCall, onOpenProfile }: {
   const duration = entry.durationSeconds > 0
     ? ` · ${Math.floor(entry.durationSeconds / 60)}:${String(entry.durationSeconds % 60).padStart(2, "0")}`
     : "";
-  const detail = `${entry.direction === "incoming" ? t("Incoming") : t("Outgoing")} ${t(entry.kind)} · ${t(entry.status)}${duration} · ${listTime(entry.createdAt, getPrefs().language, undefined, t("Yesterday"))}`;
+  const way = entry.direction === "incoming" ? t("Incoming") : t("Outgoing");
+  const when = listTime(entry.createdAt, getPrefs().language, undefined, t("Yesterday"));
+  const detail = `${way} ${t(entry.kind)} · ${t(entry.status)}${duration} · ${when}`;
+  // One line: the icon already says voice or video, and a call that went through needs only which way it went.
+  const short = `${entry.status === "completed" ? way : t(entry.status)}${duration} · ${when}`;
   const statusClass = entry.status === "missed" ? "call-row-missed" : entry.status === "completed" ? "call-row-completed" : "";
   return <article className={`call-row ${statusClass}`} data-call-id={entry.id}>
     <ProfileAvatarButton userId={entry.contactId} name={entry.name} initials={entry.initials} onOpenProfile={onOpenProfile} />
-    <span className="call-copy"><strong>{entry.name}</strong><small><button className={`call-history-redial call-history-${entry.status}`} type="button" aria-label={t("Redial {kind} call with {name}", { kind: t(entry.kind), name: entry.name })} onClick={() => onCall(entry.contactId, entry.kind)}><span className={`call-type status-${entry.status}`} title={detail}><Icon name={icon} size={14} /></span>{detail}</button></small></span>
+    <span className="call-copy"><strong>{entry.name}</strong><small><button className={`call-history-redial call-history-${entry.status}`} type="button" aria-label={t("Redial {kind} call with {name}", { kind: t(entry.kind), name: entry.name })} title={detail} onClick={() => onCall(entry.contactId, entry.kind)}><span className={`call-type status-${entry.status}`}><Icon name={icon} size={14} /></span><span className="call-detail">{short}</span></button></small></span>
     <span className="call-actions">
       <button className="icon-button call-action" type="button" aria-label={t("Start audio call with {name}", { name: entry.name })} title={t("Start audio call with {name}", { name: entry.name })} onClick={() => onCall(entry.contactId, "voice")}><Icon name="call" size={19} /></button>
       <button className="icon-button call-action video-call-action" type="button" aria-label={t("Start video call with {name}", { name: entry.name })} title={t("Start video call with {name}", { name: entry.name })} onClick={() => onCall(entry.contactId, "video")}><Icon name="video" size={19} /></button>

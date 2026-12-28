@@ -39,3 +39,16 @@ html[data-surface="liquid"] .call-overlay.skin { --disc-edge: var(--lift-2), ins
 html .call-overlay.skin.video-call-overlay, html[data-surface] .call-overlay.skin.video-call-overlay { --disc: color-mix(in srgb, var(--card) 88%, transparent); --disc-fx: none; }
 .call-overlay.video-call-overlay :is(.call-control-icon, .call-top-icon, .call-duration-pill) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .call-overlay.skin.is-ringing .call-control:disabled { opacity: 1; }
+
+/* A row of call history is two lines: the name, and what happened. */
+.calls-page .call-copy strong, .call-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calls-page .call-copy small { min-width: 0; flex-wrap: nowrap; }
+.calls-page .call-history-redial { min-width: 0; }
+.call-detail::first-letter { text-transform: uppercase; }
+@media (max-width: 420px) {
+  .calls-page .call-row { gap: 8px; }
+  .calls-page .call-actions { gap: 0; }
+  .calls-page .call-actions .call-action:not(.delete-call-action) { width: 36px; min-width: 36px; }
+  .calls-page .call-actions .delete-call-action { width: 28px; min-width: 28px; }
+  .calls-page .call-type { width: 18px; height: 18px; background: none; }
+}
