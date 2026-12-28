@@ -328,7 +328,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       // This device was told not to ring; the person's other devices still do.
       if (!ringsHere()) return;
       if (activeCallRef.current) {
-        socket.emit("call:decline", { callId: event.callId });
+        socket.emit("call:decline", { callId: event.callId, missed: true });
         return;
       }
       setCallError("");
@@ -404,12 +404,14 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     });
 
     socket.on("call:ended", (event: { callId: string; status: string }) => {
-      if (activeCallRef.current?.id !== event.callId) return;
+      const call = activeCallRef.current;
+      if (call?.id !== event.callId) return;
       releaseMedia();
-      if (event.status === "missed") onProblem("No answer. This call was saved as missed.");
-      else if (event.status === "declined") onProblem("The other account did not answer. This call was saved as missed.");
+      // Only the caller was waiting for an answer; to the other side a call that stops has simply ended.
+      if (event.status === "missed" && call.direction === "outgoing") onProblem("No answer. This call was saved as missed.");
+      else if (event.status === "declined") onProblem("Call declined.");
       else if (event.status === "failed") onProblem("The call could not connect. Check the internet on both phones and try again.");
-      else if (event.status === "cancelled") onProblem("The other account cancelled the call.");
+      else onProblem("Call ended.");
       onHistoryChanged();
     });
 
@@ -496,7 +498,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       await emitWithAck<{ accepted: boolean }>("call:accept", { callId: call.id, device: thisDevice });
       onHistoryChanged();
     } catch (error) {
-      socketRef.current?.emit("call:decline", { callId: call.id });
+      socketRef.current?.emit("call:decline", { callId: call.id, missed: true });
       releaseMedia();
       throw new Error(mediaError(error));
     } finally {

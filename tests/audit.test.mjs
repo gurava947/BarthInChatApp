@@ -288,6 +288,24 @@ test("AWS is asked to encrypt stored files, and a browser sends the header only 
   }
 });
 
+test("a call the other one turns down is declined, one their phone turns away is missed", local, async () => {
+  const [caller, callee] = [await live(anil), await live(bhavya)];
+  try {
+    const ring = async (answer) => {
+      const started = await new Promise((resolve) => caller.emit("call:start", { recipientId: bhavya.id, kind: "voice" }, resolve));
+      assert.ok(started.callId, JSON.stringify(started));
+      const ended = caller.next("call:ended", (event) => event.callId === started.callId);
+      callee.emit("call:decline", { callId: started.callId, ...answer });
+      return (await ended).status;
+    };
+    assert.equal(await ring({}), "declined");
+    assert.equal(await ring({ missed: true }), "missed");
+  } finally {
+    caller.close();
+    callee.close();
+  }
+});
+
 test("one account can sign in only so often", async () => {
   const lim = await person("lim");
   for (let number = 1; number < 60; number += 1) await person("lim");

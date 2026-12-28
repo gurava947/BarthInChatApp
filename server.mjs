@@ -691,7 +691,7 @@ account.register({
   allows: features.allows,
   declineCall: (callId, userId) => {
     const call = activeCalls.get(callId);
-    if (call?.recipientId === userId && call.status === "ringing") finishCall(callId, "missed");
+    if (call?.recipientId === userId && call.status === "ringing") finishCall(callId, "declined");
   },
 });
 app.locals.dropMedia = (mediaId, ownerId) => cleanupMediaIfUnreferenced(mediaId, ownerId);
@@ -1220,8 +1220,8 @@ function finishCall(callId, status) {
     call.databaseId,
   );
   activeCalls.delete(callId);
-  if (status === "missed" && call.pushed) {
-    account.notify(call.recipientId, "call", { title: "Missed call", body: userById.get(call.callerId)?.name ?? "INChat", tag: `call-${call.id}`, url: "/?open=calls", ended: true }, { ttl: 3600, urgent: true });
+  if ((status === "missed" || status === "declined") && call.pushed) {
+    account.notify(call.recipientId, "call", { title: status === "missed" ? "Missed call" : "Call declined", body: userById.get(call.callerId)?.name ?? "INChat", tag: `call-${call.id}`, url: "/?open=calls", ended: true }, { ttl: 3600, urgent: true });
   }
   const event = { callId, status, durationSeconds };
   for (const userId of [call.callerId, call.recipientId]) {
@@ -3531,7 +3531,8 @@ function registerSocketHandlers(socket, userId) {
 
   socket.on("call:decline", (payload) => {
     const call = activeCalls.get(String(payload?.callId ?? ""));
-    if (call?.recipientId === userId && call.status === "ringing") finishCall(call.id, "missed");
+    // `missed`: the phone turned it away by itself (on another call, or no microphone), so nobody said no.
+    if (call?.recipientId === userId && call.status === "ringing") finishCall(call.id, payload?.missed ? "missed" : "declined");
   });
 
   socket.on("call:end", (payload) => {
