@@ -241,7 +241,7 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   };
   const grid = (list: FeedPost[], of: typeof tab) => <PostGrid posts={list} label={`${fields.name}'s ${of}`} paused={of !== tab} onOpen={(post) => open(post, list)} />;
   const empty = (glyph: GlyphName, title: string, text: string, action?: ReactNode) => <div className="so-empty"><span><Glyph name={glyph} size={34} /></span><strong>{title}</strong>{text && <p>{text}</p>}{action}</div>;
-  const suggestions = directory.filter((person) => person.id !== user.id && followState(person.id) === "none" && !hiddenSuggestions.includes(person.id))
+  const suggestions = directory.filter((person) => person.id !== user.id && person.status !== "connected" && followState(person.id) === "none" && !hiddenSuggestions.includes(person.id))
     .sort((a, b) => Number(Boolean(b.contact)) - Number(Boolean(a.contact))).slice(0, 12);
   const cards: { id: SetupTip; glyph: GlyphName; title: string; text: string; action: string; done: boolean; run: () => void }[] = [
     { id: "bio", glyph: "comment", title: "Add bio", text: "Tell your followers a little bit about yourself.", action: "Add bio", done: Boolean(fields.bio), run: () => setModal("edit") },

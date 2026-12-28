@@ -83,7 +83,7 @@ function FeedVideo({ url, label }: { url: string; label: string }) {
 }
 
 export const PostCard = memo(function PostCard({ post, askInterest = false, onAnswered }: { post: FeedPost; askInterest?: boolean; onAnswered?: () => void }) {
-  const { user, react, openReel, openProfile, followState, notify } = useSocialCore();
+  const { user, react, openReel, openProfile, followState, people, notify } = useSocialCore();
   const sheets = usePostSheets();
   const [heart, setHeart] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -95,11 +95,13 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
   const isVideo = post.media?.mimeType.startsWith("video/");
   const taps = useTaps(isVideo && post.kind === "reel" ? () => openReel(post.id) : undefined, doubleTap);
   const state = followState(post.authorId);
+  // Someone connected is a friend, not a suggestion, followed or not.
+  const suggested = state === "none" && people.get(post.authorId)?.status !== "connected";
   const long = post.caption.length > 90 || post.caption.includes("\n");
   return <article className="so-post" data-post-id={post.id}>
     <header>
       <FaceButton id={post.authorId} name={post.authorName} size={34} />
-      <button type="button" className="so-post-author" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small>{state === "none" ? t("Suggested for you") : post.kind === "reel" ? t("Reel") : postDate(post.createdAt)}</small></button>
+      <button type="button" className="so-post-author" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small>{suggested ? t("Suggested for you") : post.kind === "reel" ? t("Reel") : postDate(post.createdAt)}</small></button>
       {state !== "following" && state !== "self" && <FollowButton id={post.authorId} name={post.authorName} className="is-outline" />}
       <button type="button" className="so-icon" aria-label={t("More options for this {kind}", { kind: t(post.kind) })} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
     </header>

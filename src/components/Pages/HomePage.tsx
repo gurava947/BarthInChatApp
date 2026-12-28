@@ -13,7 +13,7 @@ import { useExtras } from "../../services/extras";
 const firstPosts = 6;
 
 export function HomePage({ hasNews }: { hasNews: boolean }) {
-  const { user, feed, feedEnd, followState, openCreate, openPage, refresh, loadOlderPosts } = useSocial();
+  const { user, feed, feedEnd, followState, people, openCreate, openPage, refresh, loadOlderPosts } = useSocial();
   // A few posts are drawn at first and more on the way down: a hundred at once make a phone wait.
   const [drawn, setDrawn] = useState(firstPosts);
   const extras = useExtras();
@@ -29,7 +29,7 @@ export function HomePage({ hasNews }: { hasNews: boolean }) {
   };
   const onAnswered = useCallback(() => setAnswered(true), []);
   // Ask once, on the first suggested post the person has not rated yet.
-  const askId = answered ? "" : posts.find((post) => followState(post.authorId) === "none" && !extras.interested.includes(post.id))?.id ?? "";
+  const askId = answered ? "" : posts.find((post) => followState(post.authorId) === "none" && people.get(post.authorId)?.status !== "connected" && !extras.interested.includes(post.id))?.id ?? "";
 
   // The bar slides away while reading down and comes back on the way up.
   useEffect(() => {

@@ -23,7 +23,7 @@ export function StoriesRow() {
   const groups = groupStories(updates, user.id);
   const mine = groups.find((group) => group.authorId === user.id);
   const others = groups.filter((group) => group.authorId !== user.id);
-  const suggested = [...people.values()].filter((person) => followState(person.id) === "none" && !others.some((group) => group.authorId === person.id)).slice(0, 8);
+  const suggested = [...people.values()].filter((person) => person.status !== "connected" && followState(person.id) === "none" && !others.some((group) => group.authorId === person.id)).slice(0, 8);
   return <div className="so-stories" aria-label={t("Stories")}>
     <div className="so-story">
       <button type="button" className={`so-ring${mine ? "" : " is-empty"}`} aria-label={mine ? t("View your story") : t("Add to your story")} onClick={() => mine ? openStory(user.id) : openCreate("story")}><Face id={user.id} name={user.name} size={72} /></button>
