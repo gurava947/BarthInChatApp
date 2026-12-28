@@ -26,6 +26,12 @@ const write = async (from, to, body = "hello") => {
   assert.equal(status, 201, JSON.stringify(answer));
   return answer.id;
 };
+const group = async (owner, name, ...members) => {
+  const { status, body } = await call(owner, "POST", "/groups", { userId: owner.id, name, memberIds: members.map((member) => member.id) });
+  assert.equal(status, 201, JSON.stringify(body));
+  return body.id;
+};
+const presence = async (who) => (await call(who, "GET", `/presence?userId=${who.id}`)).body.people;
 
 /** A live connection, and a way to wait for one event on it. */
 async function live(who) {
@@ -106,4 +112,37 @@ test("the storage numbers are one's own, never the whole server's", async () => 
   const theirs = (await call(bhavya, "GET", "/storage")).body;
   assert.ok(theirs.mediaFiles >= 1 && theirs.messages >= 1, JSON.stringify(theirs));
   assert.equal((await boot(zoya)).storage.mediaFiles, 0);
+});
+
+test("presence is given only to people who share a chat", async () => {
+  const [nina, omar] = [await person("nina"), await person("omar")];
+  assert.deepEqual(await presence(nina), []);
+  const listed = (await boot(nina)).directory.find((one) => one.id === anil.id);
+  assert.equal(listed.online, false);
+  assert.equal(listed.lastSeenAt, null);
+  await world.connect(anil, nina);
+  await world.connect(anil, omar);
+  assert.deepEqual((await presence(nina)).map((one) => one.id), [anil.id]);
+  await group(anil, "Both of us", nina, omar);
+  assert.deepEqual((await presence(nina)).map((one) => one.id).sort(), [anil.id, omar.id].sort(), "a group is a shared chat");
+});
+
+test("who comes and goes is told only to people who share a chat", local, async () => {
+  const sami = await person("sami");
+  const [near, far] = [await live(bhavya), await live(sami)];
+  let heard = 0;
+  far.on("presence:changed", () => { heard += 1; });
+  try {
+    const came = near.next("presence:changed");
+    const socket = await live(anil);
+    await came;
+    const went = near.next("presence:changed");
+    socket.close();
+    await went;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(heard, 0);
+  } finally {
+    near.close();
+    far.close();
+  }
 });

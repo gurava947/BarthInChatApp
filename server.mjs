@@ -736,6 +736,23 @@ function connectionsOf(userId) {
     FROM connections WHERE user_a_id = ? OR user_b_id = ?
   `).all(userId, userId, userId).map((row) => row.id);
 }
+
+// The people who share a chat with someone: their connections and the members of their groups.
+const nearSql = `
+  SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?
+  UNION SELECT theirs.user_id FROM group_members AS mine JOIN group_members AS theirs ON theirs.group_id = mine.group_id
+    WHERE mine.user_id = ? AND theirs.user_id != ?
+`;
+const nearValues = (userId) => Array(5).fill(userId);
+function peopleNear(userId) {
+  return database.prepare(nearSql).all(...nearValues(userId)).map((row) => row.id);
+}
+
+/** Someone came or went: only the people near them who are here now have a use for that. */
+function announcePresence(userId) {
+  const isOnline = onlineChecker();
+  for (const id of peopleNear(userId).filter(isOnline)) io.to(`user:${id}`).emit("presence:changed");
+}
 function emitConnectionChanged(userIds) {
   for (const userId of userIds) io.to(`user:${userId}`).emit("data:changed", { type: "connection" });
 }
@@ -1620,6 +1637,7 @@ app.get("/api/bootstrap", (request, response) => {
       connections: [["SELECT user_a_id AS a, user_b_id AS b FROM connections", []]],
       outgoing: [["SELECT recipient_id AS contactId FROM connection_requests WHERE sender_id = ? AND status = 'pending'", [userId]]],
       people: [["SELECT id, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid' ORDER BY name COLLATE NOCASE", [userId]]],
+      near: [[nearSql, nearValues(userId)]],
       contactMatches: [["SELECT owner_id AS ownerId, person_id AS personId FROM contact_matches WHERE owner_id = ? OR person_id = ?", [userId, userId]]],
       followed: [["SELECT followee_id AS id FROM follows WHERE follower_id = ? AND status = 'accepted'", [userId]]],
       notes: [[`
@@ -1784,6 +1802,7 @@ app.get("/api/bootstrap", (request, response) => {
     const inMyContacts = new Set(first.contactMatches.filter((row) => row.ownerId === userId).map((row) => row.personId));
     const haveMe = new Set(first.contactMatches.filter((row) => row.personId === userId).map((row) => row.ownerId));
     const contactMark = (id) => !(inMyContacts.has(id) || haveMe.has(id)) || !(features.allows(id, userId, "findByPhone") || features.allows(id, userId, "email")) ? "" : inMyContacts.has(id) ? "mine" : "theirs";
+    const nearIds = new Set(first.near.map((row) => row.id));
     const directory = first.people.map((contact) => {
       const [bg, fg] = avatarColors(contact.name);
       const status = connectedIds.has(contact.id)
@@ -1798,8 +1817,8 @@ app.get("/api/bootstrap", (request, response) => {
         initials: initials(contact.name),
         bg,
         fg,
-        online: isOnline(contact.id),
-        lastSeenAt: contact.lastSeenAt,
+        online: nearIds.has(contact.id) && isOnline(contact.id),
+        lastSeenAt: nearIds.has(contact.id) ? contact.lastSeenAt : null,
         mutual: mutual.get(contact.id) ?? 0,
         contact: contactMark(contact.id),
         status,
@@ -1856,11 +1875,11 @@ app.get("/api/bootstrap", (request, response) => {
   }
 });
 
-/** Who is online now, and since when the others are not: all that a page needs when someone comes or goes. */
+/** Who of the people near this one is online now, and since when the others are not: all that a page needs when someone comes or goes. */
 app.get("/api/presence", (request, response) => {
   const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
-  const people = database.prepare("SELECT id, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId);
+  const people = database.prepare(`SELECT id, last_seen_at AS lastSeenAt FROM users WHERE id IN (${nearSql})`).all(...nearValues(userId));
   const isOnline = onlineChecker();
   // Like the bootstrap: everything runs in one go, so the open box never mixes with another request.
   features.openBoxFor(userId, []);
@@ -3370,7 +3389,7 @@ io.on("connection", (socket) => {
   activeSockets.set(userId, sockets);
   socket.data.userId = userId;
   socket.join(`user:${userId}`);
-  io.emit("presence:changed");
+  announcePresence(userId);
   deliverCallsTo(userId, true);
   registerSocketHandlers(socket, userId);
 
@@ -3381,7 +3400,7 @@ io.on("connection", (socket) => {
       activeSockets.delete(userId);
       leaveCalls(userId);
     }
-    io.emit("presence:changed");
+    announcePresence(userId);
   });
 });
 
@@ -3564,7 +3583,7 @@ function hostedHousekeeping() {
     else checkAway(call, isOnline);
   }
 }
-realtime?.register({ app, registerSocketHandlers, onArrive: deliverCallsTo, onLeave: leaveCalls, onHeartbeat: hostedHousekeeping });
+realtime?.register({ app, registerSocketHandlers, onArrive: deliverCallsTo, onLeave: leaveCalls, onPresence: announcePresence, onHeartbeat: hostedHousekeeping });
 
 // On Vercel the built page is served by Vercel itself; this server only answers /api.
 if (!process.env.VERCEL) {
