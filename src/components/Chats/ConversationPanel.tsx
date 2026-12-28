@@ -880,7 +880,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       <button type="button" className="icon-button" aria-label={t("Older match")} disabled={!matches.length} onClick={() => showMatch(searchIndex + 1)}><Icon name="minimize" size={18} className="flip-vertical" /></button>
       <button type="button" className="icon-button" aria-label={t("Newer match")} disabled={!matches.length} onClick={() => showMatch(searchIndex - 1)}><Icon name="minimize" size={18} /></button>
       <label className="icon-button date-jump" title={t("Jump to date")}><Icon name="calendar" size={18} /><input type="date" aria-label={t("Jump to date")} max={dayKey(new Date().toISOString())} onChange={(event) => { if (event.target.value) jumpToDate(event.target.value); }} /></label>
-      <button type="button" className="icon-button" aria-label={t("Close search")} onClick={() => { setSearchQuery(null); setSearchList(false); }}><Icon name="close" size={18} /></button>
+      <button type="button" className="icon-button search-close" aria-label={t("Close search")} onClick={() => { setSearchQuery(null); setSearchList(false); }}><Icon name="close" size={18} /></button>
       {matches.length > 0 && <button type="button" className="search-list-toggle" aria-expanded={searchList} onClick={() => setSearchList((open) => !open)}>{searchList ? t("Hide list") : t("Show as list")}</button>}
     </div>}
     {searchQuery !== null && searchList && matches.length > 0 && <div className="search-result-list">
