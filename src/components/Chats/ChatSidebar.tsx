@@ -453,7 +453,6 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
         <h1>{viewingArchive ? t("Archived") : username}</h1>
         {lock.on && !viewingArchive && <button type="button" className="icon-button" aria-label={t("Lock INChat")} title={t("Lock INChat")} onClick={lockNow}><Icon name="lock" /></button>}
         {!isSupabaseChatMode && !viewingArchive && <button type="button" className="icon-button" aria-label={t("Calls")} title={t("Calls")} onClick={actions.onOpenCalls}><Glyph name="call" /></button>}
-        {!viewingArchive && <button type="button" className="icon-button" aria-label={t("New message")} title={t("New message")} onClick={onNewMessage}><Glyph name="compose" /></button>}
         {!isSupabaseChatMode && <button type="button" className="icon-button" aria-label={t("Chat list menu")} aria-expanded={menuOpen === "main"} onClick={() => setMenuOpen(menuOpen ? "" : "main")}><Icon name="moreVertical" /></button>}
       </div>}
 

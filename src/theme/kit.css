@@ -181,7 +181,8 @@ input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob)
 
 /* ---------- Chats list ---------- */
 .app-shell.is-chats-page .tg-sidebar .search-box { margin: 2px 16px 10px; }
-.app-shell.app-shell.is-chats-page .chat-list { padding: 4px 6px 8px; gap: 0; }
+/* The list ends above the + button, which would otherwise cover the unread count of a row. */
+.app-shell.app-shell.is-chats-page .chat-list { margin-bottom: 76px; padding: 4px 6px 8px; gap: 0; }
 .app-shell .tg-chat-row { border-radius: 18px; }
 .app-shell .tg-chat-content { padding: 0 10px; gap: 13px; }
 .app-shell .tg-chat-row .tg-chat-avatar, .app-shell .tg-chat-row .tg-chat-avatar .avatar { width: 54px; height: 54px; font-size: 18px; }
