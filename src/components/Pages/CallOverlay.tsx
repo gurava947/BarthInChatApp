@@ -240,7 +240,8 @@ export function CallOverlay({
         {!(call.kind === "video" && remoteStream) && <div className="call-peer-placeholder">
           <Avatar id={call.peerId} initials={initials(call.peerName)} imageUrl={peerPhoto} className="call-peer-avatar" />
           <strong>{call.peerName}</strong>
-          <small>{status}</small>
+          {/* A connected call has its time in the pill above; once is enough. */}
+          {!(full && call.status === "connected") && <small>{status}</small>}
         </div>}
         {call.kind === "video" && localStream && <video ref={localVideo} className={`local-video${cameraFacing === "user" ? " is-mirrored" : ""}`} autoPlay muted playsInline aria-label="Your camera preview" />}
         {full && call.status === "connected" && <div className="call-duration-pill">{formatDuration(elapsed)}</div>}
