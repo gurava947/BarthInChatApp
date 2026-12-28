@@ -155,6 +155,7 @@ html.theme-dark .share-sheet input:is([type="date"], [type="time"]) { color-sche
 .once-toggle { width: 46px; height: 46px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #1f242d; color: #fff; cursor: pointer; }
 .once-toggle[aria-pressed="true"] { background: #fff; color: #15171c; }
 .once-note { margin: 8px 16px 0; color: #c6cad0; font-size: 13px; text-align: center; }
+.too-big-note { margin: 8px 16px 0; color: #ffb4ab; font-size: 13.5px; text-align: center; overflow-wrap: anywhere; }
 .once-viewer { position: fixed; z-index: 96; inset: 0; display: flex; flex-direction: column; background: #000; color: #fff; animation: review-in .22s ease-out; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .once-viewer .material-icon { color: inherit; }
 .once-viewer > header { padding: calc(10px + env(safe-area-inset-top)) 12px 8px 16px; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 650; }

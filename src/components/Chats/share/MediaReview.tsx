@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../Icon";
+import { canSend, serverInfo } from "../../../services/api";
+import { worthCompressing } from "../../../services/compressVideo";
+import { useSocialCore } from "../../Social/context";
+import { t } from "../../../i18n";
 import { useLayer } from "../../../utils/layers";
 import { getPrefs, setPrefs } from "../../../utils/prefs";
 import { FileBadge, fileKind, fileSize, isPhoto, mostFiles } from "./FileBadge";
@@ -77,6 +81,12 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
   const file = files[at];
   const round = files.length === 1 && file.name.startsWith("videonote-");
   const canOnce = mayOnce && !asDocument && files.every(isPhoto);
+  // What the server takes: a bigger file is said so here, not after a long wait.
+  const [limit, setLimit] = useState(0);
+  useEffect(() => { void serverInfo().then((info) => setLimit(info.maxUploadBytes)).catch(() => undefined); }, []);
+  // A photo is made smaller before it goes and a big video is shrunk on the way; a document goes as it is.
+  const tooBig = limit ? files.find((item) => item.size > limit && (asDocument || !isPhoto(item)) && !worthCompressing(item)) : undefined;
+  const { notify } = useSocialCore();
   const remove = (position: number) => {
     if (files.length === 1) return onClose();
     setFiles((all) => all.filter((_, place) => place !== position));
@@ -90,7 +100,7 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
     return () => { live = false; };
   }, [files, hd, asDocument]);
   const send = async () => {
-    if (busy) return;
+    if (busy || tooBig) return;
     setBusy(true);
     const ready = asDocument ? files : await Promise.all(files.map((item) => readyPhoto(item, hd)));
     onSend(ready, caption.trim(), canOnce && once);
@@ -121,15 +131,19 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
         {files.length < mostFiles && <button type="button" className="add-more" aria-label="Add more" onClick={() => addRef.current?.click()}><Icon name="plus" /></button>}
       </div>}
       {canOnce && once && <p className="once-note" role="status">{files.length > 1 ? "Each photo can be opened one time." : "This photo can be opened one time."} A screenshot can still be taken.</p>}
+      {tooBig && <p className="too-big-note" role="alert">“{tooBig.name}” is {fileSize(tooBig.size)}. Files can be up to {Math.round(limit / 1048576)} MB.</p>}
       <form className="media-review-send" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         {!round && <textarea rows={1} maxLength={1000} value={caption} placeholder="Add a caption" aria-label="Caption" onChange={(event) => setCaption(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />}
         {canOnce && <button type="button" className="once-toggle" aria-pressed={once} aria-label="View once" title={once ? "Opens one time" : "Stays in the chat"} onClick={() => setOnce(!once)}><span className="once-mark" aria-hidden="true">1</span></button>}
         <span className="media-review-to">{to}</span>
-        <button type="submit" className="send-button" aria-label="Send" disabled={busy}>{busy ? <i className="busy-ring" /> : <Icon name="send" size={22} />}</button>
+        <button type="submit" className="send-button" aria-label="Send" disabled={busy || Boolean(tooBig)}>{busy ? <i className="busy-ring" /> : <Icon name="send" size={22} />}</button>
       </form>
       <input ref={addRef} type="file" multiple hidden accept={asDocument ? undefined : "image/*,video/*"} onChange={(event) => {
-        const more = Array.from(event.currentTarget.files ?? []);
+        const chosen = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = "";
+        const more = chosen.filter(canSend);
+        const blocked = chosen.find((item) => !canSend(item));
+        if (blocked) notify(t("Cannot send this kind of file: {name}", { name: blocked.name }));
         if (more.length) { setFiles((all) => [...all, ...more].slice(0, mostFiles)); setIndex(files.length); }
       }} />
     </>}
