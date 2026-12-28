@@ -83,16 +83,18 @@ function PeopleList({ userId, listKey, chats }: { userId: string; listKey: ListK
   const [filter, setFilter] = useState("");
   const chosen = extras[listKey];
   const needle = filter.trim().toLowerCase();
-  const people = chats.filter((chat) => !needle || chat.name.toLowerCase().includes(needle));
+  // People only, not groups or Saved Messages; one chosen before that rule stays, so it can be taken off.
+  const contacts = chats.filter((chat) => !chat.group || chosen.includes(chat.id));
+  const people = contacts.filter((chat) => !needle || chat.name.toLowerCase().includes(needle));
   return <>
     <p className="settings-hint">{listInfo[listKey].hint}</p>
-    {chats.length > 6 && <label className="search-box"><Icon name="search" size={18} /><input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search people" aria-label="Search people" /></label>}
+    {contacts.length > 6 && <label className="search-box"><Icon name="search" size={18} /><input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search people" aria-label="Search people" /></label>}
     {people.map((chat) => <label className="people-pick-row" key={chat.id}>
       <MiniFace id={chat.id} initials={chat.initials} className="people-pick-avatar" />
       <span className="people-pick-name">{chat.name}</span>
       <input type="checkbox" checked={chosen.includes(chat.id)} onChange={(event) => { setError(""); toggleInList(userId, listKey, chat.id, event.target.checked).catch((cause) => setError(errorText(cause))); }} aria-label={`${listInfo[listKey].title}: ${chat.name}`} />
     </label>)}
-    {!chats.length && <p className="tg-empty">Connect with people first, then add them here.</p>}
+    {!contacts.length && <p className="tg-empty">Connect with people first, then add them here.</p>}
     {error && <p className="feed-error" role="alert">{error}</p>}
   </>;
 }
