@@ -46,7 +46,7 @@ const preloadPages = () => {
 };
 import { Icon } from "./components/Icon";
 import { loadParts, part } from "./utils/part";
-import { api, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
+import { api, canSend, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
 import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, buzz, getPrefs, keepSoundReady, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
@@ -2286,11 +2286,14 @@ function App() {
     {themeOffer && <ThemeOffer id={themeOffer} night={darkMode} onClose={() => setThemeOffer("")} />}
     {folderCode && <FolderInviteSheet code={folderCode} onClose={() => setFolderCode("")} onJoined={(message) => { setFolderCode(""); notify(message, 5000); if (user) void refresh(user.id).catch(() => undefined); openPage("Chats"); }} />}
     {shared && <ShareIntoSheet shared={shared} chats={shownChats} onClose={() => setShared(null)} onPick={(chat) => {
-      if (shared.files.length) sendFiles(chat.id, shared.files, shared.text);
-      else setDraft((current) => current ? `${current} ${shared.text}` : shared.text, chat.id);
+      const files = shared.files.filter(canSend);
+      const blocked = shared.files.find((file) => !canSend(file));
+      if (files.length) sendFiles(chat.id, files, shared.text);
+      else if (!blocked) setDraft((current) => current ? `${current} ${shared.text}` : shared.text, chat.id);
       setShared(null);
       openChat(chat.id);
-      if (shared.files.length) notify(`Sending ${shared.files.length === 1 ? "1 file" : `${shared.files.length} files`} to ${chat.name}.`);
+      if (blocked) notify(`Cannot send this kind of file: ${blocked.name}`);
+      else if (files.length) notify(`Sending ${files.length === 1 ? "1 file" : `${files.length} files`} to ${chat.name}.`);
     }} />}
     {confirmation}
     {toast && <div className={`toast${isProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={isProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}

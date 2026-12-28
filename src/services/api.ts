@@ -116,6 +116,11 @@ const extensionOf = (name: string) => /\.[a-z0-9]{1,5}$/.exec(name.toLowerCase()
 /** Documents people can send, for the file picker. */
 export const documentTypes = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip";
 
+/** Whether this kind of file may be sent at all; programs and other unknown kinds may not. */
+export function canSend(file: File): boolean {
+  try { readyFile(file); return true; } catch { return false; }
+}
+
 /** The same file under a type and name the server accepts. Devices disagree about both (for example, ZIP files on Windows). */
 function readyFile(file: File): File {
   const extension = extensionOf(file.name);

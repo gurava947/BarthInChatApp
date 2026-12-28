@@ -37,7 +37,7 @@ import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
 import { fileLabel, fileSize } from "./share/FileBadge";
-import { api, isSupabaseChatMode } from "../../services/api";
+import { api, canSend, isSupabaseChatMode } from "../../services/api";
 import { photoCopy } from "../../utils/speed";
 import type { CallEntry, Chat, ChatTheme, EventDraft, MediaFile, Message, User } from "../../types";
 
@@ -295,7 +295,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setScheduling("");
   }, [chat.id]);
   // Everyone's name shows in the colour they chose, with their reply icon behind quotes of their messages.
-  const { people } = useSocialCore();
+  const { people, notify } = useSocialCore();
   const ownLook = usePrefs();
   const lookOf = (id?: string | null) => {
     if (!id) return { color: "", icon: "" };
@@ -313,9 +313,14 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setReplyingTo(null);
   };
   const canShareFiles = !isSupabaseChatMode && !chat.blocked && !chat.unavailable;
-  const review = (files: File[], asDocument = false) => {
-    if (!canShareFiles || !files.length) return;
+  const review = (chosen: File[], asDocument = false) => {
+    if (!canShareFiles || !chosen.length) return;
+    // A blocked kind of file is said so at once, not after it has been "sent".
+    const files = chosen.filter(canSend);
+    const blocked = chosen.find((file) => !canSend(file));
+    if (blocked) notify(t("Cannot send this kind of file: {name}", { name: blocked.name }));
     setToolsOpen(false);
+    if (!files.length) return;
     setReviewing({ files, asDocument: asDocument || !files.every((file) => /^(image|video)\//.test(file.type)) });
   };
   const startVoice = (hold: { x: number; y: number } | null) => {
