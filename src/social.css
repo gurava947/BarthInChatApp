@@ -161,6 +161,8 @@ span.so-media.skeleton-block { display: block; height: 340px; }
 .so-story-body { position: absolute; inset: 0; display: grid; overflow: hidden; place-items: center; border-radius: 12px; background: #000; }
 .so-story-body > :is(img, video) { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .so-story-body > p { position: absolute; right: 18px; bottom: 30px; left: 18px; margin: 0; padding: 9px 13px; border-radius: 12px; background: rgba(0, 0, 0, .5); font-size: 15px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+/* The picture starts under the progress bars and the name, not behind half of them. */
+.so-story-body:not(.is-text) { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); padding-top: 66px; }
 .so-story-body.is-text { background: var(--grad); }
 .so-story-body.is-text > p { position: static; padding: 24px; background: none; font-size: 25px; font-weight: 700; line-height: 1.35; white-space: pre-wrap; }
 .so-story-top { position: absolute; z-index: 2; top: 0; right: 0; left: 0; padding: 8px 8px 30px; border-radius: 12px 12px 0 0; background: linear-gradient(rgba(0, 0, 0, .55), transparent); pointer-events: none; }
