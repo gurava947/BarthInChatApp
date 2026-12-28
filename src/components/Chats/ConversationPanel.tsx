@@ -10,6 +10,7 @@ import { CallRow, MessageRow, canForward, tap } from "./MessageRow";
 import { followsApp, themeIdOf } from "../../data/chatThemes";
 import { ChatWall } from "./ChatWall";
 import { formatLastActive } from "../../utils/presence";
+import { useNow } from "../../utils/useNow";
 import { dissolve } from "../../utils/dust";
 import { useLayer } from "../../utils/layers";
 import { part } from "../../utils/part";
@@ -110,6 +111,11 @@ const dayKey = (value: string) => {
   const date = new Date(value);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
+
+/** "Active 5 minutes ago", kept true while the chat stays open. */
+function LastSeen({ at }: { at?: string | null }) {
+  return <>{formatLastActive(at, useNow())}</>;
+}
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -820,7 +826,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         {showPresenceStatus && !chat.group && chat.presenceHidden && <span className="conversation-presence-label">{t("last seen recently")}</span>}
         {showPresenceStatus && !chat.group && !chat.presenceHidden && <span className={`conversation-presence-label${chat.online ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
           <span className="presence-indicator" aria-hidden="true" />
-          {chat.online ? t("Online") : formatLastActive(chat.lastSeenAt)}
+          {chat.online ? t("Online") : <LastSeen at={chat.lastSeenAt} />}
         </span>}
       </div>
       <div className="conversation-actions">

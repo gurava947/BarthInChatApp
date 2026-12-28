@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import { formatLastActive } from "../../utils/presence";
+import { useNow } from "../../utils/useNow";
 import { PhoneContacts } from "../Social/People";
 import { useSocial } from "../Social/context";
 import { inviteFriends } from "../../utils/invite";
@@ -19,13 +20,14 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
   onBack: () => void;
 }) {
   const { username } = useSocial();
+  const now = useNow();
   const [query, setQuery] = useState("");
   const [byName, setByName] = useState(false);
   const needle = query.trim().toLowerCase();
   const seenAt = (chat: Chat) => chat.online ? Number.MAX_SAFE_INTEGER : Date.parse(chat.lastSeenAt ?? "") || 0;
   const people = contacts.filter((chat) => !chat.group && chat.name.toLowerCase().includes(needle))
     .sort((first, second) => byName ? first.name.localeCompare(second.name) : seenAt(second) - seenAt(first));
-  const status = (chat: Chat) => !showPresenceStatus || chat.presenceHidden ? "last seen recently" : chat.online ? "online" : formatLastActive(chat.lastSeenAt);
+  const status = (chat: Chat) => !showPresenceStatus || chat.presenceHidden ? "last seen recently" : chat.online ? "online" : formatLastActive(chat.lastSeenAt, now);
 
   return <section className="page-section contacts-page">
     <div className="tg-head">
