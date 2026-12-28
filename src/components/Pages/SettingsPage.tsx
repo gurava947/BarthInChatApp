@@ -480,7 +480,10 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     <ToggleRow icon={icon} title={title} description={description} checked={checked} onClick={onClick} />;
   const current = sections.find((item) => item.id === section);
   const needle = query.trim().toLowerCase();
-  const listed = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
+  // A search puts a screen named by what was typed first, above the ones that only mention it.
+  const rank = (item: (typeof sections)[number]) => Math.min(...[item.title, t(item.title)].map((title) => title.toLowerCase()).map((title) => title === needle ? 0 : title.startsWith(needle) ? 1 : title.includes(needle) ? 2 : 3));
+  const found = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
+  const listed = needle ? [...found].sort((one, other) => rank(one) - rank(other)) : found;
   const { username: handle } = useSocial();
 
   return <section ref={pageRef} className={`page-section settings-page tg-settings${wide ? " is-wide" : ""}`}>
