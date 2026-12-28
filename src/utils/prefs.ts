@@ -549,6 +549,24 @@ function hush(seconds: number, volume: number, pitch: number) {
   });
 }
 
+/** One note of a ringing call. `even`: it stays as loud as it began and then stops, like the tone of a phone line. */
+export function playTone(pitch: number, seconds: number, volume: number, after = 0, even = false) {
+  if (!even) { tone(pitch, pitch, seconds, volume, "triangle", after); return; }
+  withSound((context) => {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const start = context.currentTime + after;
+    oscillator.frequency.value = pitch;
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(volume, start + 0.02);
+    gain.gain.setValueAtTime(volume, start + seconds - 0.03);
+    gain.gain.linearRampToValueAtTime(0, start + seconds);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + seconds);
+  });
+}
+
 /** The two notes of a new message, loud enough to be heard with the phone on a table. */
 export function playMessageSound() {
   tone(1047, 1047, 0.22, 0.3);

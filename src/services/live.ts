@@ -40,6 +40,10 @@ class Hub {
   }
 }
 
+/** During a call the page goes on reporting in, also while live updates are interrupted: the server must not think it has gone. */
+let onCall = false;
+export const keepPresent = (on: boolean) => { onCall = on; };
+
 interface Shared {
   userId: string;
   hub: Hub;
@@ -134,7 +138,7 @@ async function openBroadcast(hub: Hub, isStopped: () => boolean): Promise<Transp
   listen(firstTopic);
 
   const heartbeat = window.setInterval(() => {
-    if (connected) void reportIn(false).catch(() => undefined);
+    if (connected || onCall) void reportIn(false).catch(() => undefined);
   }, 20_000);
   const goOffline = () => void call("offline", {}, true).catch(() => undefined);
   const comeBack = (event: PageTransitionEvent) => {
@@ -148,7 +152,7 @@ async function openBroadcast(hub: Hub, isStopped: () => boolean): Promise<Transp
       return connected;
     },
     emit(event, payload, acknowledge) {
-      void call<{ ack?: unknown }>("events", { event, payload })
+      void call<{ ack?: unknown }>("events", { event, payload }, event === "call:end")
         .then((result) => acknowledge?.(result.ack ?? {}))
         .catch((error: unknown) => acknowledge?.({ error: error instanceof Error ? error.message : "You seem to be offline." }));
     },

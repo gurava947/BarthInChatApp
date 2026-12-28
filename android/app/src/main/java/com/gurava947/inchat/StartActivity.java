@@ -2,6 +2,7 @@ package com.gurava947.inchat;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -53,6 +54,21 @@ public class StartActivity extends LauncherActivity {
     @Override
     protected boolean shouldLaunchImmediately() {
         return SetupActivity.isDone(this);
+    }
+
+    /** Tells INChat which version of this app it runs in, so that it knows what the app can do (src/utils/callSounds.ts). */
+    @Override
+    protected Uri getLaunchingUrl() {
+        Uri page = super.getLaunchingUrl();
+        return page.getQueryParameter("app") != null ? page : page.buildUpon().appendQueryParameter("app", String.valueOf(version())).build();
+    }
+
+    private int version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (PackageManager.NameNotFoundException impossible) {
+            return 0;
+        }
     }
 
     @Override

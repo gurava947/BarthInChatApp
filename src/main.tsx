@@ -13,11 +13,13 @@ import { watchSpeed } from "./utils/speedLog";
 import { watchDialogs } from "./utils/ghosts";
 import { watchKeyboard, watchTabKey } from "./utils/keyboard";
 import { onAndroid, onHomeScreen } from "./utils/push";
+import { noteAndroidApp } from "./utils/callSounds";
 
 applyPrefs();
 watchDialogs();
 watchKeyboard();
 watchTabKey();
+noteAndroidApp();
 watchFrames(applyPrefs);
 watchSpeed();
 watchBattery(applyPrefs);

@@ -1,7 +1,7 @@
 // A small window that follows one finger anywhere, grows and shrinks between two, and glides to the nearer side when let
 // go. While it moves nothing is laid out and React draws nothing: only a transform changes, once for each frame the screen
 // shows, so it keeps up with 120 and 165 Hz screens.
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { fit, pinched, restingPlace, springStep, stretched, widest, type Room, type Size, type Spot } from "../utils/floating";
 import { mayMove } from "../utils/prefs";
 
@@ -19,7 +19,7 @@ type Point = { x: number; y: number };
 type Grip = { kind: "move" | "size" | "pinch"; from: Spot; start: Point & { apart: number }; moved: boolean };
 
 /** `ratio` is height ÷ width of the window, so it keeps its shape while its size changes. */
-export function useFloating(active: boolean, ratio: number, limits: { start: number; least: number; most: number }) {
+export function useFloating(active: boolean, ratio: number, limits: { start: number; least: number; most: number }, onTap?: () => void) {
   const box = useRef<HTMLDivElement>(null);
   const size = useRef<Size>({ ratio, ...limits });
   size.current = { ratio, least: limits.least, most: limits.most };
@@ -90,6 +90,20 @@ export function useFloating(active: boolean, ratio: number, limits: { start: num
     trail.current = [];
     grip.current = { kind, from: { ...now.current }, start: middle(), moved };
   };
+  // The window is small and two fingers hardly fit on it: while one holds it, the other may be put down anywhere.
+  useEffect(() => {
+    if (!active || !moving) return;
+    const second = (event: globalThis.PointerEvent) => {
+      if (fingers.current.size !== 1 || fingers.current.has(event.pointerId) || box.current?.contains(event.target as Node)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try { box.current?.setPointerCapture(event.pointerId); } catch { return; }
+      fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      hold("pinch", true);
+    };
+    window.addEventListener("pointerdown", second, { capture: true });
+    return () => window.removeEventListener("pointerdown", second, { capture: true });
+  }, [active, moving]); // eslint-disable-line react-hooks/exhaustive-deps
   const start = (kind: "move" | "size") => (event: PointerEvent<HTMLElement>) => {
     if (!active || event.button > 0) return;
     // A second finger may land anywhere on the window; the first one leaves the buttons alone.
@@ -125,7 +139,8 @@ export function useFloating(active: boolean, ratio: number, limits: { start: num
     if (fingers.current.size) { hold("move", held.moved); return; }
     grip.current = null;
     setMoving(false);
-    if (!held.moved) return;
+    // A tap opens the whole call again.
+    if (!held.moved) { if (event.type === "pointerup" && held.kind === "move") onTap?.(); return; }
     const first = trail.current[0];
     const last = trail.current[trail.current.length - 1];
     const time = last && first ? last.at - first.at : 0;
@@ -138,7 +153,7 @@ export function useFloating(active: boolean, ratio: number, limits: { start: num
   return {
     box,
     moving,
-    style: active ? { left: 0, top: 0, width: spot.width, height: Math.round(spot.width * ratio), transformOrigin: "0 0", transform: `translate3d(${spot.x}px, ${spot.y}px, 0) scale(1)` } : undefined,
+    style: active ? { left: 0, top: 0, width: spot.width, height: Math.round(spot.width * ratio), transformOrigin: "0 0", transform: `translate3d(${spot.x}px, ${spot.y}px, 0) scale(1)`, "--grow": Math.min(1.7, Math.max(0.85, spot.width / limits.start)).toFixed(3) } as CSSProperties : undefined,
     drag: active ? { onPointerDown: start("move"), onPointerMove: move, onPointerUp: end, onPointerCancel: end } : {},
     corner: { onPointerDown: start("size"), onPointerMove: move, onPointerUp: end, onPointerCancel: end },
   };

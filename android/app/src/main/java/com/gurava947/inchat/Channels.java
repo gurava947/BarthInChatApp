@@ -14,6 +14,8 @@ final class Channels {
     static final String MESSAGES = "messages_1";
     static final String QUIET = "quiet_1";
     static final String CALLS = "calls_1";
+    /** The phone's ringtone without a notice sliding in: INChat is open and shows the call itself. */
+    static final String CALLS_OPEN = "calls_open_1";
 
     private Channels() {}
 
@@ -30,13 +32,24 @@ final class Channels {
         manager.createNotificationChannel(messages);
 
         NotificationChannel calls = new NotificationChannel(CALLS, context.getString(R.string.channel_calls), NotificationManager.IMPORTANCE_HIGH);
-        calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), new AudioAttributes.Builder()
+        calls.setSound(ringtone(), new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         calls.enableVibration(true);
         calls.setVibrationPattern(new long[] {0, 400, 200, 400, 200, 400});
         manager.createNotificationChannel(calls);
 
+        NotificationChannel open = new NotificationChannel(CALLS_OPEN, context.getString(R.string.channel_calls_open), NotificationManager.IMPORTANCE_DEFAULT);
+        open.setSound(ringtone(), calls.getAudioAttributes());
+        open.enableVibration(true);
+        open.setVibrationPattern(calls.getVibrationPattern());
+        manager.createNotificationChannel(open);
+
         manager.createNotificationChannel(new NotificationChannel(QUIET, context.getString(R.string.channel_quiet), NotificationManager.IMPORTANCE_LOW));
+    }
+
+    /** The ringtone chosen in the phone's own settings; when it is changed there, INChat follows. */
+    static Uri ringtone() {
+        return RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
     }
 
     static Uri messageSound(Context context) {
