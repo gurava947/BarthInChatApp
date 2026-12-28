@@ -963,7 +963,9 @@ function App() {
       return;
     }
     setExploreQuery("");
-    if (isOpen(next) && !trail.length) {
+    // While a page is still being drawn (goingTo), the one on the screen is not where the person is heading: asking for it
+    // is a new request, not a second tap on the current tab, or it would be dropped and the older one would win.
+    if (isOpen(next) && !trail.length && !goingTo) {
       // Tapping the current tab again goes back to its start, like native apps.
       setTabResetKey((key) => key + 1);
       setMobileChatOpen(false);
