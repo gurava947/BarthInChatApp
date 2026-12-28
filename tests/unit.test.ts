@@ -12,6 +12,7 @@ import { withPresence } from "../src/utils/presence.ts";
 import { isProblem, shortText } from "../src/utils/shortText.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
 import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
+import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
 
 test("keepSame gives back the old objects where nothing changed", () => {
@@ -179,4 +180,29 @@ test("news of who is online changes only the people it is about", () => {
   assert.equal(next.directory[0].lastSeenAt, "y");
   assert.equal(next.chats[1], data.chats[1], "the others are not drawn again");
   assert.equal(withPresence(next, [{ id: "a", online: true, lastSeenAt: "y" }]), next, "no news, nothing to draw");
+});
+
+test("two deletes inside the undo time each keep their own bar and clock", async (context) => {
+  context.mock.timers.enable({ apis: ["setInterval"] });
+  let shown: Waiting<{ label: string }>[] = [];
+  const queue = undoQueue<{ label: string }>((waiting) => { shown = waiting; });
+  const bars = () => shown.map((one) => `${one.label} ${one.left}`);
+  const first = queue({ label: "Call deleted" }, 5);
+  context.mock.timers.tick(3000);
+  const second = queue({ label: "Note deleted" }, 5);
+  assert.deepEqual(bars(), ["Call deleted 2", "Note deleted 5"]);
+  context.mock.timers.tick(2000);
+  assert.equal(await first, false, "its time is up");
+  assert.deepEqual(bars(), ["Note deleted 3"], "the second bar stays, with its own time");
+  shown[0].undo();
+  assert.equal(await second, true);
+  assert.deepEqual(bars(), []);
+
+  const third = queue({ label: "one" }, 5);
+  const fourth = queue({ label: "two" }, 5);
+  shown[0].undo();
+  assert.equal(await third, true, "the earlier delete can still be undone after a later one");
+  context.mock.timers.tick(5000);
+  assert.equal(await fourth, false);
+  assert.equal(await queue({ label: "none" }, 0), false, "with no undo time it goes at once");
 });

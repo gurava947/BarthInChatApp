@@ -1,5 +1,5 @@
 import { Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, TouchEvent } from "react";
+import type { CSSProperties, FormEvent, TouchEvent } from "react";
 import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { BottomNav } from "./components/Layout";
@@ -85,6 +85,7 @@ import { markStarted } from "./utils/speedLog";
 import { follow, isFlick, paceOf, settleTime } from "./utils/fling";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
+import { undoQueue, type Waiting } from "./utils/undoQueue";
 import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
 
@@ -431,27 +432,10 @@ function App() {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
   }, []);
 
-  const [undoToast, setUndoToast] = useState<{ label: string; left: number; undo: () => void } | null>(null);
+  const [undoToasts, setUndoToasts] = useState<Waiting<{ label: string }>[]>([]);
+  const [queueUndo] = useState(() => undoQueue<{ label: string }>(setUndoToasts));
   /** Waits for the undo time from Settings › Deleting messages. Resolves true when the person taps Undo. */
-  const waitForUndo = (label: string) => new Promise<boolean>((resolve) => {
-    const seconds = getPrefs().deleteUndoSeconds;
-    if (!seconds) { resolve(false); return; }
-    let left = seconds;
-    let done = false;
-    const finish = (undone: boolean) => {
-      if (done) return;
-      done = true;
-      window.clearInterval(timer);
-      setUndoToast(null);
-      resolve(undone);
-    };
-    const timer = window.setInterval(() => {
-      left -= 1;
-      if (left <= 0) finish(false);
-      else setUndoToast({ label, left, undo: () => finish(true) });
-    }, 1000);
-    setUndoToast({ label, left, undo: () => finish(true) });
-  });
+  const waitForUndo = (label: string) => queueUndo({ label }, getPrefs().deleteUndoSeconds);
   /** Removes rows with the same particle effect as chat messages, honouring the undo time. Resolves false when undone. */
   const removeWithUndo = async (selector: string, label: string) => {
     const restore = await animateRemoval(selector);
@@ -2184,7 +2168,7 @@ function App() {
     {serverError && <div className="connection-banner" role="alert">{shortText(serverError)}</div>}
     <ApprovalDesk />
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
-    {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
+    {undoToasts.map((toast, index) => <div className="undo-delete-bar is-floating" role="status" key={toast.key} style={{ "--undo-at": undoToasts.length - 1 - index } as CSSProperties}><span>{toast.label}</span><button type="button" onClick={toast.undo}>Undo <small>{toast.left}s</small></button></div>)}
     {!isSupabaseChatMode && !notificationsOn && !isMobileChat && page !== "Reels" && <AskForAlerts key={`ask-${user.id}`} userId={user.id} onTurnOn={turnOnNotifications} />}
     {!isSupabaseChatMode && notificationsOn && !isMobileChat && page !== "Reels" && <GetTheApp />}
     {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}
