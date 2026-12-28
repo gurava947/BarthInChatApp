@@ -45,7 +45,7 @@ export function ProfileLookCard({ user, avatarUrl = "", onSaved, onUser }: { use
   return <section className="account-card profile-look">
     <header><Icon name="contrast" /><div><h2>Profile look</h2><p>Background colour, reply icon, birthday and phone number.</p></div></header>
     <form className="account-stack-form" onSubmit={save}>
-      <div className="look-preview" style={{ background: cover ? lookPaint(cover) : undefined }}><span className="look-name">{user.name}</span>{icon && <i aria-hidden="true">{icon}</i>}</div>
+      <div className={`look-preview${cover ? " has-cover" : ""}`} style={{ background: cover ? lookPaint(cover) : undefined }}><span className="look-name">{user.name}</span>{icon && <i aria-hidden="true">{icon}</i>}</div>
       <span className="account-field-top"><span>Profile background</span></span>
       <div className="accent-row" role="group" aria-label="Profile background colour">
         <button type="button" className="is-none" aria-label="No background colour" aria-pressed={!cover} onClick={() => setCover("")}><Icon name="close" size={14} /></button>
