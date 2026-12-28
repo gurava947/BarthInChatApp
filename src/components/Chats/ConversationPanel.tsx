@@ -890,7 +890,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     </div>}
     {pinnedMessage && <button type="button" className="pinned-bar" onClick={() => { jumpToMessage(pinnedMessage.id); setPinIndex((index) => index + 1); }}>
       <Icon name="pin" size={16} />
-      <span><strong>{t("Pinned message")}{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{snippet(pinnedMessage)}</small></span>
+      <span className="bar-copy"><strong>{t("Pinned message")}{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{snippet(pinnedMessage)}</small></span>
     </button>}
     {searchQuery === null && !isSaved && !chat.blocked && !chat.unavailable && <UnsealedNote key={chat.id} chat={chat} />}
     </div>
@@ -955,9 +955,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
       {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{shortText(voiceError || actionError)}</div>}
       {scheduledHere.length > 0 && !selectedMessages.length && <button type="button" className={`scheduled-line${scheduledHere.some((item) => item.failed) ? " is-failed" : ""}`} onClick={() => setScheduling("list")}><Icon name="timer" size={16} /><span>{scheduledHere.length === 1 ? t("1 scheduled message") : t("{length} scheduled messages", { length: scheduledHere.length })}</span><Icon name="chevron" size={16} /></button>}
-      {(editing || replyingTo) && <div className="compose-context">
+      {(editing || replyingTo) && !selectedMessages.length && <div className="compose-context">
         <Icon name={editing ? "edit" : "reply"} size={18} />
-        <span><strong>{editing ? t("Edit message") : replyingTo!.author === "me" ? t("Reply to yourself") : t("Reply to {name}", { name: chat.name })}</strong><small>{snippet(editing ?? replyingTo!)}</small></span>
+        <span className="bar-copy"><strong>{editing ? t("Edit message") : replyingTo!.author === "me" ? t("Reply to yourself") : t("Reply to {name}", { name: chat.name })}</strong><small>{snippet(editing ?? replyingTo!)}</small></span>
         <button type="button" className="icon-button" aria-label={t("Cancel")} onClick={cancelCompose}><Icon name="close" size={18} /></button>
       </div>}
       {selectedMessages.length > 0

@@ -26,7 +26,8 @@ html.no-animations *, html.no-animations *::before, html.no-animations *::after 
 
 .pinned-bar, .chat-search-bar { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; width: 100%; padding: 7px 14px; border: 0; border-bottom: 1px solid var(--line); background: var(--card); color: var(--ink); animation: ui-fade .2s ease; }
 .pinned-bar { text-align: left; cursor: pointer; }
-.pinned-bar span, .compose-context span { display: grid; min-width: 0; flex: 1; }
+.bar-copy { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; flex: 1; }
+.bar-copy strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pinned-bar strong, .compose-context strong { font-size: 11px; }
 .pinned-bar small, .compose-context small { overflow: hidden; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
 .chat-search-bar input { min-width: 0; flex: 1; padding: 8px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--green-faint); color: var(--ink); }
