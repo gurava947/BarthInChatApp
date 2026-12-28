@@ -784,8 +784,8 @@ function App() {
         void sealingNow()?.forgetMessages([event.messageId]);
         setData((current) => current && withoutGone(current));
       }
-      reload(scopeOfEvent(event.type), 80, event.type === "read" || (event.type === "message" && Boolean(event.senderId)));
-      if (event.type !== "message") checkNewsRef.current();
+      reload(scopeOfEvent(event.type), 80, event.type === "read" || event.type === "delivered" || (event.type === "message" && Boolean(event.senderId)));
+      if (event.type !== "message" && event.type !== "delivered") checkNewsRef.current();
       const alert = alertText[event.type ?? ""];
       if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsRef.current && !pushOn.current
         && "Notification" in window && Notification.permission === "granted" && alertAllowed(alert[0], acceptedFollows.current.has(event.actorId))) {

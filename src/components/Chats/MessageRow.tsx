@@ -66,7 +66,7 @@ function callOutcome(call: CallEntry) {
 
 const Clock = () => <svg className="message-clock" viewBox="0 0 24 24" width="12" height="12" role="img" aria-label={t("Sending")} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>;
 
-export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteTone, quoteIcon, act }: {
+export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, delivered, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteTone, quoteIcon, act }: {
   message: Message;
   me: string;
   chatId: string;
@@ -80,6 +80,8 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
   starts: boolean;
   ends: boolean;
   seen: boolean;
+  /** It reached the other person's device. */
+  delivered: boolean;
   seenAt?: string | null;
   menu: "" | "up" | "down";
   selecting: boolean;
@@ -150,7 +152,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
                 <MessageContent message={message} me={me} chatKind={isGroup ? "group" : "private"} onPollVote={act.vote} onEventRsvp={act.rsvp} onOpenProfile={act.openProfile} onCall={canCall ? act.call : undefined} />
                 {message.text && message.payload?.kind === "media" && <MessageText text={message.text} sealed={message.sealed} />}
               </>}
-            <span className="message-time" title={seen && seenAt ? `Seen ${new Date(seenAt).toLocaleString()}` : undefined}>{message.problem === "restored" && <span className="sealed-restored" role="img" aria-label={t("Restored with your keys")} title={t("Restored with your keys")}><Icon name="key" size={11} /></span>}{message.pinned && <Icon name="pin" size={11} />}{message.editedAt ? t("edited · ") : ""}{messageTimestamp(message.createdAt)}{mine && (message.sending === "queued" ? <Clock /> : message.sending === "failed" ? null : <span className={`message-ticks${seen ? " is-read" : ""}`} role="img" aria-label={seen ? t("Seen") : t("Sent")}><Icon name={seen ? "checkAll" : "check"} size={14} /></span>)}</span>
+            <span className="message-time" title={seen && seenAt ? `Seen ${new Date(seenAt).toLocaleString()}` : undefined}>{message.problem === "restored" && <span className="sealed-restored" role="img" aria-label={t("Restored with your keys")} title={t("Restored with your keys")}><Icon name="key" size={11} /></span>}{message.pinned && <Icon name="pin" size={11} />}{message.editedAt ? t("edited · ") : ""}{messageTimestamp(message.createdAt)}{mine && (message.sending === "queued" ? <Clock /> : message.sending === "failed" ? null : <span className={`message-ticks${seen ? " is-read" : ""}`} role="img" aria-label={seen ? t("Seen") : delivered ? t("Delivered") : t("Sent")}><Icon name={seen || delivered ? "checkAll" : "check"} size={14} /></span>)}</span>
             {message.sending === "failed" && <span className="message-failed" role="alert">{shortText(message.error ?? "Not sent")} <button type="button" onClick={() => retryMessage(message.clientId!)}>{t("Try again")}</button><button type="button" onClick={() => discardMessage(message.clientId!)}>{t("Remove")}</button></span>}
             {Boolean(message.reactions?.length) && <span className="message-reactions">{message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => act.react(message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
           </div>

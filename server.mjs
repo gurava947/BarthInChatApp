@@ -310,6 +310,13 @@ database.exec(`
     PRIMARY KEY (user_id, peer_id),
     CHECK (user_id != peer_id)
   );
+  -- How far the other person's messages have reached this one's device: two ticks for their sender.
+  CREATE TABLE IF NOT EXISTS chat_deliveries (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    peer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_message_id INTEGER NOT NULL,
+    PRIMARY KEY (user_id, peer_id)
+  );
   CREATE TABLE IF NOT EXISTS live_location_shares (
     id TEXT PRIMARY KEY,
     sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1493,6 +1500,16 @@ const unreadSql = {
   `,
 };
 
+/** `userId`'s device now has `peerId`'s messages up to this one. It never moves back. */
+function markDelivered(userId, peerId, messageId) {
+  database.prepare(`
+    INSERT INTO chat_deliveries (user_id, peer_id, last_message_id) VALUES (?, ?, ?)
+    ON CONFLICT(user_id, peer_id) DO UPDATE SET
+      last_message_id = CASE WHEN chat_deliveries.last_message_id > excluded.last_message_id THEN chat_deliveries.last_message_id ELSE excluded.last_message_id END
+  `).run(userId, peerId, messageId);
+  emitUserChange([peerId], "delivered", { contactId: userId });
+}
+
 /**
  * The account's data for the app. The answer is put together in rounds: everything that needs nothing but the
  * account is read at once, then what depends on the messages, posts and stories just read, then the replies they quote.
@@ -1607,6 +1624,7 @@ app.get("/api/bootstrap", (request, response) => {
       `, [userId, userId, userId, userId, userId, userId, userId]]],
       chatThemes: [["SELECT peer_id AS peerId, theme_json AS themeJson, updated_at AS updatedAt FROM chat_preferences WHERE user_id = ? ORDER BY updated_at DESC", [userId]]],
       reads: [["SELECT user_id AS userId, peer_id AS peerId, last_read_message_id AS lastReadMessageId, updated_at AS updatedAt FROM chat_reads WHERE user_id = ? OR peer_id = ?", [userId, userId]]],
+      deliveries: [["SELECT user_id AS userId, peer_id AS peerId, last_message_id AS lastMessageId FROM chat_deliveries WHERE user_id = ? OR peer_id = ?", [userId, userId]]],
       unreadDirect: [[unreadSql.direct, [userId, userId]]],
       unreadGroup: [[unreadSql.group, [userId, userId, userId, userId]]],
       calls: [[`
@@ -1725,6 +1743,7 @@ app.get("/api/bootstrap", (request, response) => {
     const themes = new Map(first.chatThemes.map((row) => [row.peerId, row.themeJson]));
     const myReads = new Map(first.reads.filter((row) => row.userId === userId).map((row) => [row.peerId, row]));
     const theirReads = new Map(first.reads.filter((row) => row.peerId === userId).map((row) => [row.userId, row]));
+    const theirDeliveries = new Map(first.deliveries.filter((row) => row.peerId === userId).map((row) => [row.userId, Number(row.lastMessageId)]));
     const unreadCounts = new Map([...first.unreadDirect, ...first.unreadGroup].map((row) => [row.peerId, Number(row.count)]));
     const chats = contacts.map((contact) => {
       const [bg, fg] = avatarColors(contact.name);
@@ -1759,6 +1778,7 @@ app.get("/api/bootstrap", (request, response) => {
         lastReadAt: readMarker?.updatedAt ?? null,
         peerLastReadMessageId: peerReadMarker?.lastReadMessageId ?? 0,
         peerLastReadAt: peerReadMarker?.updatedAt ?? null,
+        peerDeliveredMessageId: theirDeliveries.get(contact.id) ?? 0,
         theme: storedChatTheme(parseJson(themes.get(contact.id))),
         bg,
         fg,
@@ -1788,6 +1808,12 @@ app.get("/api/bootstrap", (request, response) => {
         endedAt: call.endedAt,
       };
     });
+    // The messages in this answer have reached this person: their senders' ticks turn to two.
+    const reached = new Map(first.deliveries.filter((row) => row.userId === userId).map((row) => [row.peerId, Number(row.lastMessageId)]));
+    for (const contact of first.contacts) {
+      const newest = (byChat.get(contact.id) ?? []).reduce((top, message) => message.senderId === contact.id ? Math.max(top, message.id) : top, 0);
+      if (newest > (reached.get(contact.id) ?? 0)) markDelivered(userId, contact.id, newest);
+    }
     Object.assign(result, {
       chats: chats.map((chat) => sealChat(groups.decorateChat(features.decorateChat(chat, userId), userId))),
       calls,

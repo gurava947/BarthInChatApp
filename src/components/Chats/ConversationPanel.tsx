@@ -938,6 +938,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
               starts={item.starts} ends={item.ends}
               seen={item.message.author === "me" && item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId)} seenAt={chat.group ? null : chat.peerLastReadAt}
+              delivered={item.message.author === "me" && item.message.id > 0 && item.message.id <= (chat.peerDeliveredMessageId ?? 0)}
               menu={menuMessageId === item.message.id ? menuOpensDown ? "down" : "up" : ""}
               selecting={selected.length > 0} chosen={selected.includes(item.message.id)} deleting={deletingMessageIds.has(item.message.id)} dragged={Boolean(dragging?.some((moved) => moved.id === item.message.id))}
               covered={item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)}

@@ -166,7 +166,8 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
           <strong title={chat.name}>{chat.group?.kind === "group" && <Icon name="group" size={14} />}<span className="tg-name">{chat.name}</span>{tags.slice(0, 2).map((tag) => <i className="folder-tag" key={tag.id} title={tag.name} style={tag.color ? { "--tag": tag.color } as CSSProperties : undefined}>{tag.emoji}{tag.name}</i>)}{tags.length > 2 && <i className="folder-tag is-more">+{tags.length - 2}</i>}</strong>
           {chat.muted && <Icon name="mute" size={13} />}
           <span className="tg-line-end">
-            {last?.author === "me" && !chat.group && <Icon name={(chat.peerLastReadMessageId ?? 0) >= last.id ? "checkAll" : "check"} size={14} />}
+            {/* One tick sent, two grey delivered, two coloured read; a message still on its way has none. */}
+            {last?.author === "me" && !chat.group && last.id > 0 && <Icon name={(chat.peerLastReadMessageId ?? 0) >= last.id || (chat.peerDeliveredMessageId ?? 0) >= last.id ? "checkAll" : "check"} className={(chat.peerLastReadMessageId ?? 0) >= last.id ? "" : "is-quiet"} size={14} />}
             <time>{chat.lastMessageAt ? listTime(chat.lastMessageAt, getPrefs().language, undefined, t("Yesterday")) : chat.time}</time>
           </span>
         </span>

@@ -343,6 +343,22 @@ test("a picture keeps its size, in the chat and when it is forwarded", async () 
   assert.deepEqual([last.payload.files[0].width, last.payload.files[0].height], [640, 480]);
 });
 
+test("a message is delivered once the other one's device has it, before it is read", local, async () => {
+  const id = await write(anil, bhavya.id, "on its way");
+  assert.ok((await chatOf(anil, bhavya.id)).peerDeliveredMessageId < id);
+  const socket = await live(anil);
+  try {
+    const told = socket.next("data:changed", (event) => event.type === "delivered");
+    await boot(bhavya);
+    assert.equal((await told).contactId, bhavya.id);
+  } finally {
+    socket.close();
+  }
+  const seen = await chatOf(anil, bhavya.id);
+  assert.equal(seen.peerDeliveredMessageId, id);
+  assert.ok(seen.peerLastReadMessageId < id);
+});
+
 test("one account can sign in only so often", async () => {
   const lim = await person("lim");
   for (let number = 1; number < 60; number += 1) await person("lim");

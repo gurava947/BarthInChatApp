@@ -148,6 +148,8 @@ export type Chat = {
   lastReadMessageId?: number;
   lastReadAt?: string | null;
   peerLastReadMessageId?: number;
+  /** The newest of my messages that has reached the other person's device. */
+  peerDeliveredMessageId?: number;
   peerLastReadAt?: string | null;
   hasMoreMessages?: boolean;
   bg: string;

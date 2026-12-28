@@ -107,6 +107,7 @@ export const teChats: Record<string, string> = {
   "edited · ": "మార్చినది · ",
   "Seen": "చూశారు",
   "Sent": "పంపాం",
+  "Delivered": "అందింది",
   "Try again": "మళ్లీ ప్రయత్నించండి",
   "Message options": "మెసేజ్ ఆప్షన్లు",
   "React": "రియాక్ట్",

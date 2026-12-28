@@ -446,7 +446,7 @@ export const socialKeys = ["directory", "storage", "feed", "updates", "notes", "
 
 /** The half of the data that a change announced by the live connection touches. Unknown changes read both. */
 export function scopeOfEvent(type = ""): BootstrapScope {
-  if (/^(message|message-updated|read|poll|event|chat-preferences|chat-flags|call-deleted|location-share|location)$/.test(type)) return "core";
+  if (/^(message|message-updated|read|delivered|poll|event|chat-preferences|chat-flags|call-deleted|location-share|location)$/.test(type)) return "core";
   if (/^(feed|feed:[a-z]+|updates|notes|follow|storage|user)$/.test(type)) return "social";
   return "all";
 }
