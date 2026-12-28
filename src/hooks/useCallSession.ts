@@ -149,6 +149,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const routingRef = useRef(false);
   /** Stops looking after the quality of the call. */
   const careRef = useRef<(() => void) | null>(null);
+  /** Stops waiting for the internet to come back. */
+  const onlineRef = useRef<(() => void) | null>(null);
 
   const updateCall = useCallback((update: Partial<CallView>) => {
     const current = activeCallRef.current;
@@ -168,6 +170,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     connectionTimerRef.current = null;
     careRef.current?.();
     careRef.current = null;
+    onlineRef.current?.();
+    onlineRef.current = null;
     peerRef.current?.close();
     peerRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -283,7 +287,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         // A short gap (a lift, a change from Wi-Fi to mobile data) mends itself or with a new path; only a long one ends the call.
         const failed = connection.connectionState === "failed";
         window.setTimeout(findNewPath, failed ? 0 : 1500);
+        // The same function each time, so a call that drops again and again still waits with one listener.
         window.addEventListener("online", findNewPath, { once: true });
+        onlineRef.current = () => window.removeEventListener("online", findNewPath);
         if (connectionTimerRef.current === null) connectionTimerRef.current = window.setTimeout(() => {
           connectionTimerRef.current = null;
           if (peerRef.current !== connection || connection.connectionState === "connected") return;
