@@ -562,24 +562,27 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     try {
       // The other way, the call screen moves the sound by itself (CallOverlay, setSinkId).
       if (given.by === "input") {
-        const stream = localStreamRef.current;
-        const oldTrack = stream?.getAudioTracks()[0];
-        if (!stream || !oldTrack) return;
-        const open = async (deviceId?: string) => (await navigator.mediaDevices.getUserMedia({
-          audio: { ...audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport), ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
-        })).getAudioTracks()[0];
-        // Android moves the sound only when the microphone that is running is let go first.
-        oldTrack.stop();
-        let failed = false;
-        const track = await open(nextLoud ? given.loud : given.normal).catch(() => { failed = true; return open(); });
-        if (localStreamRef.current !== stream) { track.stop(); return; }
+        const peer = peerRef.current;
+        const oldTrack = localStreamRef.current?.getAudioTracks()[0];
+        if (!oldTrack) return;
+        // Android moves the sound with the microphone that is opened. The one that runs is let go only once the new one is
+        // being sent, so a speaker that cannot be opened leaves the call as it was, and still heard.
+        const failed = () => { throw new Error("The speaker could not be switched."); };
+        const media = await navigator.mediaDevices.getUserMedia({
+          audio: { ...audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport), deviceId: { exact: nextLoud ? given.loud : given.normal } },
+        }).catch(failed);
+        const track = media.getAudioTracks()[0];
+        if (peerRef.current !== peer) { track.stop(); return; }
         track.enabled = oldTrack.enabled;
         if ("contentHint" in track) track.contentHint = "speech";
-        await peerRef.current?.getSenders().find((sender) => sender.track?.kind === "audio")?.replaceTrack(track);
-        const nextStream = new MediaStream([track, ...stream.getVideoTracks()]);
+        await peer?.getSenders().find((sender) => sender.track?.kind === "audio")?.replaceTrack(track).catch(() => { track.stop(); failed(); });
+        if (peerRef.current !== peer) { track.stop(); return; }
+        // Muted or unmuted while this was going on.
+        track.enabled = oldTrack.enabled;
+        oldTrack.stop();
+        const nextStream = new MediaStream([track, ...localStreamRef.current?.getVideoTracks() ?? []]);
         localStreamRef.current = nextStream;
         setLocalStream(nextStream);
-        if (failed) throw new Error("The speaker could not be switched.");
       }
       setLoud(nextLoud);
     } finally {
