@@ -4,6 +4,8 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
+import { MiniFace } from "../Avatar/MiniFace";
+import { fileLabel } from "./share/FileBadge";
 import { Icon } from "../Icon";
 import { Logo } from "../Brand/Logo";
 import { ChatPeek } from "./ChatPeek";
@@ -497,8 +499,11 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       </>}
       {(!searching || (needle && tab === "Chats")) && visible.map(row)}
       {searching && results.map(({ chat, message }) => <button type="button" className="tg-result" key={`${chat.id}-${message.id}`} onClick={() => open(chat)}>
-        <strong>{chat.name}</strong><time>{new Date(message.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>
-        <span>{message.text || (message.payload?.kind === "media" ? message.payload.once ? t("View once photo") : message.payload.files.map((file) => file.name).join(", ") : message.kind)}</span>
+        <MiniFace id={chat.id} initials={chat.initials} className="tg-mini-avatar tg-result-avatar" />
+        <span className="tg-result-copy">
+          <span className="tg-line"><strong><span className="tg-name">{chat.name}</span></strong><span className="tg-line-end"><time>{listTime(message.createdAt, getPrefs().language, undefined, t("Yesterday"))}</time></span></span>
+          <span className="tg-line"><span className="tg-preview">{message.text || (message.payload?.kind === "media" ? message.payload.once ? t("View once photo") : message.payload.files.map((file) => fileLabel(file.name)).join(", ") : message.kind)}</span></span>
+        </span>
       </button>)}
       {searching && tab !== "Chats" && !results.length && <p className="tg-empty">{t("Nothing here yet.")}</p>}
       {!isSupabaseChatMode && searching && needle && <button className="search-everywhere" type="button" onClick={() => onSearchExplore(search.trim())}><Icon name="search" size={16} /><span>{t("Search people and posts for")}{" "}<strong>“{search.trim()}”</strong></span></button>}
