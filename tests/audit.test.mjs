@@ -1,7 +1,9 @@
 // Server side findings of the audit after 1.24.0: times in the server's own zone, reading past what was shown,
 // disappearing messages that left their files, and news and presence that went to everyone.
 import assert from "node:assert/strict";
+import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { createLimits } from "../server/limits.mjs";
@@ -173,7 +175,9 @@ test("a new photo, name or privacy rule is news only to people who share a chat"
 });
 
 test("files are found by index, and each index of the messages has a name of its own", local, () => {
-  const db = new DatabaseSync(join(world.folder, "db.sqlite"), { readOnly: true });
+  // A copy is read: a lock on the server's own file would stop a write it is making just then.
+  copyFileSync(join(world.folder, "db.sqlite"), join(world.folder, "copy.sqlite"));
+  const db = new DatabaseSync(join(world.folder, "copy.sqlite"));
   const columns = (index) => db.prepare(`PRAGMA index_info(${index})`).all().map((column) => column.name).join();
   assert.equal(columns("posts_media_idx"), "media_id");
   assert.equal(columns("stories_media_idx"), "media_id");
@@ -226,6 +230,23 @@ test("copies of the server share the counts for signing in and deleting accounts
   at += 61 * 60_000;
   assert.equal(ask(1), 200);
   database.close();
+});
+
+test("files named after their content are kept for a year, the page and its worker never", async () => {
+  const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+  const rules = JSON.parse(read("vercel.json")).headers;
+  const header = (source, key) => rules.find((rule) => rule.source === source).headers.find((item) => item.key === key)?.value;
+  const year = "public, max-age=31536000, immutable";
+  assert.equal(header("/(app|assets)/(.*)", "Cache-Control"), year);
+  assert.equal(header("/service-worker.js", "Cache-Control"), "no-cache");
+  assert.equal(header("/(.*)", "Strict-Transport-Security"), "max-age=63072000; includeSubDomains");
+  assert.match(read("Caddyfile"), /Strict-Transport-Security "max-age=63072000; includeSubDomains"\s+X-Content-Type-Options nosniff/);
+  // The server itself, where there is a build for it to serve.
+  const built = fileURLToPath(new URL("../dist/app", import.meta.url));
+  if (!existsSync(built)) return;
+  const kept = async (path) => (await fetch(`${world.base.replace(/\/api$/, "")}${path}`)).headers.get("cache-control");
+  assert.equal(await kept(`/app/${readdirSync(built).find((name) => name.endsWith(".js"))}`), year);
+  for (const path of ["/", "/index.html", "/some/page", "/service-worker.js"]) assert.equal(await kept(path), "no-cache", path);
 });
 
 test("one account can sign in only so often", async () => {

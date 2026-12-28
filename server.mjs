@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
-import { basename, extname, resolve } from "node:path";
+import { basename, extname, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
@@ -3601,11 +3601,20 @@ if (!process.env.VERCEL) {
     response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     next();
   });
-  app.use(express.static(distDirectory));
+  // The files under app/ are named after their content, so what a name holds never changes: kept for a year. The page and
+  // its service worker are asked about each time, so that a new version is seen at once.
+  app.use(express.static(distDirectory, {
+    setHeaders: (response, file) => {
+      const name = relative(distDirectory, file).replaceAll("\\", "/");
+      if (/^(app|assets)\//.test(name)) response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      else if (name === "index.html" || name === "service-worker.js") response.setHeader("Cache-Control", "no-cache");
+    },
+  }));
   app.use((request, response, next) => {
     // A file of an earlier version is gone: saying so is right, the page in its place would be kept as that file.
     if (request.method === "GET" && /^\/(app|assets|fonts|brand)\//.test(request.path)) return response.status(404).type("text").send("Not found");
     if (request.method === "GET" && !request.path.startsWith("/api/") && !request.path.startsWith("/socket.io")) {
+      response.setHeader("Cache-Control", "no-cache");
       return response.sendFile(resolve(distDirectory, "index.html"), (error) => {
         if (error) next(error);
       });
