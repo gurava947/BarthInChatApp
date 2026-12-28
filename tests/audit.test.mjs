@@ -1,11 +1,18 @@
 // Server side findings of the audit after 1.24.0: times in the server's own zone, reading past what was shown,
 // disappearing messages that left their files, and news and presence that went to everyone.
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { io } from "socket.io-client";
+import { tokenFor } from "./helpers/auth.mjs";
 import { startWorld } from "./helpers/e2ee.mjs";
 
+// Tests that move times in the SQLite file, or listen on sockets, have no meaning on Postgres, where the server runs as hosted.
+const local = { skip: process.env.INCHAT_TEST_DATABASE_URL ? "needs the local server" : false };
+
 let world, anil, bhavya;
-const call = (who, method, path, body) => world.call(who, method, path, body);
+const call = (who, method, path, body, headers) => world.call(who, method, path, body, headers);
 const boot = async (who) => (await call(who, "GET", `/bootstrap?userId=${who.id}`)).body;
 const chatOf = async (who, id) => (await boot(who)).chats.find((chat) => chat.id === id);
 async function person(name) {
@@ -19,6 +26,18 @@ const write = async (from, to, body = "hello") => {
   assert.equal(status, 201, JSON.stringify(answer));
   return answer.id;
 };
+
+/** A live connection, and a way to wait for one event on it. */
+async function live(who) {
+  const socket = io(world.base.replace(/\/api$/, ""), { query: { userId: who.id }, auth: { accessToken: tokenFor(who.email) }, transports: ["websocket"] });
+  await new Promise((resolve, reject) => { socket.on("connect", resolve); socket.on("connect_error", reject); });
+  return Object.assign(socket, { next: (name, fits = () => true) => new Promise((resolve, reject) => {
+    const late = setTimeout(() => reject(new Error(`${name} did not come`)), 3000);
+    socket.on(name, (event) => { if (fits(event)) { clearTimeout(late); resolve(event); } });
+  }) });
+}
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const upload = async (who, name) => (await call(who, "POST", "/media", png, { "Content-Type": "image/png", "X-User-Id": who.id, "X-File-Name": name })).body.media.id;
 
 before(async () => {
   // A hosted server's own clock is in UTC.
@@ -48,4 +67,29 @@ test("reading marks only what was shown, never moves back, and still marks all f
   assert.equal((await read()).status, 200);
   assert.equal((await chatOf(bhavya, anil.id)).unread, 0);
   assert.equal((await read("12")).status, 400);
+});
+
+test("messages that ran out of time take their files with them, and open chats drop them", local, async () => {
+  const mediaId = await upload(anil, "gone.png");
+  assert.equal((await call(anil, "PUT", `/chats/${bhavya.id}/disappearing`, { userId: anil.id, seconds: 86_400 })).status, 200);
+  const sent = await call(anil, "POST", "/messages", { senderId: anil.id, recipientId: bhavya.id, body: "", kind: "media", payload: { mediaIds: [mediaId] } });
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  const id = Number(sent.body.id);
+  assert.equal((await call(anil, "GET", `/media/${mediaId}?userId=${anil.id}`)).status, 200);
+  const socket = await live(bhavya);
+  try {
+    const dropped = socket.next("data:changed", (event) => event.type === "message" && event.messageId === id && !event.senderId);
+    // Two days pass.
+    const db = new DatabaseSync(join(world.folder, "db.sqlite"));
+    db.exec("PRAGMA busy_timeout = 5000");
+    const daysAgo = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+    db.prepare("UPDATE chat_flags SET disappear_since = ? WHERE disappear_since IS NOT NULL").run(daysAgo(3));
+    db.prepare("UPDATE messages SET created_at = ? WHERE id = ?").run(daysAgo(2), id);
+    db.close();
+    assert.ok(!(await chatOf(anil, bhavya.id)).messages.some((message) => message.id === id));
+    await dropped;
+  } finally {
+    socket.close();
+  }
+  assert.equal((await call(anil, "GET", `/media/${mediaId}?userId=${anil.id}`)).status, 404);
 });

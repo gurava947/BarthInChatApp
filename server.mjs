@@ -841,8 +841,21 @@ function storedChatTheme(value) {
 }
 
 function cleanExpiredEphemeral() {
-  const { expiredStories } = readRound(expiryStatements(new Date().toISOString()));
+  const { expiredStories, expiredMessages } = readRound(expiryStatements(new Date().toISOString()));
   for (const story of expiredStories) if (story.mediaId) cleanupMediaIfUnreferenced(story.mediaId, story.authorId);
+  dropExpiredMessages(expiredMessages);
+}
+
+/** What goes with disappearing messages that have just run out: their files, and their place in open chats. */
+function dropExpiredMessages(messages) {
+  for (const message of messages) {
+    for (const mediaId of parseJson(message.payloadJson, {})?.mediaIds ?? []) {
+      // The file of a forwarded message belongs to whoever sent it first.
+      const media = database.prepare("SELECT owner_id AS ownerId FROM media_files WHERE id = ?").get(mediaId);
+      if (media) cleanupMediaIfUnreferenced(mediaId, media.ownerId);
+    }
+    emitUserChange([message.senderId, message.recipientId], "message", { messageId: message.id });
+  }
 }
 
 function remindPeople() {
@@ -1628,6 +1641,7 @@ app.get("/api/bootstrap", (request, response) => {
   const user = first.me[0];
   if (!user) return response.status(404).json({ error: "This account was not found. Please sign in again." });
   for (const story of first.expiredStories) if (story.mediaId) cleanupMediaIfUnreferenced(story.mediaId, story.authorId);
+  dropExpiredMessages(first.expiredMessages);
   const isOnline = onlineChecker(first.online);
 
   // Round two: what the messages, posts and stories just read point to.
