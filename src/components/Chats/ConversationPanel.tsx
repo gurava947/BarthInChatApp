@@ -22,6 +22,7 @@ import { setDraftText, useDraft } from "../../utils/drafts";
 import { shortText } from "../../utils/shortText";
 import { buildTimeline, indexAt } from "../../utils/timeline";
 import { useStable } from "../../utils/useStable";
+import { undoQueue, type Waiting } from "../../utils/undoQueue";
 import { useSocialCore } from "../Social/context";
 import { burst } from "../../utils/burst";
 import { useMessageDrag } from "./useMessageDrag";
@@ -217,7 +218,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const [disappearOpen, setDisappearOpen] = useState(false);
   const [mediaTab, setMediaTab] = useState<"" | "media" | "links" | "docs">("");
   const [revealedIds, setRevealedIds] = useState<Set<number>>(() => new Set());
-  const [pendingDelete, setPendingDelete] = useState<{ count: number; left: number; undo: () => void } | null>(null);
+  const [pendingDeletes, setPendingDeletes] = useState<Waiting<{ count: number }>[]>([]);
+  const [queueUndo] = useState(() => undoQueue<{ count: number }>(setPendingDeletes));
   const { hiddenWords } = useExtras();
   const [searchList, setSearchList] = useState(false);
   const { sendWithEnter } = usePrefs();
@@ -511,23 +513,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setSelected([]);
     setDeletingMessageIds((current) => new Set([...current, ...ids]));
     const undoRemoval = await dissolve(ids.map((id) => `.message-row[data-message-id="${id}"]`).join(","));
-    const undoSeconds = getPrefs().deleteUndoSeconds;
-    if (undoSeconds > 0) {
-      const undone = await new Promise<boolean>((resolve) => {
-        let left = undoSeconds;
-        const finish = (value: boolean) => { window.clearInterval(timer); setPendingDelete(null); resolve(value); };
-        const timer = window.setInterval(() => {
-          left -= 1;
-          if (left <= 0) finish(false);
-          else setPendingDelete((current) => current && { ...current, left });
-        }, 1000);
-        setPendingDelete({ count: ids.length, left, undo: () => finish(true) });
-      });
-      if (undone) {
-        undoRemoval();
-        setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
-        return;
-      }
+    if (await queueUndo({ count: ids.length }, getPrefs().deleteUndoSeconds)) {
+      undoRemoval();
+      setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
+      return;
     }
     // The animation was the whole of it: the server is told behind the scenes.
     const everyone = targets.filter((message) => message.author === "me" && (forEveryone || isSaved || isSupabaseChatMode)).map((message) => message.id);
@@ -942,10 +931,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     </div>
     <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? "Reply" : undefined}>
       <SealedNotice key={chat.id} chat={chat} onCode={setCodeOf} />
-      {pendingDelete && <div className="undo-delete-bar" role="status">
-        <span>{pendingDelete.count > 1 ? t("{count} messages deleted", { count: pendingDelete.count }) : t("Message deleted")}</span>
-        <button type="button" onClick={pendingDelete.undo}>{t("Undo")}{" "}<small>{pendingDelete.left}s</small></button>
-      </div>}
+      {pendingDeletes.map((pending) => <div className="undo-delete-bar" role="status" key={pending.key}>
+        <span>{pending.count > 1 ? t("{count} messages deleted", { count: pending.count }) : t("Message deleted")}</span>
+        <button type="button" onClick={pending.undo}>{t("Undo")}{" "}<small>{pending.left}s</small></button>
+      </div>)}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
       {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{shortText(voiceError || actionError)}</div>}
       {scheduledHere.length > 0 && !selectedMessages.length && <button type="button" className={`scheduled-line${scheduledHere.some((item) => item.failed) ? " is-failed" : ""}`} onClick={() => setScheduling("list")}><Icon name="timer" size={16} /><span>{scheduledHere.length === 1 ? t("1 scheduled message") : t("{length} scheduled messages", { length: scheduledHere.length })}</span><Icon name="chevron" size={16} /></button>}
