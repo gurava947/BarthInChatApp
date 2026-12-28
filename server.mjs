@@ -3382,6 +3382,7 @@ function checkAway(call, isOnline) {
 function leaveCalls(userId) {
   database.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?").run(new Date().toISOString(), userId);
   for (const call of [...activeCalls.values()]) {
+    if (call.callerId !== userId && call.recipientId !== userId) continue;
     if (call.recipientId === userId && call.status === "ringing") {
       call.incomingNotified = false;
       continue;
