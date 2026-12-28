@@ -7,6 +7,8 @@ import { readContacts } from "../src/utils/contactList.ts";
 import { fit, pinched, restingPlace, springStep, widest } from "../src/utils/floating.ts";
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
 import { withOlderPosts } from "../src/utils/olderPosts.ts";
+import { listTime } from "../src/utils/listTime.ts";
+import { withPresence } from "../src/utils/presence.ts";
 import { isProblem, shortText } from "../src/utils/shortText.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
 import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
@@ -157,4 +159,24 @@ test("the words of encrypted chats have their Telugu", async () => {
   const said = [...source.matchAll(/\bt\("([^"]+)"/g)].map((match) => match[1]);
   assert.ok(said.length > 40);
   assert.deepEqual(said.filter((text) => !(text in { ...teMore, ...te, ...teSealed })), []);
+});
+
+test("the time in a list is told in this phone's own time zone and language", () => {
+  const now = new Date(2026, 11, 28, 10, 0);
+  assert.match(listTime(new Date(2026, 11, 28, 9, 5).toISOString(), "en", now), /^9:05\sAM$/);
+  assert.equal(listTime(new Date(2026, 11, 27, 23, 59).toISOString(), "en", now), "Yesterday");
+  assert.equal(listTime(new Date(2026, 11, 3, 12, 0).toISOString(), "en", now), "Dec 3");
+  assert.equal(listTime(new Date(2025, 11, 3, 12, 0).toISOString(), "en", now), "Dec 3, 2025");
+  assert.equal(listTime("", "en", now), "");
+});
+
+test("news of who is online changes only the people it is about", () => {
+  const chat = { id: "a", online: false, lastSeenAt: null };
+  const same = { id: "b", online: true, lastSeenAt: "x" };
+  const data = { chats: [chat, same], directory: [{ ...chat }], feed: [] } as unknown as Parameters<typeof withPresence>[0];
+  const next = withPresence(data, [{ id: "a", online: true, lastSeenAt: "y" }, { id: "b", online: true, lastSeenAt: "x" }]);
+  assert.equal(next.chats[0].online, true);
+  assert.equal(next.directory[0].lastSeenAt, "y");
+  assert.equal(next.chats[1], data.chats[1], "the others are not drawn again");
+  assert.equal(withPresence(next, [{ id: "a", online: true, lastSeenAt: "y" }]), next, "no news, nothing to draw");
 });

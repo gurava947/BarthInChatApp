@@ -46,7 +46,7 @@ before(async () => {
     request.on("end", () => { pushed.push({ headers: request.headers, body: Buffer.concat(parts) }); response.writeHead(201).end(); });
   });
   await new Promise((resolve) => pushService.listen(0, "127.0.0.1", resolve));
-  server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_PUSH_TEST_ORIGIN: `http://127.0.0.1:${pushService.address().port}`, INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", ...onPostgres } });
+  server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, INCHAT_LIMITS: "off", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_PUSH_TEST_ORIGIN: `http://127.0.0.1:${pushService.address().port}`, INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", ...onPostgres } });
   for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { log += part; });
   for (let tries = 0; ; tries += 1) {
     if (await fetch(`${base}/health`).then((answer) => answer.ok, () => false)) break;

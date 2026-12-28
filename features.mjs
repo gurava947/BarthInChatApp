@@ -90,6 +90,7 @@ export function createFeatures({ database, mediaStore }) {
   const contactRows = database.prepare("SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?");
   const contactRow = database.prepare("SELECT 1 FROM connections WHERE user_a_id = ? AND user_b_id = ?");
   const blockRow = database.prepare("SELECT 1 FROM blocks WHERE user_id = ? AND blocked_id = ?");
+  const eitherBlockRow = database.prepare("SELECT 1 FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)");
   const contactsOf = (userId) => contactRows.all(userId, userId, userId).map((row) => row.id);
 
   // A page full of chats needs the details of hundreds of messages. They are read together in a few
@@ -226,6 +227,10 @@ export function createFeatures({ database, mediaStore }) {
     if (box?.viewerId === ownerId) return box.blocking.has(otherId);
     return Boolean(blockRow.get(ownerId, otherId));
   };
+  /** Whether either of the two has blocked the other. */
+  const blockBetween = (first, second) => box && [first, second].includes(box.viewerId)
+    ? hasBlocked(first, second) || hasBlocked(second, first)
+    : Boolean(eitherBlockRow.get(first, second, second, first));
   /** Whether a person's own rule lets another person see or do something. */
   const allows = (ownerId, otherId, rule) => {
     if (ownerId === otherId) return true;
@@ -429,8 +434,16 @@ export function createFeatures({ database, mediaStore }) {
         }
         payload = { mediaIds };
       }
+      // Whoever gets it has read the chat up to here, and whoever sends it has read it to the end.
+      const previous = database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)")
+        .get(message.userId, recipientId, recipientId, message.userId).id;
+      database.prepare("INSERT OR IGNORE INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)").run(recipientId, message.userId, previous, createdAt);
       const id = Number(database.prepare("INSERT INTO messages (sender_id, recipient_id, body, created_at, content_type, metadata_json) VALUES (?, ?, ?, ?, ?, ?)")
         .run(message.userId, recipientId, message.body, createdAt, message.kind, Object.keys(payload).length ? JSON.stringify(payload) : null).lastInsertRowid);
+      database.prepare(`
+        INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
+      `).run(message.userId, recipientId, id, createdAt);
       const before = metaRow.get(message.id);
       const author = database.prepare("SELECT name FROM users WHERE id = ?").get(message.senderId)?.name ?? "";
       setMeta(id, "forwarded_from", before?.forwardedFrom ?? author);
@@ -538,5 +551,5 @@ export function createFeatures({ database, mediaStore }) {
     return Boolean(flags?.muted) && (!flags.mutedUntil || flags.mutedUntil > new Date().toISOString());
   };
 
-  return { register, boxQueries, messageQueries, replyQueries, openBox, openBoxFor, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, hasBlocked, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireStatement, expireDisappearing, startTimer };
+  return { register, boxQueries, messageQueries, replyQueries, openBox, openBoxFor, closeBox, isMuted, decorate, decorateChat, decoratePerson, privacyOf, allows, hasBlocked, blockBetween, trimProfile, privateAccounts, setReply, extrasOf, canSeeStory, expireStatement, expireDisappearing, startTimer };
 }

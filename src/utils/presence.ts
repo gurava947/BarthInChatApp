@@ -1,3 +1,29 @@
+import type { BootstrapData } from "../types";
+
+export interface Presence {
+  id: string;
+  online: boolean;
+  lastSeenAt: string | null;
+}
+
+/** Puts the latest news of who is online into what is on the screen. Whoever has no news stays the same object, and is not drawn again. */
+export function withPresence(data: BootstrapData, people: Presence[]): BootstrapData {
+  const news = new Map(people.map((person) => [person.id, person]));
+  const update = <T extends { id: string; online?: boolean; lastSeenAt?: string | null }>(list: T[]): T[] => {
+    let changed = false;
+    const next = list.map((item) => {
+      const now = news.get(item.id);
+      if (!now || (now.online === Boolean(item.online) && (now.lastSeenAt ?? null) === (item.lastSeenAt ?? null))) return item;
+      changed = true;
+      return { ...item, online: now.online, lastSeenAt: now.lastSeenAt };
+    });
+    return changed ? next : list;
+  };
+  const chats = update(data.chats);
+  const directory = update(data.directory);
+  return chats === data.chats && directory === data.directory ? data : { ...data, chats, directory };
+}
+
 export function formatLastActive(value: string | null | undefined, now = Date.now()) {
   if (!value) return "Offline";
   const lastSeen = Date.parse(value);

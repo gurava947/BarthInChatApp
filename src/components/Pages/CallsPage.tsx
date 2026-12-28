@@ -1,4 +1,6 @@
 import { t } from "../../i18n";
+import { listTime } from "../../utils/listTime";
+import { getPrefs } from "../../utils/prefs";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { Icon } from "../Icon";
 import type { CallEntry } from "../../types";
@@ -13,7 +15,7 @@ function CallRow({ entry, onCall, onDeleteCall, onOpenProfile }: {
   const duration = entry.durationSeconds > 0
     ? ` · ${Math.floor(entry.durationSeconds / 60)}:${String(entry.durationSeconds % 60).padStart(2, "0")}`
     : "";
-  const detail = `${entry.direction === "incoming" ? t("Incoming") : t("Outgoing")} ${t(entry.kind)} · ${t(entry.status)}${duration} · ${entry.time}`;
+  const detail = `${entry.direction === "incoming" ? t("Incoming") : t("Outgoing")} ${t(entry.kind)} · ${t(entry.status)}${duration} · ${listTime(entry.createdAt, getPrefs().language, undefined, t("Yesterday"))}`;
   const statusClass = entry.status === "missed" ? "call-row-missed" : entry.status === "completed" ? "call-row-completed" : "";
   return <article className={`call-row ${statusClass}`} data-call-id={entry.id}>
     <ProfileAvatarButton userId={entry.contactId} name={entry.name} initials={entry.initials} onOpenProfile={onOpenProfile} />

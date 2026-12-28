@@ -27,7 +27,7 @@ import { useMessageDrag } from "./useMessageDrag";
 import { sendFiles, sendText } from "../../utils/outbox";
 import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
-import { ConfirmSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
+import { ConfirmSheet, GroupSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
 import { SealedLabel, SealedNotice, SealLine } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
@@ -224,6 +224,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const isSaved = chat.group?.kind === "saved";
   const toggleSelected = (messageId: number) => setSelected((ids) => ids.includes(messageId) ? ids.filter((id) => id !== messageId) : [...ids, messageId]);
   const [actionError, setActionError] = useState("");
+  const [groupOpen, setGroupOpen] = useState(false);
   const [farFromEnd, setFarFromEnd] = useState(false);
   useEffect(() => { setFarFromEnd(false); }, [chat.id]);
   const [notice, setNotice] = useState("");
@@ -804,7 +805,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         {(!isSupabaseChatMode || selectedMessages.every((message) => message.author === "me")) && <button type="button" className="icon-button" aria-label="Delete" onClick={() => requestDelete(selectedMessages)}><Icon name="delete" /></button>}
       </div>}
       <button className="mobile-back icon-button" aria-label="Back to chats" onClick={onBack}><Icon name="back" /></button>
-      <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} />
+      <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} />
       <div className="conversation-contact-info">
         <strong title={chat.name}>{chat.name}</strong>
         {isGroup && <span className="conversation-presence-label" title={chat.group!.members.map((member) => member.name).join(", ")}>{chat.group!.members.length} {chat.group!.members.length === 1 ? "member" : "members"}</span>}
@@ -854,6 +855,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
                 {isGroup && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("leave"); }}><Icon name="delete" size={16} /> Leave group</button>}
               </>}
             </> : <>
+              {isGroup && <button type="button" onClick={() => { setChatMenuOpen(false); setGroupOpen(true); }}><Icon name="contact" size={16} /> Group info</button>}
               <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} /> Search</button>
               <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} /> Media, links and docs</button>
               {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} /> Disappearing messages<small className="menu-value">{disappearLabel(chat.disappearSeconds)}</small></button>}
@@ -907,7 +909,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }}>
       {isRefreshingChat && <div className="chat-refresh-indicator" role="status" aria-label="Refreshing"><i /><i /><i /></div>}
       {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? "Loading older messages…" : "Load older messages"}</button>}
-      {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span>{!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}</div>}
+      {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span>{!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}</div>}
       {timeline.slice(first).map((item, index) => <Fragment key={item.key}>
         {item.key === sealedFrom && <SealLine />}
         {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
@@ -1045,6 +1047,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         onBack();
       });
     }} />}
+    {groupOpen && isGroup && <GroupSheet chat={chat} me={user.id} contacts={chats} onClose={() => setGroupOpen(false)}
+      onRename={(name) => runAction(() => api.renameGroup(user.id, chat.id, name))}
+      onAdd={(ids) => runAction(() => api.addToGroup(user.id, chat.id, ids))}
+      onRemove={(id) => runAction(() => api.removeFromGroup(user.id, chat.id, id))} />}
     {reporting && <ReportSheet name={chat.name} onClose={() => setReporting(false)} onReport={(reason, details) => {
       void runAction(() => api.report(user.id, chat.id, reason, details)).then((sent) => { if (sent) setNotice("Report sent. Thank you."); });
     }} />}

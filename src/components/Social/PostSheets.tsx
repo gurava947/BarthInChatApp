@@ -1,6 +1,7 @@
 // The sheets that open from a post or reel: comments, share, save to collection, options and caption editing.
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Sheet } from "../Chats/Dialogs";
+import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
+import { t } from "../../i18n";
 import { Glyph, type GlyphName } from "./Glyph";
 import { VideoStill } from "./VideoStill";
 import { Face, FaceButton, ago, errorText, useSocial } from "./context";
@@ -50,11 +51,12 @@ export function PostSheets({ children }: { children: ReactNode }) {
 const goingId = "going:";
 
 function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: () => void; onVisit: (id: string) => void }) {
-  const { user, loadComments, comment, notify } = useSocial();
+  const { user, loadComments, comment, deleteComment, notify } = useSocial();
   const extras = useExtras();
   const [comments, setComments] = useState<FeedComment[] | null>(null);
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<FeedComment | null>(null);
+  const [removing, setRemoving] = useState<FeedComment | null>(null);
   useEffect(() => {
     let active = true;
     loadComments(post.id).then((items) => { if (active) setComments(items); })
@@ -81,6 +83,17 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
       notify(errorText(cause, "Could not add your comment."));
     }
   };
+  /** It goes from the list at once, and comes back if the server refuses. */
+  const remove = async (item: FeedComment) => {
+    const before = comments;
+    setComments((current) => (current ?? []).filter((other) => other.id !== item.id && other.parentId !== item.id));
+    try {
+      await deleteComment(post.id, item.id);
+    } catch (cause) {
+      setComments(before);
+      notify(errorText(cause, t("Could not delete the comment.")));
+    }
+  };
   const shown = (comments ?? []).filter((item) => item.authorId === user.id || !extras.restricted.includes(item.authorId));
   const ids = new Set(shown.map((item) => item.id));
   const row = (item: FeedComment, reply = false) => <div className={`so-comment${reply ? " is-reply" : ""}`} key={item.id}>
@@ -91,6 +104,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
         ? <p className="hidden-word-comment">Hidden by your hidden words</p>
         : <p><Caption text={item.text} onLeave={onClose} /></p>}
       <button type="button" disabled={item.id.startsWith(goingId)} onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>Reply</button>
+      {(item.authorId === user.id || post.authorId === user.id) && <button type="button" disabled={item.id.startsWith(goingId)} onClick={() => setRemoving(item)}>Delete</button>}
     </div>
   </div>;
   return <Sheet title="Comments" onClose={onClose} className="so-sheet so-comments">
@@ -110,6 +124,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
       <label><input value={text} maxLength={500} placeholder={comments?.length ? "Join the conversation…" : "What do you think of this?"} aria-label="Write a comment" onChange={(event) => setText(event.target.value)} />
         {text.trim() && <button type="submit" aria-label="Send comment"><Glyph name="send" size={18} filled /></button>}</label>
     </form>
+    {removing && <ConfirmSheet title="Delete comment" message="Delete this comment and its replies?" action="Delete" onClose={() => setRemoving(null)} onConfirm={() => void remove(removing)} />}
   </Sheet>;
 }
 

@@ -1,4 +1,5 @@
 import { t } from "../../i18n";
+import { listTime } from "../../utils/listTime";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
@@ -163,7 +164,7 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
           {chat.muted && <Icon name="mute" size={13} />}
           <span className="tg-line-end">
             {last?.author === "me" && !chat.group && <Icon name={(chat.peerLastReadMessageId ?? 0) >= last.id ? "checkAll" : "check"} size={14} />}
-            <time>{chat.time}</time>
+            <time>{chat.lastMessageAt ? listTime(chat.lastMessageAt, getPrefs().language, undefined, t("Yesterday")) : chat.time}</time>
           </span>
         </span>
         <span className="tg-line">

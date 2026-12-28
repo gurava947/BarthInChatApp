@@ -20,6 +20,7 @@ import { createRenditions } from "./server/renditions.mjs";
 import { createDevices } from "./server/devices.mjs";
 import { contentSecurityPolicy } from "./server/csp.mjs";
 import { createE2ee, sealedEvent } from "./server/e2ee.mjs";
+import { createLimits } from "./server/limits.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store, partSizes } from "./server/media-store.mjs";
 import { createPostgresDatabase } from "./server/pg.mjs";
@@ -416,6 +417,8 @@ function onlineChecker(rows) {
 }
 
 app.use(express.json({ limit: "1mb" }));
+// Without a body Express leaves it undefined; the routes check what is in it and answer 400 themselves.
+app.use((request, _response, next) => { request.body ??= {}; next(); });
 app.use((request, response, next) => {
   const origin = request.get("origin");
   if (origin && allowedOrigins.has(origin)) {
@@ -629,6 +632,7 @@ app.use("/api", async (request, response, next) => {
   }
   next();
 });
+app.use("/api", createLimits());
 /** Everyone who can see this person somewhere: they all get the new photo, name or rule at once. */
 const audienceOf = (userId) => [userId, ...database.prepare("SELECT id FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId).map((row) => row.id)];
 const e2ee = createE2ee({ database });
@@ -791,6 +795,11 @@ function emitUserChange(userIds, type, extra = {}) {
   }
 }
 
+/** Sends an event to the person a chat is with, or to everyone in a group. */
+function emitToChat(chatId, event, data) {
+  for (const userId of groups.audience(chatId)) io.to(`user:${userId}`).emit(event, data);
+}
+
 // Whether an account exists is asked in nearly every request and almost never changes: a yes is kept for a few seconds,
 // and deleting the account forgets it at once. Each question that reaches the database costs a round trip.
 const knownAccounts = new Map();
@@ -857,7 +866,7 @@ function expireEphemeral() {
     e2ee.tidy();
     for (const photo of once.finished()) removeMedia(photo.id, photo.ownerId);
     for (const share of expiredShares) {
-      io.to(`user:${share.recipientId}`).emit("location:expired", { id: share.id, senderId: share.senderId });
+      emitToChat(share.recipientId, "location:expired", { id: share.id, senderId: share.senderId });
       emitUserChange([share.senderId, share.recipientId], "location-share", { shareId: share.id });
     }
   } catch (error) {
@@ -947,8 +956,9 @@ function wearsPhoto(wallpaper, userId) {
 function mediaIsReferenced(mediaId) {
   if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM post_media WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId, mediaId) || Boolean(account.avatarOwner(mediaId))) return true;
   if (wearsPhoto(`photo-${mediaId}`)) return true;
-  return database.prepare("SELECT metadata_json FROM messages WHERE metadata_json IS NOT NULL")
-    .all().some((row) => (parseJson(row.metadata_json, {}).mediaIds ?? []).includes(mediaId));
+  // The id is in quotes in the stored text, so the database finds the few messages that can hold it.
+  return database.prepare("SELECT metadata_json FROM messages WHERE metadata_json LIKE ?").all(`%"${mediaId}"%`)
+    .some((row) => (parseJson(row.metadata_json, {}).mediaIds ?? []).includes(mediaId));
 }
 
 function cleanupMediaIfUnreferenced(mediaId, ownerId) {
@@ -967,8 +977,9 @@ function publicMedia(media, viewerId = media.owner_id) {
   };
 }
 
-/** A private account's posts are only for its connections and accepted followers. */
+/** A private account's posts are only for its connections and accepted followers. A block hides the posts of both from each other. */
 function canSeePosts(authorId, viewerId, privacy = authorId === viewerId ? null : features.privacyOf(authorId)) {
+  if (authorId !== viewerId && features.blockBetween(authorId, viewerId)) return false;
   return authorId === viewerId || !privacy.privateAccount || isConnected(authorId, viewerId)
     || Boolean(database.prepare("SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ? AND status = 'accepted'").get(viewerId, authorId));
 }
@@ -995,7 +1006,7 @@ function mediaById(mediaId, viewerId) {
   return media ? publicMedia(media, viewerId) : null;
 }
 const mediaSql = `${mediaColumns} WHERE id IN (?)`;
-const sharedPostQuery = "SELECT posts.id, posts.kind, posts.body AS caption, posts.media_id AS mediaId, users.name AS authorName FROM posts JOIN users ON users.id = posts.author_id WHERE posts.id IN (?)";
+const sharedPostQuery = "SELECT posts.id, posts.kind, posts.body AS caption, posts.media_id AS mediaId, posts.author_id AS authorId, users.name AS authorName FROM posts JOIN users ON users.id = posts.author_id WHERE posts.id IN (?)";
 const shareQuery = "SELECT id, sender_id AS senderId, recipient_id AS recipientId, latitude, longitude, accuracy, expires_at AS expiresAt, revoked_at AS revokedAt FROM live_location_shares WHERE id IN (?)";
 const choiceQuery = "SELECT message_id AS messageId, option_index AS optionIndex, user_id AS userId, users.name FROM poll_choices JOIN users ON users.id = poll_choices.user_id WHERE message_id IN (?)";
 const rsvpQuery = "SELECT message_id AS messageId, status, user_id AS userId, users.name FROM event_rsvps JOIN users ON users.id = event_rsvps.user_id WHERE message_id IN (?)";
@@ -1035,6 +1046,14 @@ function closePage() {
   features.closeBox();
 }
 
+/** canSeePosts, asked once for each author while a page of messages is put together. */
+function canSeeAuthor(authorId, viewerId) {
+  if (!prepared) return canSeePosts(authorId, viewerId);
+  prepared.authors ??= new Map();
+  if (!prepared.authors.has(authorId)) prepared.authors.set(authorId, canSeePosts(authorId, viewerId));
+  return prepared.authors.get(authorId);
+}
+
 /** What an app that knows nothing of encryption shows in the place of a sealed message. */
 const updateNotice = "Update INChat";
 function messagePayload(message, userId) {
@@ -1050,7 +1069,9 @@ function messagePayload(message, userId) {
   }
   if (message.kind === "feed") {
     const postId = typeof payload.postId === "string" ? payload.postId : "";
-    const post = prepared?.posts ? prepared.posts.get(postId) : rowsFor(sharedPostQuery, [postId])[0];
+    const found = prepared?.posts ? prepared.posts.get(postId) : rowsFor(sharedPostQuery, [postId])[0];
+    // Being in a chat does not open a post to someone its author keeps out.
+    const post = found && canSeeAuthor(found.authorId, userId) ? found : null;
     return {
       kind: "feed",
       post: post ? {
@@ -1374,7 +1395,8 @@ app.post("/api/login", (request, response) => {
     request.deviceId ??= devices.use(id, account.sessionKey(tokenClaims(token), token), request, signedInAt(tokenClaims(token)))?.id;
   }
   response.json({ user, device: request.deviceId });
-  io.emit("data:changed", { type: "user", userId: id });
+  // Only a new account is news to everyone: a sign-in to one they know would make every open page load again.
+  if (!existingUser) io.emit("data:changed", { type: "user", userId: id });
 });
 
 /** The line under a name in the chat list. */
@@ -1773,9 +1795,9 @@ app.get("/api/bootstrap", (request, response) => {
     const directoryById = new Map(directory.map((contact) => [contact.id, contact]));
     const connectionStatusFor = (authorId) => authorId === userId ? "self" : directoryById.get(authorId)?.status ?? "available";
     const galleries = galleriesOf(second.gallery ?? []);
-    const feed = feedRows.filter((post) => canSeePostsOf(post.authorId)).map((post) => publicPost(post, userId, galleries, connectionStatusFor(post.authorId)));
+    const feed = feedRows.filter((post) => canSeePostsOf(post.authorId) && !features.blockBetween(post.authorId, userId)).map((post) => publicPost(post, userId, galleries, connectionStatusFor(post.authorId)));
     const visibleIds = new Set([userId, ...contacts.map((contact) => contact.id)]);
-    const updates = storyRows.filter((story) => visibleIds.has(story.authorId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
+    const updates = storyRows.filter((story) => visibleIds.has(story.authorId) && !features.blockBetween(story.authorId, userId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
       audience: story.audience === "close" ? "close" : "all",
       id: story.id,
       authorId: story.authorId,
@@ -1789,7 +1811,7 @@ app.get("/api/bootstrap", (request, response) => {
       expiresAt: story.expiresAt,
       viewed: Boolean(story.viewed),
     }));
-    const notes = first.notes.filter((note) => visibleIds.has(note.authorId))
+    const notes = first.notes.filter((note) => visibleIds.has(note.authorId) && !features.blockBetween(note.authorId, userId))
       .map((note) => ({
         ...note,
         text: note.body,
@@ -1813,6 +1835,21 @@ app.get("/api/bootstrap", (request, response) => {
     prepared = null;
     features.closeBox();
     groups.closeBox();
+  }
+});
+
+/** Who is online now, and since when the others are not: all that a page needs when someone comes or goes. */
+app.get("/api/presence", (request, response) => {
+  const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
+  if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
+  const people = database.prepare("SELECT id, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId);
+  const isOnline = onlineChecker();
+  // Like the bootstrap: everything runs in one go, so the open box never mixes with another request.
+  features.openBoxFor(userId, []);
+  try {
+    response.json({ people: people.map((person) => features.decoratePerson({ id: person.id, online: isOnline(person.id), lastSeenAt: person.lastSeenAt }, userId)) });
+  } finally {
+    features.closeBox();
   }
 });
 
@@ -2188,7 +2225,7 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const isPublicPostMedia = () => isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM post_media WHERE media_id = ?").get(media.id, media.id)) && canSeePosts(media.owner_id, userId);
   const isConnectedStoryMedia = () => userId &&
     database.prepare("SELECT author_id AS authorId, audience FROM stories WHERE media_id = ? AND expires_at > ?").all(media.id, new Date().toISOString())
-      .some((story) => isConnected(media.owner_id, userId) && features.canSeeStory(story.authorId, userId, story.audience));
+      .some((story) => isConnected(media.owner_id, userId) && !features.blockBetween(story.authorId, userId) && features.canSeeStory(story.authorId, userId, story.audience));
   const mayRead = viewOnce || media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
@@ -2396,6 +2433,23 @@ app.post("/api/feed/:postId/comments", (request, response) => {
   response.status(201).json({ comment: { id, postId: request.params.postId, authorId: userId, authorName: userById.get(userId).name, parentId, body, text: body, createdAt, time: displayTime(createdAt) } });
 });
 
+/** The people this account has blocked, and those who have blocked it. Takes the account's id twice. */
+const blockedEitherWay = "SELECT blocked_id FROM blocks WHERE user_id = ? UNION SELECT user_id FROM blocks WHERE blocked_id = ?";
+
+/** A comment goes with its replies, for its writer and for the owner of the post. */
+app.delete("/api/feed/:postId/comments/:commentId", (request, response) => {
+  const userId = typeof request.query.userId === "string" ? request.query.userId : "";
+  const { postId, commentId } = request.params;
+  const found = database.prepare(`
+    SELECT post_comments.author_id AS writerId, posts.author_id AS ownerId FROM post_comments JOIN posts ON posts.id = post_comments.post_id
+    WHERE post_comments.id = ? AND posts.id = ?
+  `).get(commentId, postId);
+  if (!isValidUser(userId) || !found || ![found.writerId, found.ownerId].includes(userId)) return response.status(404).json({ error: "Comment not found for this account." });
+  database.prepare("DELETE FROM post_comments WHERE id = ?").run(commentId);
+  notifyPost(postId, userId, "feed");
+  response.json({ deleted: true });
+});
+
 app.get("/api/feed/:postId/comments", (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required." });
@@ -2404,8 +2458,9 @@ app.get("/api/feed/:postId/comments", (request, response) => {
     SELECT comments.id, comments.author_id AS authorId, users.name AS authorName,
       comments.parent_id AS parentId, comments.body, comments.created_at AS createdAt
     FROM post_comments AS comments JOIN users ON users.id = comments.author_id
-    WHERE comments.post_id = ? ORDER BY comments.created_at DESC, comments.id DESC LIMIT 500
-  `).all(request.params.postId).reverse().map((comment) => ({
+    WHERE comments.post_id = ? AND comments.author_id NOT IN (${blockedEitherWay})
+    ORDER BY comments.created_at DESC, comments.id DESC LIMIT 500
+  `).all(request.params.postId, userId, userId).reverse().map((comment) => ({
     ...comment,
     text: comment.body,
     time: displayTime(comment.createdAt),
@@ -2445,6 +2500,7 @@ app.get("/api/notifications", (request, response) => {
   `, [userId, userId]];
   // All five lists in one trip to the database, then the pictures of the 150 that are shown in a second.
   const first = readRound({
+    blocked: [["SELECT blocked_id AS id FROM blocks WHERE user_id = ? UNION SELECT user_id AS id FROM blocks WHERE blocked_id = ?", [userId, userId]]],
     likes: [reactionsOf("post_likes")],
     reposts: [reactionsOf("post_reposts")],
     comments: [[`
@@ -2477,6 +2533,7 @@ app.get("/api/notifications", (request, response) => {
       ORDER BY requests.handled_at DESC LIMIT 50
     `, [userId]]],
   });
+  const hidden = new Set(first.blocked.map((row) => row.id));
   // Someone who is named in a comment on their own post reads it once, as a mention.
   const named = new Set(first.mentions.map((row) => row.commentId).filter(Boolean));
   first.comments = first.comments.filter((row) => !named.has(row.commentId));
@@ -2487,7 +2544,7 @@ app.get("/api/notifications", (request, response) => {
     ...first.comments.map(({ parentAuthorId, ...row }) => ({ ...row, type: parentAuthorId === userId ? "reply" : "comment" })),
     ...first.follows.map((row) => ({ ...row, type: "follow" })),
     ...first.accepted.map((row) => ({ ...row, type: "accepted" })),
-  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 150);
+  ].filter((row) => !hidden.has(row.actorId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 150);
   const files = new Map(readRound({ media: chunked(mediaSql, [...new Set(listed.map((item) => item.mediaId).filter(Boolean))]) }).media.map((row) => [row.id, row]));
   const items = listed.map(({ mediaId, ...item }) => ({
     id: `${item.type}:${item.commentId ?? item.postId ?? ""}:${item.actorId}`,
@@ -2672,7 +2729,7 @@ app.post("/api/location-shares", (request, response) => {
   `).run(senderId, recipientId, messageId, createdAt.toISOString());
   emitUserChange([senderId, recipientId], "message", { messageId, senderId, recipientId, body: "Live location shared", summary: "📍 Live location", senderName: userById.get(senderId)?.name, kind: "location" });
   pushMessage({ id: messageId, senderId, recipientId, kind: "location", body: "", payload: { shareId: id } });
-  io.to(`user:${recipientId}`).emit("location:shared", { id, senderId, expiresAt });
+  emitToChat(recipientId, "location:shared", { id, senderId, expiresAt });
   emitUserChange([senderId, recipientId], "location-share", { shareId: id });
   response.status(201).json({ share: { id, senderId, recipientId, latitude: hasCoordinates ? latitude : null, longitude: hasCoordinates ? longitude : null, accuracy: hasCoordinates ? (accuracy ?? null) : null, createdAt: createdAt.toISOString(), updatedAt: hasCoordinates ? createdAt.toISOString() : null, expiresAt } });
 });
@@ -2702,7 +2759,7 @@ function patchLocationShare(request, response) {
   database.prepare("UPDATE live_location_shares SET latitude = ?, longitude = ?, accuracy = ?, updated_at = ? WHERE id = ?")
     .run(latitude, longitude, accuracy ?? null, updatedAt, share.id);
   const event = { id: share.id, senderId: share.senderId, latitude, longitude, accuracy: accuracy ?? null, updatedAt, expiresAt: share.expiresAt };
-  io.to(`user:${share.recipientId}`).emit("location:update", event);
+  emitToChat(share.recipientId, "location:update", event);
   emitUserChange([share.senderId], "location-share", { shareId: share.id });
   response.json({ share: event });
 }
@@ -2728,7 +2785,7 @@ function revokeLocationShare(request, response) {
       UPDATE live_location_shares SET revoked_at = ?, latitude = NULL, longitude = NULL, accuracy = NULL WHERE id = ?
     `).run(new Date().toISOString(), share.id);
   }
-  io.to(`user:${share.recipientId}`).emit("location:revoked", { id: share.id, senderId: share.senderId });
+  emitToChat(share.recipientId, "location:revoked", { id: share.id, senderId: share.senderId });
   emitUserChange([share.senderId, share.recipientId], "location-share", { shareId: share.id });
   response.json({ revoked: true, id: share.id });
 }
@@ -2872,7 +2929,7 @@ app.post("/api/messages", (request, response) => {
     }
   } else if (kind === "feed") {
     const postId = typeof payload.postId === "string" ? payload.postId : "";
-    if (!database.prepare("SELECT 1 FROM posts WHERE id = ?").get(postId)) {
+    if (!canSeePost(postId, senderId)) {
       return response.status(404).json({ error: "The post or reel you are sharing is no longer available." });
     }
     payload = { postId };
@@ -2952,7 +3009,7 @@ app.delete("/api/messages/:messageId", (request, response) => {
       UPDATE live_location_shares SET revoked_at = ?, latitude = NULL, longitude = NULL, accuracy = NULL
       WHERE id = ? AND revoked_at IS NULL
     `).run(new Date().toISOString(), messagePayloadJson.shareId);
-    io.to(`user:${message.recipientId}`).emit("location:revoked", { id: messagePayloadJson.shareId, senderId: message.senderId });
+    emitToChat(message.recipientId, "location:revoked", { id: messagePayloadJson.shareId, senderId: message.senderId });
   }
   for (const mediaId of mediaIds) cleanupMediaIfUnreferenced(mediaId, userId);
   emitUserChange([message.senderId, message.recipientId], "message", { messageId });
@@ -3044,13 +3101,18 @@ app.post("/api/messages/read-all", (request, response) => {
     SELECT sender_id AS peerId, MAX(id) AS lastReadMessageId
     FROM messages WHERE recipient_id = ? GROUP BY sender_id
   `).all(userId);
+  for (const row of database.prepare(`
+    SELECT recipient_id AS peerId, MAX(id) AS lastReadMessageId FROM messages
+    WHERE recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?) GROUP BY recipient_id
+  `).all(userId)) incoming.push({ ...row, isGroup: true });
   const updatedAt = new Date().toISOString();
   for (const row of incoming) {
     database.prepare(`
       INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
       ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
     `).run(userId, row.peerId, row.lastReadMessageId, updatedAt);
-    emitUserChange([userId, row.peerId], "read", { contactId: row.peerId, lastReadMessageId: row.lastReadMessageId });
+    // Nobody in a group is shown who has read what.
+    emitUserChange(row.isGroup ? [userId] : [userId, row.peerId], "read", { contactId: row.peerId, lastReadMessageId: row.lastReadMessageId });
   }
   response.json({ markedRead: incoming.length, updatedAt });
 });
@@ -3152,7 +3214,7 @@ app.delete("/api/chats/:contactId", (request, response) => {
     throw error;
   }
 
-  for (const share of shareRows) io.to(`user:${share.recipientId}`).emit("location:revoked", { id: share.id, senderId: share.senderId });
+  for (const share of shareRows) emitToChat(share.recipientId, "location:revoked", { id: share.id, senderId: share.senderId });
   for (const mediaId of mediaIds) {
     const owner = database.prepare("SELECT owner_id AS ownerId FROM media_files WHERE id = ?").get(mediaId);
     if (owner) cleanupMediaIfUnreferenced(mediaId, owner.ownerId);
@@ -3161,19 +3223,23 @@ app.delete("/api/chats/:contactId", (request, response) => {
   response.json({ deleted: true, deletedMessages, deletedCalls, contactId: peerId });
 });
 
+// Each side of a call clears it from its own history. Once both have, nothing of it is kept.
+function dropHiddenCalls(userId) {
+  database.prepare(`
+    DELETE FROM calls WHERE (caller_id = ? OR recipient_id = ?) AND status NOT IN ('ringing', 'active')
+      AND (SELECT COUNT(*) FROM hidden_calls WHERE hidden_calls.call_id = calls.id AND hidden_calls.user_id IN (calls.caller_id, calls.recipient_id)) = 2
+  `).run(userId, userId);
+}
+
 app.delete("/api/calls", (request, response) => {
   const userId = request.body?.userId ?? request.query.userId;
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required." });
-  const calls = database.prepare(`
-    SELECT caller_id AS callerId, recipient_id AS recipientId
-    FROM calls
-    WHERE (caller_id = ? OR recipient_id = ?) AND status NOT IN ('ringing', 'active')
-  `).all(userId, userId);
   const removed = database.prepare(`
-    DELETE FROM calls
-    WHERE (caller_id = ? OR recipient_id = ?) AND status NOT IN ('ringing', 'active')
-  `).run(userId, userId);
-  if (removed.changes > 0) emitUserChange(calls.flatMap((call) => [call.callerId, call.recipientId]), "call-deleted");
+    INSERT OR IGNORE INTO hidden_calls (user_id, call_id, hidden_at)
+    SELECT ?, id, ? FROM calls WHERE (caller_id = ? OR recipient_id = ?) AND status NOT IN ('ringing', 'active')
+  `).run(userId, new Date().toISOString(), userId, userId);
+  dropHiddenCalls(userId);
+  if (removed.changes > 0) emitUserChange([userId], "call-deleted");
   response.json({ deletedCalls: Number(removed.changes) });
 });
 
@@ -3193,8 +3259,9 @@ app.delete("/api/calls/:callId", (request, response) => {
   if (call.status === "ringing" || call.status === "active") {
     return response.status(409).json({ error: "An active call cannot be deleted from call history." });
   }
-  const removed = database.prepare("DELETE FROM calls WHERE id = ?").run(callId);
-  if (removed.changes > 0) emitUserChange([call.callerId, call.recipientId], "call-deleted", { callId });
+  const removed = database.prepare("INSERT OR IGNORE INTO hidden_calls (user_id, call_id, hidden_at) VALUES (?, ?, ?)").run(userId, callId, new Date().toISOString());
+  dropHiddenCalls(userId);
+  if (removed.changes > 0) emitUserChange([userId], "call-deleted", { callId });
   response.json({ deleted: removed.changes > 0 });
 });
 
@@ -3208,7 +3275,8 @@ app.delete("/api/storage", (request, response) => {
   const hiddenMessages = database.prepare(`
     INSERT OR IGNORE INTO hidden_messages (user_id, message_id, hidden_at)
     SELECT ?, id, ? FROM messages WHERE sender_id = ? OR recipient_id = ?
-  `).run(userId, clearedAt, userId, userId).changes;
+      OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?)
+  `).run(userId, clearedAt, userId, userId, userId).changes;
   const hiddenCalls = database.prepare(`
     INSERT OR IGNORE INTO hidden_calls (user_id, call_id, hidden_at)
     SELECT ?, id, ? FROM calls WHERE caller_id = ? OR recipient_id = ?
@@ -3227,7 +3295,7 @@ app.delete("/api/storage", (request, response) => {
     WHERE sender_id = ? AND revoked_at IS NULL
   `).run(clearedAt, userId);
   for (const share of activeShares) {
-    io.to(`user:${share.recipientId}`).emit("location:revoked", { id: share.id, senderId: userId });
+    emitToChat(share.recipientId, "location:revoked", { id: share.id, senderId: userId });
   }
 
   emitUserChange([userId], "storage");

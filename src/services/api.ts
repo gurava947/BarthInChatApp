@@ -6,6 +6,7 @@ import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipa
 import { keepOlder, keepSame } from "../utils/keepSame";
 import { withoutGone } from "../utils/gone";
 import { withOlderPosts } from "../utils/olderPosts";
+import type { Presence } from "../utils/presence";
 import { knowMedia } from "../utils/speed";
 import { knowsSealed, listName, loadSealing, sealingNow, type Sealing } from "./sealing";
 
@@ -719,6 +720,10 @@ export const api = {
   createGroup: (userId: string, name: string, memberIds: string[]) => request<{ id: string }>("/groups", { method: "POST", body: JSON.stringify({ userId, name, memberIds }) }),
   setBlocked: (userId: string, contactId: string, blocked: boolean) => request<{ blocked: boolean }>(`/blocks/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify({ userId, blocked }) }),
   report: (userId: string, targetId: string, reason: string, details: string) => request<{ reported: boolean }>("/reports", { method: "POST", body: JSON.stringify({ userId, targetId, reason, details }) }),
+  renameGroup: (userId: string, groupId: string, name: string) => request<{ name: string }>(`/groups/${encodeURIComponent(groupId)}`, { method: "PATCH", body: JSON.stringify({ userId, name }) }),
+  addToGroup: (userId: string, groupId: string, memberIds: string[]) => request<{ added: string[] }>(`/groups/${encodeURIComponent(groupId)}/members`, { method: "POST", body: JSON.stringify({ userId, memberIds }) }),
+  removeFromGroup: (userId: string, groupId: string, memberId: string) => request<{ removed: string }>(`/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  presence: (userId: string) => request<{ people: Presence[] }>(`/presence?userId=${encodeURIComponent(userId)}`),
   clearChatHistory: (userId: string, contactId: string) => forgotten(request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId }) }), (sealing) => sealing.forgetChat(contactId)),
   hideMessages: (userId: string, messageIds: number[]) => forgotten(request<{ hidden: number }>("/messages/hide", { method: "POST", body: JSON.stringify({ userId, messageIds }) }), (sealing) => sealing.forgetMessages(messageIds)),
   /** A relay for calls with a password that expires, when this server runs one (TURN_HOST and TURN_SECRET). */
@@ -761,6 +766,7 @@ export const api = {
     return result.comment;
   },
   getFeedComments: (postId: string, userId: string) => request<{ comments: FeedComment[] }>(`/feed/${encodeURIComponent(postId)}/comments?userId=${encodeURIComponent(userId)}`),
+  deleteFeedComment: (postId: string, commentId: string, userId: string) => request<{ deleted: boolean }>(`/feed/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   notifications: (userId: string) => request<{ items: NotificationItem[] }>(`/notifications?userId=${encodeURIComponent(userId)}`),
   profileInfo: (profileId: string, userId: string) => request<ProfileInfo>(`/profiles/${encodeURIComponent(profileId)}?userId=${encodeURIComponent(userId)}`),
   deleteMedia: (mediaId: string, userId: string) => request<{ deleted: boolean }>(`/media/${encodeURIComponent(mediaId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
