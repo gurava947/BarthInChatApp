@@ -151,6 +151,26 @@ test("who comes and goes is told only to people who share a chat", local, async 
   }
 });
 
+test("a new photo, name or privacy rule is news only to people who share a chat", local, async () => {
+  const tara = await person("tara");
+  const [near, far] = [await live(bhavya), await live(tara)];
+  const heard = [];
+  far.on("data:changed", (event) => { if (["profile", "privacy", "user"].includes(event.type)) heard.push(event.type); });
+  try {
+    for (const [type, path, body] of [["profile", "/profile", { bio: "new words" }], ["privacy", "/settings", { privacy: { who: { lastSeen: { to: "everyone", always: [], never: [] } } } }]]) {
+      const told = near.next("data:changed", (event) => event.type === type);
+      assert.equal((await call(anil, "PUT", path, { userId: anil.id, ...body })).status, 200);
+      await told;
+    }
+    await person("newcomer");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(heard, []);
+  } finally {
+    near.close();
+    far.close();
+  }
+});
+
 test("deleting an account asks for a fresh sign-in, or for the password as proof", async () => {
   const ravi = await person("ravi");
   const [head, body, tail] = tokenFor(ravi.email).split(".");

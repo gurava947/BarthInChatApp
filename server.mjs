@@ -634,8 +634,8 @@ app.use("/api", async (request, response, next) => {
   next();
 });
 app.use("/api", createLimits());
-/** Everyone who can see this person somewhere: they all get the new photo, name or rule at once. */
-const audienceOf = (userId) => [userId, ...database.prepare("SELECT id FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId).map((row) => row.id)];
+/** Who gets a new photo, name or rule at once: the person and those who share a chat with them. Others see it when their page next loads. */
+const audienceOf = (userId) => [userId, ...peopleNear(userId)];
 const e2ee = createE2ee({ database });
 devices.onEnd((userId, deviceId) => e2ee.forgetDevice(userId, deviceId));
 // Nothing readable goes into an encrypted chat any more, whichever way an older app tries (server/e2ee.mjs).
@@ -1434,8 +1434,6 @@ app.post("/api/login", (request, response) => {
     request.deviceId ??= devices.use(id, account.sessionKey(tokenClaims(token), token), request, signedInAt(tokenClaims(token)))?.id;
   }
   response.json({ user, device: request.deviceId });
-  // Only a new account is news to everyone: a sign-in to one they know would make every open page load again.
-  if (!existingUser) io.emit("data:changed", { type: "user", userId: id });
 });
 
 /** The line under a name in the chat list. */

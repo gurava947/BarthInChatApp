@@ -197,14 +197,14 @@ test("who is online can be asked without everything else, and keeps to the priva
   socket.close();
 });
 
-test("signing in again does not make everyone else load again", sockets, async () => {
+test("signing in, or signing up, does not make everyone else load again", sockets, async () => {
   const socket = await live(bhavya);
   const heard = [];
   socket.on("data:changed", (event) => { if (event.type === "user") heard.push(event.userId); });
   await person("anil");
-  const fresh = await person("esha");
-  await socket.next("data:changed", (event) => event.userId === fresh.id).catch(() => undefined);
-  assert.deepEqual(heard, [fresh.id]);
+  await person("esha");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.deepEqual(heard, []);
   socket.close();
 });
 
