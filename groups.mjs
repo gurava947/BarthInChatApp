@@ -41,7 +41,6 @@ export function createGroups({ database }) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS messages_recipient_idx ON messages(recipient_id, id);
-    CREATE INDEX IF NOT EXISTS messages_pair_idx ON messages(sender_id, recipient_id, id);
   `);
 
   const groupRow = database.prepare("SELECT id, owner_id AS ownerId, kind FROM chat_groups WHERE id = ?");

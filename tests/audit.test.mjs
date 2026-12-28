@@ -171,6 +171,16 @@ test("a new photo, name or privacy rule is news only to people who share a chat"
   }
 });
 
+test("files are found by index, and each index of the messages has a name of its own", local, () => {
+  const db = new DatabaseSync(join(world.folder, "db.sqlite"), { readOnly: true });
+  const columns = (index) => db.prepare(`PRAGMA index_info(${index})`).all().map((column) => column.name).join();
+  assert.equal(columns("posts_media_idx"), "media_id");
+  assert.equal(columns("stories_media_idx"), "media_id");
+  assert.equal(columns("messages_pair_idx"), "sender_id,recipient_id,created_at");
+  assert.equal(columns("messages_sender_recipient_id_idx"), "sender_id,recipient_id,id");
+  db.close();
+});
+
 test("deleting an account asks for a fresh sign-in, or for the password as proof", async () => {
   const ravi = await person("ravi");
   const [head, body, tail] = tokenFor(ravi.email).split(".");

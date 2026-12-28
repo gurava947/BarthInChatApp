@@ -197,6 +197,7 @@ database.exec(`
   );
   CREATE INDEX IF NOT EXISTS posts_created_idx ON posts(created_at DESC);
   CREATE INDEX IF NOT EXISTS posts_author_idx ON posts(author_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS posts_media_idx ON posts(media_id);
   CREATE TABLE IF NOT EXISTS post_media (
     post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     place INTEGER NOT NULL,
@@ -259,6 +260,7 @@ database.exec(`
     expires_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS stories_expiry_idx ON stories(expires_at);
+  CREATE INDEX IF NOT EXISTS stories_media_idx ON stories(media_id);
   CREATE TABLE IF NOT EXISTS story_archive (
     id TEXT PRIMARY KEY,
     author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
