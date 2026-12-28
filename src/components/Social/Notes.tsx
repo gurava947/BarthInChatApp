@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 import { Sheet } from "../Chats/Dialogs";
 import { Glyph } from "./Glyph";
+import { ConnectButton } from "./People";
 import { Face, ago, errorText, useSocial } from "./context";
 import { handle } from "../../utils/username";
 import type { UserNote } from "../../types";
@@ -69,18 +70,18 @@ function OtherNote({ note, onClose }: { note: UserNote; onClose: () => void }) {
   </Sheet>;
 }
 
-/** People to follow, under the last chat. */
+/** People to connect with, under the last chat: a chat starts once the other accepts. */
 export function AccountsToFollow() {
-  const { people, chats, followState, openPage, openProfile, toggleFollow } = useSocial();
+  const { people, chats, openPage, openProfile } = useSocial();
   const [hidden, setHidden] = useState<string[]>([]);
-  const list = [...people.values()].filter((person) => followState(person.id) === "none" && !hidden.includes(person.id) && !chats.some((chat) => chat.id === person.id)).slice(0, 5);
+  const list = [...people.values()].filter((person) => person.status !== "connected" && !hidden.includes(person.id) && !chats.some((chat) => chat.id === person.id)).slice(0, 5);
   if (!list.length) return null;
-  return <section className="so-accounts" aria-label="Accounts to follow">
-    <div className="so-section-head"><strong>Accounts to follow</strong><button type="button" onClick={() => openPage("Explore")}>See all</button></div>
+  return <section className="so-accounts" aria-label="People to connect with">
+    <div className="so-section-head"><strong>People to connect with</strong><button type="button" onClick={() => openPage("Explore")}>See all</button></div>
     {list.map((person) => <div className="so-row" key={person.id}>
       <button type="button" className="so-face-button" aria-label={`Open ${person.name}'s profile`} onClick={() => openProfile(person.id)}><Face id={person.id} name={person.name} size={50} /></button>
       <button type="button" className="so-row-main" onClick={() => openProfile(person.id)}><span><strong>{person.name}</strong><small>{handle(person)}</small></span></button>
-      <button type="button" className="so-follow" aria-label={`Follow ${person.name}`} onClick={() => void toggleFollow(person.id)}>Follow</button>
+      <ConnectButton person={person} />
       <button type="button" className="so-icon" aria-label={`Hide ${person.name}`} onClick={() => setHidden((current) => [...current, person.id])}><Glyph name="close" size={15} /></button>
     </div>)}
   </section>;
