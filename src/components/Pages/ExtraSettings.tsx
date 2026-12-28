@@ -156,7 +156,7 @@ export function StoryArchiveSettings({ userId }: { userId: string }) {
     }
   };
   return <>
-    <p className="settings-hint">Only you can see your archive. Stories are kept here after they disappear from Updates.</p>
+    <p className="settings-hint">Only you can see your archive. Stories are kept here after 24 hours.</p>
     {stories === null && <p className="tg-empty">Loading…</p>}
     {stories?.map((story) => <div className="archive-row" key={story.id}>
       <span className="archive-date"><strong>{new Date(story.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</strong><small>{new Date(story.createdAt).getFullYear()}</small></span>
