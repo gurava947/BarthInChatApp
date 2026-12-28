@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
-import { basename, extname, resolve } from "node:path";
+import { basename, extname, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import express from "express";
 import { createClient } from "@supabase/supabase-js";
@@ -197,6 +197,7 @@ database.exec(`
   );
   CREATE INDEX IF NOT EXISTS posts_created_idx ON posts(created_at DESC);
   CREATE INDEX IF NOT EXISTS posts_author_idx ON posts(author_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS posts_media_idx ON posts(media_id);
   CREATE TABLE IF NOT EXISTS post_media (
     post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     place INTEGER NOT NULL,
@@ -259,6 +260,7 @@ database.exec(`
     expires_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS stories_expiry_idx ON stories(expires_at);
+  CREATE INDEX IF NOT EXISTS stories_media_idx ON stories(media_id);
   CREATE TABLE IF NOT EXISTS story_archive (
     id TEXT PRIMARY KEY,
     author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -375,6 +377,7 @@ const features = createFeatures({ database, mediaStore });
 const gifs = createGifs();
 const account = createAccount({ database, keepAlive });
 const devices = createDevices({ database });
+const limits = createLimits({ database });
 const app = express();
 // Behind Caddy (docker-compose.yml) the real address of a visitor is in X-Forwarded-For.
 if (process.env.INCHAT_TRUST_PROXY) app.set("trust proxy", 1);
@@ -633,9 +636,9 @@ app.use("/api", async (request, response, next) => {
   }
   next();
 });
-app.use("/api", createLimits());
-/** Everyone who can see this person somewhere: they all get the new photo, name or rule at once. */
-const audienceOf = (userId) => [userId, ...database.prepare("SELECT id FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId).map((row) => row.id)];
+app.use("/api", limits);
+/** Who gets a new photo, name or rule at once: the person and those who share a chat with them. Others see it when their page next loads. */
+const audienceOf = (userId) => [userId, ...peopleNear(userId)];
 const e2ee = createE2ee({ database });
 devices.onEnd((userId, deviceId) => e2ee.forgetDevice(userId, deviceId));
 // Nothing readable goes into an encrypted chat any more, whichever way an older app tries (server/e2ee.mjs).
@@ -736,6 +739,23 @@ function connectionsOf(userId) {
     FROM connections WHERE user_a_id = ? OR user_b_id = ?
   `).all(userId, userId, userId).map((row) => row.id);
 }
+
+// The people who share a chat with someone: their connections and the members of their groups.
+const nearSql = `
+  SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?
+  UNION SELECT theirs.user_id FROM group_members AS mine JOIN group_members AS theirs ON theirs.group_id = mine.group_id
+    WHERE mine.user_id = ? AND theirs.user_id != ?
+`;
+const nearValues = (userId) => Array(5).fill(userId);
+function peopleNear(userId) {
+  return database.prepare(nearSql).all(...nearValues(userId)).map((row) => row.id);
+}
+
+/** Someone came or went: only the people near them who are here now have a use for that. */
+function announcePresence(userId) {
+  const isOnline = onlineChecker();
+  for (const id of peopleNear(userId).filter(isOnline)) io.to(`user:${id}`).emit("presence:changed");
+}
 function emitConnectionChanged(userIds) {
   for (const userId of userIds) io.to(`user:${userId}`).emit("data:changed", { type: "connection" });
 }
@@ -757,37 +777,40 @@ function initials(name) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
+// Clients that do not format createdAt themselves show this text as it is, so it is in India's time: a host's own zone is UTC.
+const displayZone = "Asia/Kolkata";
+const dayText = new Intl.DateTimeFormat("en-CA", { timeZone: displayZone, year: "numeric", month: "2-digit", day: "2-digit" });
+const clockText = new Intl.DateTimeFormat("en", { timeZone: displayZone, hour: "numeric", minute: "2-digit" });
+const dateText = new Intl.DateTimeFormat("en", { timeZone: displayZone, month: "short", day: "numeric" });
+
 function displayTime(isoDate) {
   const date = new Date(isoDate);
-  const now = new Date();
-  if (date.toDateString() === now.toDateString()) {
-    return new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit" }).format(date);
-  }
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(date);
+  const day = dayText.format(date);
+  if (day === dayText.format(Date.now())) return clockText.format(date);
+  if (day === dayText.format(Date.now() - 86_400_000)) return "Yesterday";
+  return dateText.format(date);
 }
 
-function storageQuery() {
+/** What this account holds. Only its own numbers: nobody is told how much the server keeps for everyone. */
+function storageQuery(userId) {
   return [`
-    SELECT ${hosted ? "pg_database_size(current_database())" : statSync(databasePath).size} AS databaseBytes,
-      (SELECT COALESCE(SUM(byte_size), 0) FROM media_files) AS mediaBytes,
-      (SELECT COUNT(*) FROM media_files) AS mediaFiles,
-      (SELECT COUNT(*) FROM users) AS users,
-      (SELECT COUNT(*) FROM messages) AS messages,
-      (SELECT COUNT(*) FROM calls) AS calls,
-      (SELECT COUNT(*) FROM connections) AS connections,
-      (SELECT COUNT(*) FROM connection_requests WHERE status = 'pending') AS pendingRequests,
-      (SELECT COUNT(*) FROM posts WHERE kind = 'post') AS posts,
-      (SELECT COUNT(*) FROM posts WHERE kind = 'reel') AS reels,
-      (SELECT COUNT(*) FROM stories) AS stories,
-      (SELECT COUNT(*) FROM notes) AS notes
-  `, []];
+    SELECT (SELECT COALESCE(SUM(byte_size), 0) FROM media_files WHERE owner_id = ?) AS mediaBytes,
+      (SELECT COUNT(*) FROM media_files WHERE owner_id = ?) AS mediaFiles,
+      (SELECT COUNT(*) FROM messages WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
+        AND NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)) AS messages,
+      (SELECT COUNT(*) FROM calls WHERE (caller_id = ? OR recipient_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM hidden_calls WHERE hidden_calls.user_id = ? AND hidden_calls.call_id = calls.id)) AS calls,
+      (SELECT COUNT(*) FROM connections WHERE user_a_id = ? OR user_b_id = ?) AS connections,
+      (SELECT COUNT(*) FROM connection_requests WHERE status = 'pending' AND recipient_id = ?) AS pendingRequests,
+      (SELECT COUNT(*) FROM posts WHERE kind = 'post' AND author_id = ?) AS posts,
+      (SELECT COUNT(*) FROM posts WHERE kind = 'reel' AND author_id = ?) AS reels,
+      (SELECT COUNT(*) FROM stories WHERE author_id = ?) AS stories,
+      (SELECT COUNT(*) FROM notes WHERE author_id = ?) AS notes
+  `, Array(16).fill(userId)];
 }
-function getStorageInfo() {
-  const [sql] = storageQuery();
-  return database.prepare(sql).get();
+function getStorageInfo(userId) {
+  const [sql, values] = storageQuery(userId);
+  return database.prepare(sql).get(...values);
 }
 
 function emitUserChange(userIds, type, extra = {}) {
@@ -839,8 +862,21 @@ function storedChatTheme(value) {
 }
 
 function cleanExpiredEphemeral() {
-  const { expiredStories } = readRound(expiryStatements(new Date().toISOString()));
+  const { expiredStories, expiredMessages } = readRound(expiryStatements(new Date().toISOString()));
   for (const story of expiredStories) if (story.mediaId) cleanupMediaIfUnreferenced(story.mediaId, story.authorId);
+  dropExpiredMessages(expiredMessages);
+}
+
+/** What goes with disappearing messages that have just run out: their files, and their place in open chats. */
+function dropExpiredMessages(messages) {
+  for (const message of messages) {
+    for (const mediaId of parseJson(message.payloadJson, {})?.mediaIds ?? []) {
+      // The file of a forwarded message belongs to whoever sent it first.
+      const media = database.prepare("SELECT owner_id AS ownerId FROM media_files WHERE id = ?").get(mediaId);
+      if (media) cleanupMediaIfUnreferenced(mediaId, media.ownerId);
+    }
+    emitUserChange([message.senderId, message.recipientId], "message", { messageId: message.id });
+  }
 }
 
 function remindPeople() {
@@ -874,7 +910,8 @@ function expireEphemeral() {
     console.error("Ephemeral data cleanup failed:", error);
   }
 }
-if (!hosted) setInterval(expireEphemeral, 60_000).unref();
+// A server that keeps running tidies for itself, hosted or not; on Vercel the pages that check in do it (hostedHousekeeping).
+if (!process.env.VERCEL) setInterval(expireEphemeral, 60_000).unref();
 function sendScheduled() {
   try { scheduled.runDue(); } catch (error) { console.error("Scheduled messages could not be sent; they are tried again:", error); }
 }
@@ -1300,7 +1337,7 @@ app.post("/api/logout", (request, response) => {
   response.json({ signedOut: true });
 });
 
-app.delete("/api/account", (request, response) => {
+app.delete("/api/account", async (request, response) => {
   const userId = request.body?.userId;
   const confirmationEmail = typeof request.body?.confirmationEmail === "string" ? request.body.confirmationEmail.trim().toLowerCase() : "";
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
@@ -1308,6 +1345,10 @@ app.delete("/api/account", (request, response) => {
   if (confirmationEmail !== account.email.toLowerCase()) {
     return response.status(400).json({ error: "Type the exact email for this account to confirm deletion." });
   }
+  // As for setting up a second step: a borrowed phone must not be able to destroy the account.
+  if (!await freshSignIn(request)) return response.status(403).json({ error: "First confirm that it is you.", code: "confirm_identity" });
+  // TODO: the sign-in at Supabase stays behind. Removing it needs the project's service-role key, which this server is not
+  // given. Once it is set (for the server only, never built into the app), call auth.admin.deleteUser for this account here.
 
   const ownedMedia = database.prepare("SELECT id, storage_name AS storageName FROM media_files WHERE owner_id = ?").all(userId);
   const ownedCopies = [...renditions.copiesOwnedBy(userId), ...photos.copiesOwnedBy(userId)];
@@ -1383,6 +1424,7 @@ app.post("/api/login", (request, response) => {
   const existing = loginRow.get(email);
   const existingUser = existing ? { id: existing.id } : undefined;
   if (viaPhone && !existingUser && !name) return response.status(400).json({ error: "Enter your name to finish making your account.", code: "name_needed" });
+  if (!existingUser && limits.refusesSignUp(request, response)) return;
   const id = existingUser?.id ?? authUser?.id ?? randomUUID();
   if (!existingUser) database.prepare("INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)").run(id, email, name, new Date().toISOString());
   // The name of an account that exists is changed in its profile only, so Google cannot change it back.
@@ -1396,8 +1438,6 @@ app.post("/api/login", (request, response) => {
     request.deviceId ??= devices.use(id, account.sessionKey(tokenClaims(token), token), request, signedInAt(tokenClaims(token)))?.id;
   }
   response.json({ user, device: request.deviceId });
-  // Only a new account is news to everyone: a sign-in to one they know would make every open page load again.
-  if (!existingUser) io.emit("data:changed", { type: "user", userId: id });
 });
 
 /** The line under a name in the chat list. */
@@ -1604,6 +1644,7 @@ app.get("/api/bootstrap", (request, response) => {
       connections: [["SELECT user_a_id AS a, user_b_id AS b FROM connections", []]],
       outgoing: [["SELECT recipient_id AS contactId FROM connection_requests WHERE sender_id = ? AND status = 'pending'", [userId]]],
       people: [["SELECT id, name, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid' ORDER BY name COLLATE NOCASE", [userId]]],
+      near: [[nearSql, nearValues(userId)]],
       contactMatches: [["SELECT owner_id AS ownerId, person_id AS personId FROM contact_matches WHERE owner_id = ? OR person_id = ?", [userId, userId]]],
       followed: [["SELECT followee_id AS id FROM follows WHERE follower_id = ? AND status = 'accepted'", [userId]]],
       notes: [[`
@@ -1619,13 +1660,14 @@ app.get("/api/bootstrap", (request, response) => {
         ORDER BY follows.created_at
       `, [userId]]],
       following: [["SELECT followee_id AS followeeId, status, created_at AS createdAt FROM follows WHERE follower_id = ? ORDER BY created_at DESC", [userId]]],
-      storage: [storageQuery()],
+      storage: [storageQuery(userId)],
     });
   }
   const first = readRound(plan);
   const user = first.me[0];
   if (!user) return response.status(404).json({ error: "This account was not found. Please sign in again." });
   for (const story of first.expiredStories) if (story.mediaId) cleanupMediaIfUnreferenced(story.mediaId, story.authorId);
+  dropExpiredMessages(first.expiredMessages);
   const isOnline = onlineChecker(first.online);
 
   // Round two: what the messages, posts and stories just read point to.
@@ -1767,6 +1809,7 @@ app.get("/api/bootstrap", (request, response) => {
     const inMyContacts = new Set(first.contactMatches.filter((row) => row.ownerId === userId).map((row) => row.personId));
     const haveMe = new Set(first.contactMatches.filter((row) => row.personId === userId).map((row) => row.ownerId));
     const contactMark = (id) => !(inMyContacts.has(id) || haveMe.has(id)) || !(features.allows(id, userId, "findByPhone") || features.allows(id, userId, "email")) ? "" : inMyContacts.has(id) ? "mine" : "theirs";
+    const nearIds = new Set(first.near.map((row) => row.id));
     const directory = first.people.map((contact) => {
       const [bg, fg] = avatarColors(contact.name);
       const status = connectedIds.has(contact.id)
@@ -1781,8 +1824,8 @@ app.get("/api/bootstrap", (request, response) => {
         initials: initials(contact.name),
         bg,
         fg,
-        online: isOnline(contact.id),
-        lastSeenAt: contact.lastSeenAt,
+        online: nearIds.has(contact.id) && isOnline(contact.id),
+        lastSeenAt: nearIds.has(contact.id) ? contact.lastSeenAt : null,
         mutual: mutual.get(contact.id) ?? 0,
         contact: contactMark(contact.id),
         status,
@@ -1839,11 +1882,11 @@ app.get("/api/bootstrap", (request, response) => {
   }
 });
 
-/** Who is online now, and since when the others are not: all that a page needs when someone comes or goes. */
+/** Who of the people near this one is online now, and since when the others are not: all that a page needs when someone comes or goes. */
 app.get("/api/presence", (request, response) => {
   const userId = request.authenticatedLocalUserId ?? (typeof request.query.userId === "string" ? request.query.userId : "");
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
-  const people = database.prepare("SELECT id, last_seen_at AS lastSeenAt FROM users WHERE id != ? AND email NOT LIKE '%@groups.invalid'").all(userId);
+  const people = database.prepare(`SELECT id, last_seen_at AS lastSeenAt FROM users WHERE id IN (${nearSql})`).all(...nearValues(userId));
   const isOnline = onlineChecker();
   // Like the bootstrap: everything runs in one go, so the open box never mixes with another request.
   features.openBoxFor(userId, []);
@@ -3076,20 +3119,25 @@ app.post("/api/events/:id/rsvp", (request, response) => {
 });
 
 app.post("/api/chats/:contactId/read", (request, response) => {
-  const { userId } = request.body;
+  const { userId, upTo } = request.body;
   const peerId = request.params.contactId;
   if (!isValidUser(userId) || !isValidUser(peerId) || userId === peerId) return response.status(400).json({ error: "A valid account and contactId are required." });
   if (!groups.isLinked(userId, peerId)) return response.status(403).json({ error: "Chat markers require an accepted connection." });
+  // The newest message the client has shown, so one that arrived meanwhile stays unread. Older clients send none.
+  if (upTo !== undefined && !(Number.isSafeInteger(upTo) && upTo >= 0)) return response.status(400).json({ error: "upTo must be a message id." });
+  const limit = upTo ?? Number.MAX_SAFE_INTEGER;
   const lastMessageId = groups.groupOf(peerId)
-    ? database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE recipient_id = ?").get(peerId).id
+    ? database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE recipient_id = ? AND id <= ?").get(peerId, limit).id
     : database.prepare(`
       SELECT COALESCE(MAX(id), 0) AS id FROM messages
-      WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
-    `).get(userId, peerId, peerId, userId).id;
+      WHERE id <= ? AND ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
+    `).get(limit, userId, peerId, peerId, userId).id;
   const updatedAt = new Date().toISOString();
+  // The marker never moves back: another device of this person may have read further.
   database.prepare(`
     INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
+    ON CONFLICT(user_id, peer_id) DO UPDATE SET updated_at = excluded.updated_at,
+      last_read_message_id = CASE WHEN chat_reads.last_read_message_id > excluded.last_read_message_id THEN chat_reads.last_read_message_id ELSE excluded.last_read_message_id END
   `).run(userId, peerId, lastMessageId, updatedAt);
   emitUserChange([userId, peerId], "read", { contactId: peerId });
   response.json({ contactId: peerId, lastReadMessageId: lastMessageId, updatedAt });
@@ -3266,7 +3314,11 @@ app.delete("/api/calls/:callId", (request, response) => {
   response.json({ deleted: removed.changes > 0 });
 });
 
-app.get("/api/storage", (_request, response) => response.json(getStorageInfo()));
+app.get("/api/storage", (request, response) => {
+  const userId = request.authenticatedLocalUserId ?? request.query.userId;
+  if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required." });
+  response.json(getStorageInfo(userId));
+});
 
 app.delete("/api/storage", (request, response) => {
   const userId = typeof request.body?.userId === "string" ? request.body.userId : "";
@@ -3300,7 +3352,7 @@ app.delete("/api/storage", (request, response) => {
   }
 
   emitUserChange([userId], "storage");
-  response.json({ cleared: true, hiddenMessages, hiddenCalls, storage: getStorageInfo() });
+  response.json({ cleared: true, hiddenMessages, hiddenCalls, storage: getStorageInfo(userId) });
 });
 
 io.use(async (socket, next) => {
@@ -3344,7 +3396,7 @@ io.on("connection", (socket) => {
   activeSockets.set(userId, sockets);
   socket.data.userId = userId;
   socket.join(`user:${userId}`);
-  io.emit("presence:changed");
+  announcePresence(userId);
   deliverCallsTo(userId, true);
   registerSocketHandlers(socket, userId);
 
@@ -3355,7 +3407,7 @@ io.on("connection", (socket) => {
       activeSockets.delete(userId);
       leaveCalls(userId);
     }
-    io.emit("presence:changed");
+    announcePresence(userId);
   });
 });
 
@@ -3375,6 +3427,7 @@ function checkAway(call, isOnline) {
 function leaveCalls(userId) {
   database.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?").run(new Date().toISOString(), userId);
   for (const call of [...activeCalls.values()]) {
+    if (call.callerId !== userId && call.recipientId !== userId) continue;
     if (call.recipientId === userId && call.status === "ringing") {
       call.incomingNotified = false;
       continue;
@@ -3537,7 +3590,7 @@ function hostedHousekeeping() {
     else checkAway(call, isOnline);
   }
 }
-realtime?.register({ app, registerSocketHandlers, onArrive: deliverCallsTo, onLeave: leaveCalls, onHeartbeat: hostedHousekeeping });
+realtime?.register({ app, registerSocketHandlers, onArrive: deliverCallsTo, onLeave: leaveCalls, onPresence: announcePresence, onHeartbeat: hostedHousekeeping });
 
 // On Vercel the built page is served by Vercel itself; this server only answers /api.
 if (!process.env.VERCEL) {
@@ -3548,11 +3601,20 @@ if (!process.env.VERCEL) {
     response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     next();
   });
-  app.use(express.static(distDirectory));
+  // The files under app/ are named after their content, so what a name holds never changes: kept for a year. The page and
+  // its service worker are asked about each time, so that a new version is seen at once.
+  app.use(express.static(distDirectory, {
+    setHeaders: (response, file) => {
+      const name = relative(distDirectory, file).replaceAll("\\", "/");
+      if (/^(app|assets)\//.test(name)) response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      else if (name === "index.html" || name === "service-worker.js") response.setHeader("Cache-Control", "no-cache");
+    },
+  }));
   app.use((request, response, next) => {
     // A file of an earlier version is gone: saying so is right, the page in its place would be kept as that file.
     if (request.method === "GET" && /^\/(app|assets|fonts|brand)\//.test(request.path)) return response.status(404).type("text").send("Not found");
     if (request.method === "GET" && !request.path.startsWith("/api/") && !request.path.startsWith("/socket.io")) {
+      response.setHeader("Cache-Control", "no-cache");
       return response.sendFile(resolve(distDirectory, "index.html"), (error) => {
         if (error) next(error);
       });

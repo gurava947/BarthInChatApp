@@ -9,6 +9,7 @@ import { Logo } from "../Brand/Logo";
 import { ChatPeek } from "./ChatPeek";
 import { NewGroupSheet, ConfirmSheet, Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
+import { shownUpTo } from "../../utils/outbox";
 import { buzz, getPrefs, setPrefs, usePrefs, type ChatFolder, type SwipeAction } from "../../utils/prefs";
 import { carry } from "../../utils/carry";
 import { useDraft } from "../../utils/drafts";
@@ -303,7 +304,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   };
   const markRead = (targets: Chat[]) => {
     setChecked([]);
-    void run(Promise.all(targets.map((chat) => api.markChatRead(userId, chat.id))));
+    void run(Promise.all(targets.map((chat) => api.markChatRead(userId, chat.id, shownUpTo(chat.messages)))));
   };
   const confirmDelete = async (targets: Chat[], block: boolean) => {
     setChecked([]);

@@ -128,6 +128,23 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
   const hour = 60 * 60_000;
   // No spaces: a link keeps its characters exactly as they were signed.
   const keepForever = "private,max-age=604800,immutable";
+  // AWS is asked to encrypt what it keeps (AES-256). Other S3 services, such as R2, may refuse the header.
+  const onAws = !endpoint || new URL(endpoint).hostname.endsWith(".amazonaws.com");
+  const encrypted = onAws ? { "x-amz-server-side-encryption": "AES256" } : {};
+  // A browser may send that header only where the bucket's CORS rule names it, and a rule from before does not: the upload
+  // would be refused. So the bucket is asked first, as the browser would ask. AWS encrypts the file either way.
+  const corsAnswers = new Map();
+  async function browserMayEncrypt(url, origin) {
+    if (!onAws || !origin) return false;
+    const known = corsAnswers.get(origin);
+    if (known && known.until > Date.now()) return known.allowed;
+    const answer = await fetch(url, { method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "content-type,x-amz-server-side-encryption" } }).catch(() => null);
+    const allowed = Boolean(answer?.ok);
+    if (corsAnswers.size > 100) corsAnswers.clear();
+    // A no is asked about again soon, so that a changed rule is noticed.
+    corsAnswers.set(origin, { allowed, until: Date.now() + (allowed ? 60 : 5) * 60_000 });
+    return allowed;
+  }
 
   // A connection that S3 closed while it sat idle in the pool (likely while this server was held up by the database,
   // or a function was frozen) fails the first request that picks it up with "other side closed". Nothing was
@@ -177,13 +194,13 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
       return { url: await readUrl(name), seconds: 3000 };
     },
     async put(name, bytes, mimeType) {
-      const response = await send(urlOf(name), { method: "PUT", headers: { "Content-Type": mimeType }, body: bytes });
+      const response = await send(urlOf(name), { method: "PUT", headers: { "Content-Type": mimeType, ...encrypted }, body: bytes });
       await drop(response);
       if (!response.ok) throw new Error(`The file could not be stored (${response.status}).`);
       remember(name);
     },
     async copy(from, to, mimeType) {
-      const response = await send(urlOf(to), { method: "PUT", headers: { "x-amz-copy-source": `/${bucket}/${keyOf(from).split("/").map(encodeURIComponent).join("/")}` } });
+      const response = await send(urlOf(to), { method: "PUT", headers: { "x-amz-copy-source": `/${bucket}/${keyOf(from).split("/").map(encodeURIComponent).join("/")}`, ...encrypted } });
       const answer = await response.text();
       if (response.status === 404 && fallback?.copy) return fallback.copy(from, to, mimeType);
       if (!response.ok || answer.includes("<Error>")) throw new Error(`The file could not be copied (${response.status}).`);
@@ -228,12 +245,15 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
     },
     // A function request is limited to 4.5 MB, so larger files go from the browser straight to the bucket:
     // one PUT to a link that works for this file, this type and this size only, for fifteen minutes.
-    async signUpload(_request, body, rulesFor) {
+    async signUpload(request, body, rulesFor) {
       const { pathname, contentType, size } = body ?? {};
       const rules = rulesFor(pathname);
       if (!rules.allowedContentTypes.includes(contentType) || !Number.isSafeInteger(size) || size < 1 || size > rules.maximumSizeInBytes) return null;
-      const url = await link(pathname.slice("media/".length), { method: "PUT", seconds: 15 * 60, headers: { "Content-Type": contentType, "Content-Length": String(size) } });
-      return { url, headers: { "Content-Type": contentType } };
+      const name = pathname.slice("media/".length);
+      // Every header that is signed here has to be sent by the browser, exactly as it is.
+      const headers = { "Content-Type": contentType, ...(await browserMayEncrypt(urlOf(name), request.get?.("origin")) ? encrypted : {}) };
+      const url = await link(name, { method: "PUT", seconds: 15 * 60, headers: { ...headers, "Content-Length": String(size) } });
+      return { url, headers };
     },
 
     // A big file goes up in parts, several at a time, and a part that fails is sent again on its own. The browser puts each
@@ -241,7 +261,7 @@ export async function createS3Store({ bucket, region, accessKeyId, secretAccessK
     // read the ETag of a part, and the bucket's CORS rule needs nothing added.
     partBytes,
     async startMultipart(name, contentType) {
-      const response = await send(`${urlOf(name)}?uploads`, { method: "POST", headers: { "Content-Type": contentType } });
+      const response = await send(`${urlOf(name)}?uploads`, { method: "POST", headers: { "Content-Type": contentType, ...encrypted } });
       const answer = await response.text();
       const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(answer)?.[1];
       if (!response.ok || !uploadId) throw new Error(`The upload could not be opened (${response.status}).`);

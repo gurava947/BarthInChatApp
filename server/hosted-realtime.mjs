@@ -112,7 +112,7 @@ export function createHostedRealtime({ database, supabaseUrl, supabaseKey, secre
     entries: () => calls.values().map((call) => [call.id, call]),
   };
 
-  function register({ app, registerSocketHandlers, onArrive, onLeave, onHeartbeat }) {
+  function register({ app, registerSocketHandlers, onArrive, onLeave, onPresence, onHeartbeat }) {
     const userOf = (request, response) => {
       if (request.authenticatedLocalUserId) return request.authenticatedLocalUserId;
       response.status(401).json({ error: "Sign in to continue." });
@@ -137,7 +137,7 @@ export function createHostedRealtime({ database, supabaseUrl, supabaseKey, secre
       `).run(userId, new Date(Date.now() + onlineWindowMs).toISOString());
       database.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?").run(now(), userId);
       onHeartbeat();
-      if (cameOnline) io.emit("presence:changed");
+      if (cameOnline) onPresence(userId);
       if (cameOnline || request.body?.fresh === true) onArrive(userId, request.body?.fresh === true);
       await Promise.all(sending);
       response.json({ topic: topicOf(userId) });
@@ -149,7 +149,7 @@ export function createHostedRealtime({ database, supabaseUrl, supabaseKey, secre
       database.prepare("DELETE FROM presence WHERE user_id = ?").run(userId);
       database.prepare("UPDATE users SET last_seen_at = ? WHERE id = ?").run(now(), userId);
       onLeave(userId);
-      io.emit("presence:changed");
+      onPresence(userId);
       await Promise.all(sending);
       response.json({ offline: true });
     });

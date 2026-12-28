@@ -192,6 +192,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) goOn
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const useOutbox = () => useSyncExternalStore(subscribe, () => items);
 
+/** The newest message of these that the server has (one still on its way has no id of the server's). */
+export const shownUpTo = (messages: readonly { id: number }[]) => messages.reduce((top, message) => Math.max(top, message.id), 0) || undefined;
+
 /** The chats with the messages still on their way added at the end. */
 export function withOutbox(chats: Chat[], waiting: Waiting[]): Chat[] {
   if (!waiting.length) return chats;

@@ -175,6 +175,7 @@ export function createFeatures({ database, mediaStore }) {
           AND messages.created_at >= timer.disappear_since
           AND messages.created_at < CASE timer.disappear_seconds WHEN ${day} THEN ? WHEN ${week} THEN ? WHEN ${quarter} THEN ? END
       )
+      RETURNING id, sender_id AS senderId, recipient_id AS recipientId, metadata_json AS payloadJson
     `, [cutoff(day), cutoff(week), cutoff(quarter)]];
   };
   const expireDisappearing = () => {

@@ -601,9 +601,9 @@ export const api = {
         if (result.device) localStorage.setItem(deviceName, result.device);
         return result;
       }),
-  deleteAccount: (userId: string, confirmationEmail: string) => request<{ deleted: boolean }>("/account", {
+  deleteAccount: (userId: string, confirmationEmail: string, proof?: string) => request<{ deleted: boolean }>("/account", {
     method: "DELETE",
-    body: JSON.stringify({ userId, confirmationEmail }),
+    body: JSON.stringify({ userId, confirmationEmail, proof }),
   }),
   /** The account's data. With a scope, only that half: a chat message need not read the feed again. */
   /** `recent`: only the last messages of each chat; the older ones that are shown already stay (see mergeBootstrap). */
@@ -782,11 +782,12 @@ export const api = {
     body: JSON.stringify({ userId, text }),
   }),
   deleteNote: (noteId: string, userId: string) => request<{ deleted: boolean }>(`/notes/${encodeURIComponent(noteId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  markChatRead: (userId: string, contactId: string) => isSupabaseChatMode
+  /** `upTo`: the newest message that was shown; anything that arrived after it stays unread. */
+  markChatRead: (userId: string, contactId: string, upTo?: number) => isSupabaseChatMode
     ? import("./supabaseChat").then(({ markSupabaseChatRead }) => markSupabaseChatRead(userId, contactId))
     : request<{ contactId: string; lastReadMessageId: number; updatedAt: string }>(`/chats/${encodeURIComponent(contactId)}/read`, {
       method: "POST",
-      body: JSON.stringify({ userId }),
+      body: JSON.stringify({ userId, upTo }),
     }),
   markAllRead: (userId: string) => request<{ markedRead: boolean }>("/messages/read-all", {
     method: "POST",

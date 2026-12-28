@@ -63,7 +63,7 @@ import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
 import { isThemeId, type ThemeId } from "./theme/themes";
-import { openOutbox, sendFiles, useOutbox, withOutbox } from "./utils/outbox";
+import { openOutbox, sendFiles, shownUpTo, useOutbox, withOutbox } from "./utils/outbox";
 import { ShareIntoSheet, takeShared, type Shared } from "./components/Chats/ShareInto";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
@@ -1120,7 +1120,7 @@ function App() {
     // On narrow screens the conversation is only visible once it has been opened.
     if (!user || page !== "Chats" || !selectedChat || (!mobileChatOpen && window.matchMedia("(max-width: 767px)").matches)) return;
     void closeChatNotices(selectedChat.id);
-    void api.markChatRead(user.id, selectedChat.id)
+    void api.markChatRead(user.id, selectedChat.id, shownUpTo(selectedChat.messages))
       .then(() => isSupabaseChatMode ? refresh(user.id) : undefined)
       .catch((error: unknown) => {
         if (error instanceof Error && /not (found|connected|a member)|forbidden|blocked|accepted connection/i.test(error.message)) return;
@@ -1935,13 +1935,13 @@ function App() {
     leaveDevice();
   };
 
-  const deleteAccount = async (confirmationEmail: string) => {
+  const deleteAccount = async (confirmationEmail: string, proof?: string) => {
     if (!user) return;
     if (isSupabaseChatMode) {
       notify("Account deletion is managed in Supabase Auth for hosted chat.");
       return;
     }
-    await api.deleteAccount(user.id, confirmationEmail);
+    await api.deleteAccount(user.id, confirmationEmail, proof);
     await wipeAccount(user.id).catch(() => undefined);
     await clearSession();
     localStorage.removeItem(`inchat-notifications-${user.id}`);
