@@ -149,6 +149,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const routingRef = useRef(false);
   /** Stops looking after the quality of the call. */
   const careRef = useRef<(() => void) | null>(null);
+  /** Stops waiting for the internet to come back. */
+  const onlineRef = useRef<(() => void) | null>(null);
 
   const updateCall = useCallback((update: Partial<CallView>) => {
     const current = activeCallRef.current;
@@ -168,6 +170,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     connectionTimerRef.current = null;
     careRef.current?.();
     careRef.current = null;
+    onlineRef.current?.();
+    onlineRef.current = null;
     peerRef.current?.close();
     peerRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -283,7 +287,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         // A short gap (a lift, a change from Wi-Fi to mobile data) mends itself or with a new path; only a long one ends the call.
         const failed = connection.connectionState === "failed";
         window.setTimeout(findNewPath, failed ? 0 : 1500);
+        // The same function each time, so a call that drops again and again still waits with one listener.
         window.addEventListener("online", findNewPath, { once: true });
+        onlineRef.current = () => window.removeEventListener("online", findNewPath);
         if (connectionTimerRef.current === null) connectionTimerRef.current = window.setTimeout(() => {
           connectionTimerRef.current = null;
           if (peerRef.current !== connection || connection.connectionState === "connected") return;
@@ -554,42 +560,46 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     }
   }, [cameraFacing]);
 
-  /** Sends the sound to the loudspeaker or to the normal one. */
+  /** Sends the sound to the loudspeaker or to the normal one. True once it is done; nothing is done while a switch is going on. */
   const routeTo = useCallback(async (nextLoud: boolean, given: Routes | null = routes) => {
     if (!given) throw new Error("This browser cannot switch the speaker. Use the volume keys, or connect a headset.");
-    if (routingRef.current) return;
+    if (routingRef.current) return false;
     routingRef.current = true;
     try {
       // The other way, the call screen moves the sound by itself (CallOverlay, setSinkId).
       if (given.by === "input") {
-        const stream = localStreamRef.current;
-        const oldTrack = stream?.getAudioTracks()[0];
-        if (!stream || !oldTrack) return;
-        const open = async (deviceId?: string) => (await navigator.mediaDevices.getUserMedia({
-          audio: { ...audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport), ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
-        })).getAudioTracks()[0];
-        // Android moves the sound only when the microphone that is running is let go first.
-        oldTrack.stop();
-        let failed = false;
-        const track = await open(nextLoud ? given.loud : given.normal).catch(() => { failed = true; return open(); });
-        if (localStreamRef.current !== stream) { track.stop(); return; }
+        const peer = peerRef.current;
+        const oldTrack = localStreamRef.current?.getAudioTracks()[0];
+        if (!oldTrack) return false;
+        // Android moves the sound with the microphone that is opened. The one that runs is let go only once the new one is
+        // being sent, so a speaker that cannot be opened leaves the call as it was, and still heard.
+        const failed = () => { throw new Error("The speaker could not be switched."); };
+        const media = await navigator.mediaDevices.getUserMedia({
+          audio: { ...audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport), deviceId: { exact: nextLoud ? given.loud : given.normal } },
+        }).catch(failed);
+        const track = media.getAudioTracks()[0];
+        if (peerRef.current !== peer) { track.stop(); return false; }
         track.enabled = oldTrack.enabled;
         if ("contentHint" in track) track.contentHint = "speech";
-        await peerRef.current?.getSenders().find((sender) => sender.track?.kind === "audio")?.replaceTrack(track);
-        const nextStream = new MediaStream([track, ...stream.getVideoTracks()]);
+        await peer?.getSenders().find((sender) => sender.track?.kind === "audio")?.replaceTrack(track).catch(() => { track.stop(); failed(); });
+        if (peerRef.current !== peer) { track.stop(); return false; }
+        // Muted or unmuted while this was going on.
+        track.enabled = oldTrack.enabled;
+        oldTrack.stop();
+        const nextStream = new MediaStream([track, ...localStreamRef.current?.getVideoTracks() ?? []]);
         localStreamRef.current = nextStream;
         setLocalStream(nextStream);
-        if (failed) throw new Error("The speaker could not be switched.");
       }
       setLoud(nextLoud);
+      return true;
     } finally {
       routingRef.current = false;
     }
   }, [audioSettingsSupport, audioTouchUp, noiseSuppression, routes]);
   const toggleSpeaker = useCallback(async () => {
     const kind = activeCallRef.current?.kind;
-    await routeTo(!loud);
-    if (kind) keepChoice(kind, !loud);
+    // A press that switched nothing is not remembered.
+    if (await routeTo(!loud) && kind) keepChoice(kind, !loud);
   }, [loud, routeTo]);
   // Which speakers there are is known once the microphone is open, and changes when a headset comes or goes.
   const microphoneOpen = Boolean(localStream);

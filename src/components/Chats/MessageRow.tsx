@@ -183,6 +183,8 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
 
 /** A call between the messages. */
 export const CallRow = memo(function CallRow({ call, phase, timestamp, name, act }: { call: CallEntry; phase: "started" | "ended"; timestamp: string; name: string; act: RowActions }) {
+  // call.time is written by the server in its own time zone (UTC when hosted); the moment is told in this device's.
+  const time = messageTimestamp(timestamp) || call.time;
   return <button
           type="button"
           className={`call-history-event call-history-${call.status}`}
@@ -191,10 +193,10 @@ export const CallRow = memo(function CallRow({ call, phase, timestamp, name, act
           aria-label={`Call ${name} by ${call.kind === "video" ? "video" : "audio"}`}
           title={`Call ${name} by ${call.kind === "video" ? "video" : "audio"}`}
         >
-          <span className={`call-history-icon status-${call.status}`} title={`${call.kind === "video" ? "Video" : "Audio"} call ${phase === "started" ? "started" : callOutcome(call)} · ${messageTimestamp(timestamp)}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
+          <span className={`call-history-icon status-${call.status}`} title={`${call.kind === "video" ? "Video" : "Audio"} call ${phase === "started" ? "started" : callOutcome(call)} · ${time}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
           <span className="call-history-copy">
             <strong>{call.kind === "video" ? t("Video") : t("Audio")} call {phase === "started" ? "started" : callOutcome(call)}</strong>
-            <small>{phase === "ended" && call.status === "completed" ? `Duration ${durationLabel(call.durationSeconds)} · ` : ""}{messageTimestamp(timestamp)}</small>
+            <small>{phase === "ended" && call.status === "completed" ? `Duration ${durationLabel(call.durationSeconds)} · ` : ""}{time}</small>
           </span>
         </button>;
 });

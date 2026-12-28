@@ -1,5 +1,5 @@
 import { Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, TouchEvent } from "react";
+import type { CSSProperties, FormEvent, TouchEvent } from "react";
 import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { BottomNav } from "./components/Layout";
@@ -85,6 +85,7 @@ import { markStarted } from "./utils/speedLog";
 import { follow, isFlick, paceOf, settleTime } from "./utils/fling";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
+import { undoQueue, type Waiting } from "./utils/undoQueue";
 import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
 
@@ -227,6 +228,9 @@ function App() {
   const [search, setSearch] = useState("");
   const setDraft = (value: string | ((current: string) => string), chatId = selectedId) => setDraftText(chatId, typeof value === "function" ? value(getDraft(chatId)) : value);
   const [notificationsOn, setNotificationsOn] = useState(false);
+  // The live connection reads it from here: turning notifications on or off must not reconnect and read everything again.
+  const notificationsRef = useRef(notificationsOn);
+  notificationsRef.current = notificationsOn;
   const [darkMode, setDarkMode] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [typingUserIds, setTypingUserIds] = useState<Set<string>>(() => new Set());
@@ -428,27 +432,10 @@ function App() {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
   }, []);
 
-  const [undoToast, setUndoToast] = useState<{ label: string; left: number; undo: () => void } | null>(null);
+  const [undoToasts, setUndoToasts] = useState<Waiting<{ label: string }>[]>([]);
+  const [queueUndo] = useState(() => undoQueue<{ label: string }>(setUndoToasts));
   /** Waits for the undo time from Settings › Deleting messages. Resolves true when the person taps Undo. */
-  const waitForUndo = (label: string) => new Promise<boolean>((resolve) => {
-    const seconds = getPrefs().deleteUndoSeconds;
-    if (!seconds) { resolve(false); return; }
-    let left = seconds;
-    let done = false;
-    const finish = (undone: boolean) => {
-      if (done) return;
-      done = true;
-      window.clearInterval(timer);
-      setUndoToast(null);
-      resolve(undone);
-    };
-    const timer = window.setInterval(() => {
-      left -= 1;
-      if (left <= 0) finish(false);
-      else setUndoToast({ label, left, undo: () => finish(true) });
-    }, 1000);
-    setUndoToast({ label, left, undo: () => finish(true) });
-  });
+  const waitForUndo = (label: string) => queueUndo({ label }, getPrefs().deleteUndoSeconds);
   /** Removes rows with the same particle effect as chat messages, honouring the undo time. Resolves false when undone. */
   const removeWithUndo = async (selector: string, label: string) => {
     const restore = await animateRemoval(selector);
@@ -688,7 +675,7 @@ function App() {
             if (!active) return;
             load();
             const message = payload.new as { recipient_id?: unknown; body?: unknown } | null;
-            if (message?.recipient_id === user.id && document.hidden && notificationsOn && !pushOn.current && "Notification" in window && Notification.permission === "granted") {
+            if (message?.recipient_id === user.id && document.hidden && notificationsRef.current && !pushOn.current && "Notification" in window && Notification.permission === "granted") {
               new Notification("New INChat message", { body: isLocked() ? "" : typeof message.body === "string" ? message.body : "" });
             }
           })
@@ -727,7 +714,7 @@ function App() {
         const text = t("Starts in {n} min", { n: minutes });
         const said = isLocked() ? t("Event") : title;
         if (!document.hidden) setBanner({ key: -id, chatId, title: said, text });
-        else if (notificationsOn && "Notification" in window && Notification.permission === "granted") void showNotice(said, { body: text, tag: `event-${id}`, url: `/?chat=${encodeURIComponent(chatId)}` });
+        else if (notificationsRef.current && "Notification" in window && Notification.permission === "granted") void showNotice(said, { body: text, tag: `event-${id}`, url: `/?chat=${encodeURIComponent(chatId)}` });
       }
     }, 30_000);
     socket.on("chat:typing", (event: { senderId?: unknown; recipientId?: unknown; typing?: unknown }) => {
@@ -770,7 +757,7 @@ function App() {
       reload(scopeOfEvent(event.type), 80, event.type === "read" || (event.type === "message" && Boolean(event.senderId)));
       if (event.type !== "message") checkNewsRef.current();
       const alert = alertText[event.type ?? ""];
-      if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsOn && !pushOn.current
+      if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsRef.current && !pushOn.current
         && "Notification" in window && Notification.permission === "granted" && alertAllowed(alert[0], acceptedFollows.current.has(event.actorId))) {
         void showNotice(isLocked() ? "New activity in INChat" : `${event.actorName ?? "Someone"} ${alert[1]}`, { tag: event.type ?? "activity", url: "/?open=notifications" });
       }
@@ -781,7 +768,7 @@ function App() {
       if (!alertAllowed("messages", acceptedFollows.current.has(event.senderId))) return;
       const plan = alertPlan({
         hidden: document.hidden, focused: document.hasFocus(), chatOpen: openChatId.current === chatId, locked: isLocked(), pushOn: pushOn.current,
-        noticesAllowed: notificationsOn && "Notification" in window && Notification.permission === "granted", sound: prefs.messageSound,
+        noticesAllowed: notificationsRef.current && "Notification" in window && Notification.permission === "granted", sound: prefs.messageSound,
       });
       // Several messages at once ring one time.
       if (plan.tone && Date.now() - lastTone.current > 700) {
@@ -832,7 +819,7 @@ function App() {
       setTypingUserIds(new Set());
       socket.close();
     };
-  }, [user, notificationsOn, notify, setActiveLocation, readData]);
+  }, [user, notify, setActiveLocation, readData]);
 
   useEffect(() => {
     if (!isSupabaseChatMode || !user || !selectedId || selectedId === user.id) return;
@@ -2181,7 +2168,7 @@ function App() {
     {serverError && <div className="connection-banner" role="alert">{shortText(serverError)}</div>}
     <ApprovalDesk />
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
-    {undoToast && <div className="undo-delete-bar is-floating" role="status"><span>{undoToast.label}</span><button type="button" onClick={undoToast.undo}>Undo <small>{undoToast.left}s</small></button></div>}
+    {undoToasts.map((toast, index) => <div className="undo-delete-bar is-floating" role="status" key={toast.key} style={{ "--undo-at": undoToasts.length - 1 - index } as CSSProperties}><span>{toast.label}</span><button type="button" onClick={toast.undo}>Undo <small>{toast.left}s</small></button></div>)}
     {!isSupabaseChatMode && !notificationsOn && !isMobileChat && page !== "Reels" && <AskForAlerts key={`ask-${user.id}`} userId={user.id} onTurnOn={turnOnNotifications} />}
     {!isSupabaseChatMode && notificationsOn && !isMobileChat && page !== "Reels" && <GetTheApp />}
     {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}

@@ -50,6 +50,8 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
   video.preload = "auto";
   const context = new AudioContext();
   let music: HTMLAudioElement | null = null;
+  let song = "";
+  let follow: (() => void) | null = null;
   try {
     await new Promise<void>((resolve, reject) => {
       video.onloadedmetadata = () => resolve();
@@ -73,7 +75,14 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     if (!draw) throw new Error("This browser cannot edit videos.");
     const output = context.createMediaStreamDestination();
     if (options.audioUrl) {
-      music = new Audio(options.audioUrl);
+      // A song in the file store is at another address. Web Audio hears only silence from it unless it was asked for with
+      // CORS, and a copy the browser kept from an ordinary play has no CORS headers. So it is fetched anew.
+      if (!options.audioUrl.startsWith("blob:")) {
+        const sound = await fetch(options.audioUrl, { cache: "reload" }).then((answer) => answer.ok ? answer.blob() : null).catch(() => null);
+        if (!sound) throw new Error("The sound could not be loaded. Try again, or remove it.");
+        song = URL.createObjectURL(sound);
+      }
+      music = new Audio(song || options.audioUrl);
       music.loop = true;
       context.createMediaElementSource(music).connect(output);
       video.muted = true;
@@ -103,8 +112,23 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     await Promise.all([video.play(), music?.play()]);
     paint();
     await new Promise<void>((resolve, reject) => {
+      const failed = () => reject(new Error("This video could not be prepared."));
       video.onended = () => resolve();
-      video.onerror = () => reject(new Error("This video could not be prepared."));
+      video.onerror = failed;
+      // A page that is left gets no frames to draw. The video, the song and the recording wait until it is back.
+      follow = () => {
+        if (document.hidden) {
+          if (recorder.state === "recording") recorder.pause();
+          video.pause();
+          music?.pause();
+        } else if (recorder.state === "paused") {
+          recorder.resume();
+          // Leaving again right away interrupts the start, which is no failure.
+          void Promise.all([context.resume(), video.play(), music?.play()]).catch((cause: unknown) => { if ((cause as Error).name !== "AbortError") failed(); });
+        }
+      };
+      document.addEventListener("visibilitychange", follow);
+      follow();
     });
     running = false;
     recorder.stop();
@@ -112,9 +136,11 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     if (!blob.size) throw new Error("This video could not be prepared.");
     return videoFile(blob);
   } finally {
+    if (follow) document.removeEventListener("visibilitychange", follow);
     music?.pause();
     video.pause();
     URL.revokeObjectURL(url);
+    if (song) URL.revokeObjectURL(song);
     void context.close().catch(() => undefined);
   }
 }
