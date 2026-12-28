@@ -3,6 +3,8 @@
     <string name="app_name" translatable="false">INChat</string>
     <string name="channel_messages">Messages</string>
     <string name="channel_calls">Calls</string>
+    <string name="channel_calls_open">Calls while INChat is open</string>
+    <string name="mute_ring">Mute</string>
     <string name="channel_quiet">Messages without sound</string>
     <string name="setup_title">Hear every message</string>
     <string name="setup_text">Allow these once, so that messages ring while INChat is closed or the screen is off.</string>

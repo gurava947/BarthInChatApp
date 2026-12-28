@@ -1,5 +1,5 @@
 // Keeps a call as good as the connection allows, for as long as it lasts (see callLadder.ts for the steps).
-import { firstRung, ladder, nextPlace, savingRung, type Place } from "./callLadder";
+import { firstRung, ladder, nextPlace, type Place } from "./callLadder";
 
 type Sender = RTCRtpSender & { track: MediaStreamTrack };
 type Encoding = RTCRtpEncodingParameters & { networkPriority?: RTCPriorityType };
@@ -11,6 +11,10 @@ async function apply(connection: RTCPeerConnection, rung: number) {
       const parameters = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
       if (!parameters.encodings?.length) return;
       const video = sender.track.kind === "video";
+      // The camera opens at 720p, which is quick and cool; it goes to full HD only once the line has shown that it can carry it.
+      if (video && step.height > 720 && Math.min(sender.track.getSettings().width ?? 0, sender.track.getSettings().height ?? 0) < step.height) {
+        await sender.track.applyConstraints({ width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } }).catch(() => undefined);
+      }
       const { width = 0, height = 0 } = video ? sender.track.getSettings() : {};
       const short = Math.min(width, height);
       parameters.encodings = parameters.encodings.map((encoding): Encoding => video
@@ -45,9 +49,9 @@ async function read(connection: RTCPeerConnection, before: Totals) {
   return { totals: { lost, sent }, reading: { loss: Math.min(1, Math.max(share, reported)), rtt, room, busy } };
 }
 
-/** Starts looking after a connected call. Returns a function that stops it. `saving` is asked again each time. */
-export function lookAfterCall(connection: RTCPeerConnection, saving: () => boolean) {
-  let place: Place = { rung: saving() ? savingRung : firstRung, good: 0 };
+/** Starts looking after a connected call. Returns a function that stops it. `top`, the highest step allowed now, is asked again each time. */
+export function lookAfterCall(connection: RTCPeerConnection, top: () => number) {
+  let place: Place = { rung: Math.min(top(), firstRung), good: 0 };
   let totals: Totals = { lost: 0, sent: 0 };
   let over = false;
   let camera: MediaStreamTrack | null = null;
@@ -56,7 +60,7 @@ export function lookAfterCall(connection: RTCPeerConnection, saving: () => boole
     void read(connection, totals).then(async (result) => {
       if (over) return;
       totals = result.totals;
-      const next = nextPlace(place, result.reading, saving() ? savingRung : undefined);
+      const next = nextPlace(place, result.reading, top());
       const track = connection.getSenders().find((sender) => sender.track?.kind === "video")?.track ?? null;
       // Another camera was switched in: its picture has another size, so the same rung is worked out again.
       const changed = next.rung !== place.rung || track !== camera;

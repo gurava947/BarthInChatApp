@@ -34,3 +34,8 @@ html[data-surface="liquid"] .call-overlay.skin { --disc-edge: var(--lift-2), ins
 .call-overlay.skin:is(.is-ringing, .is-small:not(.has-picture)) { border: 0; background: var(--disc); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); box-shadow: var(--lift-3), var(--disc-edge); }
 .call-overlay.skin.is-ringing .call-control:last-child .call-control-icon { background: #1f9d55; color: #fff; }
 .call-overlay.skin.is-small:not(.has-picture) .call-stage { background: none; }
+
+/* Over a moving picture nothing is blurred: a blur there is worked out again for every frame of the video, and the call lags. */
+html .call-overlay.skin.video-call-overlay, html[data-surface] .call-overlay.skin.video-call-overlay { --disc: color-mix(in srgb, var(--card) 88%, transparent); --disc-fx: none; }
+.call-overlay.video-call-overlay :is(.call-control-icon, .call-top-icon, .call-duration-pill) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.call-overlay.skin.is-ringing .call-control:disabled { opacity: 1; }

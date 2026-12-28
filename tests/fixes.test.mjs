@@ -46,12 +46,17 @@ async function live(who) {
 /** Rings and hangs up, which leaves one line in the call history of both. */
 async function ring(from, to) {
   const [one, other] = [await live(from), await live(to)];
-  const started = await new Promise((resolve) => one.emit("call:start", { recipientId: to.id, kind: "voice" }, resolve));
-  assert.ok(started.callId, JSON.stringify(started));
-  one.emit("call:end", { callId: started.callId });
-  await one.next("data:changed", () => true);
-  one.close();
-  other.close();
+  try {
+    const started = await new Promise((resolve) => one.emit("call:start", { recipientId: to.id, kind: "voice" }, resolve));
+    assert.ok(started.callId, JSON.stringify(started));
+    // Not data:changed: that also comes when the call starts, and the next call would find this one still going on.
+    const ended = one.next("call:ended", (event) => event.callId === started.callId);
+    one.emit("call:end", { callId: started.callId });
+    await ended;
+  } finally {
+    one.close();
+    other.close();
+  }
 }
 
 before(async () => {

@@ -73,6 +73,7 @@ import { AskForAlerts, GetTheApp, MessageBanner, type Banner } from "./component
 import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
 import { checkRing } from "./utils/ringHere";
+import { ringFor } from "./utils/callSounds";
 import { armStartup, openStartup } from "./services/startup";
 import { markLanguage, t } from "./i18n";
 import { withPresence } from "./utils/presence";
@@ -1131,12 +1132,13 @@ function App() {
     document.title = user && badgeCount && unreadMessageCount ? `(${unreadMessageCount}) INChat` : "INChat";
   }, [badgeCount, unreadMessageCount, user]);
   const ringing = callSession.activeCall?.status === "incoming";
+  /** The incoming call whose ringing was muted; it can still be answered. */
+  const [hushedCall, setHushedCall] = useState("");
   useEffect(() => {
-    if (!ringing || !callSound) return;
-    playMessageSound();
-    const timer = window.setInterval(playMessageSound, 1500);
-    return () => window.clearInterval(timer);
-  }, [callSound, ringing]);
+    const call = callSession.activeCall;
+    if (!ringing || !callSound || !call || hushedCall === call.id) return;
+    return ringFor({ id: call.id, name: call.peerName, kind: call.kind });
+  }, [callSound, ringing, hushedCall, callSession.activeCall?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => {
     const active = liveLocationRef.current;
@@ -2102,6 +2104,11 @@ function App() {
       onToggleMicrophone={callSession.toggleMicrophone}
       onToggleCamera={callSession.toggleCamera}
       onToggleCameraFacing={callSession.toggleCameraFacing}
+      loudSpeaker={callSession.loudSpeaker}
+      sinkId={callSession.sinkId}
+      onToggleSpeaker={callSession.toggleSpeaker}
+      ringMuted={!callSound || hushedCall === callSession.activeCall.id}
+      onMuteRing={() => setHushedCall(callSession.activeCall?.id ?? "")}
       onToggleNoiseSuppression={callSession.toggleNoiseSuppression}
       onToggleAudioTouchUp={callSession.toggleAudioTouchUp}
       onError={notify}

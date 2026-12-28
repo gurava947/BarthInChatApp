@@ -2,6 +2,8 @@
 <resources>
     <string name="channel_messages">మెసేజ్‌లు</string>
     <string name="channel_calls">కాల్స్</string>
+    <string name="channel_calls_open">INChat తెరిచి ఉన్నప్పుడు కాల్స్</string>
+    <string name="mute_ring">మ్యూట్</string>
     <string name="channel_quiet">సౌండ్ లేని మెసేజ్‌లు</string>
     <string name="setup_title">ప్రతి మెసేజ్‌కు సౌండ్</string>
     <string name="setup_text">ఇవి ఒక్కసారి అనుమతించండి. INChat మూసి ఉన్నా, స్క్రీన్ ఆఫ్‌లో ఉన్నా మెసేజ్ సౌండ్ వస్తుంది.</string>
