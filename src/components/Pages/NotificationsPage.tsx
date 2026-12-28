@@ -80,7 +80,7 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
     </header>
     <PullToRefresh onRefresh={reload} />
     {items === null && Array.from({ length: 7 }, (_, index) => <div className="so-row is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
-    {requests.length > 0 && <><h2 className="so-group-title">{t("Follow requests")}</h2>{requests.map((request) => <div className="so-row" key={request.id}>
+    {requests.length > 0 && <><h2 className="so-group-title">{t("Connection requests")}</h2>{requests.map((request) => <div className="so-row" key={request.id}>
       <FaceButton id={request.senderId} name={request.senderName} size={46} />
       <button type="button" className="so-row-main" onClick={() => openProfile(request.senderId)}><span><strong>{request.senderName}</strong><small>{t("wants to connect ·")}{" "}{ago(request.createdAt)}</small></span></button>
       <button type="button" className="so-follow" onClick={() => void answerRequest(request.id, true)}>{t("Confirm")}</button>
@@ -152,7 +152,7 @@ function NotificationSettings({ view, onView, deviceAlerts, onToggleDeviceAlerts
       {simple("text", "Message preview", all.messagePreview, () => setPrefs({ messagePreview: !all.messagePreview }))}
       {simple("sound", "Message sound", all.messageSound, () => setPrefs({ messageSound: !all.messageSound }))}
       {simple("call", "Call ringtone", all.callSound, () => setPrefs({ callSound: !all.callSound }))}
-      {kind("addUser", "Follow requests", "requests")}
+      {kind("addUser", "Connection requests", "requests")}
       {kind("users", "New followers", "follows")}
       <p className="so-group-title">{t("This device")}</p>
       {simple("bell", "Device alerts", deviceAlerts, onToggleDeviceAlerts)}
