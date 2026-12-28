@@ -4,12 +4,16 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import pg from "pg";
 import { io } from "socket.io-client";
 import { tokenFor } from "./helpers/auth.mjs";
 import { startWorld } from "./helpers/e2ee.mjs";
 
 // Tests that move times in the SQLite file, or listen on sockets, have no meaning on Postgres, where the server runs as hosted.
 const local = { skip: process.env.INCHAT_TEST_DATABASE_URL ? "needs the local server" : false };
+const hosted = { skip: process.env.INCHAT_TEST_DATABASE_URL ? false : "the hosted server runs on Postgres" };
+// On the hosted server the minute's tidying runs every moment here, so a test can see it happen.
+const quickMinutes = "data:text/javascript," + encodeURIComponent("const every = setInterval; globalThis.setInterval = (run, ms, ...rest) => every(run, ms === 60_000 ? 200 : ms, ...rest);");
 
 let world, anil, bhavya;
 const call = (who, method, path, body, headers) => world.call(who, method, path, body, headers);
@@ -47,7 +51,7 @@ const upload = async (who, name) => (await call(who, "POST", "/media", png, { "C
 
 before(async () => {
   // A hosted server's own clock is in UTC.
-  world = await startWorld({ port: 5300 + (process.pid % 90), env: { INCHAT_E2EE: "", TZ: "UTC" } });
+  world = await startWorld({ port: 5300 + (process.pid % 90), env: { INCHAT_E2EE: "", INCHAT_MEDIA: "disk", TZ: "UTC", ...(process.env.INCHAT_TEST_DATABASE_URL && { NODE_OPTIONS: `--import=${quickMinutes}` }) } });
   [anil, bhavya] = [await person("anil"), await person("bhavya")];
   await world.connect(anil, bhavya);
 });
@@ -144,5 +148,21 @@ test("who comes and goes is told only to people who share a chat", local, async 
   } finally {
     near.close();
     far.close();
+  }
+});
+
+test("a hosted server that keeps running tidies what has run out without being asked", hosted, async () => {
+  assert.equal((await call(anil, "POST", "/notes", { userId: anil.id, body: "soon gone" })).status, 201);
+  const db = new pg.Client({ connectionString: process.env.INCHAT_TEST_DATABASE_URL });
+  await db.connect();
+  try {
+    const notes = `${process.env.INCHAT_DB_SCHEMA ?? "inchat"}.notes`;
+    await db.query(`UPDATE ${notes} SET expires_at = $1`, [new Date(Date.now() - 1000).toISOString()]);
+    for (let tries = 0; (await db.query(`SELECT 1 FROM ${notes}`)).rowCount; tries += 1) {
+      assert.ok(tries < 50, "the note is still there");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  } finally {
+    await db.end();
   }
 });

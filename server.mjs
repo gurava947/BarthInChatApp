@@ -907,7 +907,8 @@ function expireEphemeral() {
     console.error("Ephemeral data cleanup failed:", error);
   }
 }
-if (!hosted) setInterval(expireEphemeral, 60_000).unref();
+// A server that keeps running tidies for itself, hosted or not; on Vercel the pages that check in do it (hostedHousekeeping).
+if (!process.env.VERCEL) setInterval(expireEphemeral, 60_000).unref();
 function sendScheduled() {
   try { scheduled.runDue(); } catch (error) { console.error("Scheduled messages could not be sent; they are tried again:", error); }
 }
