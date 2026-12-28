@@ -43,6 +43,8 @@ function remember(clientId: string) {
   if (!load || !item || load.account !== account || load.stop.signal.aborted) return;
   void keepUpload({ clientId, account: load.account, chatId: item.chatId, text: item.text, createdAt: item.createdAt, replyTo: item.replyTo, once: item.once, transcript: load.transcript, files: load.files, uploaded: load.uploaded, ...(item.state === "failed" ? { error: item.error } : {}) });
 }
+/** Nothing was refused: no connection, a busy server or one between versions. It stays in line and goes by itself. */
+const later = (error: unknown) => error instanceof OfflineError || !navigator.onLine || error instanceof ApiError && [408, 429, 502, 503, 504].includes(error.status);
 const shownFiles = (clientId: string, files: File[]): MediaFile[] => files.map((file, place) => ({ id: `${clientId}-${place}`, name: file.name, mimeType: file.type.split(";")[0] || "application/octet-stream", sizeBytes: file.size, url: URL.createObjectURL(file) }));
 
 async function run() {
@@ -62,7 +64,7 @@ async function run() {
         void afterSend().catch(() => undefined).then(() => change(items.filter((item) => item.clientId !== clientId)));
       } catch (error) {
         if (owner !== account) return;
-        if (error instanceof OfflineError) {
+        if (later(error)) {
           patch(clientId, { state: "queued" });
           retry = window.setTimeout(() => void run(), 5000);
           return;
@@ -148,7 +150,7 @@ async function uploadFiles(clientId: string, load: Load) {
       load.uploaded = [];
       patch(clientId, { state: "queued" });
       window.setTimeout(() => void runFiles(clientId), 0);
-    } else if (error instanceof OfflineError) {
+    } else if (later(error)) {
       patch(clientId, { state: "queued" });
       // With what has arrived, so that a reload now does not send it up again.
       remember(clientId);

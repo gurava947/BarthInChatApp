@@ -1139,12 +1139,17 @@ function App() {
     // On narrow screens the conversation is only visible once it has been opened.
     if (!user || page !== "Chats" || !selectedChat || (!mobileChatOpen && window.matchMedia("(max-width: 767px)").matches)) return;
     void closeChatNotices(selectedChat.id);
-    void api.markChatRead(user.id, selectedChat.id, shownUpTo(selectedChat.messages))
+    const read = () => void api.markChatRead(user.id, selectedChat.id, shownUpTo(selectedChat.messages))
       .then(() => isSupabaseChatMode ? refresh(user.id) : undefined)
       .catch((error: unknown) => {
+        // Without a connection it is said again when there is one; nobody has to be told.
+        if (error instanceof OfflineError) return;
         if (error instanceof Error && /not (found|connected|a member)|forbidden|blocked|accepted connection/i.test(error.message)) return;
         notify(error instanceof Error ? error.message : "Could not mark this conversation as read.");
       });
+    read();
+    window.addEventListener("online", read);
+    return () => window.removeEventListener("online", read);
   }, [mobileChatOpen, notify, page, refresh, selectedChat?.id, selectedChatLastMessageId, user?.id]);
 
   useEffect(() => {

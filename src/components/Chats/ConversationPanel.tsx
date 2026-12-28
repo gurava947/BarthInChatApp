@@ -669,7 +669,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }
     lastRow.current = newest && { row: newest, top };
   }, [timeline, firstKey, isTyping, chat.id]);
-  // A photo or a video takes its height when it arrives: the newest message stays in sight then too.
+  // A photo or a video takes its height when it arrives, and the list gets shorter under the offline line: the newest
+  // message stays in sight then too.
   useEffect(() => {
     const area = messageAreaRef.current;
     if (!area) return;
@@ -677,7 +678,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const settle = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => { if (followLatestMessage.current && !pendingHistoryScroll.current) area.scrollTop = area.scrollHeight; }); };
     area.addEventListener("load", settle, true);
     area.addEventListener("loadedmetadata", settle, true);
-    return () => { cancelAnimationFrame(frame); area.removeEventListener("load", settle, true); area.removeEventListener("loadedmetadata", settle, true); };
+    const resized = new ResizeObserver(settle);
+    resized.observe(area);
+    return () => { cancelAnimationFrame(frame); resized.disconnect(); area.removeEventListener("load", settle, true); area.removeEventListener("loadedmetadata", settle, true); };
   }, []);
 
   // On a computer: Ctrl+F searches this chat, and typing anywhere goes into the writing box.
