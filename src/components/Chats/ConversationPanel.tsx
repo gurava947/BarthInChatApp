@@ -31,7 +31,7 @@ import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, GroupSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
-import { SealedLabel, SealedNotice, SealLine } from "./Sealed";
+import { SealedLabel, SealedNotice, SealLine, UnsealedNote } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
@@ -876,6 +876,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       <Icon name="pin" size={16} />
       <span><strong>{t("Pinned message")}{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{snippet(pinnedMessage)}</small></span>
     </button>}
+    {searchQuery === null && !isSaved && !chat.blocked && !chat.unavailable && <UnsealedNote key={chat.id} chat={chat} />}
     </div>
     <div className="chat-body">
     <ChatWall id={ownWall ? theme.wallpaper : prefs.wallpaper} themeId={themeId} night={darkMode} viewerId={user.id} blur={ownWall ? theme.blur : theme.blur || prefs.wallpaperBlur} motion={theme.motion || !ownWall && prefs.wallpaperMotion} step={sentCount} />

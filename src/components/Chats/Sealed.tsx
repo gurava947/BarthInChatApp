@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { sealingNow, useSealingView, type Sealing } from "../../services/sealing";
 import type { Chat, Message } from "../../types";
 import { Icon } from "../Icon";
+import { Sheet } from "./Dialogs";
 import { part } from "../../utils/part";
 import "./sealed.css";
 
@@ -36,6 +37,17 @@ export function MessageProblem({ message }: { message: Message }) {
 export const isCoveredChat = (chat: Chat) => chat.sealed?.on === true;
 export function SealedLabel({ chat, onOpen }: { chat: Chat; onOpen: () => void }) {
   return isCoveredChat(chat) ? <button type="button" className="sealed-label" aria-label={t("End-to-end encrypted")} title={t("End-to-end encrypted")} onClick={onOpen}><Icon name="lock" size={13} /><span>{t("End-to-end encrypted")}</span></button> : null;
+}
+/** Under the header of a chat that is still written the ordinary way, with why. Nothing where the server has no encryption. */
+export function UnsealedNote({ chat }: { chat: Chat }) {
+  const [why, setWhy] = useState(false);
+  if (!chat.sealed || chat.sealed.on) return null;
+  return <>
+    <button type="button" className="unsealed-note" aria-haspopup="dialog" onClick={() => setWhy(true)}><Icon name="report" size={14} /><span>{t("Messages here are not end-to-end encrypted yet")}</span></button>
+    {why && <Sheet title={t("Not encrypted yet")} className="sealed-sheet" onClose={() => setWhy(false)}>
+      <p className="sealed-text">{chat.sealed.ready ? t("Everyone here has the new INChat. Encryption turns on when a message is sent from an approved device.") : t("Encryption turns on once everyone in this chat has opened the newest INChat. Until then, the INChat server can read these messages.")}</p>
+    </Sheet>}
+  </>;
 }
 export const SealLine = () => <div className="day-divider sealed-line"><span><Icon name="lock" size={12} /> {t("Messages before this point are not end-to-end encrypted")}</span></div>;
 
