@@ -377,6 +377,7 @@ const features = createFeatures({ database, mediaStore });
 const gifs = createGifs();
 const account = createAccount({ database, keepAlive });
 const devices = createDevices({ database });
+const limits = createLimits({ database });
 const app = express();
 // Behind Caddy (docker-compose.yml) the real address of a visitor is in X-Forwarded-For.
 if (process.env.INCHAT_TRUST_PROXY) app.set("trust proxy", 1);
@@ -635,7 +636,7 @@ app.use("/api", async (request, response, next) => {
   }
   next();
 });
-app.use("/api", createLimits());
+app.use("/api", limits);
 /** Who gets a new photo, name or rule at once: the person and those who share a chat with them. Others see it when their page next loads. */
 const audienceOf = (userId) => [userId, ...peopleNear(userId)];
 const e2ee = createE2ee({ database });
@@ -1423,6 +1424,7 @@ app.post("/api/login", (request, response) => {
   const existing = loginRow.get(email);
   const existingUser = existing ? { id: existing.id } : undefined;
   if (viaPhone && !existingUser && !name) return response.status(400).json({ error: "Enter your name to finish making your account.", code: "name_needed" });
+  if (!existingUser && limits.refusesSignUp(request, response)) return;
   const id = existingUser?.id ?? authUser?.id ?? randomUUID();
   if (!existingUser) database.prepare("INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?)").run(id, email, name, new Date().toISOString());
   // The name of an account that exists is changed in its profile only, so Google cannot change it back.

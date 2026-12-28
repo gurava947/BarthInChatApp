@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { createLimits } from "../server/limits.mjs";
 import pg from "pg";
 import { io } from "socket.io-client";
 import { tokenFor } from "./helpers/auth.mjs";
@@ -208,4 +209,28 @@ test("a hosted server that keeps running tidies what has run out without being a
   } finally {
     await db.end();
   }
+});
+
+test("copies of the server share the counts for signing in and deleting accounts", () => {
+  const database = new DatabaseSync(":memory:");
+  let at = 1_000_000;
+  const copies = [createLimits({ database, now: () => at }), createLimits({ database, now: () => at })];
+  const ask = (copy) => {
+    let status = 200;
+    const response = { setHeader() {}, status(code) { status = code; return { json() {} }; } };
+    copies[copy]({ method: "DELETE", path: "/account", authenticatedLocalUserId: "someone", headers: {} }, response, () => undefined);
+    return status;
+  };
+  for (let number = 0; number < 10; number += 1) assert.equal(ask(number % 2), 200);
+  assert.deepEqual([ask(0), ask(1)], [429, 429]);
+  at += 61 * 60_000;
+  assert.equal(ask(1), 200);
+  database.close();
+});
+
+test("one account can sign in only so often", async () => {
+  const lim = await person("lim");
+  for (let number = 1; number < 60; number += 1) await person("lim");
+  const { status } = await call(lim, "POST", "/login", { name: lim.name, email: lim.email });
+  assert.equal(status, 429);
 });
