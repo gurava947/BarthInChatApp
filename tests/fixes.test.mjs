@@ -7,6 +7,9 @@ import { tokenFor } from "./helpers/auth.mjs";
 import { startWorld } from "./helpers/e2ee.mjs";
 import { wakeAt } from "../server/scheduled.mjs";
 
+// On Postgres the server runs the way it is hosted: live updates come another way, not through these sockets.
+const sockets = { skip: process.env.INCHAT_TEST_DATABASE_URL ? "no sockets on Postgres" : false };
+
 let world, anil, bhavya, chandu, divya;
 const call = (who, method, path, body) => world.call(who, method, path, body);
 const boot = async (who, extra = "") => (await call(who, "GET", `/bootstrap?userId=${who.id}${extra}`)).body;
@@ -100,7 +103,7 @@ test("a comment can be deleted by its writer and by the owner of the post, with 
   assert.equal((await boot(anil)).feed.find((item) => item.id === post).commentCount, 0);
 });
 
-test("clearing the call history clears one's own only", async () => {
+test("clearing the call history clears one's own only", sockets, async () => {
   await ring(anil, bhavya);
   await ring(anil, bhavya);
   const [newest] = (await boot(anil)).calls;
@@ -169,7 +172,7 @@ test("the owner renames a group, adds people and takes them out; the others cann
   assert.equal((await chatOf(anil, id)).group.members.length, 2);
 });
 
-test("a place shared live in a group moves for everyone in it", async () => {
+test("a place shared live in a group moves for everyone in it", sockets, async () => {
   const id = await group(anil, "Travellers", bhavya);
   const { body: { share } } = await call(anil, "POST", "/location-shares", { senderId: anil.id, recipientId: id, consent: true, latitude: 17, longitude: 78 });
   const socket = await live(bhavya);
@@ -179,7 +182,7 @@ test("a place shared live in a group moves for everyone in it", async () => {
   socket.close();
 });
 
-test("who is online can be asked without everything else, and keeps to the privacy rules", async () => {
+test("who is online can be asked without everything else, and keeps to the privacy rules", sockets, async () => {
   const socket = await live(anil);
   const seen = async (who) => (await call(who, "GET", `/presence?userId=${who.id}`)).body.people.find((one) => one.id === anil.id);
   assert.equal((await seen(bhavya)).online, true);
@@ -189,7 +192,7 @@ test("who is online can be asked without everything else, and keeps to the priva
   socket.close();
 });
 
-test("signing in again does not make everyone else load again", async () => {
+test("signing in again does not make everyone else load again", sockets, async () => {
   const socket = await live(bhavya);
   const heard = [];
   socket.on("data:changed", (event) => { if (event.type === "user") heard.push(event.userId); });

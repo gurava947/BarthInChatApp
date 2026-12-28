@@ -436,30 +436,30 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     <div className="side-top">
     {checked.length > 0
       ? <div className="tg-head is-selecting">
-        <button type="button" className="icon-button" aria-label="Cancel selection" onClick={() => setChecked([])}><Icon name="close" /></button>
+        <button type="button" className="icon-button" aria-label={t("Cancel selection")} onClick={() => setChecked([])}><Icon name="close" /></button>
         <strong>{checked.length}</strong>
-        <button type="button" className="icon-button" aria-label={selection.every((chat) => chat.pinned) ? "Unpin" : "Pin"} onClick={() => void setFlags(selection, { pinned: !selection.every((chat) => chat.pinned) })}><Icon name="pin" /></button>
-        <button type="button" className="icon-button" aria-label={selection.every((chat) => chat.muted) ? "Unmute" : "Mute"} onClick={() => void setFlags(selection, { muted: !selection.every((chat) => chat.muted) })}><Icon name={selection.every((chat) => chat.muted) ? "bell" : "mute"} /></button>
-        <button type="button" className="icon-button" aria-label="Delete" onClick={() => setDeleting(selection)}><Icon name="delete" /></button>
-        <button type="button" className="icon-button" aria-label="More actions" onClick={() => setMenuOpen(menuOpen ? "" : "selection")}><Icon name="moreVertical" /></button>
+        <button type="button" className="icon-button" aria-label={selection.every((chat) => chat.pinned) ? t("Unpin") : t("Pin")} onClick={() => void setFlags(selection, { pinned: !selection.every((chat) => chat.pinned) })}><Icon name="pin" /></button>
+        <button type="button" className="icon-button" aria-label={selection.every((chat) => chat.muted) ? t("Unmute") : t("Mute")} onClick={() => void setFlags(selection, { muted: !selection.every((chat) => chat.muted) })}><Icon name={selection.every((chat) => chat.muted) ? "bell" : "mute"} /></button>
+        <button type="button" className="icon-button" aria-label={t("Delete")} onClick={() => setDeleting(selection)}><Icon name="delete" /></button>
+        <button type="button" className="icon-button" aria-label={t("More actions")} onClick={() => setMenuOpen(menuOpen ? "" : "selection")}><Icon name="moreVertical" /></button>
       </div>
       : <div className="tg-head">
-        {viewingArchive && <button type="button" className="icon-button" aria-label="Back to chats" onClick={() => setShowArchived(false)}><Icon name="back" /></button>}
+        {viewingArchive && <button type="button" className="icon-button" aria-label={t("Back to chats")} onClick={() => setShowArchived(false)}><Icon name="back" /></button>}
         {!viewingArchive && <Logo height={34} className="head-logo" />}
-        <h1>{viewingArchive ? "Archived" : username}</h1>
-        {lock.on && !viewingArchive && <button type="button" className="icon-button" aria-label="Lock INChat" title="Lock INChat" onClick={lockNow}><Icon name="lock" /></button>}
-        {!isSupabaseChatMode && !viewingArchive && <button type="button" className="icon-button" aria-label="Calls" title="Calls" onClick={actions.onOpenCalls}><Glyph name="call" /></button>}
-        {!viewingArchive && <button type="button" className="icon-button" aria-label="New message" title="New message" onClick={onNewMessage}><Glyph name="compose" /></button>}
-        {!isSupabaseChatMode && <button type="button" className="icon-button" aria-label="Chat list menu" aria-expanded={menuOpen === "main"} onClick={() => setMenuOpen(menuOpen ? "" : "main")}><Icon name="moreVertical" /></button>}
+        <h1>{viewingArchive ? t("Archived") : username}</h1>
+        {lock.on && !viewingArchive && <button type="button" className="icon-button" aria-label={t("Lock INChat")} title={t("Lock INChat")} onClick={lockNow}><Icon name="lock" /></button>}
+        {!isSupabaseChatMode && !viewingArchive && <button type="button" className="icon-button" aria-label={t("Calls")} title={t("Calls")} onClick={actions.onOpenCalls}><Glyph name="call" /></button>}
+        {!viewingArchive && <button type="button" className="icon-button" aria-label={t("New message")} title={t("New message")} onClick={onNewMessage}><Glyph name="compose" /></button>}
+        {!isSupabaseChatMode && <button type="button" className="icon-button" aria-label={t("Chat list menu")} aria-expanded={menuOpen === "main"} onClick={() => setMenuOpen(menuOpen ? "" : "main")}><Icon name="moreVertical" /></button>}
       </div>}
 
-    <label className="search-box"><Icon name="search" size={19} /><input type="search" value={search} onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setSearch(event.target.value); }} placeholder="Search chats" aria-label="Search chats by person or message" />{searching && <button className="clear-search" type="button" aria-label="Close search" onClick={closeSearch}><Icon name="close" size={16} /></button>}</label>
+    <label className="search-box"><Icon name="search" size={19} /><input type="search" value={search} onFocus={() => setSearching(true)} onChange={(event) => { setSearching(true); setSearch(event.target.value); }} placeholder={t("Search chats")} aria-label={t("Search chats by person or message")} />{searching && <button className="clear-search" type="button" aria-label={t("Close search")} onClick={closeSearch}><Icon name="close" size={16} /></button>}</label>
 
-    {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label="Chat folders">
-      <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>All</button>
+    {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label={t("Chat folders")}>
+      <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>{t("All")}</button>
       {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} data-drop={`folder:${item.id}`} onPointerDown={folderPress(item.id)} onContextMenu={(event) => event.preventDefault()} onClick={() => setFolderId(item.id)} style={item.color ? { "--tab-tone": item.color } as CSSProperties : undefined}>{item.emoji && <span className="tab-emoji">{item.emoji}</span>}{item.icon && item.icon !== "folder" && !item.emoji && <Icon name={item.icon} size={18} />}{item.name}</button>)}
     </div>}
-    {searching && <div className="tg-tabs" role="tablist" aria-label="Search categories">{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
+    {searching && <div className="tg-tabs" role="tablist" aria-label={t("Search categories")}>{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
     {error && <p className="feed-error" role="alert">{error}</p>}
 
     </div>
@@ -467,15 +467,15 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       <div className="tg-menu-catcher" onClick={() => setMenuOpen("")} />
       <div className="tg-menu is-head" role="menu">
         {menuOpen === "main" ? <>
-          <button type="button" role="menuitem" onClick={(event) => { setMenuOpen(""); actions.onToggleTheme(event.clientX, event.clientY); }}><Icon name={actions.darkMode ? "sun" : "moon"} size={17} />{actions.darkMode ? "Day mode" : "Night mode"}</button>
-          <button type="button" role="menuitem" onClick={actions.onOpenContacts}><Icon name="contacts" size={17} />Contacts</button>
-          <button type="button" role="menuitem" onClick={actions.onOpenCalls}><Icon name="call" size={17} />Calls</button>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setNewGroup(true); }}><Icon name="group" size={17} />New group</button>
-          <button type="button" role="menuitem" onClick={openSaved}><Icon name="bookmark" size={17} />Saved Messages</button>
+          <button type="button" role="menuitem" onClick={(event) => { setMenuOpen(""); actions.onToggleTheme(event.clientX, event.clientY); }}><Icon name={actions.darkMode ? "sun" : "moon"} size={17} />{actions.darkMode ? t("Day mode") : t("Night mode")}</button>
+          <button type="button" role="menuitem" onClick={actions.onOpenContacts}><Icon name="contacts" size={17} />{t("Contacts")}</button>
+          <button type="button" role="menuitem" onClick={actions.onOpenCalls}><Icon name="call" size={17} />{t("Calls")}</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setNewGroup(true); }}><Icon name="group" size={17} />{t("New group")}</button>
+          <button type="button" role="menuitem" onClick={openSaved}><Icon name="bookmark" size={17} />{t("Saved Messages")}</button>
         </> : <>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); void archive(selection, !selection.every((chat) => chat.archived)); }}><Icon name="archive" size={17} />{selection.every((chat) => chat.archived) ? "Unarchive" : "Archive"}</button>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); markRead(selection); }}><Icon name="checkAll" size={17} />Mark as read</button>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setFolderChats(checked); setChecked([]); }}><Icon name="folder" size={17} />Add to folder</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); void archive(selection, !selection.every((chat) => chat.archived)); }}><Icon name="archive" size={17} />{selection.every((chat) => chat.archived) ? t("Unarchive") : t("Archive")}</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); markRead(selection); }}><Icon name="checkAll" size={17} />{t("Mark as read")}</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setFolderChats(checked); setChecked([]); }}><Icon name="folder" size={17} />{t("Add to folder")}</button>
         </>}
       </div>
     </>}
@@ -483,39 +483,39 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       <PullToRefresh onRefresh={reload} />
       {!isSupabaseChatMode && !searching && !viewingArchive && <>
         <NotesRow />
-        <div className="so-section-head so-chat-head"><strong>Messages</strong><button type="button" onClick={onNewMessage}>{pendingRequestCount > 0 ? `Requests (${pendingRequestCount})` : "Requests"}</button></div>
+        <div className="so-section-head so-chat-head"><strong>{t("Messages")}</strong><button type="button" onClick={onNewMessage}>{pendingRequestCount > 0 ? t("Requests ({pendingRequestCount})", { pendingRequestCount }) : t("Requests")}</button></div>
       </>}
       {!searching && !viewingArchive && archived.length > 0 && <button className="tg-archived" type="button" onClick={() => setShowArchived(true)}>
         <span className="tg-archived-icon"><Icon name="archive" size={22} /></span>
-        <span><strong>Archived chats</strong><small>{archived.map((chat) => chat.name).join(", ")}</small></span>
+        <span><strong>{t("Archived chats")}</strong><small>{archived.map((chat) => chat.name).join(", ")}</small></span>
         <span className="tg-unread is-muted">{archived.length}</span>
       </button>}
       {searching && !needle && tab === "Chats" && <>
-        {recent.length > 0 && <div className="tg-caption"><span>Recent</span><button type="button" onClick={() => setPrefs({ recentChats: [] })}>Clear all</button></div>}
+        {recent.length > 0 && <div className="tg-caption"><span>{t("Recent")}</span><button type="button" onClick={() => setPrefs({ recentChats: [] })}>{t("Clear all")}</button></div>}
         {(recent.length ? recent : everyChat).map(row)}
       </>}
       {(!searching || (needle && tab === "Chats")) && visible.map(row)}
       {searching && results.map(({ chat, message }) => <button type="button" className="tg-result" key={`${chat.id}-${message.id}`} onClick={() => open(chat)}>
         <strong>{chat.name}</strong><time>{new Date(message.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>
-        <span>{message.text || (message.payload?.kind === "media" ? message.payload.once ? "View once photo" : message.payload.files.map((file) => file.name).join(", ") : message.kind)}</span>
+        <span>{message.text || (message.payload?.kind === "media" ? message.payload.once ? t("View once photo") : message.payload.files.map((file) => file.name).join(", ") : message.kind)}</span>
       </button>)}
-      {searching && tab !== "Chats" && !results.length && <p className="tg-empty">Nothing here yet.</p>}
-      {!isSupabaseChatMode && searching && needle && <button className="search-everywhere" type="button" onClick={() => onSearchExplore(search.trim())}><Icon name="search" size={16} /><span>Search people and posts for <strong>“{search.trim()}”</strong></span></button>}
-      {!searching && !visible.length && <p className="tg-empty">{folder ? "No chats in this folder yet. Long-press a chat to add it." : "No chats yet. Use + to find people."}</p>}
+      {searching && tab !== "Chats" && !results.length && <p className="tg-empty">{t("Nothing here yet.")}</p>}
+      {!isSupabaseChatMode && searching && needle && <button className="search-everywhere" type="button" onClick={() => onSearchExplore(search.trim())}><Icon name="search" size={16} /><span>{t("Search people and posts for")}{" "}<strong>“{search.trim()}”</strong></span></button>}
+      {!searching && !visible.length && <p className="tg-empty">{folder ? t("No chats in this folder yet. Long-press a chat to add it.") : t("No chats yet. Use + to find people.")}</p>}
       {!isSupabaseChatMode && !searching && !viewingArchive && !folder && <AccountsToFollow />}
     </div>
 
-    {fabOpen && <button type="button" className="fab-scrim" aria-label="Close menu" onClick={() => setFabOpen(false)} />}
-    {fabOpen && <div className="fab-dial-menu chats-dial-menu" role="menu" aria-label="Start something new">
-      <button type="button" role="menuitem" style={{ animationDelay: "40ms" }} onClick={() => { setFabOpen(false); setNewGroup(true); }}><span className="fab-dial-label">New group</span><span className="fab-dial-icon is-group"><Icon name="group" size={21} /></span></button>
-      <button type="button" role="menuitem" style={{ animationDelay: "0ms" }} onClick={() => { setFabOpen(false); onNewMessage(); }}><span className="fab-dial-label">New contact{pendingRequestCount > 0 ? ` · ${pendingRequestCount} request${pendingRequestCount === 1 ? "" : "s"}` : ""}</span><span className="fab-dial-icon is-contact"><Icon name="invite" size={21} /></span></button>
+    {fabOpen && <button type="button" className="fab-scrim" aria-label={t("Close menu")} onClick={() => setFabOpen(false)} />}
+    {fabOpen && <div className="fab-dial-menu chats-dial-menu" role="menu" aria-label={t("Start something new")}>
+      <button type="button" role="menuitem" style={{ animationDelay: "40ms" }} onClick={() => { setFabOpen(false); setNewGroup(true); }}><span className="fab-dial-label">{t("New group")}</span><span className="fab-dial-icon is-group"><Icon name="group" size={21} /></span></button>
+      <button type="button" role="menuitem" style={{ animationDelay: "0ms" }} onClick={() => { setFabOpen(false); onNewMessage(); }}><span className="fab-dial-label">{t("New contact")}{pendingRequestCount > 0 ? ` · ${pendingRequestCount} request${pendingRequestCount === 1 ? "" : "s"}` : ""}</span><span className="fab-dial-icon is-contact"><Icon name="invite" size={21} /></span></button>
     </div>}
-    <button className={`icon-button new-chat-button${fabOpen ? " is-dial-open" : ""}`} aria-haspopup="menu" aria-expanded={fabOpen} aria-label={fabOpen ? "Close new chat menu" : `New contact or group${pendingRequestCount ? `, ${pendingRequestCount} pending requests` : ""}`} onClick={() => setFabOpen((open) => !open)}>
+    <button className={`icon-button new-chat-button${fabOpen ? " is-dial-open" : ""}`} aria-haspopup="menu" aria-expanded={fabOpen} aria-label={fabOpen ? t("Close new chat menu") : `New contact or group${pendingRequestCount ? `, ${pendingRequestCount} pending requests` : ""}`} onClick={() => setFabOpen((open) => !open)}>
       <Icon name="plus" />{pendingRequestCount > 0 && !fabOpen && <span className="request-count-badge">{pendingRequestCount}</span>}
     </button>
     {undo && <div className="tg-undo" role="status">
       <span className="tg-countdown">{undo.seconds}</span><span>{undo.text}</span>
-      <button type="button" onClick={() => { undo.undo(); setUndo(null); }}>Undo</button>
+      <button type="button" onClick={() => { undo.undo(); setUndo(null); }}>{t("Undo")}</button>
     </div>}
     {peeking && <ChatPeek chat={everyChat.find((chat) => chat.id === peeking.id) ?? peeking} onClose={() => setPeeking(null)} onOpen={() => open(peeking)} onRead={() => markRead([peeking])} onMute={() => void setFlags([peeking], { muted: !peeking.muted })} onPin={() => void setFlags([peeking], { pinned: !peeking.pinned })} />}
     {newGroup && <NewGroupSheet contacts={everyChat.filter((chat) => !chat.group)} onClose={() => setNewGroup(false)} onCreate={(name, members) => {
@@ -524,16 +524,16 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
         onSelect({ id } as Chat);
       }).catch(fail);
     }} />}
-    {deleting && <ConfirmSheet title={deleting.length > 1 ? `Delete ${deleting.length} chats` : "Delete chat"}
-      message={deleting.length > 1 ? "Delete the selected chats? Groups are left; other chats are removed for both people." : deleting[0].group ? `Leave and delete “${deleting[0].name}”?` : `Delete the chat with ${deleting[0].name}? Messages and calls are removed for both of you.`}
-      action="Delete chat" option={deleting.some((chat) => !chat.group) ? "Block this person" : undefined}
+    {deleting && <ConfirmSheet title={deleting.length > 1 ? t("Delete {length} chats", { length: deleting.length }) : t("Delete chat")}
+      message={deleting.length > 1 ? t("Delete the selected chats? Groups are left; other chats are removed for both people.") : deleting[0].group ? t("Leave and delete “{name}”?", { name: deleting[0].name }) : t("Delete the chat with {name}? Messages and calls are removed for both of you.", { name: deleting[0].name })}
+      action={t("Delete chat")} option={deleting.some((chat) => !chat.group) ? t("Block this person") : undefined}
       onClose={() => setDeleting(null)} onConfirm={(block) => void confirmDelete(deleting, block)} />}
-    {folderChats && <Sheet title="Add to folder" onClose={() => setFolderChats(null)}>
+    {folderChats && <Sheet title={t("Add to folder")} onClose={() => setFolderChats(null)}>
       {prefs.folders.map((item) => <button type="button" className="tg-row" key={item.id} onClick={() => {
         setPrefs({ folders: prefs.folders.map((other) => other.id === item.id ? putIn(other, folderChats) : other) });
         setFolderChats(null);
       }}><Icon name="folder" size={17} /><span>{item.name}</span></button>)}
-      {!prefs.folders.length && <p className="tg-sheet-text">Create a folder first in Settings → Chat folders.</p>}
+      {!prefs.folders.length && <p className="tg-sheet-text">{t("Create a folder first in Settings → Chat folders.")}</p>}
     </Sheet>}
   </aside>;
 }

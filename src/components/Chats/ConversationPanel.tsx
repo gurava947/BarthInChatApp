@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
@@ -449,7 +450,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setSelected([]);
     void runAction(async () => {
       for (const message of messages) await api.forwardMessage(user.id, message.id, target.id);
-    }).then((sent) => { if (sent) setNotice(`Forwarded to ${target.name}.`); });
+    }).then((sent) => { if (sent) setNotice(t("Forwarded to {name}.", { name: target.name })); });
   };
   const dropTargets = chats.filter((target) => target.id !== chat.id && !target.blocked && !target.unavailable);
   const lifted = useMessageDrag(messageAreaRef, chat.id, {
@@ -764,7 +765,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     ref={panelRef}
     className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper} is-app-theme${skin ? " skin" : ""}${isGroup ? " is-group" : ""}`}
     style={skin}
-    aria-label={`Conversation with ${chat.name}`}
+    aria-label={t("Conversation with {name}", { name: chat.name })}
     onClick={(event) => {
       if ((emojiOpen || toolsOpen) && !(event.target instanceof Element && event.target.closest(".composer-wrap"))) { setEmojiOpen(false); setToolsOpen(false); }
     }}
@@ -797,94 +798,94 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   >
     <div className="chat-top">
     <div className="conversation-head">
-      {selectedMessages.length > 0 && <div className="selection-bar" role="toolbar" aria-label="Selected messages">
-        <button type="button" className="icon-button" aria-label="Cancel selection" onClick={() => setSelected([])}><Icon name="close" /></button>
+      {selectedMessages.length > 0 && <div className="selection-bar" role="toolbar" aria-label={t("Selected messages")}>
+        <button type="button" className="icon-button" aria-label={t("Cancel selection")} onClick={() => setSelected([])}><Icon name="close" /></button>
         <strong>{selectedMessages.length} selected</strong>
-        {selectedMessages.some((message) => message.text) && <button type="button" className="icon-button" aria-label="Copy" onClick={() => { void navigator.clipboard?.writeText(selectedMessages.map((message) => message.text).filter(Boolean).join("\n")); setSelected([]); }}><Icon name="copy" /></button>}
-        {!isSupabaseChatMode && selectedMessages.every(canForward) && <button type="button" className="icon-button" aria-label="Forward" onClick={() => setForwarding(selectedMessages)}><Icon name="forward" /></button>}
-        {(!isSupabaseChatMode || selectedMessages.every((message) => message.author === "me")) && <button type="button" className="icon-button" aria-label="Delete" onClick={() => requestDelete(selectedMessages)}><Icon name="delete" /></button>}
+        {selectedMessages.some((message) => message.text) && <button type="button" className="icon-button" aria-label={t("Copy")} onClick={() => { void navigator.clipboard?.writeText(selectedMessages.map((message) => message.text).filter(Boolean).join("\n")); setSelected([]); }}><Icon name="copy" /></button>}
+        {!isSupabaseChatMode && selectedMessages.every(canForward) && <button type="button" className="icon-button" aria-label={t("Forward")} onClick={() => setForwarding(selectedMessages)}><Icon name="forward" /></button>}
+        {(!isSupabaseChatMode || selectedMessages.every((message) => message.author === "me")) && <button type="button" className="icon-button" aria-label={t("Delete")} onClick={() => requestDelete(selectedMessages)}><Icon name="delete" /></button>}
       </div>}
-      <button className="mobile-back icon-button" aria-label="Back to chats" onClick={onBack}><Icon name="back" /></button>
+      <button className="mobile-back icon-button" aria-label={t("Back to chats")} onClick={onBack}><Icon name="back" /></button>
       <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} />
       <div className="conversation-contact-info">
         <strong title={chat.name}>{chat.name}</strong>
-        {isGroup && <span className="conversation-presence-label" title={chat.group!.members.map((member) => member.name).join(", ")}>{chat.group!.members.length} {chat.group!.members.length === 1 ? "member" : "members"}</span>}
-        {isSaved && <span className="conversation-presence-label">Notes and files only you can see</span>}
-        {Boolean(chat.disappearSeconds) && <span className="conversation-disappear-label" title="Disappearing messages are on"><Icon name="calendar" size={12} /> Messages disappear after {disappearLabel(chat.disappearSeconds)}</span>}
-        {showPresenceStatus && !chat.group && chat.presenceHidden && <span className="conversation-presence-label">last seen recently</span>}
+        {isGroup && <span className="conversation-presence-label" title={chat.group!.members.map((member) => member.name).join(", ")}>{chat.group!.members.length} {chat.group!.members.length === 1 ? t("member") : t("members")}</span>}
+        {isSaved && <span className="conversation-presence-label">{t("Notes and files only you can see")}</span>}
+        {Boolean(chat.disappearSeconds) && <span className="conversation-disappear-label" title={t("Disappearing messages are on")}><Icon name="calendar" size={12} />{" "}{t("Messages disappear after")}{" "}{disappearLabel(chat.disappearSeconds)}</span>}
+        {showPresenceStatus && !chat.group && chat.presenceHidden && <span className="conversation-presence-label">{t("last seen recently")}</span>}
         {showPresenceStatus && !chat.group && !chat.presenceHidden && <span className={`conversation-presence-label${chat.online ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
           <span className="presence-indicator" aria-hidden="true" />
-          {chat.online ? "Online" : formatLastActive(chat.lastSeenAt)}
+          {chat.online ? t("Online") : formatLastActive(chat.lastSeenAt)}
         </span>}
       </div>
       <div className="conversation-actions">
         {!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}
-        {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <><button className="icon-button conversation-call-action" type="button" aria-label={`Start audio call with ${chat.name}`} title={`Start audio call with ${chat.name}`} onClick={() => onCall(chat.id, "voice")}><Icon name="call" size={18} /></button>
-        <button className="icon-button conversation-call-action conversation-video-action" type="button" aria-label={`Start video call with ${chat.name}`} title={`Start video call with ${chat.name}`} onClick={() => onCall(chat.id, "video")}><Icon name="video" size={18} /></button></>}
+        {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <><button className="icon-button conversation-call-action" type="button" aria-label={t("Start audio call with {name}", { name: chat.name })} title={t("Start audio call with {name}", { name: chat.name })} onClick={() => onCall(chat.id, "voice")}><Icon name="call" size={18} /></button>
+        <button className="icon-button conversation-call-action conversation-video-action" type="button" aria-label={t("Start video call with {name}", { name: chat.name })} title={t("Start video call with {name}", { name: chat.name })} onClick={() => onCall(chat.id, "video")}><Icon name="video" size={18} /></button></>}
         <div className="chat-more-wrap">
-          <button className="icon-button subtle-action more-contact" aria-label="Chat options" aria-expanded={chatMenuOpen} onClick={() => { setMuteOpen(false); setDisappearOpen(false); setChatMenuOpen((open) => !open); }}><Icon name="moreVertical" /></button>
-          {chatMenuOpen && <><div className="tg-menu-catcher" onClick={() => setChatMenuOpen(false)} /><div className="chat-more-menu" role="menu" aria-label="Chat options">
+          <button className="icon-button subtle-action more-contact" aria-label={t("Chat options")} aria-expanded={chatMenuOpen} onClick={() => { setMuteOpen(false); setDisappearOpen(false); setChatMenuOpen((open) => !open); }}><Icon name="moreVertical" /></button>
+          {chatMenuOpen && <><div className="tg-menu-catcher" onClick={() => setChatMenuOpen(false)} /><div className="chat-more-menu" role="menu" aria-label={t("Chat options")}>
             {disappearOpen ? <>
-              <button type="button" onClick={() => setDisappearOpen(false)}><Icon name="back" size={16} /> Back</button>
+              <button type="button" onClick={() => setDisappearOpen(false)}><Icon name="back" size={16} />{" "}{t("Back")}</button>
               {disappearChoices.map(([label, seconds]) => <button type="button" key={label} aria-pressed={(chat.disappearSeconds ?? 0) === seconds} onClick={() => {
                 setChatMenuOpen(false);
                 setDisappearOpen(false);
                 void runAction(async () => {
                   await api.setDisappearing(user.id, chat.id, seconds);
-                  setNotice(seconds ? `New messages will disappear after ${label}.` : "Disappearing messages are off.");
+                  setNotice(seconds ? t("New messages will disappear after {label}.", { label }) : t("Disappearing messages are off."));
                   await onRefreshChat();
                 });
               }}>{(chat.disappearSeconds ?? 0) === seconds ? <Icon name="check" size={16} /> : <span className="menu-icon-space" />} {label}</button>)}
             </> : muteOpen ? <>
-              <button type="button" onClick={() => setMuteOpen(false)}><Icon name="back" size={16} /> Back</button>
+              <button type="button" onClick={() => setMuteOpen(false)}><Icon name="back" size={16} />{" "}{t("Back")}</button>
               {muteChoices.map(([label, seconds]) => <button type="button" key={label} onClick={() => { setChatMenuOpen(false); void runAction(() => api.setChatFlags(user.id, chat.id, { muted: true, muteSeconds: seconds })); }}><Icon name="mute" size={16} /> {label}</button>)}
             </> : moreMenu ? <>
-              <button type="button" onClick={() => setMoreMenu(false)}><Icon name="back" size={16} /> Back</button>
+              <button type="button" onClick={() => setMoreMenu(false)}><Icon name="back" size={16} />{" "}{t("Back")}</button>
               {!isSupabaseChatMode && !isSaved && <button type="button" onClick={() => {
                 if (!chat.muted) return setMuteOpen(true);
                 setChatMenuOpen(false);
                 void runAction(() => api.setChatFlags(user.id, chat.id, { muted: false }));
-              }}><Icon name={chat.muted ? "bell" : "mute"} size={16} /> {chat.muted ? "Unmute" : "Mute"}</button>}
-              {!isSupabaseChatMode && !isSaved && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => { setChatMenuOpen(false); void runAction(() => onShareContact([user.id])); }}><Icon name="contact" size={16} /> Send my contact</button>}
-              <button type="button" onClick={() => { setChatMenuOpen(false); exportChat(chat, user.name); setNotice("Chat saved as a text file."); }}><Icon name="document" size={16} /> Export chat</button>
-              <button type="button" onClick={() => { setChatMenuOpen(false); setListOpen(true); }}><Icon name="folder" size={16} /> Add to list</button>
+              }}><Icon name={chat.muted ? "bell" : "mute"} size={16} /> {chat.muted ? t("Unmute") : t("Mute")}</button>}
+              {!isSupabaseChatMode && !isSaved && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => { setChatMenuOpen(false); void runAction(() => onShareContact([user.id])); }}><Icon name="contact" size={16} />{" "}{t("Send my contact")}</button>}
+              <button type="button" onClick={() => { setChatMenuOpen(false); exportChat(chat, user.name); setNotice(t("Chat saved as a text file.")); }}><Icon name="document" size={16} />{" "}{t("Export chat")}</button>
+              <button type="button" onClick={() => { setChatMenuOpen(false); setListOpen(true); }}><Icon name="folder" size={16} />{" "}{t("Add to list")}</button>
               {!isSupabaseChatMode && <>
-                <button type="button" onClick={() => { setChatMenuOpen(false); setConfirming("clear"); }}><Icon name="clear" size={16} /> Clear chat</button>
-                {!isSaved && <button type="button" onClick={() => { setChatMenuOpen(false); setReporting(true); }}><Icon name="report" size={16} /> Report</button>}
-                {!chat.group && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("block"); }}><Icon name="block" size={16} /> Delete and block</button>}
-                {isGroup && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("leave"); }}><Icon name="delete" size={16} /> Leave group</button>}
+                <button type="button" onClick={() => { setChatMenuOpen(false); setConfirming("clear"); }}><Icon name="clear" size={16} />{" "}{t("Clear chat")}</button>
+                {!isSaved && <button type="button" onClick={() => { setChatMenuOpen(false); setReporting(true); }}><Icon name="report" size={16} />{" "}{t("Report")}</button>}
+                {!chat.group && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("block"); }}><Icon name="block" size={16} />{" "}{t("Delete and block")}</button>}
+                {isGroup && <button type="button" className="is-danger" onClick={() => { setChatMenuOpen(false); setConfirming("leave"); }}><Icon name="delete" size={16} />{" "}{t("Leave group")}</button>}
               </>}
             </> : <>
-              {isGroup && <button type="button" onClick={() => { setChatMenuOpen(false); setGroupOpen(true); }}><Icon name="contact" size={16} /> Group info</button>}
-              <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} /> Search</button>
-              <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} /> Media, links and docs</button>
-              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} /> Disappearing messages<small className="menu-value">{disappearLabel(chat.disappearSeconds)}</small></button>}
-              <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} /> Chat theme</button>
-              <button type="button" onClick={() => setMoreMenu(true)}><Icon name="more" size={16} /> More<Icon name="chevron" size={17} className="menu-next" /></button>
+              {isGroup && <button type="button" onClick={() => { setChatMenuOpen(false); setGroupOpen(true); }}><Icon name="contact" size={16} />{" "}{t("Group info")}</button>}
+              <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} />{" "}{t("Search")}</button>
+              <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} />{" "}{t("Media, links and docs")}</button>
+              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} />{" "}{t("Disappearing messages")}<small className="menu-value">{disappearLabel(chat.disappearSeconds)}</small></button>}
+              <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} />{" "}{t("Chat theme")}</button>
+              <button type="button" onClick={() => setMoreMenu(true)}><Icon name="more" size={16} />{" "}{t("More")}<Icon name="chevron" size={17} className="menu-next" /></button>
             </>}
           </div></>}
         </div>
       </div>
     </div>
     {searchQuery !== null && <div className="chat-search-bar" role="search">
-      <input autoFocus type="search" value={searchQuery} placeholder="Search in this chat" aria-label="Search in this chat" onChange={(event) => { setSearchQuery(event.target.value); setSearchIndex(-1); }} onKeyDown={(event) => {
+      <input autoFocus type="search" value={searchQuery} placeholder={t("Search in this chat")} aria-label={t("Search in this chat")} onChange={(event) => { setSearchQuery(event.target.value); setSearchIndex(-1); }} onKeyDown={(event) => {
         if (event.key === "Enter") showMatch(searchIndex + 1);
       }} />
-      <small>{needle ? (matches.length ? `${Math.max(searchIndex, 0) + 1} of ${matches.length}` : "No results") : ""}</small>
-      <button type="button" className="icon-button" aria-label="Older match" disabled={!matches.length} onClick={() => showMatch(searchIndex + 1)}><Icon name="minimize" size={18} className="flip-vertical" /></button>
-      <button type="button" className="icon-button" aria-label="Newer match" disabled={!matches.length} onClick={() => showMatch(searchIndex - 1)}><Icon name="minimize" size={18} /></button>
-      <label className="icon-button date-jump" title="Jump to date"><Icon name="calendar" size={18} /><input type="date" aria-label="Jump to date" max={dayKey(new Date().toISOString())} onChange={(event) => { if (event.target.value) jumpToDate(event.target.value); }} /></label>
-      <button type="button" className="icon-button" aria-label="Close search" onClick={() => { setSearchQuery(null); setSearchList(false); }}><Icon name="close" size={18} /></button>
-      {matches.length > 0 && <button type="button" className="search-list-toggle" aria-expanded={searchList} onClick={() => setSearchList((open) => !open)}>{searchList ? "Hide list" : "Show as list"}</button>}
+      <small>{needle ? (matches.length ? `${Math.max(searchIndex, 0) + 1} of ${matches.length}` : t("No results")) : ""}</small>
+      <button type="button" className="icon-button" aria-label={t("Older match")} disabled={!matches.length} onClick={() => showMatch(searchIndex + 1)}><Icon name="minimize" size={18} className="flip-vertical" /></button>
+      <button type="button" className="icon-button" aria-label={t("Newer match")} disabled={!matches.length} onClick={() => showMatch(searchIndex - 1)}><Icon name="minimize" size={18} /></button>
+      <label className="icon-button date-jump" title={t("Jump to date")}><Icon name="calendar" size={18} /><input type="date" aria-label={t("Jump to date")} max={dayKey(new Date().toISOString())} onChange={(event) => { if (event.target.value) jumpToDate(event.target.value); }} /></label>
+      <button type="button" className="icon-button" aria-label={t("Close search")} onClick={() => { setSearchQuery(null); setSearchList(false); }}><Icon name="close" size={18} /></button>
+      {matches.length > 0 && <button type="button" className="search-list-toggle" aria-expanded={searchList} onClick={() => setSearchList((open) => !open)}>{searchList ? t("Hide list") : t("Show as list")}</button>}
     </div>}
     {searchQuery !== null && searchList && matches.length > 0 && <div className="search-result-list">
       {matches.map((message, index) => <button type="button" key={message.id} onClick={() => { setSearchList(false); setSearchIndex(index); jumpToMessage(message.id); }}>
-        <strong>{message.author === "me" ? "You" : message.senderName ?? chat.name}</strong><time>{dayLabel(message.createdAt)}</time><span>{message.text}</span>
+        <strong>{message.author === "me" ? t("You") : message.senderName ?? chat.name}</strong><time>{dayLabel(message.createdAt)}</time><span>{message.text}</span>
       </button>)}
     </div>}
     {pinnedMessage && <button type="button" className="pinned-bar" onClick={() => { jumpToMessage(pinnedMessage.id); setPinIndex((index) => index + 1); }}>
       <Icon name="pin" size={16} />
-      <span><strong>Pinned message{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{snippet(pinnedMessage)}</small></span>
+      <span><strong>{t("Pinned message")}{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{snippet(pinnedMessage)}</small></span>
     </button>}
     </div>
     <div className="chat-body">
@@ -907,16 +908,16 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       setFarFromEnd(below > 260);
       if (area.scrollTop < 900 && !pendingHistoryScroll.current) showOlder();
     }}>
-      {isRefreshingChat && <div className="chat-refresh-indicator" role="status" aria-label="Refreshing"><i /><i /><i /></div>}
-      {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? "Loading older messages…" : "Load older messages"}</button>}
-      {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? "Send yourself notes, links and files." : isGroup ? `Group · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? "member" : "members"}` : "You’re connected on INChat"}</span>{!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}</div>}
+      {isRefreshingChat && <div className="chat-refresh-indicator" role="status" aria-label={t("Refreshing")}><i /><i /><i /></div>}
+      {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? t("Loading older messages…") : t("Load older messages")}</button>}
+      {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? t("Send yourself notes, links and files.") : isGroup ? `${t("Group")} · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? t("member") : t("members")}` : t("You’re connected on INChat")}</span>{!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}</div>}
       {timeline.slice(first).map((item, index) => <Fragment key={item.key}>
         {item.key === sealedFrom && <SealLine />}
         {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
         {item.type === "call"
           ? <CallRow call={item.call} phase={item.phase} timestamp={item.timestamp} name={chat.name} act={act} />
           : item.message.kind === "notice"
-            ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? "You" : item.message.senderName ?? chat.name} {item.message.text}</span></div>
+            ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? t("You") : item.message.senderName ?? chat.name} {item.message.text}</span></div>
             : <MessageRow
               message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
               starts={item.starts} ends={item.ends}
@@ -932,39 +933,39 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       {chat.sealed?.on && !sealedFrom && chat.sealed.after > 0 && <SealLine />}
       {isTyping && <div className="message-row theirs typing-row">
         <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />
-        <div className="typing-bubble" role="status" aria-label={`${chat.name} is typing`}>
-          <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span>Typing…</span>
+        <div className="typing-bubble" role="status" aria-label={t("{name} is typing", { name: chat.name })}>
+          <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span><span>{t("Typing…")}</span>
         </div>
       </div>}
     </div>
-    {farFromEnd && <button type="button" className="jump-end" aria-label={missed ? `${missed} new messages, go to the last one` : "Go to the last message"} onClick={() => messageAreaRef.current?.scrollTo({ top: messageAreaRef.current.scrollHeight, behavior: "smooth" })}><Icon name="down" size={24} />{missed > 0 && <b>{missed}</b>}</button>}
+    {farFromEnd && <button type="button" className="jump-end" aria-label={missed ? t("{missed} new messages, go to the last one", { missed }) : t("Go to the last message")} onClick={() => messageAreaRef.current?.scrollTo({ top: messageAreaRef.current.scrollHeight, behavior: "smooth" })}><Icon name="down" size={24} />{missed > 0 && <b>{missed}</b>}</button>}
     </div>
     <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? "Reply" : undefined}>
       <SealedNotice key={chat.id} chat={chat} onCode={setCodeOf} />
       {pendingDelete && <div className="undo-delete-bar" role="status">
-        <span>{pendingDelete.count > 1 ? `${pendingDelete.count} messages deleted` : "Message deleted"}</span>
-        <button type="button" onClick={pendingDelete.undo}>Undo <small>{pendingDelete.left}s</small></button>
+        <span>{pendingDelete.count > 1 ? t("{count} messages deleted", { count: pendingDelete.count }) : t("Message deleted")}</span>
+        <button type="button" onClick={pendingDelete.undo}>{t("Undo")}{" "}<small>{pendingDelete.left}s</small></button>
       </div>}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
       {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{shortText(voiceError || actionError)}</div>}
-      {scheduledHere.length > 0 && !selectedMessages.length && <button type="button" className={`scheduled-line${scheduledHere.some((item) => item.failed) ? " is-failed" : ""}`} onClick={() => setScheduling("list")}><Icon name="timer" size={16} /><span>{scheduledHere.length === 1 ? "1 scheduled message" : `${scheduledHere.length} scheduled messages`}</span><Icon name="chevron" size={16} /></button>}
+      {scheduledHere.length > 0 && !selectedMessages.length && <button type="button" className={`scheduled-line${scheduledHere.some((item) => item.failed) ? " is-failed" : ""}`} onClick={() => setScheduling("list")}><Icon name="timer" size={16} /><span>{scheduledHere.length === 1 ? t("1 scheduled message") : t("{length} scheduled messages", { length: scheduledHere.length })}</span><Icon name="chevron" size={16} /></button>}
       {(editing || replyingTo) && <div className="compose-context">
         <Icon name={editing ? "edit" : "reply"} size={18} />
-        <span><strong>{editing ? "Edit message" : `Reply to ${replyingTo!.author === "me" ? "yourself" : chat.name}`}</strong><small>{snippet(editing ?? replyingTo!)}</small></span>
-        <button type="button" className="icon-button" aria-label="Cancel" onClick={cancelCompose}><Icon name="close" size={18} /></button>
+        <span><strong>{editing ? t("Edit message") : replyingTo!.author === "me" ? t("Reply to yourself") : t("Reply to {name}", { name: chat.name })}</strong><small>{snippet(editing ?? replyingTo!)}</small></span>
+        <button type="button" className="icon-button" aria-label={t("Cancel")} onClick={cancelCompose}><Icon name="close" size={18} /></button>
       </div>}
       {selectedMessages.length > 0
         ? <div className="composer selection-actions">
-          {!isSupabaseChatMode && selectedMessages.length === 1 && <button type="button" onClick={() => { setReplyingTo(selectedMessages[0]); setEditing(null); setSelected([]); }}><Icon name="reply" size={18} />Reply</button>}
-          {!isSupabaseChatMode && selectedMessages.every(canForward) && <button type="button" onClick={() => setForwarding(selectedMessages)}><Icon name="forward" size={18} />Forward</button>}
+          {!isSupabaseChatMode && selectedMessages.length === 1 && <button type="button" onClick={() => { setReplyingTo(selectedMessages[0]); setEditing(null); setSelected([]); }}><Icon name="reply" size={18} />{t("Reply")}</button>}
+          {!isSupabaseChatMode && selectedMessages.every(canForward) && <button type="button" onClick={() => setForwarding(selectedMessages)}><Icon name="forward" size={18} />{t("Forward")}</button>}
         </div>
         : chat.blocked || chat.unavailable
         ? <div className="composer composer-blocked">{chat.blocked
-          ? <button type="button" onClick={() => void runAction(() => api.setBlocked(user.id, chat.id, false))}>Unblock {chat.name}</button>
-          : <span>You can’t send messages to this person.</span>}</div>
+          ? <button type="button" onClick={() => void runAction(() => api.setBlocked(user.id, chat.id, false))}>{t("Unblock")}{" "}{chat.name}</button>
+          : <span>{t("You can’t send messages to this person.")}</span>}</div>
         : <form className={`composer${isRecordingVoice ? " is-recording" : ""}`} onSubmit={submitMessage}>
           {isRecordingVoice && <VoiceRecorder key={chat.id} hold={voiceHold.current} onSend={(file, transcript) => send([file], "", transcript)} onClose={() => setIsRecordingVoice(false)} onError={setVoiceError} />}
-          <button ref={emojiButtonRef} type="button" className="composer-tool emoji-tool" aria-label="Choose an emoji" aria-haspopup="true" aria-expanded={emojiOpen} onClick={() => {
+          <button ref={emojiButtonRef} type="button" className="composer-tool emoji-tool" aria-label={t("Choose an emoji")} aria-haspopup="true" aria-expanded={emojiOpen} onClick={() => {
             setToolsOpen(false);
             if (emojiOpen) composerInputRef.current?.focus();
             else composerInputRef.current?.blur();
@@ -981,17 +982,17 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !(sendWithEnter || event.ctrlKey || event.metaKey)) return;
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
-          }} placeholder={isSaved ? "Note to self…" : `Message ${chat.name.split(" ")[0]}...`} aria-label="Write a message" />
-          {!isSupabaseChatMode && !editing && <button type="button" className={`composer-tool attach-tool${toolsOpen ? " is-open" : ""}`} aria-label="Attach" aria-expanded={toolsOpen} onClick={() => {
+          }} placeholder={isSaved ? t("Note to self…") : t("Message {name}...", { name: chat.name.split(" ")[0] })} aria-label={t("Write a message")} />
+          {!isSupabaseChatMode && !editing && <button type="button" className={`composer-tool attach-tool${toolsOpen ? " is-open" : ""}`} aria-label={t("Attach")} aria-expanded={toolsOpen} onClick={() => {
             setEmojiOpen(false);
             composerInputRef.current?.blur();
             followLatestMessage.current ||= !farFromEnd;
             setToolsOpen(!toolsOpen);
           }}><Icon name="attach" /></button>}
-          {!isSupabaseChatMode && !editing && !draft && <button type="button" className="composer-tool camera-tool" aria-label="Open camera" onClick={() => { setToolsOpen(false); setEmojiOpen(false); setSharing("camera"); }}><Icon name="camera" /></button>}
-          {canSchedule && <button type="button" className="composer-tool schedule-tool" aria-label="Schedule message" onClick={askWhen}><Icon name="timer" /></button>}
+          {!isSupabaseChatMode && !editing && !draft && <button type="button" className="composer-tool camera-tool" aria-label={t("Open camera")} onClick={() => { setToolsOpen(false); setEmojiOpen(false); setSharing("camera"); }}><Icon name="camera" /></button>}
+          {canSchedule && <button type="button" className="composer-tool schedule-tool" aria-label={t("Schedule message")} onClick={askWhen}><Icon name="timer" /></button>}
           {draft.trim() || editing || isSupabaseChatMode
-            ? <button key="send" type="submit" className="send-button composer-swap" title={canSchedule ? "Hold to schedule" : undefined} onContextMenu={(event) => { event.preventDefault(); if (!sendHold.current.held) { window.clearTimeout(sendHold.current.timer); sendHold.current.held = true; askWhen(); } }} onPointerDown={(event) => {
+            ? <button key="send" type="submit" className="send-button composer-swap" title={canSchedule ? t("Hold to schedule") : undefined} onContextMenu={(event) => { event.preventDefault(); if (!sendHold.current.held) { window.clearTimeout(sendHold.current.timer); sendHold.current.held = true; askWhen(); } }} onPointerDown={(event) => {
                 window.clearTimeout(sendHold.current.timer);
                 sendHold.current.held = false;
                 if (event.button === 0 && canSchedule) sendHold.current.timer = window.setTimeout(() => { sendHold.current.held = true; askWhen(); }, 450);
@@ -999,8 +1000,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
                 // The finger that held the button lets go of it: that is not a tap on Send. A key press has no pointer before it.
                 if (sendHold.current.held && event.detail) event.preventDefault();
                 sendHold.current.held = false;
-              }} aria-label={editing ? "Save edit" : "Send message"} disabled={!draft.trim()}><Icon name={editing ? "check" : "send"} size={19} /></button>
-            : <button key="mic" type="button" className="send-button composer-swap voice-message-button" aria-label="Record voice message" title="Hold to record, or tap" onContextMenu={(event) => event.preventDefault()} onPointerDown={(event) => {
+              }} aria-label={editing ? t("Save edit") : t("Send message")} disabled={!draft.trim()}><Icon name={editing ? "check" : "send"} size={19} /></button>
+            : <button key="mic" type="button" className="send-button composer-swap voice-message-button" aria-label={t("Record voice message")} title={t("Hold to record, or tap")} onContextMenu={(event) => event.preventDefault()} onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 event.currentTarget.releasePointerCapture(event.pointerId);
                 startVoice({ x: event.clientX, y: event.clientY });
@@ -1014,25 +1015,25 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       />}
       {toolsOpen && !selectedMessages.length && canShareFiles && !isRecordingVoice && <AttachTray onFiles={review} onChoose={(choice) => { setToolsOpen(false); setSharing(choice); }} />}
     </div>
-    {forwarding && <Sheet title={forwarding.length > 1 ? `Forward ${forwarding.length} messages to…` : "Forward to…"} onClose={() => setForwarding(null)} className="forward-sheet">
+    {forwarding && <Sheet title={forwarding.length > 1 ? t("Forward {length} messages to…", { length: forwarding.length }) : t("Forward to…")} onClose={() => setForwarding(null)} className="forward-sheet">
       {chats.filter((target) => !target.blocked && !target.unavailable).map((target) => <button type="button" className="tg-row forward-target" key={target.id} onClick={() => {
         forwardTo(forwarding, target);
       }}><MiniFace id={target.id} initials={target.initials} className="tg-mini-avatar" /><span>{target.name}</span></button>)}
     </Sheet>}
     {mediaTab && <MediaLinksDocs chat={chat} tab={mediaTab} onTab={setMediaTab} onClose={() => setMediaTab("")} onJump={(id) => { setMediaTab(""); jumpToMessage(id); }} />}
     {deleteTargets && <ConfirmSheet
-      title={deleteTargets.length > 1 ? `Delete ${deleteTargets.length} messages` : "Delete message"}
-      message={deleteTargets.length > 1 ? "Delete the selected messages?" : "Delete this message?"}
-      action="Delete"
-      option={!isSaved && !isSupabaseChatMode && deleteTargets.some((message) => message.author === "me") ? `Also delete for ${isGroup ? "everyone" : chat.name}` : undefined}
+      title={deleteTargets.length > 1 ? t("Delete {length} messages", { length: deleteTargets.length }) : t("Delete message")}
+      message={deleteTargets.length > 1 ? t("Delete the selected messages?") : t("Delete this message?")}
+      action={t("Delete")}
+      option={!isSaved && !isSupabaseChatMode && deleteTargets.some((message) => message.author === "me") ? isGroup ? t("Also delete for everyone") : t("Also delete for {name}", { name: chat.name }) : undefined}
       optionDefault={getPrefs().deleteDefault !== "me"}
       onClose={() => setDeleteTargets(null)}
       onConfirm={(forEveryone) => void deleteMessages(deleteTargets, forEveryone)}
     />}
-    {confirming === "clear" && <ConfirmSheet title="Clear history" message={`Remove all messages in “${chat.name}” from your side? Others keep their copy.`} action="Clear history" onClose={() => setConfirming("")} onConfirm={() => {
+    {confirming === "clear" && <ConfirmSheet title={t("Clear history")} message={t("Remove all messages in “{name}” from your side? Others keep their copy.", { name: chat.name })} action={t("Clear history")} onClose={() => setConfirming("")} onConfirm={() => {
       void dissolve(".message-area .message-row[data-message-id]").then((restore) => runAction(() => api.clearChatHistory(user.id, chat.id)).then((cleared) => { if (!cleared) restore(); }));
     }} />}
-    {confirming === "block" && <ConfirmSheet title="Delete and block" message={`Block ${chat.name} and delete this chat, including calls, for both of you? This cannot be undone.`} action="Delete and block" onClose={() => setConfirming("")} onConfirm={() => {
+    {confirming === "block" && <ConfirmSheet title={t("Delete and block")} message={t("Block {name} and delete this chat, including calls, for both of you? This cannot be undone.", { name: chat.name })} action={t("Delete and block")} onClose={() => setConfirming("")} onConfirm={() => {
       void runAction(async () => {
         await api.setBlocked(user.id, chat.id, true);
         await api.deleteChat(user.id, chat.id);
@@ -1041,7 +1042,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }} />}
     {codeOf && (chat.group && codeOf === chat.id ? <GroupCodes chat={chat} me={user.id} onClose={() => setCodeOf("")} />
       : <SecurityCode userId={codeOf} name={chat.group?.members.find((member) => member.id === codeOf)?.name ?? chat.name} onClose={() => setCodeOf("")} />)}
-    {confirming === "leave" && <ConfirmSheet title="Leave group" message={`Leave “${chat.name}”? It disappears from your chats.`} action="Leave group" onClose={() => setConfirming("")} onConfirm={() => {
+    {confirming === "leave" && <ConfirmSheet title={t("Leave group")} message={t("Leave “{name}”? It disappears from your chats.", { name: chat.name })} action={t("Leave group")} onClose={() => setConfirming("")} onConfirm={() => {
       void runAction(async () => {
         await api.deleteChat(user.id, chat.id);
         onBack();
@@ -1052,11 +1053,11 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       onAdd={(ids) => runAction(() => api.addToGroup(user.id, chat.id, ids))}
       onRemove={(id) => runAction(() => api.removeFromGroup(user.id, chat.id, id))} />}
     {reporting && <ReportSheet name={chat.name} onClose={() => setReporting(false)} onReport={(reason, details) => {
-      void runAction(() => api.report(user.id, chat.id, reason, details)).then((sent) => { if (sent) setNotice("Report sent. Thank you."); });
+      void runAction(() => api.report(user.id, chat.id, reason, details)).then((sent) => { if (sent) setNotice(t("Report sent. Thank you.")); });
     }} />}
     {dragging && <div className="drag-dock" aria-hidden="true">{dropTargets.slice(0, 12).map((target) => <span key={target.id} data-drop={`chat:${target.id}`}><MiniFace id={target.id} initials={target.initials} className="tg-mini-avatar" /><small>{target.name.split(" ")[0]}</small></span>)}</div>}
     {dragging && <div className={`drag-bin${dragging[0]?.author === "me" ? " is-left" : ""}`} data-drop="bin" aria-hidden="true"><Icon name="delete" size={28} /></div>}
-    {dropping && <div className="drop-here" aria-hidden="true"><span><Icon name="attach" size={30} />Let go to send to {chat.name}</span></div>}
+    {dropping && <div className="drop-here" aria-hidden="true"><span><Icon name="attach" size={30} />{t("Let go to send to")}{" "}{chat.name}</span></div>}
     {sharing === "camera" && <ChatCamera onClose={() => setSharing("")} onGallery={() => cameraGallery.current?.click()} onCapture={(file) => { setSharing(""); review([file]); }} />}
     <input ref={cameraGallery} type="file" accept="image/*,video/*" multiple hidden onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) { setSharing(""); review(files); } }} />
     {reviewing && <MediaReview files={reviewing.files} asDocument={reviewing.asDocument} to={chat.name} mayOnce={!isSaved} onClose={() => setReviewing(null)} onSend={(files, caption, once) => { setReviewing(null); send(files, caption, undefined, once); }} />}
@@ -1066,7 +1067,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     {sharing === "contact" && <ContactsSheet contacts={chats.filter((contact) => !contact.group && contact.id !== chat.id)} me={{ id: user.id, name: user.name, initials: initials(user.name) }} onClose={() => setSharing("")} onSend={onShareContact} />}
     {sharing === "poll" && <PollSheet onClose={() => setSharing("")} onSend={onCreatePoll} />}
     {sharing === "event" && <EventSheet group={isGroup} onClose={() => setSharing("")} onSend={onCreateEvent} />}
-    {listOpen && <Sheet title="Add to list" onClose={() => setListOpen(false)}>
+    {listOpen && <Sheet title={t("Add to list")} onClose={() => setListOpen(false)}>
       {folders.map((folder) => {
         const on = inFolder(folder, chat);
         return <button type="button" className="tg-row" key={folder.id} aria-pressed={on} onClick={() => setPrefs({ folders: getPrefs().folders.map((item) => item.id === folder.id ? on ? takeOut(item, chat.id) : putIn(item, [chat.id]) : item) })}><Icon name="folder" size={18} /><span>{folder.name}</span>{on && <Icon name="check" size={18} />}</button>;
@@ -1078,7 +1079,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         if (!name) return;
         setPrefs({ folders: [...getPrefs().folders, { id: `f${Date.now()}`, name, chatIds: [chat.id] }] });
         field.value = "";
-      }}><input name="list" className="tg-field" maxLength={24} placeholder="New list" aria-label="New list name" /><button type="submit" className="pill-button">Add</button></form>
+      }}><input name="list" className="tg-field" maxLength={24} placeholder={t("New list")} aria-label={t("New list name")} /><button type="submit" className="pill-button">{t("Add")}</button></form>
     </Sheet>}
     {themePickerOpen && <ChatThemePicker theme={theme} userId={user.id} darkMode={darkMode} canShare={!isSupabaseChatMode && !isSaved} chatName={chat.name} onChange={onThemeChange} onClose={() => setThemePickerOpen(false)} />}
   </section></Skin.Provider>;
@@ -1098,25 +1099,25 @@ function MediaLinksDocs({ chat, tab, onTab, onClose, onJump }: {
   const links = chat.messages.flatMap((message) => (message.text.match(linkPattern) ?? []).map((url) => ({ url, message })));
   const small = useOpenFiles(media.map(({ file }) => file), (file) => tab === "media" && file.mimeType.startsWith("image/") ? "small" : "none");
   const counts = { media: media.length, links: links.length, docs: docs.length };
-  return <Sheet title="Media, links and docs" onClose={onClose}>
+  return <Sheet title={t("Media, links and docs")} onClose={onClose}>
     <div className="mld-tabs" role="tablist">
-      {(["media", "links", "docs"] as const).map((name) => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "selected" : ""} onClick={() => onTab(name)}>{name === "media" ? "Media" : name === "links" ? "Links" : "Docs"} <small>{counts[name]}</small></button>)}
+      {(["media", "links", "docs"] as const).map((name) => <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "selected" : ""} onClick={() => onTab(name)}>{name === "media" ? t("Media") : name === "links" ? t("Links") : t("Docs")} <small>{counts[name]}</small></button>)}
     </div>
-    {tab === "media" && (media.length ? <div className="mld-grid">{media.map(({ message }, place) => ({ file: small[place], message })).map(({ file, message }) => <button type="button" key={file.id} className={isCovered(message) ? "is-covered" : undefined} aria-label={isCovered(message) ? "Photo or video marked 18+" : `Open ${file.name}`} onClick={() => onJump(message.id)}>
+    {tab === "media" && (media.length ? <div className="mld-grid">{media.map(({ message }, place) => ({ file: small[place], message })).map(({ file, message }) => <button type="button" key={file.id} className={isCovered(message) ? "is-covered" : undefined} aria-label={isCovered(message) ? t("Photo or video marked 18+") : t("Open {name}", { name: file.name })} onClick={() => onJump(message.id)}>
       {file.mimeType.startsWith("image/") ? <img src={photoCopy(file.url, 130)} alt={file.name} loading="lazy" decoding="async" /> : <span className="mld-video"><Icon name="play" size={22} /></span>}
       {isCovered(message) && <span className="adult-cover is-small"><Icon name="eyeOff" size={20} /><strong>18+</strong></span>}
-    </button>)}</div> : <p className="mld-empty">No photos or videos in this chat yet.</p>)}
+    </button>)}</div> : <p className="mld-empty">{t("No photos or videos in this chat yet.")}</p>)}
     {tab === "links" && (links.length ? <div className="mld-list">{links.map(({ url, message }, index) => <div key={`${message.id}-${index}`} className="mld-row">
       <Icon name="link" size={18} />
       <WebLink href={url} sealed={message.sealed}>{url.replace(/^https?:\/\//, "")}</WebLink>
-      <button type="button" className="icon-button" aria-label="Show in chat" onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
-    </div>)}</div> : <p className="mld-empty">No links in this chat yet.</p>)}
+      <button type="button" className="icon-button" aria-label={t("Show in chat")} onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
+    </div>)}</div> : <p className="mld-empty">{t("No links in this chat yet.")}</p>)}
     {tab === "docs" && (docs.length ? <div className="mld-list">{docs.map(({ file, message }) => <div key={file.id} className="mld-row">
       <Icon name={file.mimeType.startsWith("audio/") ? "mic" : "document"} size={18} />
       {file.sealed ? <button type="button" className="phone-link" onClick={() => void saveSealed(file).catch(() => undefined)}>{file.name}</button> : <a href={file.url} target="_blank" rel="noreferrer noopener">{file.name}</a>}
-      <small>{(file.sizeBytes / 1024).toFixed(0)} KB</small>
-      <button type="button" className="icon-button" aria-label="Show in chat" onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
-    </div>)}</div> : <p className="mld-empty">No documents or voice messages in this chat yet.</p>)}
-    {chat.hasMoreMessages && <p className="mld-note">Showing what is loaded. Scroll up in the chat to load older messages.</p>}
+      <small>{(file.sizeBytes / 1024).toFixed(0)}{" "}{t("KB")}</small>
+      <button type="button" className="icon-button" aria-label={t("Show in chat")} onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
+    </div>)}</div> : <p className="mld-empty">{t("No documents or voice messages in this chat yet.")}</p>)}
+    {chat.hasMoreMessages && <p className="mld-note">{t("Showing what is loaded. Scroll up in the chat to load older messages.")}</p>}
   </Sheet>;
 }

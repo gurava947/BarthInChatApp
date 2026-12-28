@@ -1,4 +1,5 @@
 // A status on the whole screen, one after another.
+import { t } from "../../i18n";
 import { useMemo, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { fittingVideo, photoCopy, stillOf } from "../../utils/speed";
 import { Glyph } from "./Glyph";
@@ -125,32 +126,32 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
     say(text, `Sent to ${story.authorName}.`);
   };
   const canReply = story.authorId !== user.id && chats.some((chat) => chat.id === story.authorId);
-  return <div className="so-story-viewer theme-dark" role="dialog" aria-modal="true" aria-label={`${story.authorName}'s story`}>
+  return <div className="so-story-viewer theme-dark" role="dialog" aria-modal="true" aria-label={t("{authorName}'s story", { authorName: story.authorName })}>
     <div className="so-story-card" ref={card} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={settle} onContextMenu={(event) => event.preventDefault()}>
       <div className={`so-story-body${story.media ? "" : " is-text"}`} key={story.id}>
         {story.media && isVideo && <video ref={video} src={shownVideo} playsInline autoPlay poster={stillOf(story.media.url)} onEnded={() => go(1)} />}
-        {story.media?.mimeType.startsWith("image/") && <img src={photoCopy(story.media.url, 420)} alt={story.caption || `${story.authorName}'s story`} draggable={false} />}
+        {story.media?.mimeType.startsWith("image/") && <img src={photoCopy(story.media.url, 420)} alt={story.caption || t("{authorName}'s story", { authorName: story.authorName })} draggable={false} />}
         {story.caption && <p>{story.caption}</p>}
       </div>
       <div className="so-story-top">
         <div className="so-story-bars">{group.items.map((item, at) => <i key={item.id}><b key={at === place ? "now" : "then"} ref={at === place ? bar : undefined} style={{ transform: `scaleX(${at < place ? 1 : 0})` }} /></i>)}</div>
         <div className="so-story-who">
           <FaceButton id={story.authorId} name={story.authorName} size={34} onClick={() => { onClose(); openProfile(story.authorId); }} />
-          <strong>{story.authorId === user.id ? "Your story" : story.authorName}</strong><small>{ago(story.createdAt)}</small>
-          {story.audience === "close" && <span className="story-close-badge">Close friends</span>}
+          <strong>{story.authorId === user.id ? t("Your story") : story.authorName}</strong><small>{ago(story.createdAt)}</small>
+          {story.audience === "close" && <span className="story-close-badge">{t("Close friends")}</span>}
           <span className="so-grow" />
-          {story.authorId === user.id && <button type="button" className="so-icon" aria-label="Delete this update" onClick={() => { setPaused(true); void deleteStory(story.id).catch((cause: unknown) => notify(errorText(cause, "Could not delete this story."))).finally(() => setPaused(false)); }}><Glyph name="trash" size={20} /></button>}
-          <button type="button" className="so-icon" aria-label="Close story" onClick={onClose}><Glyph name="close" size={22} /></button>
+          {story.authorId === user.id && <button type="button" className="so-icon" aria-label={t("Delete this update")} onClick={() => { setPaused(true); void deleteStory(story.id).catch((cause: unknown) => notify(errorText(cause, t("Could not delete this story.")))).finally(() => setPaused(false)); }}><Glyph name="trash" size={20} /></button>}
+          <button type="button" className="so-icon" aria-label={t("Close story")} onClick={onClose}><Glyph name="close" size={22} /></button>
         </div>
       </div>
-      <button type="button" className="so-story-side is-left" aria-label="Previous story" onClick={() => go(-1)}><Glyph name="right" size={18} /></button>
-      <button type="button" className="so-story-side is-right" aria-label="Next story" onClick={() => go(1)}><Glyph name="right" size={18} /></button>
+      <button type="button" className="so-story-side is-left" aria-label={t("Previous story")} onClick={() => go(-1)}><Glyph name="right" size={18} /></button>
+      <button type="button" className="so-story-side is-right" aria-label={t("Next story")} onClick={() => go(1)}><Glyph name="right" size={18} /></button>
     </div>
     {canReply && <form className="so-story-reply" onSubmit={submit}>
-      <input value={reply} maxLength={1000} placeholder={`Reply to ${story.authorName.split(" ")[0]}…`} aria-label="Reply to this story" onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onChange={(event) => setReply(event.target.value)} />
+      <input value={reply} maxLength={1000} placeholder={t("Reply to {name}…", { name: story.authorName.split(" ")[0] })} aria-label={t("Reply to this story")} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onChange={(event) => setReply(event.target.value)} />
       {reply.trim()
-        ? <button type="submit" className="so-icon" aria-label="Send reply"><Glyph name="send" /></button>
-        : <button type="button" className="so-icon" aria-label="Send a heart" onClick={() => say("❤️", "❤️ sent.")}><Glyph name="heart" /></button>}
+        ? <button type="submit" className="so-icon" aria-label={t("Send reply")}><Glyph name="send" /></button>
+        : <button type="button" className="so-icon" aria-label={t("Send a heart")} onClick={() => say("❤️", "❤️ sent.")}><Glyph name="heart" /></button>}
     </form>}
   </div>;
 }

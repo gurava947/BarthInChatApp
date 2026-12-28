@@ -60,7 +60,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
   useEffect(() => {
     let active = true;
     loadComments(post.id).then((items) => { if (active) setComments(items); })
-      .catch((cause: unknown) => { if (active) { setComments([]); notify(errorText(cause, "Could not load comments.")); } });
+      .catch((cause: unknown) => { if (active) { setComments([]); notify(errorText(cause, t("Could not load comments."))); } });
     return () => { active = false; };
   }, [post.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async (event: FormEvent) => {
@@ -80,7 +80,7 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
       setComments((current) => (current ?? []).filter((item) => item.id !== own.id));
       setText((now) => now || words);
       setReplyTo((now) => now ?? replyTo);
-      notify(errorText(cause, "Could not add your comment."));
+      notify(errorText(cause, t("Could not add your comment.")));
     }
   };
   /** It goes from the list at once, and comes back if the server refuses. */
@@ -99,37 +99,37 @@ function CommentsSheet({ post, onClose, onVisit }: { post: FeedPost; onClose: ()
   const row = (item: FeedComment, reply = false) => <div className={`so-comment${reply ? " is-reply" : ""}`} key={item.id}>
     <FaceButton id={item.authorId} name={item.authorName} size={reply ? 26 : 34} onClick={() => onVisit(item.authorId)} />
     <div>
-      <p><strong>{item.authorName}</strong> <time>{ago(item.createdAt)}{item.authorId === post.authorId ? " · Author" : ""}</time></p>
+      <p><strong>{item.authorName}</strong> <time>{ago(item.createdAt)}{item.authorId === post.authorId ? t(" · Author") : ""}</time></p>
       {item.authorId !== user.id && hasHiddenWord(item.text, extras.hiddenWords)
-        ? <p className="hidden-word-comment">Hidden by your hidden words</p>
+        ? <p className="hidden-word-comment">{t("Hidden by your hidden words")}</p>
         : <p><Caption text={item.text} onLeave={onClose} /></p>}
-      <button type="button" disabled={item.id.startsWith(goingId)} onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>Reply</button>
-      {(item.authorId === user.id || post.authorId === user.id) && <button type="button" disabled={item.id.startsWith(goingId)} onClick={() => setRemoving(item)}>Delete</button>}
+      <button type="button" disabled={item.id.startsWith(goingId)} onClick={() => { setReplyTo(item); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }}>{t("Reply")}</button>
+      {(item.authorId === user.id || post.authorId === user.id) && <button type="button" disabled={item.id.startsWith(goingId)} onClick={() => setRemoving(item)}>{t("Delete")}</button>}
     </div>
   </div>;
-  return <Sheet title="Comments" onClose={onClose} className="so-sheet so-comments">
+  return <Sheet title={t("Comments")} onClose={onClose} className="so-sheet so-comments">
     <div className="so-comment-list">
       {comments === null && Array.from({ length: 5 }, (_, index) => <div className="so-comment is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
-      {comments !== null && !shown.length && <div className="so-empty is-small"><strong>No comments yet</strong><p>Start the conversation.</p></div>}
+      {comments !== null && !shown.length && <div className="so-empty is-small"><strong>{t("No comments yet")}</strong><p>{t("Start the conversation.")}</p></div>}
       {shown.filter((item) => !item.parentId || !ids.has(item.parentId)).map((item) => <div key={item.id}>
         {row(item)}
         {shown.filter((reply) => reply.parentId === item.id).map((reply) => row(reply, true))}
       </div>)}
     </div>
-    <div className="so-emoji-row" aria-label="Quick emojis">{emojis.map((emoji) => <button type="button" key={emoji} aria-label={`Add ${emoji}`} onClick={() => setText((value) => (value + emoji).slice(0, 500))}>{emoji}</button>)}</div>
-    {replyTo && <p className="so-reply-to">Replying to {replyTo.authorName}<button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)}><Glyph name="close" size={14} /></button></p>}
+    <div className="so-emoji-row" aria-label={t("Quick emojis")}>{emojis.map((emoji) => <button type="button" key={emoji} aria-label={t("Add {emoji}", { emoji })} onClick={() => setText((value) => (value + emoji).slice(0, 500))}>{emoji}</button>)}</div>
+    {replyTo && <p className="so-reply-to">{t("Replying to")}{" "}{replyTo.authorName}<button type="button" aria-label={t("Cancel reply")} onClick={() => setReplyTo(null)}><Glyph name="close" size={14} /></button></p>}
     <MentionHints text={text} onPick={(value) => { setText(value.slice(0, 500)); document.querySelector<HTMLInputElement>(".so-comment-form input")?.focus(); }} />
     <form className="so-comment-form" onSubmit={(event) => void submit(event)}>
       <Face id={user.id} name={user.name} size={34} />
-      <label><input value={text} maxLength={500} placeholder={comments?.length ? "Join the conversation…" : "What do you think of this?"} aria-label="Write a comment" onChange={(event) => setText(event.target.value)} />
-        {text.trim() && <button type="submit" aria-label="Send comment"><Glyph name="send" size={18} filled /></button>}</label>
+      <label><input value={text} maxLength={500} placeholder={comments?.length ? t("Join the conversation…") : t("What do you think of this?")} aria-label={t("Write a comment")} onChange={(event) => setText(event.target.value)} />
+        {text.trim() && <button type="submit" aria-label={t("Send comment")}><Glyph name="send" size={18} filled /></button>}</label>
     </form>
-    {removing && <ConfirmSheet title="Delete comment" message="Delete this comment and its replies?" action="Delete" onClose={() => setRemoving(null)} onConfirm={() => void remove(removing)} />}
+    {removing && <ConfirmSheet title={t("Delete comment")} message={t("Delete this comment and its replies?")} action={t("Delete")} onClose={() => setRemoving(null)} onConfirm={() => void remove(removing)} />}
   </Sheet>;
 }
 
 const ShareTarget = memo(function ShareTarget({ id, name, picked, onPick }: { id: string; name: string; picked: boolean; onPick: (id: string) => void }) {
-  return <button type="button" aria-label={`Share with ${name}`} aria-pressed={picked} onClick={() => onPick(id)}>
+  return <button type="button" aria-label={t("Share with {name}", { name })} aria-pressed={picked} onClick={() => onPick(id)}>
     <span><Face id={id} name={name} size={64} />{picked && <i><Glyph name="check" size={14} /></i>}</span><small>{name}</small>
   </button>;
 });
@@ -150,30 +150,30 @@ function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) 
     const ids = [...picked];
     const nameOf = (id: string) => chats.find((chat) => chat.id === id)?.name ?? "chat";
     playSound("send");
-    notify(ids.length === 1 ? `Sent to ${nameOf(ids[0])}.` : `Sent to ${ids.length} chats.`);
+    notify(ids.length === 1 ? `Sent to ${nameOf(ids[0])}.` : t("Sent to {length} chats.", { length: ids.length }));
     onClose();
     void Promise.allSettled(ids.map((id) => sharePost(post.id, id))).then((results) => {
       const missed = ids.filter((_, index) => results[index].status === "rejected");
-      if (missed.length) notify(missed.length === 1 ? `Could not send to ${nameOf(missed[0])}.` : `Could not send to ${missed.length} chats.`);
+      if (missed.length) notify(missed.length === 1 ? `Could not send to ${nameOf(missed[0])}.` : t("Could not send to {length} chats.", { length: missed.length }));
     });
   };
   const link = postLink(post.id);
   const copy = () => copyText(link, notify);
   const native = () => { if (navigator.share) void navigator.share({ title: "INChat", text: post.caption || `${post.authorName} on INChat`, url: link }).catch(() => undefined); else copy(); };
-  return <Sheet title="Share" onClose={onClose} className="so-sheet so-share">
-    <label className="so-field"><Glyph name="search" size={18} /><input value={query} placeholder="Search" aria-label="Search chats to share with" onChange={(event) => setQuery(event.target.value)} /></label>
+  return <Sheet title={t("Share")} onClose={onClose} className="so-sheet so-share">
+    <label className="so-field"><Glyph name="search" size={18} /><input value={query} placeholder={t("Search")} aria-label={t("Search chats to share with")} onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="so-share-grid">
       {people.map((chat) => <ShareTarget key={chat.id} id={chat.id} name={chat.name} picked={picked.has(chat.id)} onPick={pick} />)}
-      {!people.length && <p className="so-hint">{chats.length ? "No chat matches this search." : "Follow people and accept requests to share posts in a chat."}</p>}
+      {!people.length && <p className="so-hint">{chats.length ? t("No chat matches this search.") : t("Follow people and accept requests to share posts in a chat.")}</p>}
     </div>
     {picked.size > 0
-      ? <button type="button" className="so-primary so-share-send" onClick={send}>{picked.size > 1 ? "Send separately" : "Send"}</button>
+      ? <button type="button" className="so-primary so-share-send" onClick={send}>{picked.size > 1 ? t("Send separately") : t("Send")}</button>
       : <div className="so-share-targets">
-        <button type="button" onClick={copy}><span><Glyph name="link" /></span>Copy link</button>
-        <button type="button" onClick={native}><span><Glyph name="share" /></span>Share to…</button>
-        <a href={`https://wa.me/?text=${encodeURIComponent(link)}`} target="_blank" rel="noreferrer"><span><Glyph name="comment" /></span>WhatsApp</a>
-        <a href={`mailto:?subject=INChat&body=${encodeURIComponent(link)}`}><span><Glyph name="send" /></span>Email</a>
-        <a href={`sms:?&body=${encodeURIComponent(link)}`}><span><Glyph name="text" /></span>SMS</a>
+        <button type="button" onClick={copy}><span><Glyph name="link" /></span>{t("Copy link")}</button>
+        <button type="button" onClick={native}><span><Glyph name="share" /></span>{t("Share to…")}</button>
+        <a href={`https://wa.me/?text=${encodeURIComponent(link)}`} target="_blank" rel="noreferrer"><span><Glyph name="comment" /></span>{t("WhatsApp")}</a>
+        <a href={`mailto:?subject=INChat&body=${encodeURIComponent(link)}`}><span><Glyph name="send" /></span>{t("Email")}</a>
+        <a href={`sms:?&body=${encodeURIComponent(link)}`}><span><Glyph name="text" /></span>{t("SMS")}</a>
       </div>}
   </Sheet>;
 }
@@ -191,13 +191,13 @@ function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const fail = (cause: unknown) => notify(errorText(cause, "Could not update the collection."));
+  const fail = (cause: unknown) => notify(errorText(cause, t("Could not update the collection.")));
   const toggle = (id: string) => {
     const target = extras.collections.find((item) => item.id === id);
     if (!target) return;
     const added = !target.postIds.includes(post.id);
     saveExtras(user.id, { collections: extras.collections.map((item) => item.id !== id ? item : { ...item, postIds: added ? [post.id, ...item.postIds] : item.postIds.filter((other) => other !== post.id) }) })
-      .then(() => notify(added ? `Saved to ${target.name}` : `Removed from ${target.name}`)).catch(fail);
+      .then(() => notify(added ? t("Saved to {name}", { name: target.name }) : t("Removed from {name}", { name: target.name }))).catch(fail);
   };
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -213,24 +213,24 @@ function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
       setBusy(false);
     }
   };
-  if (creating) return <Sheet key="new" title="New collection" onClose={onClose} className="so-sheet so-new-collection">
+  if (creating) return <Sheet key="new" title={t("New collection")} onClose={onClose} className="so-sheet so-new-collection">
     <form onSubmit={(event) => void create(event)}>
-      <header><button type="button" onClick={() => setCreating(false)}>Cancel</button><strong>New collection</strong><button type="submit" disabled={busy || !name.trim()}>Save</button></header>
+      <header><button type="button" onClick={() => setCreating(false)}>{t("Cancel")}</button><strong>{t("New collection")}</strong><button type="submit" disabled={busy || !name.trim()}>{t("Save")}</button></header>
       <Thumb post={post} size={118} />
-      <label>Collection name<input autoFocus value={name} maxLength={40} aria-label="Collection name" onChange={(event) => setName(event.target.value)} /></label>
+      <label>{t("Collection name")}<input autoFocus value={name} maxLength={40} aria-label={t("Collection name")} onChange={(event) => setName(event.target.value)} /></label>
     </form>
   </Sheet>;
-  return <Sheet key="list" title="Save to" onClose={onClose} className="so-sheet so-save">
-    <div className="so-save-row"><Thumb post={post} /><span><strong>Saved</strong><small>Private</small></span>
-      <button type="button" className="so-icon" aria-label={post.saved ? "Remove from saved" : "Save"} onClick={() => { void react(post.id, "save", !post.saved).catch(fail); if (post.saved) onClose(); }}><Glyph name="save" filled={post.saved} /></button></div>
-    <div className="so-section-head"><strong>Collections</strong><button type="button" onClick={() => setCreating(true)}>New collection</button></div>
+  return <Sheet key="list" title={t("Save to")} onClose={onClose} className="so-sheet so-save">
+    <div className="so-save-row"><Thumb post={post} /><span><strong>{t("Saved")}</strong><small>{t("Private")}</small></span>
+      <button type="button" className="so-icon" aria-label={post.saved ? t("Remove from saved") : t("Save")} onClick={() => { void react(post.id, "save", !post.saved).catch(fail); if (post.saved) onClose(); }}><Glyph name="save" filled={post.saved} /></button></div>
+    <div className="so-section-head"><strong>{t("Collections")}</strong><button type="button" onClick={() => setCreating(true)}>{t("New collection")}</button></div>
     {extras.collections.map((item) => {
       const on = item.postIds.includes(post.id);
       return <button type="button" className="so-save-row" key={item.id} role="switch" aria-checked={on} onClick={() => toggle(item.id)}>
-        <Thumb post={feed.find((other) => other.id === item.postIds[0])} /><span><strong>{item.name}</strong><small>Private</small></span><i className={on ? "is-on" : ""}><Glyph name={on ? "check" : "plus"} size={15} /></i>
+        <Thumb post={feed.find((other) => other.id === item.postIds[0])} /><span><strong>{item.name}</strong><small>{t("Private")}</small></span><i className={on ? "is-on" : ""}><Glyph name={on ? "check" : "plus"} size={15} /></i>
       </button>;
     })}
-    {!extras.collections.length && <p className="so-hint">Group the posts you save. Tap New collection to start.</p>}
+    {!extras.collections.length && <p className="so-hint">{t("Group the posts you save. Tap New collection to start.")}</p>}
   </Sheet>;
 }
 
@@ -247,15 +247,15 @@ function MoreSheet({ post, onClose, onVisit, onEdit }: { post: FeedPost; onClose
     </button>;
   const report = (reason: string) => {
     onClose();
-    void api.report(user.id, `post:${post.id}`, reason, "").then(() => notify(`Thanks for reporting. We'll review this ${what}.`)).catch((cause: unknown) => notify(errorText(cause, "Could not send the report.")));
+    void api.report(user.id, `post:${post.id}`, reason, "").then(() => notify(t("Thanks for reporting. We'll review this {what}.", { what: t(what) }))).catch((cause: unknown) => notify(errorText(cause, t("Could not send the report."))));
   };
   const run = (action: "save" | "repost", active: boolean) => { onClose(); void react(post.id, action, active).catch((cause: unknown) => notify(errorText(cause))); };
-  return <Sheet title={reporting ? `Why are you reporting this ${what}?` : post.kind === "reel" ? "Reel options" : "Post options"} onClose={onClose} className="so-sheet so-more">
+  return <Sheet title={reporting ? t("Why are you reporting this {what}?", { what: t(what) }) : post.kind === "reel" ? t("Reel options") : t("Post options")} onClose={onClose} className="so-sheet so-more">
     {reporting ? reportReasons.map((reason) => <button type="button" className="tg-row" key={reason} onClick={() => report(reason)}><span>{reason}</span></button>) : <>
       <div className="so-more-top">
-        <button type="button" onClick={() => run("save", !post.saved)}><span><Glyph name="save" filled={post.saved} /></span>{post.saved ? "Unsave" : "Save"}</button>
-        <button type="button" onClick={() => run("repost", !post.reposted)}><span><Glyph name="repost" /></span>{post.reposted ? "Undo repost" : "Repost"}</button>
-        <button type="button" onClick={() => { copyText(postLink(post.id), notify); onClose(); }}><span><Glyph name="link" /></span>Copy link</button>
+        <button type="button" onClick={() => run("save", !post.saved)}><span><Glyph name="save" filled={post.saved} /></span>{post.saved ? t("Unsave") : t("Save")}</button>
+        <button type="button" onClick={() => run("repost", !post.reposted)}><span><Glyph name="repost" /></span>{post.reposted ? t("Undo repost") : t("Repost")}</button>
+        <button type="button" onClick={() => { copyText(postLink(post.id), notify); onClose(); }}><span><Glyph name="link" /></span>{t("Copy link")}</button>
       </div>
       {mine && row("edit", "Edit caption", onEdit)}
       {!mine && row("heart", "Interested", () => { onClose(); void markInterest(user.id, post.id, true, notify); }, extras.interested.includes(post.id) ? { note: "✓" } : {})}
@@ -271,8 +271,8 @@ function MoreSheet({ post, onClose, onVisit, onEdit }: { post: FeedPost; onClose
 export function markInterest(userId: string, postId: string, interested: boolean, notify: (message: string) => void) {
   return toggleInList(userId, interested ? "notInterested" : "interested", postId, false)
     .then(() => toggleInList(userId, interested ? "interested" : "notInterested", postId, true))
-    .then(() => notify(interested ? "We'll show more like this." : "Got it. This is hidden now."))
-    .catch((cause: unknown) => notify(errorText(cause, "Could not save that.")));
+    .then(() => notify(interested ? t("We'll show more like this.") : t("Got it. This is hidden now.")))
+    .catch((cause: unknown) => notify(errorText(cause, t("Could not save that."))));
 }
 
 function EditSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
@@ -284,14 +284,14 @@ function EditSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
     event.preventDefault();
     if (busy || (!post.media && !caption.trim())) return;
     setBusy(true);
-    updatePost(post.id, caption.trim()).catch((cause: unknown) => notify(errorText(cause, "Could not update this caption.")));
+    updatePost(post.id, caption.trim()).catch((cause: unknown) => notify(errorText(cause, t("Could not update this caption."))));
     onClose();
   };
-  return <Sheet title="Edit caption" onClose={onClose} className="so-sheet so-edit">
+  return <Sheet title={t("Edit caption")} onClose={onClose} className="so-sheet so-edit">
     <form onSubmit={submit}>
-      <textarea className="tg-field" autoFocus rows={5} maxLength={2000} value={caption} aria-label="Caption" placeholder="Write a caption…" onChange={(event) => setCaption(event.target.value)} />
+      <textarea className="tg-field" autoFocus rows={5} maxLength={2000} value={caption} aria-label={t("Caption")} placeholder={t("Write a caption…")} onChange={(event) => setCaption(event.target.value)} />
       <small className="so-hint">{caption.length}/2000</small>
-      <button type="submit" className="so-primary" disabled={!post.media && !caption.trim()}>Save changes</button>
+      <button type="submit" className="so-primary" disabled={!post.media && !caption.trim()}>{t("Save changes")}</button>
     </form>
   </Sheet>;
 }

@@ -2,6 +2,24 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.23.1 (2026-12-28)
+
+Problems found by going through the whole app. No page or feature goes away.
+
+- A block now also covers posts, comments, stories, notes and notifications: neither side sees the other's.
+- New: a comment can be deleted by its writer and by the owner of the post.
+- Clearing call history clears your own only. The other person keeps theirs.
+- A private account's post that is shared into a chat opens only for people its author lets in.
+- New: Group info in a group's menu. The owner renames the group, adds people and takes them out. Newcomers see what is written after they join.
+- "Clear history" and "read everything" also cover groups. A forwarded message that opens a chat counts as unread.
+- A place shared live in a group moves for everyone in it.
+- The chat list and Calls show the time of your phone, not of the server.
+- Scheduled messages: when Vercel refuses the first kind of wake-up call ("follow", not open to this project), the server asks for the other kind ("pin"). Before, they waited until somebody opened INChat.
+- When someone comes online or signs in, open pages read only who is online, not all chats and posts again.
+- One account can no longer send hundreds of messages, comments or requests at once. An empty request gets a proper answer.
+- Chats, posts, stories, reels and notifications are in Telugu too.
+- Tests run on every pull request (.github/workflows/tests.yml).
+
 ## 1.23.0 (2026-12-27)
 
 Speed and movement. Pages, names and features stay as they are. Some of it is speed work from 1.22.0, which was taken back; nothing else of that version is in here.

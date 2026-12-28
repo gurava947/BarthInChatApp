@@ -1,4 +1,5 @@
 // One post in a feed: header, media that likes on a double tap, actions, caption.
+import { t } from "../../i18n";
 import { enough, leavesNow, showsNow } from "../../utils/playing";
 import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Glyph } from "./Glyph";
@@ -77,7 +78,7 @@ function FeedVideo({ url, label }: { url: string; label: string }) {
   }, [autoplay, url, close]);
   return <>
     <video ref={ref} src={close ? source.src : undefined} poster={stillOf(url)} muted={muted} loop playsInline preload="metadata" aria-label={label} onLoadedMetadata={source.onReady} onWaiting={source.onWaiting} onPlaying={source.onPlaying} />
-    <button type="button" className="so-sound" aria-label={muted ? "Turn sound on" : "Turn sound off"} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={14} /></button>
+    <button type="button" className="so-sound" aria-label={muted ? t("Turn sound on") : t("Turn sound off")} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={14} /></button>
   </>;
 }
 
@@ -98,31 +99,31 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
   return <article className="so-post" data-post-id={post.id}>
     <header>
       <FaceButton id={post.authorId} name={post.authorName} size={34} />
-      <button type="button" className="so-post-author" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small>{state === "none" ? "Suggested for you" : post.kind === "reel" ? "Reel" : postDate(post.createdAt)}</small></button>
+      <button type="button" className="so-post-author" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small>{state === "none" ? t("Suggested for you") : post.kind === "reel" ? t("Reel") : postDate(post.createdAt)}</small></button>
       {state !== "following" && state !== "self" && <FollowButton id={post.authorId} name={post.authorName} className="is-outline" />}
-      <button type="button" className="so-icon" aria-label={`More options for this ${post.kind}`} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
+      <button type="button" className="so-icon" aria-label={t("More options for this {kind}", { kind: t(post.kind) })} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
     </header>
     <div className={`so-media${post.media ? "" : " is-text"}`} {...taps}>
-      {post.gallery ? <Gallery files={post.gallery} label={post.caption || `${post.authorName}'s post`} /> : post.media?.mimeType.startsWith("image/") && <img src={photoCopy(post.media.url, 420)} alt={post.caption || `${post.authorName}'s post`} loading="lazy" decoding="async" draggable={false} />}
+      {post.gallery ? <Gallery files={post.gallery} label={post.caption || t("{authorName}'s post", { authorName: post.authorName })} /> : post.media?.mimeType.startsWith("image/") && <img src={photoCopy(post.media.url, 420)} alt={post.caption || t("{authorName}'s post", { authorName: post.authorName })} loading="lazy" decoding="async" draggable={false} />}
       {post.media && isVideo && <FeedVideo url={post.media.url} label={`${post.authorName}'s ${post.kind}`} />}
       {!post.media && <p><Caption text={post.caption} /></p>}
       {heart > 0 && <span className="so-heart" key={heart} aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}
     </div>
     <div className="so-actions">
-      <button type="button" className={post.liked ? "is-liked" : ""} aria-label={post.liked ? "Unlike post" : "Like post"} aria-pressed={post.liked} onClick={() => toggle("like", !post.liked)}><Glyph name="heart" filled={post.liked} />{post.likeCount > 0 && <span>{compact(post.likeCount)}</span>}</button>
-      <button type="button" aria-label={`View ${post.commentCount} comments`} onClick={() => sheets.comments(post)}><Glyph name="comment" />{post.commentCount > 0 && <span>{compact(post.commentCount)}</span>}</button>
-      <button type="button" className={post.reposted ? "is-on" : ""} aria-label={post.reposted ? "Undo repost" : "Repost"} aria-pressed={post.reposted} onClick={() => toggle("repost", !post.reposted)}><Glyph name="repost" />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
-      <button type="button" aria-label={`Share ${post.kind} by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="send" /></button>
-      <button type="button" className="so-action-save" aria-label={post.saved ? "Unsave post" : "Save post"} aria-pressed={post.saved} onClick={() => { toggle("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" filled={post.saved} /></button>
+      <button type="button" className={post.liked ? "is-liked" : ""} aria-label={post.liked ? t("Unlike post") : t("Like post")} aria-pressed={post.liked} onClick={() => toggle("like", !post.liked)}><Glyph name="heart" filled={post.liked} />{post.likeCount > 0 && <span>{compact(post.likeCount)}</span>}</button>
+      <button type="button" aria-label={t("View {commentCount} comments", { commentCount: post.commentCount })} onClick={() => sheets.comments(post)}><Glyph name="comment" />{post.commentCount > 0 && <span>{compact(post.commentCount)}</span>}</button>
+      <button type="button" className={post.reposted ? "is-on" : ""} aria-label={post.reposted ? t("Undo repost") : t("Repost")} aria-pressed={post.reposted} onClick={() => toggle("repost", !post.reposted)}><Glyph name="repost" />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
+      <button type="button" aria-label={t("Share {kind} by {authorName}", { kind: t(post.kind), authorName: post.authorName })} onClick={() => sheets.share(post)}><Glyph name="send" /></button>
+      <button type="button" className="so-action-save" aria-label={post.saved ? t("Unsave post") : t("Save post")} aria-pressed={post.saved} onClick={() => { toggle("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" filled={post.saved} /></button>
     </div>
     {post.media && post.caption && <p className={`so-caption${expanded ? " is-open" : ""}`}><span><button type="button" onClick={() => openProfile(post.authorId)}>{post.authorName}</button> <Caption text={post.caption} /></span>{long && !expanded && <button type="button" className="so-caption-more" onClick={() => setExpanded(true)}>more</button>}</p>}
-    {post.commentCount > 0 && <button type="button" className="so-view-comments" onClick={() => sheets.comments(post)}>{post.commentCount === 1 ? "View 1 comment" : `View all ${post.commentCount} comments`}</button>}
+    {post.commentCount > 0 && <button type="button" className="so-view-comments" onClick={() => sheets.comments(post)}>{post.commentCount === 1 ? t("View 1 comment") : t("View all {commentCount} comments", { commentCount: post.commentCount })}</button>}
     <small className="so-date">{postDate(post.createdAt)}</small>
-    {askInterest && <div className="so-interest" role="group" aria-label="Are you interested in this post?">
-      <strong>Are you interested in this post?</strong>
-      <button type="button" className="so-interest-close" aria-label="Dismiss" onClick={onAnswered}><Glyph name="close" size={14} /></button>
-      <button type="button" onClick={() => { onAnswered?.(); void markInterest(user.id, post.id, false, notify); }}><Glyph name="close" size={15} />Not interested</button>
-      <button type="button" onClick={() => { onAnswered?.(); void markInterest(user.id, post.id, true, notify); }}><Glyph name="check" size={15} />Interested</button>
+    {askInterest && <div className="so-interest" role="group" aria-label={t("Are you interested in this post?")}>
+      <strong>{t("Are you interested in this post?")}</strong>
+      <button type="button" className="so-interest-close" aria-label={t("Dismiss")} onClick={onAnswered}><Glyph name="close" size={14} /></button>
+      <button type="button" onClick={() => { onAnswered?.(); void markInterest(user.id, post.id, false, notify); }}><Glyph name="close" size={15} />{t("Not interested")}</button>
+      <button type="button" onClick={() => { onAnswered?.(); void markInterest(user.id, post.id, true, notify); }}><Glyph name="check" size={15} />{t("Interested")}</button>
     </div>}
   </article>;
 });
