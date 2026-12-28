@@ -93,3 +93,17 @@ test("messages that ran out of time take their files with them, and open chats d
   }
   assert.equal((await call(anil, "GET", `/media/${mediaId}?userId=${anil.id}`)).status, 404);
 });
+
+test("the storage numbers are one's own, never the whole server's", async () => {
+  await upload(bhavya, "mine.png");
+  const zoya = await person("zoya");
+  const storage = (await call(zoya, "GET", "/storage")).body;
+  assert.equal(storage.mediaFiles, 0);
+  assert.equal(storage.mediaBytes, 0);
+  assert.equal(storage.messages, 0);
+  assert.equal(storage.users, undefined);
+  assert.equal(storage.databaseBytes, undefined);
+  const theirs = (await call(bhavya, "GET", "/storage")).body;
+  assert.ok(theirs.mediaFiles >= 1 && theirs.messages >= 1, JSON.stringify(theirs));
+  assert.equal((await boot(zoya)).storage.mediaFiles, 0);
+});

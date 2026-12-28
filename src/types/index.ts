@@ -309,10 +309,10 @@ export type CallEntry = {
   endedAt: string | null;
 };
 export type StorageInfo = {
-  databaseBytes: number;
+  databaseBytes?: number;
   mediaBytes?: number;
   mediaFiles?: number;
-  users: number;
+  users?: number;
   messages: number;
   calls: number;
   connections: number;

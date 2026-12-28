@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, extname, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -771,25 +771,26 @@ function displayTime(isoDate) {
   return dateText.format(date);
 }
 
-function storageQuery() {
+/** What this account holds. Only its own numbers: nobody is told how much the server keeps for everyone. */
+function storageQuery(userId) {
   return [`
-    SELECT ${hosted ? "pg_database_size(current_database())" : statSync(databasePath).size} AS databaseBytes,
-      (SELECT COALESCE(SUM(byte_size), 0) FROM media_files) AS mediaBytes,
-      (SELECT COUNT(*) FROM media_files) AS mediaFiles,
-      (SELECT COUNT(*) FROM users) AS users,
-      (SELECT COUNT(*) FROM messages) AS messages,
-      (SELECT COUNT(*) FROM calls) AS calls,
-      (SELECT COUNT(*) FROM connections) AS connections,
-      (SELECT COUNT(*) FROM connection_requests WHERE status = 'pending') AS pendingRequests,
-      (SELECT COUNT(*) FROM posts WHERE kind = 'post') AS posts,
-      (SELECT COUNT(*) FROM posts WHERE kind = 'reel') AS reels,
-      (SELECT COUNT(*) FROM stories) AS stories,
-      (SELECT COUNT(*) FROM notes) AS notes
-  `, []];
+    SELECT (SELECT COALESCE(SUM(byte_size), 0) FROM media_files WHERE owner_id = ?) AS mediaBytes,
+      (SELECT COUNT(*) FROM media_files WHERE owner_id = ?) AS mediaFiles,
+      (SELECT COUNT(*) FROM messages WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
+        AND NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)) AS messages,
+      (SELECT COUNT(*) FROM calls WHERE (caller_id = ? OR recipient_id = ?)
+        AND NOT EXISTS (SELECT 1 FROM hidden_calls WHERE hidden_calls.user_id = ? AND hidden_calls.call_id = calls.id)) AS calls,
+      (SELECT COUNT(*) FROM connections WHERE user_a_id = ? OR user_b_id = ?) AS connections,
+      (SELECT COUNT(*) FROM connection_requests WHERE status = 'pending' AND recipient_id = ?) AS pendingRequests,
+      (SELECT COUNT(*) FROM posts WHERE kind = 'post' AND author_id = ?) AS posts,
+      (SELECT COUNT(*) FROM posts WHERE kind = 'reel' AND author_id = ?) AS reels,
+      (SELECT COUNT(*) FROM stories WHERE author_id = ?) AS stories,
+      (SELECT COUNT(*) FROM notes WHERE author_id = ?) AS notes
+  `, Array(16).fill(userId)];
 }
-function getStorageInfo() {
-  const [sql] = storageQuery();
-  return database.prepare(sql).get();
+function getStorageInfo(userId) {
+  const [sql, values] = storageQuery(userId);
+  return database.prepare(sql).get(...values);
 }
 
 function emitUserChange(userIds, type, extra = {}) {
@@ -1634,7 +1635,7 @@ app.get("/api/bootstrap", (request, response) => {
         ORDER BY follows.created_at
       `, [userId]]],
       following: [["SELECT followee_id AS followeeId, status, created_at AS createdAt FROM follows WHERE follower_id = ? ORDER BY created_at DESC", [userId]]],
-      storage: [storageQuery()],
+      storage: [storageQuery(userId)],
     });
   }
   const first = readRound(plan);
@@ -3287,7 +3288,11 @@ app.delete("/api/calls/:callId", (request, response) => {
   response.json({ deleted: removed.changes > 0 });
 });
 
-app.get("/api/storage", (_request, response) => response.json(getStorageInfo()));
+app.get("/api/storage", (request, response) => {
+  const userId = request.authenticatedLocalUserId ?? request.query.userId;
+  if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required." });
+  response.json(getStorageInfo(userId));
+});
 
 app.delete("/api/storage", (request, response) => {
   const userId = typeof request.body?.userId === "string" ? request.body.userId : "";
@@ -3321,7 +3326,7 @@ app.delete("/api/storage", (request, response) => {
   }
 
   emitUserChange([userId], "storage");
-  response.json({ cleared: true, hiddenMessages, hiddenCalls, storage: getStorageInfo() });
+  response.json({ cleared: true, hiddenMessages, hiddenCalls, storage: getStorageInfo(userId) });
 });
 
 io.use(async (socket, next) => {
