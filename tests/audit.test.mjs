@@ -13,7 +13,7 @@ import { io } from "socket.io-client";
 import { tokenFor } from "./helpers/auth.mjs";
 import { startWorld } from "./helpers/e2ee.mjs";
 
-// Tests that move times in the SQLite file, or listen on sockets, have no meaning on Postgres, where the server runs as hosted.
+// Tests that listen on sockets, or read the SQLite file, have no meaning on Postgres, where the server runs as hosted.
 const local = { skip: process.env.INCHAT_TEST_DATABASE_URL ? "needs the local server" : false };
 const hosted = { skip: process.env.INCHAT_TEST_DATABASE_URL ? false : "the hosted server runs on Postgres" };
 // On the hosted server the minute's tidying runs every moment here, so a test can see it happen.
@@ -50,6 +50,23 @@ async function live(who) {
     socket.on(name, (event) => { if (fits(event)) { clearTimeout(late); resolve(event); } });
   }) });
 }
+/** A statement run on the server's database from outside, SQLite file or Postgres alike; `?` marks each value. */
+async function sql(statement, ...values) {
+  if (!process.env.INCHAT_TEST_DATABASE_URL) {
+    const db = new DatabaseSync(join(world.folder, "db.sqlite"));
+    db.exec("PRAGMA busy_timeout = 5000");
+    try { return db.prepare(statement).all(...values); } finally { db.close(); }
+  }
+  const db = new pg.Client({ connectionString: process.env.INCHAT_TEST_DATABASE_URL });
+  await db.connect();
+  try {
+    await db.query(`SET search_path TO "${process.env.INCHAT_DB_SCHEMA ?? "inchat"}"`);
+    let place = 0;
+    return (await db.query(statement.replace(/\?/g, () => `$${++place}`), values)).rows;
+  } finally {
+    await db.end();
+  }
+}
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const upload = async (who, name) => (await call(who, "POST", "/media", png, { "Content-Type": "image/png", "X-User-Id": who.id, "X-File-Name": name })).body.media.id;
 
@@ -83,27 +100,24 @@ test("reading marks only what was shown, never moves back, and still marks all f
   assert.equal((await read("12")).status, 400);
 });
 
-test("messages that ran out of time take their files with them, and open chats drop them", local, async () => {
+test("messages that ran out of time take their files with them, and open chats drop them", async () => {
   const mediaId = await upload(anil, "gone.png");
   assert.equal((await call(anil, "PUT", `/chats/${bhavya.id}/disappearing`, { userId: anil.id, seconds: 86_400 })).status, 200);
   const sent = await call(anil, "POST", "/messages", { senderId: anil.id, recipientId: bhavya.id, body: "", kind: "media", payload: { mediaIds: [mediaId] } });
   assert.equal(sent.status, 201, JSON.stringify(sent.body));
   const id = Number(sent.body.id);
   assert.equal((await call(anil, "GET", `/media/${mediaId}?userId=${anil.id}`)).status, 200);
-  const socket = await live(bhavya);
+  const socket = local.skip ? null : await live(bhavya);
   try {
-    const dropped = socket.next("data:changed", (event) => event.type === "message" && event.messageId === id && !event.senderId);
+    const dropped = socket?.next("data:changed", (event) => event.type === "message" && event.messageId === id && !event.senderId);
     // Two days pass.
-    const db = new DatabaseSync(join(world.folder, "db.sqlite"));
-    db.exec("PRAGMA busy_timeout = 5000");
     const daysAgo = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
-    db.prepare("UPDATE chat_flags SET disappear_since = ? WHERE disappear_since IS NOT NULL").run(daysAgo(3));
-    db.prepare("UPDATE messages SET created_at = ? WHERE id = ?").run(daysAgo(2), id);
-    db.close();
+    await sql("UPDATE chat_flags SET disappear_since = ? WHERE disappear_since IS NOT NULL", daysAgo(3));
+    await sql("UPDATE messages SET created_at = ? WHERE id = ?", daysAgo(2), id);
     assert.ok(!(await chatOf(anil, bhavya.id)).messages.some((message) => message.id === id));
     await dropped;
   } finally {
-    socket.close();
+    socket?.close();
   }
   assert.equal((await call(anil, "GET", `/media/${mediaId}?userId=${anil.id}`)).status, 404);
 });
@@ -202,17 +216,10 @@ test("deleting an account asks for a fresh sign-in, or for the password as proof
 
 test("a hosted server that keeps running tidies what has run out without being asked", hosted, async () => {
   assert.equal((await call(anil, "POST", "/notes", { userId: anil.id, body: "soon gone" })).status, 201);
-  const db = new pg.Client({ connectionString: process.env.INCHAT_TEST_DATABASE_URL });
-  await db.connect();
-  try {
-    const notes = `${process.env.INCHAT_DB_SCHEMA ?? "inchat"}.notes`;
-    await db.query(`UPDATE ${notes} SET expires_at = $1`, [new Date(Date.now() - 1000).toISOString()]);
-    for (let tries = 0; (await db.query(`SELECT 1 FROM ${notes}`)).rowCount; tries += 1) {
-      assert.ok(tries < 50, "the note is still there");
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  } finally {
-    await db.end();
+  await sql("UPDATE notes SET expires_at = ?", new Date(Date.now() - 1000).toISOString());
+  for (let tries = 0; (await sql("SELECT 1 FROM notes")).length; tries += 1) {
+    assert.ok(tries < 50, "the note is still there");
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
 });
 
