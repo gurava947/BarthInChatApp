@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { MiniFace } from "../Avatar/MiniFace";
@@ -245,13 +245,27 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const [searchIndex, setSearchIndex] = useState(0);
   const [pinIndex, setPinIndex] = useState(0);
   const [menuOpensDown, setMenuOpensDown] = useState(false);
-  const composerInputRef = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
+  const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  /** The writing box is as tall as its words. While the chat waits hidden behind the list (phones) it cannot be measured. */
+  const fitComposer = useCallback(() => {
     const field = composerInputRef.current;
     if (!field) return;
     field.style.height = "auto";
-    if (draft) field.style.height = `${Math.min(field.scrollHeight + 2, 130)}px`;
-  }, [draft]);
+    if (field.value && field.scrollHeight) field.style.height = `${Math.min(field.scrollHeight + 2, 130)}px`;
+  }, []);
+  useLayoutEffect(fitComposer, [draft, fitComposer]);
+  // It is measured again once it shows, and when its width changes.
+  const composerWatch = useRef<ResizeObserver | null>(null);
+  const composerRef = useCallback((field: HTMLTextAreaElement | null) => {
+    composerWatch.current?.disconnect();
+    composerInputRef.current = field;
+    if (!field) return;
+    let width = field.clientWidth;
+    composerWatch.current = new ResizeObserver(() => {
+      if (field.clientWidth !== width) { width = field.clientWidth; fitComposer(); }
+    });
+    composerWatch.current.observe(field);
+  }, [fitComposer]);
   useEffect(() => {
     setSelected([]);
     setDeleteTargets(null);
@@ -962,7 +976,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             setEmojiOpen(!emojiOpen);
           }}><Icon name={emojiOpen ? "keyboard" : "smile"} /></button>
           {/* Hosted (Supabase) chat sends text only, so attachments and voice notes are not offered there. */}
-          <textarea ref={composerInputRef} rows={1} value={draft} onFocus={() => { setEmojiOpen(false); setToolsOpen(false); }} onPaste={(event) => {
+          <textarea ref={composerRef} rows={1} value={draft} onFocus={() => { setEmojiOpen(false); setToolsOpen(false); }} onPaste={(event) => {
             const files = Array.from(event.clipboardData.files);
             if (!files.length || !canShareFiles) return;
             event.preventDefault();
