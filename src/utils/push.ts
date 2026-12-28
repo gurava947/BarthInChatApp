@@ -3,7 +3,7 @@ import { api } from "../services/api";
 
 export type PushState = "unsupported" | "install" | "denied" | "off" | "on";
 
-const onIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const onIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 export const onAndroid = () => /android/i.test(navigator.userAgent);
 /** INChat runs as an installed app, not in a browser tab. */
 export const onHomeScreen = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;

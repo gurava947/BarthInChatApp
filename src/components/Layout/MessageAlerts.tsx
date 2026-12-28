@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
 import { isPaused, setPrefs, usePrefs } from "../../utils/prefs";
-import { onAndroid, onHomeScreen, pushState } from "../../utils/push";
+import { onAndroid, onHomeScreen, onIphone, pushState } from "../../utils/push";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
 
@@ -52,25 +52,30 @@ export function MuteAll() {
 }
 
 const askAgainAfter = 7 * 86_400_000;
+/** "Not now" within the week, or notifications switched off in Settings. */
+const answered = (userId: string) => localStorage.getItem(`inchat-notifications-${userId}`) === "false" || Date.now() - Number(localStorage.getItem(`inchat-ask-alerts-${userId}`) ?? 0) < askAgainAfter;
+/** What the card will most likely say, known at once: it is there from the start instead of pushing the page down later. */
+const likely = (userId: string) => answered(userId) ? "" : onIphone() && !onHomeScreen() ? "install" : "PushManager" in window && "Notification" in window && Notification.permission === "default" ? "off" : "";
 
 /** Asked until it is answered. "Not now" waits a week; switching notifications off in Settings ends the question. */
 export function AskForAlerts({ userId, onTurnOn }: { userId: string; onTurnOn: () => Promise<void> }) {
-  const [ask, setAsk] = useState<"" | "off" | "install">("");
+  const [ask, setAsk] = useState<"" | "off" | "install">(() => likely(userId));
   const [busy, setBusy] = useState(false);
   const turnOnRef = useRef(onTurnOn);
   turnOnRef.current = onTurnOn;
   const key = `inchat-ask-alerts-${userId}`;
   useEffect(() => {
-    if (localStorage.getItem(`inchat-notifications-${userId}`) === "false" || Date.now() - Number(localStorage.getItem(key) ?? 0) < askAgainAfter) return;
+    if (answered(userId)) return;
     let active = true;
     void pushState().then((state) => {
       // Already allowed for this device, as in the Android app after its first screen: nothing is left to ask.
       if (active && state !== "install" && "Notification" in window && Notification.permission === "granted") { void turnOnRef.current().catch(() => undefined); return; }
       // "on" with the switch off: the browser is ready but this account has not said yes yet.
-      if (active) setAsk(state === "install" ? "install" : state === "off" || state === "on" ? "off" : "");
+      // "Not now" may have been tapped while this was being looked up.
+      if (active) setAsk(answered(userId) ? "" : state === "install" ? "install" : state === "off" || state === "on" ? "off" : "");
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [key, userId]);
+  }, [userId]);
   if (!ask) return null;
   const later = () => { localStorage.setItem(key, String(Date.now())); setAsk(""); };
   const turnOn = async () => {
