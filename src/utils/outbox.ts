@@ -262,7 +262,7 @@ export function withOutbox(chats: Chat[], waiting: Waiting[]): Chat[] {
   return chats.map((chat) => {
     const saved = new Set(chat.messages.map((message) => message.clientId).filter(Boolean));
     const extra = waiting.filter((item) => item.chatId === chat.id && !saved.has(item.clientId)).map((item): Message => ({
-      id: item.id, author: "me", text: item.once ? "" : item.text, kind: item.files ? "media" : "text", ...(item.files ? { payload: { kind: "media" as const, ...(item.once ? { files: [], once: { opened: false } } : { files: item.files }) }, progress: item.progress } : {}), clientId: item.clientId, createdAt: item.createdAt,
+      id: item.id, author: "me", text: item.once ? "" : item.text, kind: item.files ? "media" : "text", ...(item.files ? { payload: { kind: "media" as const, ...(item.once ? { files: [], once: { opened: false } } : { files: item.files }) }, progress: item.state === "sending" ? item.progress : undefined } : {}), clientId: item.clientId, createdAt: item.createdAt,
       time: clockTime(Date.parse(item.createdAt), getPrefs().language),
       replyTo: item.replyTo ?? null, error: item.error,
       sending: item.state === "failed" ? "failed" : item.state === "sent" ? undefined : "queued",

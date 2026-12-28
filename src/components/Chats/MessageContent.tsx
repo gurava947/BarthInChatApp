@@ -25,10 +25,10 @@ const PhotoViewer = part(() => import("./PhotoViewer").then((file) => file.Photo
 
 const isVisual = isVisualFile;
 
-/** A file on its way: light runs over it, and a small cross stops it. No ring and no figures. */
+/** A file on its way: light runs over it, a small figure says how much has gone, and a cross stops it. No ring. */
 function Going({ message }: { message: Message }) {
   if (message.sending !== "queued") return null;
-  return <><span className="going-light" aria-hidden="true" /><button type="button" className="going-stop" aria-label={t("Sending. Cancel")} onClick={(event) => { event.stopPropagation(); if (message.clientId) discardMessage(message.clientId); }}><Icon name="close" size={14} /></button></>;
+  return <><span className="going-light" aria-hidden="true" />{message.progress !== undefined && <b className="going-percent">{Math.round(message.progress * 100)}%</b>}<button type="button" className="going-stop" aria-label={t("Sending. Cancel")} onClick={(event) => { event.stopPropagation(); if (message.clientId) discardMessage(message.clientId); }}><Icon name="close" size={14} /></button></>;
 }
 
 /** A round video message: plays silently, and from the start with sound when tapped. */

@@ -89,7 +89,9 @@
 .going-stop { position: absolute; z-index: 3; top: 7px; right: 7px; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .5); color: #fff; cursor: pointer; }
 .going-stop::after { content: ""; position: absolute; inset: -8px; }
 .going-stop .material-icon { color: #fff; }
+.going-percent { position: absolute; z-index: 3; left: 10px; bottom: 10px; padding: 2px 7px; border-radius: 10px; background: rgba(0, 0, 0, .5); color: #fff; font-size: 11px; font-weight: 700; pointer-events: none; }
 :is(.shared-media-document, .going-wrap) { position: relative; }
+:is(.shared-media-document, .going-wrap) .going-percent { position: relative; left: auto; bottom: auto; flex: 0 0 auto; }
 :is(.shared-media-document, .going-wrap) .going-stop { position: relative; top: auto; right: auto; flex: 0 0 auto; }
 .going-wrap { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
 .app-shell.app-shell .shared-media-document { width: min(290px, 68vw); min-width: 0; padding: 9px 10px; display: flex; align-items: center; gap: 11px; border: 0; border-radius: 13px; background: color-mix(in srgb, currentColor 9%, transparent); color: inherit; text-decoration: none; box-sizing: border-box; }
