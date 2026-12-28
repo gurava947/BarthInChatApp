@@ -1,7 +1,11 @@
 // How a file looks and what may be sent, shared by the messages and the page that sends them.
+import { t } from "../../../i18n";
+
 export const mostFiles = 10;
+/** A voice message or a round video has a made-up file name: it is called what it is. */
+export const fileLabel = (name: string) => name.startsWith("voice-message-") ? t("Voice message") : name.startsWith("videonote-") ? t("Round video") : name.startsWith("sticker-") ? t("Sticker") : name;
 export const isPhoto = (file: { type: string }) => /^image\/(jpeg|png|webp)$/.test(file.type);
-export const fileSize = (bytes: number) => bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+export const fileSize = (bytes: number) => bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
 export const fileKind = (name: string) => {
   const ending = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
   if (ending === "pdf") return "pdf";

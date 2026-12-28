@@ -126,6 +126,8 @@ export const teChats: Record<string, string> = {
   "Photo or video marked 18+. Tap to show": "18+ ఫోటో లేదా వీడియో. చూడటానికి ట్యాప్ చేయండి",
   "Tap to show": "చూడటానికి ట్యాప్ చేయండి",
   "Sticker": "స్టిక్కర్",
+  "Voice message": "వాయిస్ మెసేజ్",
+  "Round video": "రౌండ్ వీడియో",
   "Show less": "తక్కువ చూపించండి",
   "Show all {length}": "మొత్తం {length} చూపించండి",
   "View profile": "ప్రొఫైల్ చూడండి",
