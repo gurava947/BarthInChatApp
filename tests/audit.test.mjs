@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { createLimits } from "../server/limits.mjs";
+import { createS3Store } from "../server/media-store.mjs";
 import pg from "pg";
 import { io } from "socket.io-client";
 import { tokenFor } from "./helpers/auth.mjs";
@@ -247,6 +248,33 @@ test("files named after their content are kept for a year, the page and its work
   const kept = async (path) => (await fetch(`${world.base.replace(/\/api$/, "")}${path}`)).headers.get("cache-control");
   assert.equal(await kept(`/app/${readdirSync(built).find((name) => name.endsWith(".js"))}`), year);
   for (const path of ["/", "/index.html", "/some/page", "/service-worker.js"]) assert.equal(await kept(path), "no-cache", path);
+});
+
+test("AWS is asked to encrypt stored files, and a browser sends the header only where the bucket's rule allows it", async () => {
+  const sent = [];
+  let allows = false;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    sent.push(request);
+    if (request.method === "OPTIONS") return new Response(null, { status: allows ? 200 : 403 });
+    return new Response(request.method === "POST" ? "<UploadId>one</UploadId>" : "");
+  };
+  try {
+    const store = await createS3Store({ bucket: "files", region: "ap-south-1", accessKeyId: "key", secretAccessKey: "secret", keepAlive: (work) => work });
+    await store.put("a.png", Buffer.from("x"), "image/png");
+    await store.copy("a.png", "b.png", "image/png");
+    await store.startMultipart("c.mp4", "video/mp4");
+    assert.deepEqual(sent.map((request) => request.headers.get("x-amz-server-side-encryption")), ["AES256", "AES256", "AES256"]);
+    const link = (origin) => store.signUpload({ get: () => origin }, { pathname: "media/d.mp4", contentType: "video/mp4", size: 5 }, () => ({ allowedContentTypes: ["video/mp4"], maximumSizeInBytes: 10 }));
+    assert.deepEqual((await link("https://old-rule.example")).headers, { "Content-Type": "video/mp4" });
+    allows = true;
+    const made = await link("https://new-rule.example");
+    assert.deepEqual(made.headers, { "Content-Type": "video/mp4", "x-amz-server-side-encryption": "AES256" });
+    assert.match(new URL(made.url).searchParams.get("X-Amz-SignedHeaders"), /x-amz-server-side-encryption/);
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("one account can sign in only so often", async () => {

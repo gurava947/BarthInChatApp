@@ -81,7 +81,7 @@ Server restart అయినా IP మారకుండా ఉండాలి. s
 ```json
 [
   {
-    "AllowedHeaders": ["Content-Type"],
+    "AllowedHeaders": ["Content-Type", "x-amz-server-side-encryption"],
     "AllowedMethods": ["GET", "PUT"],
     "AllowedOrigins": [
       "https://13-233-10-20.sslip.io",

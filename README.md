@@ -85,7 +85,7 @@ The bucket stays private. Browsers upload big files straight to it with a link t
   {
     "AllowedOrigins": ["https://barth-in-chat-app.vercel.app", "http://localhost:5173"],
     "AllowedMethods": ["GET", "PUT"],
-    "AllowedHeaders": ["Content-Type"],
+    "AllowedHeaders": ["Content-Type", "x-amz-server-side-encryption"],
     "ExposeHeaders": [],
     "MaxAgeSeconds": 3000
   }
