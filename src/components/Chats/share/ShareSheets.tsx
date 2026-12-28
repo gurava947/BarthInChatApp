@@ -48,20 +48,22 @@ export function PollSheet({ onSend, onClose }: { onSend: (question: string, opti
     [next[place], next[place + by]] = [next[place + by], next[place]];
     return next;
   });
-  return <Sheet title="New poll" className="share-sheet" onClose={onClose}>
+  return <Sheet title="New poll" className="share-sheet is-docked" onClose={onClose}>
     <form onSubmit={(event) => { event.preventDefault(); setTried(true); if (question.trim() && given.length > 1 && !twice) void send(() => onSend(question.trim(), given, multiple)); }}>
-      <label className="share-field"><span>Question</span><textarea autoFocus rows={2} maxLength={300} placeholder="Ask something" value={question} aria-invalid={tried && !question.trim()} onChange={(event) => setQuestion(event.target.value)} /></label>
-      {tried && !question.trim() && <small className="field-error">Write the question.</small>}
-      <fieldset className="share-options"><legend>Answers</legend>
-        {options.map((option, place) => <div key={place} className="share-option">
-          <input value={option} maxLength={100} placeholder={`Answer ${place + 1}`} aria-label={`Answer ${place + 1}`} onChange={(event) => write(place, event.target.value)} />
-          {place > 0 && option && <button type="button" className="icon-button" aria-label={`Move answer ${place + 1} up`} onClick={() => move(place, -1)}><ShareIcon name="up" size={18} /></button>}
-          {options.length > 2 && option && <button type="button" className="icon-button" aria-label={`Remove answer ${place + 1}`} onClick={() => setOptions((all) => all.filter((_, index) => index !== place))}><Icon name="close" size={17} /></button>}
-        </div>)}
-      </fieldset>
-      {tried && given.length < 2 && <small className="field-error">Add at least two answers.</small>}
-      {twice && <small className="field-error">Two answers are the same.</small>}
-      <label className="share-switch"><span><strong>More than one answer</strong><small>People can pick several</small></span><input type="checkbox" role="switch" checked={multiple} onChange={(event) => setMultiple(event.target.checked)} /></label>
+      <div className="share-scroll">
+        <label className="share-field"><span>Question</span><textarea autoFocus rows={2} maxLength={300} placeholder="Ask something" value={question} aria-invalid={tried && !question.trim()} onChange={(event) => setQuestion(event.target.value)} /></label>
+        {tried && !question.trim() && <small className="field-error">Write the question.</small>}
+        <fieldset className="share-options"><legend>Answers</legend>
+          {options.map((option, place) => <div key={place} className="share-option">
+            <input value={option} maxLength={100} placeholder={`Answer ${place + 1}`} aria-label={`Answer ${place + 1}`} onChange={(event) => write(place, event.target.value)} />
+            {place > 0 && option && <button type="button" className="icon-button" aria-label={`Move answer ${place + 1} up`} onClick={() => move(place, -1)}><ShareIcon name="up" size={18} /></button>}
+            {options.length > 2 && option && <button type="button" className="icon-button" aria-label={`Remove answer ${place + 1}`} onClick={() => setOptions((all) => all.filter((_, index) => index !== place))}><Icon name="close" size={17} /></button>}
+          </div>)}
+        </fieldset>
+        {tried && given.length < 2 && <small className="field-error">Add at least two answers.</small>}
+        {twice && <small className="field-error">Two answers are the same.</small>}
+        <label className="share-switch"><span><strong>More than one answer</strong><small>People can pick several</small></span><input type="checkbox" role="switch" checked={multiple} onChange={(event) => setMultiple(event.target.checked)} /></label>
+      </div>
       {error && <p className="share-error" role="alert">{error}</p>}
       <SendButton busy={busy}>Send poll</SendButton>
     </form>
@@ -103,30 +105,32 @@ export function EventSheet({ group, onSend, onClose }: { group: boolean; onSend:
       ...(hasEnd ? { endsAt: ends.toISOString() } : {}), ...(call ? { call } : {}), ...(remind ? { remindMinutes: remind } : {}), ...(guests ? { guests: true } : {}),
     }, photo?.file ?? null));
   };
-  return <Sheet title="New event" className="share-sheet" onClose={onClose}>
+  return <Sheet title="New event" className="share-sheet is-docked" onClose={onClose}>
     <form onSubmit={submit}>
-      <EventCover name={cover} picture={photo?.url} />
-      <div className="cover-row">{eventCovers.map((name) => <button type="button" key={name} aria-label={`${name} cover`} aria-pressed={!photo && cover === name} onClick={() => { setCover(name); setPhoto(null); }}><EventCover name={name} /></button>)}
-        <button type="button" aria-label="Cover from your photos" aria-pressed={Boolean(photo)} onClick={() => photoRef.current?.click()}><Icon name="image" size={20} /></button></div>
-      <input ref={photoRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) setPhoto({ file, url: URL.createObjectURL(file) }); }} />
-      <label className="share-field"><span>Event name</span><input autoFocus value={title} maxLength={200} placeholder="Birthday dinner" aria-invalid={tried && !title.trim()} onChange={(event) => setTitle(event.target.value)} /></label>
-      {tried && !title.trim() && <small className="field-error">Give the event a name.</small>}
-      <div className="share-pair">
-        <label className="share-field"><span>Starts</span><input type="date" min={dateText(new Date())} value={day} required onChange={(event) => { setDay(event.target.value); if (event.target.value > endDay) setEndDay(event.target.value); }} /></label>
-        <label className="share-field"><span>Time</span><input type="time" value={time} required onChange={(event) => setTime(event.target.value)} /></label>
+      <div className="share-scroll">
+        <EventCover name={cover} picture={photo?.url} />
+        <div className="cover-row">{eventCovers.map((name) => <button type="button" key={name} aria-label={`${name} cover`} aria-pressed={!photo && cover === name} onClick={() => { setCover(name); setPhoto(null); }}><EventCover name={name} /></button>)}
+          <button type="button" aria-label="Cover from your photos" aria-pressed={Boolean(photo)} onClick={() => photoRef.current?.click()}><Icon name="image" size={20} /></button></div>
+        <input ref={photoRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) setPhoto({ file, url: URL.createObjectURL(file) }); }} />
+        <label className="share-field"><span>Event name</span><input autoFocus value={title} maxLength={200} placeholder="Birthday dinner" aria-invalid={tried && !title.trim()} onChange={(event) => setTitle(event.target.value)} /></label>
+        {tried && !title.trim() && <small className="field-error">Give the event a name.</small>}
+        <div className="share-pair">
+          <label className="share-field"><span>Starts</span><input type="date" min={dateText(new Date())} value={day} required onChange={(event) => { setDay(event.target.value); if (event.target.value > endDay) setEndDay(event.target.value); }} /></label>
+          <label className="share-field"><span>Time</span><input type="time" value={time} required onChange={(event) => setTime(event.target.value)} /></label>
+        </div>
+        {tried && past && <small className="field-error">Choose a time that is still to come.</small>}
+        <label className="share-switch"><span><strong>End time</strong></span><input type="checkbox" role="switch" checked={hasEnd} onChange={(event) => setHasEnd(event.target.checked)} /></label>
+        {hasEnd && <div className="share-pair">
+          <label className="share-field"><span>Ends</span><input type="date" min={day} value={endDay} required onChange={(event) => setEndDay(event.target.value)} /></label>
+          <label className="share-field"><span>Time</span><input type="time" value={endTime} required aria-invalid={badEnd} onChange={(event) => setEndTime(event.target.value)} /></label>
+        </div>}
+        {badEnd && <small className="field-error">The event must end after it starts.</small>}
+        <label className="share-field"><span>Place</span><input value={place} maxLength={200} placeholder="Where is it?" onChange={(event) => setPlace(event.target.value)} /></label>
+        <label className="share-field"><span>Details</span><textarea rows={2} value={description} maxLength={1000} onChange={(event) => setDescription(event.target.value)} /></label>
+        <div className="share-pick"><span>INChat call</span><div>{([["", "None"], ["voice", "Voice"], ["video", "Video"]] as const).map(([id, name]) => <button type="button" key={name} aria-pressed={call === id} onClick={() => setCall(id)}>{name}</button>)}</div></div>
+        <div className="share-pick"><span>Remind</span><div>{([[0, "Off"], [15, "15 min"], [30, "30 min"], [60, "1 hour"], [1440, "1 day"]] as const).map(([id, name]) => <button type="button" key={id} aria-pressed={remind === id} onClick={() => setRemind(id)}>{name}</button>)}</div></div>
+        {group && <label className="share-switch"><span><strong>Guests</strong><small>People may bring someone along</small></span><input type="checkbox" role="switch" checked={guests} onChange={(event) => setGuests(event.target.checked)} /></label>}
       </div>
-      {tried && past && <small className="field-error">Choose a time that is still to come.</small>}
-      <label className="share-switch"><span><strong>End time</strong></span><input type="checkbox" role="switch" checked={hasEnd} onChange={(event) => setHasEnd(event.target.checked)} /></label>
-      {hasEnd && <div className="share-pair">
-        <label className="share-field"><span>Ends</span><input type="date" min={day} value={endDay} required onChange={(event) => setEndDay(event.target.value)} /></label>
-        <label className="share-field"><span>Time</span><input type="time" value={endTime} required aria-invalid={badEnd} onChange={(event) => setEndTime(event.target.value)} /></label>
-      </div>}
-      {badEnd && <small className="field-error">The event must end after it starts.</small>}
-      <label className="share-field"><span>Place</span><input value={place} maxLength={200} placeholder="Where is it?" onChange={(event) => setPlace(event.target.value)} /></label>
-      <label className="share-field"><span>Details</span><textarea rows={2} value={description} maxLength={1000} onChange={(event) => setDescription(event.target.value)} /></label>
-      <div className="share-pick"><span>INChat call</span><div>{([["", "None"], ["voice", "Voice"], ["video", "Video"]] as const).map(([id, name]) => <button type="button" key={name} aria-pressed={call === id} onClick={() => setCall(id)}>{name}</button>)}</div></div>
-      <div className="share-pick"><span>Remind</span><div>{([[0, "Off"], [15, "15 min"], [30, "30 min"], [60, "1 hour"], [1440, "1 day"]] as const).map(([id, name]) => <button type="button" key={id} aria-pressed={remind === id} onClick={() => setRemind(id)}>{name}</button>)}</div></div>
-      {group && <label className="share-switch"><span><strong>Guests</strong><small>People may bring someone along</small></span><input type="checkbox" role="switch" checked={guests} onChange={(event) => setGuests(event.target.checked)} /></label>}
       {error && <p className="share-error" role="alert">{error}</p>}
       <SendButton busy={busy}>Send event</SendButton>
     </form>
