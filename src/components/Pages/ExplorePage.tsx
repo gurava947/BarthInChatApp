@@ -10,6 +10,7 @@ import { useExtras } from "../../services/extras";
 import { useLayer } from "../../utils/layers";
 import { Icon } from "../Icon";
 import { PeopleSkeleton, PersonCard, PhoneContacts, ScanPerson, usePeopleSearch } from "../Social/People";
+import { useOnline } from "../../utils/useOnline";
 import { photoCopy } from "../../utils/speed";
 import type { FeedPost } from "../../types";
 
@@ -57,6 +58,7 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
   const [tab, setTab] = useState<"All" | "People" | "Posts" | "Reels">("All");
   const [scanning, setScanning] = useState(false);
   const { found, suggested, looking } = usePeopleSearch(query.startsWith("#") ? "" : query);
+  const online = useOnline();
   const [allRecent, setAllRecent] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { resumeQuery = ""; }, []);
@@ -126,7 +128,7 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
         {shownPersons.map((person) => <PersonCard key={person.id} person={person} onOpen={visit} />)}</>}
       {looking && <PeopleSkeleton />}
       {shownPosts.length > 0 && <><div className="so-section-head"><strong>{t(tab === "All" ? "Posts and reels" : tab)}</strong></div><PostGrid posts={shownPosts} onOpen={(post) => open(post, shownPosts, "Posts")} /></>}
-      {!looking && (needle || tab !== "All") && (!persons.length || needle.startsWith("#")) && !shownPosts.length && <div className="so-empty"><span><Glyph name="search" size={34} /></span><strong>{needle ? t("No results") : t("Nothing here yet")}</strong>{needle && <p>{t("Nothing matches “{query}”.", { query: query.trim() })}</p>}</div>}
+      {!looking && (needle || tab !== "All") && (!persons.length || needle.startsWith("#")) && !shownPosts.length && <div className="so-empty"><span><Glyph name="search" size={34} /></span><strong>{!needle ? t("Nothing here yet") : online ? t("No results") : t("You are offline")}</strong>{needle && <p>{online ? t("Nothing matches “{query}”.", { query: query.trim() }) : t("Nothing saved on this device matches “{query}”.", { query: query.trim() })}</p>}</div>}
     </div>}
     {scanning && <ScanPerson onOpen={visit} onClose={() => setScanning(false)} />}
   </section>;

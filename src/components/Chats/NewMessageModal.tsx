@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Icon } from "../Icon";
 import { PeopleSkeleton, PersonCard, ScanPerson, usePeopleSearch } from "../Social/People";
+import { useOnline } from "../../utils/useOnline";
 import { useSocial } from "../Social/context";
 import { isSupabaseChatMode } from "../../services/chatBackend";
 
@@ -9,6 +10,7 @@ export function NewMessageModal({ search, setSearch, onClose, onOpenProfile }: {
   const { people } = useSocial();
   const [scanning, setScanning] = useState(false);
   const { found, suggested, looking } = usePeopleSearch(search);
+  const online = useOnline();
   const typed = Boolean(search.trim());
   const friends = [...people.values()].filter((person) => person.status === "connected").sort((a, b) => a.name.localeCompare(b.name));
   const group = (title: string, list: typeof found) => list.length > 0 && <section aria-label={title}><h2 className="tg-caption">{title}</h2>{list.map((person) => <PersonCard key={person.id} person={person} onOpen={onOpenProfile} />)}</section>;
@@ -22,7 +24,7 @@ export function NewMessageModal({ search, setSearch, onClose, onOpenProfile }: {
     {typed ? <>
       {found.map((person) => <PersonCard key={person.id} person={person} onOpen={onOpenProfile} />)}
       {looking && <PeopleSkeleton />}
-      {!found.length && !looking && <div className="so-empty"><span><Icon name="findPerson" size={34} /></span><strong>Nobody found</strong><p>Check the spelling, or scan the code on their profile.</p></div>}
+      {!found.length && !looking && <div className="so-empty"><span><Icon name="findPerson" size={34} /></span><strong>{online ? "Nobody found" : "You are offline"}</strong><p>{online ? "Check the spelling, or scan the code on their profile." : "Nobody saved on this device matches. Try again when you are connected."}</p></div>}
     </> : <>
       {group("Waiting for you", suggested.filter((person) => person.status === "incoming"))}
       {group("People you may know", suggested.filter((person) => person.status !== "incoming").slice(0, 30))}

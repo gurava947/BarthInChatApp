@@ -25,6 +25,7 @@ import { buildTimeline, indexAt } from "../../utils/timeline";
 import { useStable } from "../../utils/useStable";
 import { undoQueue, type Waiting } from "../../utils/undoQueue";
 import { useSocialCore } from "../Social/context";
+import { useOnline } from "../../utils/useOnline";
 import { burst } from "../../utils/burst";
 import { useMessageDrag } from "./useMessageDrag";
 import { sendFiles, sendText } from "../../utils/outbox";
@@ -252,6 +253,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     return () => window.clearTimeout(timer);
   }, [notice]);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  const online = useOnline();
   const [searchIndex, setSearchIndex] = useState(0);
   const [pinIndex, setPinIndex] = useState(0);
   const [menuOpensDown, setMenuOpensDown] = useState(false);
@@ -891,7 +893,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       <input autoFocus type="search" value={searchQuery} placeholder={t("Search in this chat")} aria-label={t("Search in this chat")} onChange={(event) => { setSearchQuery(event.target.value); setSearchIndex(-1); }} onKeyDown={(event) => {
         if (event.key === "Enter") showMatch(searchIndex + 1);
       }} />
-      <small>{needle ? (matches.length ? `${Math.max(searchIndex, 0) + 1} of ${matches.length}` : t("No results")) : ""}</small>
+      <small>{needle ? (matches.length ? `${Math.max(searchIndex, 0) + 1} of ${matches.length}` : online ? t("No results") : t("You are offline")) : ""}</small>
       <button type="button" className="icon-button" aria-label={t("Older match")} disabled={!matches.length} onClick={() => showMatch(searchIndex + 1)}><Icon name="minimize" size={18} className="flip-vertical" /></button>
       <button type="button" className="icon-button" aria-label={t("Newer match")} disabled={!matches.length} onClick={() => showMatch(searchIndex - 1)}><Icon name="minimize" size={18} /></button>
       <label className="icon-button date-jump" title={t("Jump to date")}><Icon name="calendar" size={18} /><input type="date" aria-label={t("Jump to date")} max={dayKey(new Date().toISOString())} onChange={(event) => { if (event.target.value) jumpToDate(event.target.value); }} /></label>

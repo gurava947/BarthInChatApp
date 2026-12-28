@@ -61,6 +61,8 @@ export const teMore: Record<string, string> = {
   "No results": "ఫలితాలు లేవు",
   "Nothing here yet": "ఇక్కడ ఇంకా ఏమీ లేదు",
   "Nothing matches “{query}”.": "“{query}” కు సరిపోయేది ఏదీ లేదు.",
+  "You are offline": "మీరు ఆఫ్‌లైన్‌లో ఉన్నారు",
+  "Nothing saved on this device matches “{query}”.": "ఈ పరికరంలో సేవ్ అయిన వాటిలో “{query}” కు సరిపోయేది ఏదీ లేదు.",
 
   // Day and night switch
   "Switch to day mode": "డే మోడ్‌కు మారండి",
