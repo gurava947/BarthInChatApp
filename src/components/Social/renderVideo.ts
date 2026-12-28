@@ -50,6 +50,7 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
   video.preload = "auto";
   const context = new AudioContext();
   let music: HTMLAudioElement | null = null;
+  let song = "";
   try {
     await new Promise<void>((resolve, reject) => {
       video.onloadedmetadata = () => resolve();
@@ -73,7 +74,14 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     if (!draw) throw new Error("This browser cannot edit videos.");
     const output = context.createMediaStreamDestination();
     if (options.audioUrl) {
-      music = new Audio(options.audioUrl);
+      // A song in the file store is at another address. Web Audio hears only silence from it unless it was asked for with
+      // CORS, and a copy the browser kept from an ordinary play has no CORS headers. So it is fetched anew.
+      if (!options.audioUrl.startsWith("blob:")) {
+        const sound = await fetch(options.audioUrl, { cache: "reload" }).then((answer) => answer.ok ? answer.blob() : null).catch(() => null);
+        if (!sound) throw new Error("The sound could not be loaded. Try again, or remove it.");
+        song = URL.createObjectURL(sound);
+      }
+      music = new Audio(song || options.audioUrl);
       music.loop = true;
       context.createMediaElementSource(music).connect(output);
       video.muted = true;
@@ -115,6 +123,7 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     music?.pause();
     video.pause();
     URL.revokeObjectURL(url);
+    if (song) URL.revokeObjectURL(song);
     void context.close().catch(() => undefined);
   }
 }
