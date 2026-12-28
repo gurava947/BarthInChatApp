@@ -33,3 +33,19 @@ test("a message's time is written in India's time, whatever zone the server is i
   const message = (await chatOf(bhavya, anil.id)).messages.at(-1);
   assert.equal(message.time, new Intl.DateTimeFormat("en", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).format(new Date(message.createdAt)));
 });
+
+test("reading marks only what was shown, never moves back, and still marks all for older clients", async () => {
+  const read = (upTo) => call(bhavya, "POST", `/chats/${anil.id}/read`, { userId: bhavya.id, upTo });
+  await read();
+  const first = await write(anil, bhavya.id, "shown");
+  const second = await write(anil, bhavya.id, "not shown yet");
+  assert.equal((await read(first)).body.lastReadMessageId, first);
+  assert.equal((await chatOf(bhavya, anil.id)).unread, 1);
+  await read(second);
+  await read(first);
+  assert.equal((await chatOf(bhavya, anil.id)).unread, 0, "an older screen does not bring it back");
+  await write(anil, bhavya.id, "one more");
+  assert.equal((await read()).status, 200);
+  assert.equal((await chatOf(bhavya, anil.id)).unread, 0);
+  assert.equal((await read("12")).status, 400);
+});

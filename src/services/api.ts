@@ -782,11 +782,12 @@ export const api = {
     body: JSON.stringify({ userId, text }),
   }),
   deleteNote: (noteId: string, userId: string) => request<{ deleted: boolean }>(`/notes/${encodeURIComponent(noteId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
-  markChatRead: (userId: string, contactId: string) => isSupabaseChatMode
+  /** `upTo`: the newest message that was shown; anything that arrived after it stays unread. */
+  markChatRead: (userId: string, contactId: string, upTo?: number) => isSupabaseChatMode
     ? import("./supabaseChat").then(({ markSupabaseChatRead }) => markSupabaseChatRead(userId, contactId))
     : request<{ contactId: string; lastReadMessageId: number; updatedAt: string }>(`/chats/${encodeURIComponent(contactId)}/read`, {
       method: "POST",
-      body: JSON.stringify({ userId }),
+      body: JSON.stringify({ userId, upTo }),
     }),
   markAllRead: (userId: string) => request<{ markedRead: boolean }>("/messages/read-all", {
     method: "POST",

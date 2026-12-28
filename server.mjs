@@ -3078,20 +3078,25 @@ app.post("/api/events/:id/rsvp", (request, response) => {
 });
 
 app.post("/api/chats/:contactId/read", (request, response) => {
-  const { userId } = request.body;
+  const { userId, upTo } = request.body;
   const peerId = request.params.contactId;
   if (!isValidUser(userId) || !isValidUser(peerId) || userId === peerId) return response.status(400).json({ error: "A valid account and contactId are required." });
   if (!groups.isLinked(userId, peerId)) return response.status(403).json({ error: "Chat markers require an accepted connection." });
+  // The newest message the client has shown, so one that arrived meanwhile stays unread. Older clients send none.
+  if (upTo !== undefined && !(Number.isSafeInteger(upTo) && upTo >= 0)) return response.status(400).json({ error: "upTo must be a message id." });
+  const limit = upTo ?? Number.MAX_SAFE_INTEGER;
   const lastMessageId = groups.groupOf(peerId)
-    ? database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE recipient_id = ?").get(peerId).id
+    ? database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE recipient_id = ? AND id <= ?").get(peerId, limit).id
     : database.prepare(`
       SELECT COALESCE(MAX(id), 0) AS id FROM messages
-      WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
-    `).get(userId, peerId, peerId, userId).id;
+      WHERE id <= ? AND ((sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?))
+    `).get(limit, userId, peerId, peerId, userId).id;
   const updatedAt = new Date().toISOString();
+  // The marker never moves back: another device of this person may have read further.
   database.prepare(`
     INSERT INTO chat_reads (user_id, peer_id, last_read_message_id, updated_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(user_id, peer_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id, updated_at = excluded.updated_at
+    ON CONFLICT(user_id, peer_id) DO UPDATE SET updated_at = excluded.updated_at,
+      last_read_message_id = CASE WHEN chat_reads.last_read_message_id > excluded.last_read_message_id THEN chat_reads.last_read_message_id ELSE excluded.last_read_message_id END
   `).run(userId, peerId, lastMessageId, updatedAt);
   emitUserChange([userId, peerId], "read", { contactId: peerId });
   response.json({ contactId: peerId, lastReadMessageId: lastMessageId, updatedAt });
