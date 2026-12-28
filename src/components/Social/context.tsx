@@ -47,6 +47,8 @@ export type Social = {
   openStory: (authorId: string) => void;
   react: (postId: string, action: "like" | "save" | "repost", active: boolean) => Promise<void>;
   comment: (postId: string, text: string, parentId?: string | null) => Promise<FeedComment>;
+  /** Its replies go with it. */
+  deleteComment: (postId: string, commentId: string) => Promise<void>;
   loadComments: (postId: string) => Promise<FeedComment[]>;
   sharePost: (postId: string, chatId: string) => Promise<void>;
   updatePost: (postId: string, caption: string) => Promise<void>;

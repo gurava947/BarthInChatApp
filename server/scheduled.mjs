@@ -13,14 +13,15 @@ const claimMs = 120_000;
 
 const now = () => new Date().toISOString();
 
-let queue;
+const vercelQueue = (routing) => import("@vercel/queue").then(({ Queue }) => new Queue({ routing }));
 /** Asks Vercel Queues to call api/scheduled-send.mjs at that time. */
-export async function wakeAt(sendAt) {
-  if (!process.env.VERCEL) return;
-  // "follow" is how Queue sends: the call goes to the newest version of this branch, not to the one that asked.
-  queue ??= import("@vercel/queue").then(({ Queue }) => new Queue());
+export async function wakeAt(sendAt, makeQueue = process.env.VERCEL ? vercelQueue : null) {
+  if (!makeQueue) return;
   const wait = Math.min(longestDelay, Math.max(0, Math.ceil((Date.parse(sendAt) - Date.now()) / 1000)));
-  await (await queue).send(scheduleTopic, { sendAt }, { delaySeconds: wait, retentionSeconds: 7 * 86_400 });
+  const ask = async (routing) => (await makeQueue(routing)).send(scheduleTopic, { sendAt }, { delaySeconds: wait, retentionSeconds: 7 * 86_400 });
+  // "follow" calls the newest version of this branch. Vercel has not opened it to every project; "pin" calls the version that
+  // asked, which reads the same database and so sends the same messages.
+  try { await ask("follow"); } catch { await ask("pin"); }
 }
 
 export function createScheduled({ database, isValidUser, isGroup, isConnected, emitUserChange, deliver, wake = wakeAt, isSealed = () => false, peopleMark = () => "", sealedEvent = () => null }) {

@@ -213,6 +213,57 @@ export function createGroups({ database }) {
       response.status(201).json({ id });
     });
 
+    // ---------- Changing a group: its name and its people, by its owner ----------
+    const mostMembers = 200;
+    /** The group of this request when the account owns it; otherwise the answer has been sent. */
+    const ownGroup = (request, response) => {
+      const userId = actor(request);
+      const group = groupOf(request.params.groupId);
+      if (group?.kind !== "group" || !isMember(group.id, userId)) return void response.status(404).json({ error: "This group is not available." });
+      if (group.ownerId !== userId) return void response.status(403).json({ error: "Only the owner of the group can change it." });
+      return { id: group.id, userId };
+    };
+    const membersOf = (id) => memberRows.all(id).map((member) => member.id);
+    app.patch("/api/groups/:groupId", (request, response) => {
+      const group = ownGroup(request, response);
+      if (!group) return;
+      const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
+      if (!name || name.length > 60) return response.status(400).json({ error: "Enter a group name of 1–60 characters." });
+      database.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, group.id);
+      emitUserChange(membersOf(group.id), "connection");
+      response.json({ name });
+    });
+    app.post("/api/groups/:groupId/members", (request, response) => {
+      const group = ownGroup(request, response);
+      if (!group) return;
+      const already = membersOf(group.id);
+      const wanted = [...new Set(Array.isArray(request.body.memberIds) ? request.body.memberIds : [])].filter((id) => !already.includes(id));
+      if (!wanted.length || wanted.length > 50 || wanted.some((id) => typeof id !== "string" || groupOf(id) || !canTalk(group.userId, id))) {
+        return response.status(403).json({ error: "Add 1–50 of your connections." });
+      }
+      if (already.length + wanted.length > mostMembers) return response.status(400).json({ error: `A group can have up to ${mostMembers} people.` });
+      const unwilling = wanted.filter((id) => !allows(id, group.userId, "groups")).map((id) => groupName.get(id).name);
+      if (unwilling.length) return response.status(403).json({ error: `${unwilling.join(", ")} cannot be added to groups.` });
+      for (const id of wanted) {
+        // What was said before they came stays with those who were there.
+        hideConversation(id, group.id, true);
+        database.prepare("INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)").run(group.id, id);
+      }
+      emitUserChange(membersOf(group.id), "connection");
+      response.json({ added: wanted });
+    });
+    app.delete("/api/groups/:groupId/members/:memberId", (request, response) => {
+      const group = ownGroup(request, response);
+      if (!group) return;
+      const { memberId } = request.params;
+      if (memberId === group.userId) return response.status(400).json({ error: "Leave the group to take yourself out." });
+      if (!isMember(group.id, memberId)) return response.status(404).json({ error: "This person is not in the group." });
+      const before = membersOf(group.id);
+      leave(group.id, memberId);
+      emitUserChange(before, "connection");
+      response.json({ removed: memberId });
+    });
+
     app.put("/api/blocks/:contactId", (request, response) => {
       const userId = actor(request);
       const peerId = request.params.contactId;

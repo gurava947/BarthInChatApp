@@ -39,7 +39,8 @@ try {
     await page.locator("[data-chat-item-id]").filter({ hasText: name }).first().click();
     await page.waitForTimeout(900);
   };
-  const write = async (page, text) => { await page.getByLabel("Write a message").fill(text); await page.getByLabel("Send message").click(); await page.waitForTimeout(900); };
+  // By either name: the language of an account follows it to all its phones.
+  const write = async (page, text) => { await page.locator(".composer textarea").fill(text); await page.getByLabel(/^(Send message|మెసేజ్ పంపండి)$/).click(); await page.waitForTimeout(900); };
   // An old, plain message first: ravi has never opened this version.
   const a = await open(anna);
   await into(a, "ravi");
@@ -115,6 +116,29 @@ try {
   await into(a2, "ravi");
   await shot(a2, "8-telugu-chat");
   await a2.locator(".mobile-back").click();
+  // Group info, renamed by its owner, and a comment that is deleted, both in Telugu.
+  await world.call(anna, "POST", "/groups", { userId: anna.id, name: "Walks", memberIds: [ravi.id] });
+  const { body: { post } } = await world.call(anna, "POST", "/feed", { userId: anna.id, kind: "post", caption: "A post with a comment" });
+  await world.call(ravi, "POST", `/feed/${post.id}/comments`, { userId: ravi.id, body: "Take this away" });
+  await a2.waitForTimeout(1500);
+  await into(a2, "Walks");
+  await a2.locator(".more-contact").click(); await a2.waitForTimeout(400);
+  await shot(a2, "8-group-menu");
+  await a2.locator(".chat-more-menu button").first().click(); await a2.waitForTimeout(700);
+  await a2.locator(".tg-sheet input.tg-field").fill("Morning walks");
+  await a2.locator(".tg-sheet .is-primary").click(); await a2.waitForTimeout(1200);
+  await shot(a2, "8-group-info");
+  console.log("the group is renamed:", (await a2.locator(".conversation-contact-info strong").innerText()) === "Morning walks");
+  await a2.keyboard.press("Escape"); await a2.waitForTimeout(500);
+  await a2.locator(".mobile-back").click();
+  await a2.locator(".bottom-nav button").first().click(); await a2.waitForTimeout(900);
+  await a2.locator(".so-view-comments").first().click(); await a2.waitForTimeout(900);
+  await shot(a2, "8-comments");
+  await a2.locator(".so-comment button").last().click(); await a2.waitForTimeout(500);
+  await shot(a2, "8-comment-delete");
+  await a2.locator(".confirm-accept").click(); await a2.waitForTimeout(1200);
+  console.log("comments left:", await a2.locator(".so-comment").count());
+  await a2.keyboard.press("Escape"); await a2.waitForTimeout(500);
   await a2.locator(".bottom-nav button").last().click(); await a2.waitForTimeout(700);
   await a2.getByRole("button", { name: "Settings" }).click(); await a2.waitForTimeout(900);
   await shot(a2, "8-settings");

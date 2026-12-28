@@ -1,4 +1,5 @@
 // Reels: full-screen videos that scroll one by one, with everyone's reels or only your friends'.
+import { t } from "../../i18n";
 import { isCovered, useCovered } from "../../utils/playing";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from "react";
@@ -37,7 +38,7 @@ function ReelTime({ video }: { video: RefObject<HTMLVideoElement | null> }) {
       const next = Number(event.currentTarget.value);
       setTime(next);
       if (video.current) video.current.currentTime = next;
-    }} aria-label="Reel playback position" />
+    }} aria-label={t("Reel playback position")} />
   </div>;
 }
 
@@ -105,7 +106,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
     try {
       await react(post.id, "like", active);
     } catch (cause) {
-      notify(errorText(cause, "Could not update this like."));
+      notify(errorText(cause, t("Could not update this like.")));
     }
   };
   const showHeart = () => {
@@ -231,7 +232,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
 
   const act = (action: "repost" | "save", active: boolean) => void react(post.id, action, active).catch((cause: unknown) => notify(errorText(cause)));
   const isVideo = post.media?.mimeType.startsWith("video/");
-  return <section className={`reel-viewer-item${hold === "pause" ? " is-holding" : ""}`} aria-label={`Reel by ${post.authorName}`}>
+  return <section className={`reel-viewer-item${hold === "pause" ? " is-holding" : ""}`} aria-label={t("Reel by {authorName}", { authorName: post.authorName })}>
     <div className="reel-viewer-frame">
       <div className="reel-viewer-media-area" onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={() => { pointerStart.current = null; lastTap.current = null; endHold(); }} onContextMenu={(event) => event.preventDefault()}>
         {post.media && isVideo && <video
@@ -244,7 +245,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
           onEnded={() => { if (reelsAutoScroll) onEnded(); }}
           playsInline
           preload={ready}
-          aria-label={`${post.authorName}'s reel`}
+          aria-label={t("{authorName}'s reel", { authorName: post.authorName })}
           onLoadedMetadata={(event) => {
             setTall(event.currentTarget.videoHeight >= event.currentTarget.videoWidth * 1.5);
             source.onReady();
@@ -255,28 +256,28 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
           onPause={() => setIsPlaying(false)}
           onError={() => setPlaybackMessage("This reel could not be loaded.")}
         />}
-        {post.media?.mimeType.startsWith("image/") && <img className="reel-viewer-media" src={photoCopy(post.media.url, 420)} alt={post.caption || `${post.authorName}'s reel`} />}
-        {!post.media && <div className="reel-viewer-unavailable">This reel has no media.</div>}
+        {post.media?.mimeType.startsWith("image/") && <img className="reel-viewer-media" src={photoCopy(post.media.url, 420)} alt={post.caption || t("{authorName}'s reel", { authorName: post.authorName })} />}
+        {!post.media && <div className="reel-viewer-unavailable">{t("This reel has no media.")}</div>}
         {heartBurst && <span className="reel-viewer-heart-burst" aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}
         {flash && <span key={flash.key} className={`reel-gesture-flash is-${flash.kind}`} aria-hidden="true">{flash.kind === "back" ? "« 5s" : flash.kind === "forward" ? "5s »" : <Icon name={flash.kind} size={40} />}</span>}
-        {hold === "fast" && <span className="reel-speed-badge" aria-live="polite">2× speed</span>}
+        {hold === "fast" && <span className="reel-speed-badge" aria-live="polite">{t("2× speed")}</span>}
       </div>
       <div className="reel-viewer-gradient" aria-hidden="true" />
       {isVideo && isActive && <ReelTime video={videoRef} />}
-      {isVideo && <button type="button" className="so-reel-mute" aria-label={muted ? "Unmute reel" : "Mute reel"} aria-pressed={!muted} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={18} /></button>}
-      <div className="so-reel-actions reel-viewer-actions" aria-label="Reel actions">
-        <button type="button" className="visually-hidden" aria-label={isPlaying ? "Pause reel" : "Play reel"} onClick={togglePlayback} />
-        <button type="button" className={`so-reel-action${post.liked ? " is-liked" : ""}`} aria-label={post.liked ? "Unlike reel" : "Like reel"} aria-pressed={post.liked} onClick={() => void updateLike(!post.liked)}><Glyph name="heart" size={28} filled={post.liked} /><span>{compact(post.likeCount)}</span></button>
-        <button type="button" className="so-reel-action" aria-label={`View ${post.commentCount} comments`} onClick={() => sheets.comments(post)}><Glyph name="comment" size={28} /><span>{compact(post.commentCount)}</span></button>
-        <button type="button" className={`so-reel-action${post.reposted ? " is-on" : ""}`} aria-label={post.reposted ? "Undo repost" : "Repost reel"} aria-pressed={post.reposted} onClick={() => act("repost", !post.reposted)}><Glyph name="repost" size={28} />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
-        <button type="button" className="so-reel-action" aria-label={`Share reel by ${post.authorName}`} onClick={() => sheets.share(post)}><Glyph name="send" size={28} /></button>
-        <button type="button" className="so-reel-action" aria-label={post.saved ? "Unsave reel" : "Save reel"} aria-pressed={post.saved} onClick={() => { act("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" size={28} filled={post.saved} /></button>
-        <button type="button" className="so-reel-action" aria-label="More options for this reel" onClick={() => sheets.more(post)}><Glyph name="lines" size={28} /></button>
+      {isVideo && <button type="button" className="so-reel-mute" aria-label={muted ? t("Unmute reel") : t("Mute reel")} aria-pressed={!muted} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={18} /></button>}
+      <div className="so-reel-actions reel-viewer-actions" aria-label={t("Reel actions")}>
+        <button type="button" className="visually-hidden" aria-label={isPlaying ? t("Pause reel") : t("Play reel")} onClick={togglePlayback} />
+        <button type="button" className={`so-reel-action${post.liked ? " is-liked" : ""}`} aria-label={post.liked ? t("Unlike reel") : t("Like reel")} aria-pressed={post.liked} onClick={() => void updateLike(!post.liked)}><Glyph name="heart" size={28} filled={post.liked} /><span>{compact(post.likeCount)}</span></button>
+        <button type="button" className="so-reel-action" aria-label={t("View {commentCount} comments", { commentCount: post.commentCount })} onClick={() => sheets.comments(post)}><Glyph name="comment" size={28} /><span>{compact(post.commentCount)}</span></button>
+        <button type="button" className={`so-reel-action${post.reposted ? " is-on" : ""}`} aria-label={post.reposted ? t("Undo repost") : t("Repost reel")} aria-pressed={post.reposted} onClick={() => act("repost", !post.reposted)}><Glyph name="repost" size={28} />{post.repostCount > 0 && <span>{compact(post.repostCount)}</span>}</button>
+        <button type="button" className="so-reel-action" aria-label={t("Share reel by {authorName}", { authorName: post.authorName })} onClick={() => sheets.share(post)}><Glyph name="send" size={28} /></button>
+        <button type="button" className="so-reel-action" aria-label={post.saved ? t("Unsave reel") : t("Save reel")} aria-pressed={post.saved} onClick={() => { act("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" size={28} filled={post.saved} /></button>
+        <button type="button" className="so-reel-action" aria-label={t("More options for this reel")} onClick={() => sheets.more(post)}><Glyph name="lines" size={28} /></button>
       </div>
       <div className="so-reel-info">
         <div className="so-reel-author">
           <FaceButton id={post.authorId} name={post.authorName} size={36} />
-          <button type="button" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small><Glyph name="music" size={11} />Original audio</small></button>
+          <button type="button" onClick={() => openProfile(post.authorId)}><strong>{post.authorName}</strong><small><Glyph name="music" size={11} />{t("Original audio")}</small></button>
           {!mine && <FollowButton id={post.authorId} name={post.authorName} className="is-outline" />}
         </div>
         {post.caption && <button type="button" className={`so-reel-caption${captionOpen ? " is-open" : ""}`} onClick={() => setCaptionOpen((open) => !open)}>{post.caption}</button>}
@@ -324,18 +325,18 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
   useEffect(() => { if (feedEnd && activeAt >= reels.length - 4) void loadOlderPosts().catch(() => undefined); }, [feedEnd, activeAt, reels.length, loadOlderPosts]);
 
   return <section className="page-section feed-page reels-mode">
-    <div className="reel-viewer-backdrop reel-page-mode" role="region" aria-label="Reels feed">
+    <div className="reel-viewer-backdrop reel-page-mode" role="region" aria-label={t("Reels feed")}>
       <header className="so-reel-head">
         {onBack
-          ? <button type="button" className="so-icon" aria-label="Back" onClick={onBack}><Glyph name="back" size={26} /></button>
-          : <button type="button" className="so-icon" aria-label="Create a reel" onClick={() => openCreate("reel")}><Glyph name="plus" size={26} /></button>}
-        <div role="tablist" aria-label="Reels to show">
-          <button type="button" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>Reels</button>
-          <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>Friends</button>
+          ? <button type="button" className="so-icon" aria-label={t("Back")} onClick={onBack}><Glyph name="back" size={26} /></button>
+          : <button type="button" className="so-icon" aria-label={t("Create a reel")} onClick={() => openCreate("reel")}><Glyph name="plus" size={26} /></button>}
+        <div role="tablist" aria-label={t("Reels to show")}>
+          <button type="button" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>{t("Reels")}</button>
+          <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>{t("Friends")}</button>
         </div>
       </header>
       {reels.length > 0
-        ? <div className="reel-viewer-feed" key={tab} ref={feedRef} tabIndex={0} aria-label="Scroll through reels" onScroll={updateActive} onKeyDown={(event) => {
+        ? <div className="reel-viewer-feed" key={tab} ref={feedRef} tabIndex={0} aria-label={t("Scroll through reels")} onScroll={updateActive} onKeyDown={(event) => {
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
           event.preventDefault();
           scrollBy(event.key === "ArrowDown" ? 1 : -1);
@@ -344,13 +345,13 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
           {reels.map((post, index) => <div key={post.id} ref={(element) => { if (element) reelRefs.current.set(post.id, element); else reelRefs.current.delete(post.id); }} data-reel-id={post.id} data-post-id={post.id}>
             {Math.abs(index - activeAt) <= 1
               ? <ReelCard post={post} isActive={index === activeAt} near={Math.abs(index - activeAt) === 1} autoplayReels={autoplay} loopReels={loopReels} onEnded={showNext} />
-              : <section className="reel-viewer-item" aria-label={`Reel by ${post.authorName}`} />}
+              : <section className="reel-viewer-item" aria-label={t("Reel by {authorName}", { authorName: post.authorName })} />}
           </div>)}
         </div>
         : <div className="so-empty so-reel-empty"><span><Glyph name={tab === "friends" ? "users" : "reels"} size={38} /></span>
           {tab === "friends"
-            ? <><p>You're all caught up with reels from your friends.</p><button type="button" className="so-link" onClick={() => setTab("all")}>See more reels</button></>
-            : <><strong>No reels yet</strong><p>Share a video and it will appear here.</p><button type="button" className="so-primary" onClick={() => openCreate("reel")}>Create your first reel</button></>}
+            ? <><p>{t("You're all caught up with reels from your friends.")}</p><button type="button" className="so-link" onClick={() => setTab("all")}>{t("See more reels")}</button></>
+            : <><strong>{t("No reels yet")}</strong><p>{t("Share a video and it will appear here.")}</p><button type="button" className="so-primary" onClick={() => openCreate("reel")}>{t("Create your first reel")}</button></>}
         </div>}
     </div>
   </section>;

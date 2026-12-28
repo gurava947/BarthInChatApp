@@ -28,7 +28,7 @@ const isVisual = isVisualFile;
 /** A file on its way: light runs over it, and a small cross stops it. No ring and no figures. */
 function Going({ message }: { message: Message }) {
   if (message.sending !== "queued") return null;
-  return <><span className="going-light" aria-hidden="true" /><button type="button" className="going-stop" aria-label="Sending. Cancel" onClick={(event) => { event.stopPropagation(); if (message.clientId) discardMessage(message.clientId); }}><Icon name="close" size={14} /></button></>;
+  return <><span className="going-light" aria-hidden="true" /><button type="button" className="going-stop" aria-label={t("Sending. Cancel")} onClick={(event) => { event.stopPropagation(); if (message.clientId) discardMessage(message.clientId); }}><Icon name="close" size={14} /></button></>;
 }
 
 /** A round video message: plays silently, and from the start with sound when tapped. */
@@ -38,7 +38,7 @@ function RoundVideo({ file }: { file: MediaFile }) {
   const starts = mayMove("videos");
   const [loud, setLoud] = useState(false);
   const [at, setAt] = useState(0);
-  return <button type="button" className={`round-video${loud ? " is-loud" : ""}`} aria-label={loud ? "Stop round video" : "Play round video with sound"} onClick={() => {
+  return <button type="button" className={`round-video${loud ? " is-loud" : ""}`} aria-label={loud ? t("Stop round video") : t("Play round video with sound")} onClick={() => {
     const player = video.current;
     if (!player) return;
     player.muted = loud;
@@ -95,23 +95,23 @@ function Media({ message, files: given, chatKind }: { message: Message; files: M
   return <div className="shared-media-list">
     {viewing !== null && <PhotoViewer files={visual} start={viewing} onClose={() => setViewing(null)} />}
     {visuals.length > 0 && (held
-      ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />Load {visuals.length > 1 ? `${visuals.length} items` : visuals[0].mimeType.startsWith("image/") ? "photo" : "video"} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
+      ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />{t("Load")}{" "}{visuals.length > 1 ? `${visuals.length} items` : visuals[0].mimeType.startsWith("image/") ? "photo" : "video"} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
       : <div className={`album is-${Math.min(visuals.length, 4)}`}>
         {/* By place: a photo that has just been sent keeps its picture when the saved message takes over. */}
-        {visuals.slice(0, 4).map((file, place) => <button type="button" key={place} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? "Photo or video marked 18+. Tap to show" : `Open ${file.name}`} onClick={() => covered ? setShown(true) : open(place)}>
+        {visuals.slice(0, 4).map((file, place) => <button type="button" key={place} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? t("Photo or video marked 18+. Tap to show") : t("Open {name}", { name: file.name })} onClick={() => covered ? setShown(true) : open(place)}>
           {file.mimeType === "image/gif" && !mayMove("gifs")
-            ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} /><b className="album-gif">GIF</b></>
+            ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} /><b className="album-gif">{t("GIF")}</b></>
             : file.mimeType.startsWith("image/")
               ? <img className="shared-media-image" src={photoCopy(file.url, visuals.length === 1 ? 300 : 190)} alt={file.name} loading="lazy" decoding="async" />
               : <><VideoStill className="shared-media-video" url={file.url} still={file.still} label={file.name} /><span className="album-play"><Icon name="play" size={28} /></span></>}
-          {covered && <span className="adult-cover"><Icon name="eyeOff" size={26} /><strong>18+</strong><small>Tap to show</small></span>}
+          {covered && <span className="adult-cover"><Icon name="eyeOff" size={26} /><strong>18+</strong><small>{t("Tap to show")}</small></span>}
           {!covered && message.adult && place === 0 && <b className="album-adult">18+</b>}
           {place === 3 && visuals.length > 4 && <b className="album-more">+{visuals.length - 4}</b>}
         </button>)}
         <Going message={message} />
       </div>)}
     {others.map((file) => file.name.startsWith("sticker-") && file.mimeType.startsWith("image/")
-      ? <span key={file.id} className={`chat-sticker moves-${file.name.split("-")[1]}`}><img src={file.url} alt="Sticker" /></span>
+      ? <span key={file.id} className={`chat-sticker moves-${file.name.split("-")[1]}`}><img src={file.url} alt={t("Sticker")} /></span>
       : file.name.startsWith("videonote-")
         ? <div key={file.id} className="round-video-wrap"><RoundVideo file={file} /><Going message={message} /></div>
         : file.mimeType.startsWith("audio/")
@@ -141,8 +141,8 @@ function Contacts({ people, me, onOpenProfile }: { people: SharedContact[]; me: 
   return <div className="shared-contact-card">
     {people.slice(0, open ? people.length : 3).map(row)}
     <div className="card-actions">
-      {people.length > 3 && <button type="button" onClick={() => setOpen(!open)}>{open ? "Show less" : `Show all ${people.length}`}</button>}
-      {people.length === 1 && <button type="button" onClick={() => reach(people[0])}>{people[0].id === me || !chats.some((chat) => chat.id === people[0].id) ? "View profile" : "Message"}</button>}
+      {people.length > 3 && <button type="button" onClick={() => setOpen(!open)}>{open ? t("Show less") : t("Show all {length}", { length: people.length })}</button>}
+      {people.length === 1 && <button type="button" onClick={() => reach(people[0])}>{people[0].id === me || !chats.some((chat) => chat.id === people[0].id) ? t("View profile") : t("Message")}</button>}
     </div>
   </div>;
 }
@@ -153,7 +153,7 @@ function Poll({ poll, onVote }: { poll: PollPayload; onVote: (optionId: number, 
   const voted = poll.options.some((option) => option.selected);
   const most = Math.max(1, ...poll.options.map((option) => option.votes));
   return <div className="shared-poll-card">
-    <div className="shared-poll-heading"><strong>{poll.question}</strong><small>{closed ? "Closed" : poll.multiple ? "Choose one or more" : "Choose one"}</small></div>
+    <div className="shared-poll-heading"><strong>{poll.question}</strong><small>{closed ? t("Closed") : poll.multiple ? t("Choose one or more") : t("Choose one")}</small></div>
     <div className="shared-poll-options">{poll.options.map((option) => <button
       type="button"
       className={`shared-poll-option${option.selected ? " selected" : ""}`}
@@ -168,8 +168,8 @@ function Poll({ poll, onVote }: { poll: PollPayload; onVote: (optionId: number, 
       <small>{option.votes}</small>
       <b className="poll-bar"><i style={{ width: voted || closed || option.votes ? `${(option.votes / most) * 100}%` : 0 }} /></b>
     </button>)}</div>
-    <div className="card-actions"><button type="button" disabled={!poll.totalVotes} onClick={() => setShowing(true)}>{poll.totalVotes ? `View votes · ${poll.totalVotes}` : "No votes yet"}</button></div>
-    {showing && <Sheet title="Votes" onClose={() => setShowing(false)}>{poll.options.map((option) => <PeopleList key={option.id} title={option.text} people={option.voters ?? []} count={option.votes} />)}</Sheet>}
+    <div className="card-actions"><button type="button" disabled={!poll.totalVotes} onClick={() => setShowing(true)}>{poll.totalVotes ? t("View votes · {totalVotes}", { totalVotes: poll.totalVotes }) : t("No votes yet")}</button></div>
+    {showing && <Sheet title={t("Votes")} onClose={() => setShowing(false)}>{poll.options.map((option) => <PeopleList key={option.id} title={option.text} people={option.voters ?? []} count={option.votes} />)}</Sheet>}
   </div>;
 }
 
@@ -200,13 +200,13 @@ function EventCard({ event, onReply, onCall }: { event: EventPayload; onReply: (
   const over = (ends ?? new Date(starts.getTime() + 3_600_000)).getTime() < Date.now();
   return <div className={`shared-event-card${over ? " is-over" : ""}`}>
     <CoverPhoto event={event} />
-    <div className="event-top"><span className="event-day"><b>{starts.getDate()}</b>{starts.toLocaleDateString([], { month: "short" })}</span><span><strong>{event.title}</strong><small>{over ? "Finished" : `${day(starts)}, ${time(starts)}${ends ? ` to ${ends.toDateString() === starts.toDateString() ? "" : `${day(ends)}, `}${time(ends)}` : ""}`}</small></span></div>
+    <div className="event-top"><span className="event-day"><b>{starts.getDate()}</b>{starts.toLocaleDateString([], { month: "short" })}</span><span><strong>{event.title}</strong><small>{over ? t("Finished") : `${day(starts)}, ${time(starts)}${ends ? ` to ${ends.toDateString() === starts.toDateString() ? "" : `${day(ends)}, `}${time(ends)}` : ""}`}</small></span></div>
     {event.place && <p className="shared-event-place"><Icon name="location" size={16} />{event.place}</p>}
     {event.description && <p className="shared-event-description">{event.description}</p>}
-    {event.call && !over && <button type="button" className="event-call" disabled={!onCall} onClick={() => onCall?.(event.call!)}><Icon name={event.call === "video" ? "video" : "call"} size={18} />Start {event.call} call</button>}
+    {event.call && !over && <button type="button" className="event-call" disabled={!onCall} onClick={() => onCall?.(event.call!)}><Icon name={event.call === "video" ? "video" : "call"} size={18} />{t("Start")}{" "}{event.call} call</button>}
     <div className="shared-event-actions">{([["going", "Going"], ["interested", "Maybe"], ["not_going", "Can't go"]] as const).map(([id, name]) => <button type="button" key={id} className={event.myRsvp === id ? "selected" : ""} aria-pressed={event.myRsvp === id} disabled={over} onClick={() => onReply(id)}>{name}</button>)}</div>
-    <div className="card-actions"><button type="button" onClick={() => setShowing(true)}>{event.rsvpCount ? `${event.going?.length ?? 0} going` : "No replies yet"}</button>{!over && <button type="button" onClick={() => saveToCalendar(event)}>Add to calendar</button>}</div>
-    {showing && <Sheet title={event.title} onClose={() => setShowing(false)}><PeopleList title="Going" people={event.going ?? []} count={event.going?.length ?? 0} /><PeopleList title="Maybe" people={event.maybe ?? []} count={event.maybe?.length ?? 0} />{event.guests && <p className="tg-hint">Guests are welcome.</p>}</Sheet>}
+    <div className="card-actions"><button type="button" onClick={() => setShowing(true)}>{event.rsvpCount ? `${event.going?.length ?? 0} going` : t("No replies yet")}</button>{!over && <button type="button" onClick={() => saveToCalendar(event)}>{t("Add to calendar")}</button>}</div>
+    {showing && <Sheet title={event.title} onClose={() => setShowing(false)}><PeopleList title={t("Going")} people={event.going ?? []} count={event.going?.length ?? 0} /><PeopleList title={t("Maybe")} people={event.maybe ?? []} count={event.maybe?.length ?? 0} />{event.guests && <p className="tg-hint">{t("Guests are welcome.")}</p>}</Sheet>}
   </div>;
 }
 
@@ -225,15 +225,15 @@ function Place({ sealed, spot, label, accuracy, live, expiresAt }: { sealed?: bo
   const near = accuracy !== null ? `Right to about ${Math.max(1, Math.round(accuracy * (feet ? 3.28084 : 1)))} ${feet ? "ft" : "m"}` : "";
   const title = label || (live ? "Live location" : "Location");
   return <div className={`shared-location-card${live && !ended ? " is-live" : ""}`}>
-    {spot ? <button type="button" className="location-picture" aria-label={`Open map: ${title}`} onClick={() => { setCenter(spot); setOpen(true); }}>{sealed ? <span className="location-gone"><Icon name="location" size={26} />{t("Tap to load the map")}</span> : <TileMap spot={spot} zoom={15} />}</button> : <span className="location-gone"><Icon name="location" size={26} /></span>}
+    {spot ? <button type="button" className="location-picture" aria-label={t("Open map: {title}", { title })} onClick={() => { setCenter(spot); setOpen(true); }}>{sealed ? <span className="location-gone"><Icon name="location" size={26} />{t("Tap to load the map")}</span> : <TileMap spot={spot} zoom={15} />}</button> : <span className="location-gone"><Icon name="location" size={26} /></span>}
     <div className="shared-location-body">
-      <span className="shared-location-title"><strong>{title}</strong>{live && !ended && <em>LIVE</em>}</span>
-      <small>{!spot ? (live ? "Sharing has ended" : "This place is not available") : live && expiresAt ? (ended ? "Sharing has ended" : `Until ${new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`) : near}</small>
+      <span className="shared-location-title"><strong>{title}</strong>{live && !ended && <em>{t("LIVE")}</em>}</span>
+      <small>{!spot ? (live ? t("Sharing has ended") : t("This place is not available")) : live && expiresAt ? (ended ? t("Sharing has ended") : `Until ${new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`) : near}</small>
     </div>
-    {spot && <div className="card-actions"><a className="shared-location-open" href={mapLink(spot)} target="_blank" rel="noreferrer noopener">Open in Maps</a></div>}
+    {spot && <div className="card-actions"><a className="shared-location-open" href={mapLink(spot)} target="_blank" rel="noreferrer noopener">{t("Open in Maps")}</a></div>}
     {open && spot && center && <Sheet title={title} className="share-sheet is-map" onClose={() => setOpen(false)}>
       <div className="location-map is-tall"><TileMap spot={center} me={spot} onMove={setCenter} pin={<span />} /></div>
-      <div className="tg-sheet-actions"><button type="button" onClick={() => setCenter(spot)}>Centre</button><a className="primary-button" href={mapLink(spot)} target="_blank" rel="noreferrer noopener">Open in Maps</a></div>
+      <div className="tg-sheet-actions"><button type="button" onClick={() => setCenter(spot)}>{t("Centre")}</button><a className="primary-button" href={mapLink(spot)} target="_blank" rel="noreferrer noopener">{t("Open in Maps")}</a></div>
     </Sheet>}
   </div>;
 }
@@ -256,7 +256,7 @@ export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp,
   if (payload.kind === "event") return <EventCard event={payload.event} onReply={(answer) => onEventRsvp(payload.event.id, answer)} onCall={onCall} />;
   if (payload.kind === "contact") {
     const people = payload.contacts?.length ? payload.contacts : payload.contact ? [payload.contact] : [];
-    return people.length ? <Contacts people={people} me={me} onOpenProfile={onOpenProfile} /> : <div className="shared-contact-card"><small>This contact is no longer on INChat.</small></div>;
+    return people.length ? <Contacts people={people} me={me} onOpenProfile={onOpenProfile} /> : <div className="shared-contact-card"><small>{t("This contact is no longer on INChat.")}</small></div>;
   }
   if (payload.kind === "location") {
     const { latitude, longitude } = payload;
@@ -266,14 +266,14 @@ export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp,
   if (payload.kind === "feed") return <div className="shared-feed-card">
     {payload.post
       ? <>
-        {payload.post.media?.mimeType.startsWith("video/") && <video className="shared-feed-media" src={fittingVideo(payload.post.media.url)} poster={stillOf(payload.post.media.url)} controls playsInline preload="none" aria-label={`${payload.post.authorName}'s shared ${payload.post.kind}`} />}
-        {payload.post.media?.mimeType.startsWith("image/") && <img className="shared-feed-media" src={photoCopy(payload.post.media.url, 280)} alt={payload.post.caption || `${payload.post.authorName}'s shared post`} loading="lazy" />}
+        {payload.post.media?.mimeType.startsWith("video/") && <video className="shared-feed-media" src={fittingVideo(payload.post.media.url)} poster={stillOf(payload.post.media.url)} controls playsInline preload="none" aria-label={t("{authorName}'s shared {kind}", { authorName: payload.post.authorName, kind: t(payload.post.kind) })} />}
+        {payload.post.media?.mimeType.startsWith("image/") && <img className="shared-feed-media" src={photoCopy(payload.post.media.url, 280)} alt={payload.post.caption || t("{authorName}'s shared post", { authorName: payload.post.authorName })} loading="lazy" />}
         <span className="shared-feed-copy">
-          <strong>{payload.post.kind === "reel" ? "Reel" : "Post"} · {payload.post.authorName}</strong>
+          <strong>{payload.post.kind === "reel" ? t("Reel") : t("Post")} · {payload.post.authorName}</strong>
           {payload.post.caption && <small>{payload.post.caption}</small>}
         </span>
       </>
-      : <span className="shared-feed-copy"><strong>Post removed</strong><small>The person who made it has taken it down.</small></span>}
+      : <span className="shared-feed-copy"><strong>{t("Post removed")}</strong><small>{t("It was taken down, or its author shares it with fewer people.")}</small></span>}
   </div>;
   return null;
 }

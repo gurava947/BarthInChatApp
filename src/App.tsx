@@ -75,6 +75,7 @@ import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/pre
 import { checkRing } from "./utils/ringHere";
 import { armStartup, openStartup } from "./services/startup";
 import { markLanguage, t } from "./i18n";
+import { withPresence } from "./utils/presence";
 import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { forgetKept } from "./services/keptChats";
@@ -659,6 +660,7 @@ function App() {
     let reloadScope: BootstrapScope | "" = "";
     let reloadLight = true;
     /** `light`: something new was said or read, so the last messages of each chat are enough. */
+    let presenceTimer = 0;
     const reload = (scope: BootstrapScope = "all", wait = 80, light = false) => {
       reloadLight = reloadLight && light;
       reloadScope = reloadScope && reloadScope !== scope ? "all" : scope;
@@ -802,8 +804,15 @@ function App() {
       if (device?.id && device.id === deviceId.current) window.dispatchEvent(new Event(signedOutEvent));
       else { window.dispatchEvent(new Event("inchat:devices")); setNewDevice((shown) => shown?.id === device?.id ? null : shown); }
     });
-    // Everyone hears every sign-in and sign-out; a short wait lets a crowd of them be read once.
-    socket.on("presence:changed", () => reload("all", 1200));
+    // Everyone hears when anyone comes or goes; a short wait lets a crowd of them be read once. Only who is online is read, not
+    // every chat and post.
+    socket.on("presence:changed", () => {
+      if (presenceTimer) return;
+      presenceTimer = window.setTimeout(() => {
+        presenceTimer = 0;
+        void api.presence(user.id).then(({ people }) => { if (active) setData((current) => current && withPresence(current, people)); }).catch(() => undefined);
+      }, 1200);
+    });
     socket.on("location:update", () => reload("core"));
     socket.on("location:expired", () => reload("core"));
     socket.on("location:revoked", () => reload("core"));
@@ -813,6 +822,7 @@ function App() {
     return () => {
       active = false;
       window.clearTimeout(reloadTimer);
+      window.clearTimeout(presenceTimer);
       window.removeEventListener("inchat:sealed", opened);
       window.clearInterval(reminding);
       if (liveRef.current === socket) liveRef.current = null;
@@ -1629,19 +1639,19 @@ function App() {
   };
 
   const deleteCallHistoryEntry = async (callId: number) => {
-    if (!user || !(await confirmDelete("This call record will be removed for both connected accounts. This cannot be undone."))) return;
+    if (!user || !(await confirmDelete(t("This call goes from your history only. The other person keeps theirs.")))) return;
     const { go } = await removeWithUndo(`[data-call-id="${callId}"]`, "Call deleted");
     if (go) dropNow("call", [callId], () => api.deleteCall(callId, user.id), "core", "Could not delete this call.");
   };
 
   const clearCallHistory = async () => {
-    if (!user || !(await confirmDelete("All call history shared with your connected accounts will be removed for both participants. Active calls will not be affected."))) return;
+    if (!user || !(await confirmDelete(t("All calls go from your history only. The other people keep theirs.")))) return;
     const { go, restore: undoRemoval } = await removeWithUndo(".calls-page .call-row", "Call history cleared");
     if (!go) return;
     try {
       const result = await api.clearCallHistory(user.id);
       await refresh(user.id, "core");
-      notify(`${result.deletedCalls} call records deleted for both accounts.`);
+      notify(t("{count} calls deleted from your history.", { count: result.deletedCalls }));
     } catch (error) {
       undoRemoval();
       notify(error instanceof Error ? error.message : "Could not clear call history.");
@@ -1770,6 +1780,12 @@ function App() {
     const comment = await api.addFeedComment(postId, user.id, text, parentId);
     await refresh(user.id, "social");
     return comment;
+  };
+
+  const deleteFeedComment = async (postId: string, commentId: string) => {
+    if (!user) throw new Error("Sign in first.");
+    await api.deleteFeedComment(postId, commentId, user.id);
+    await refresh(user.id, "social");
   };
 
   const deleteFeedPost = async (postId: string) => {
@@ -2131,7 +2147,7 @@ function App() {
     feedEnd: data.feedNext?.before ?? "", loadOlderPosts, loadPost,
     openCreate: (mode, options) => { if (isSupabaseChatMode) notify("Sharing posts is not available in hosted Supabase chat."); else setCreating({ mode, options }); },
     openStory: setStoryAuthor,
-    react: feedAction, comment: addFeedComment, loadComments: loadFeedComments, sharePost: shareFeedPost, updatePost: updateFeedPost, deletePost: deleteFeedPost,
+    react: feedAction, comment: addFeedComment, deleteComment: deleteFeedComment, loadComments: loadFeedComments, sharePost: shareFeedPost, updatePost: updateFeedPost, deletePost: deleteFeedPost,
     sendText: async (chatId, text) => { await api.sendMessage(user.id, chatId, text); await refresh(user.id); },
     publishStory: publishUpdate, viewStory: viewUpdate, deleteStory: deleteUpdate, createPost: createFeedPost, createNote, deleteNote,
     refresh: () => refresh(user.id), notify,

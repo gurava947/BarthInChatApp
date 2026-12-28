@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { createContext, useContext, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
 import { MiniFace } from "../Avatar/MiniFace";
@@ -62,7 +63,7 @@ export function Sheet({ title, onClose, children, className = "", question = fal
     <div ref={sheetRef} className={`tg-sheet ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()} onTouchStart={startDrag} onTouchMove={moveDrag} onTouchEnd={endDrag} onTouchCancel={endDrag}>
       {!question && <>
         <span className="tg-sheet-grip" aria-hidden="true" />
-        <div className="tg-sheet-head"><strong>{title}</strong><button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button></div>
+        <div className="tg-sheet-head"><strong>{title}</strong><button type="button" className="icon-button" aria-label={t("Close")} onClick={onClose}><Icon name="close" size={18} /></button></div>
       </>}
       {children}
     </div>
@@ -93,7 +94,7 @@ export function ConfirmSheet({ title, message, action, icon = "delete", option, 
     <p className="question-text">{message}</p>
     {option && <label className="tg-check"><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} />{option}</label>}
     <div className="tg-sheet-actions">
-      <button type="button" onClick={cancel}>Cancel</button>
+      <button type="button" onClick={cancel}>{t("Cancel")}</button>
       <button type="button" className={danger ? "is-danger confirm-accept" : "is-primary confirm-accept"} autoFocus aria-busy={busy} disabled={busy} onClick={() => { onClose(); onConfirm(checked); }}>{action}</button>
     </div>
   </Sheet>;
@@ -104,38 +105,95 @@ const reportReasons = ["I don't like it", "Child abuse", "Violence", "Illegal go
 export function ReportSheet({ name, onReport, onClose }: { name: string; onReport: (reason: string, details: string) => void; onClose: () => void }) {
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
-  return <Sheet title="Report" onClose={onClose}>
+  return <Sheet title={t("Report")} onClose={onClose}>
     {!reason
       ? <>
-        <p className="tg-sheet-text">What is wrong with {name}?</p>
+        <p className="tg-sheet-text">{t("What is wrong with")}{" "}{name}?</p>
         {reportReasons.map((item) => <button type="button" className="tg-row" key={item} onClick={() => setReason(item)}><span>{item}</span><Icon name="chevron" size={17} /></button>)}
       </>
       : <>
-        <p className="tg-sheet-text">{reason}. Add details if you like.</p>
-        <textarea className="tg-field" rows={3} maxLength={1000} value={details} onChange={(event) => setDetails(event.target.value)} aria-label="Report details" />
+        <p className="tg-sheet-text">{reason}{t(". Add details if you like.")}</p>
+        <textarea className="tg-field" rows={3} maxLength={1000} value={details} onChange={(event) => setDetails(event.target.value)} aria-label={t("Report details")} />
         <div className="tg-sheet-actions">
-          <button type="button" onClick={() => setReason("")}>Back</button>
-          <button type="button" className="is-danger" onClick={() => { onClose(); onReport(reason, details); }}>Send report</button>
+          <button type="button" onClick={() => setReason("")}>{t("Back")}</button>
+          <button type="button" className="is-danger" onClick={() => { onClose(); onReport(reason, details); }}>{t("Send report")}</button>
         </div>
-        <p className="tg-hint">Only the people who run INChat see your report.</p>
+        <p className="tg-hint">{t("Only the people who run INChat see your report.")}</p>
       </>}
+  </Sheet>;
+}
+
+/** Who is in a group. Its owner also renames it here, adds people and takes them out. */
+export function GroupSheet({ chat, me, contacts, onRename, onAdd, onRemove, onClose }: {
+  chat: Chat;
+  me: string;
+  contacts: Chat[];
+  onRename: (name: string) => Promise<unknown>;
+  onAdd: (memberIds: string[]) => Promise<unknown>;
+  onRemove: (memberId: string) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(chat.name);
+  const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const members = chat.group?.members ?? [];
+  const mine = chat.group?.ownerId === me;
+  const others = contacts.filter((contact) => !contact.group && !contact.blocked && !contact.unavailable && !members.some((member) => member.id === contact.id));
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    try { await action(); } finally { setBusy(false); }
+  };
+  if (adding) return <Sheet title={t("Add people")} onClose={() => setAdding(false)}>
+    {others.map((contact) => <label className="tg-row" key={contact.id}>
+      <MiniFace id={contact.id} initials={contact.initials} className="tg-mini-avatar" />
+      <span>{contact.name}</span>
+      <input type="checkbox" checked={picked.includes(contact.id)} onChange={() => setPicked((current) => current.includes(contact.id) ? current.filter((id) => id !== contact.id) : [...current, contact.id])} />
+    </label>)}
+    {!others.length && <p className="tg-sheet-text">{t("Everyone you are connected with is already here.")}</p>}
+    <p className="tg-hint">{t("They see only what is written after they join.")}</p>
+    <div className="tg-sheet-actions">
+      <button type="button" onClick={() => setAdding(false)}>{t("Cancel")}</button>
+      <button type="button" className="is-primary" disabled={!picked.length || busy} onClick={() => void run(async () => { await onAdd(picked); setPicked([]); setAdding(false); })}>{t("Add")}</button>
+    </div>
+  </Sheet>;
+  return <Sheet title={t("Group info")} onClose={onClose}>
+    {mine
+      ? <>
+        <input className="tg-field" value={name} maxLength={60} aria-label={t("Group name")} onChange={(event) => setName(event.target.value)} />
+        {name.trim() !== chat.name && <div className="tg-sheet-actions">
+          <button type="button" onClick={() => setName(chat.name)}>{t("Cancel")}</button>
+          <button type="button" className="is-primary" disabled={!name.trim() || busy} onClick={() => void run(() => onRename(name.trim()))}>{t("Save name")}</button>
+        </div>}
+        <button type="button" className="tg-row" onClick={() => setAdding(true)}><Icon name="contact" size={18} /><span>{t("Add people")}</span></button>
+      </>
+      : <p className="tg-sheet-text">{chat.name}</p>}
+    {members.map((member) => <div className="tg-row" key={member.id}>
+      <MiniFace id={member.id} initials={member.name.slice(0, 1).toUpperCase()} className="tg-mini-avatar" />
+      <span>{member.name}</span>
+      {member.id === chat.group?.ownerId
+        ? <small>{t("Owner")}</small>
+        : mine && <button type="button" className="icon-button" aria-label={t("Remove {name}", { name: member.name })} disabled={busy} onClick={() => setRemoving(member)}><Icon name="close" size={16} /></button>}
+    </div>)}
+    {removing && <ConfirmSheet title={t("Remove from group")} message={t("Remove {name} from “{name2}”?", { name: removing.name, name2: chat.name })} action={t("Remove")} onClose={() => setRemoving(null)} onConfirm={() => void run(() => onRemove(removing.id))} />}
   </Sheet>;
 }
 
 export function NewGroupSheet({ contacts, onCreate, onClose }: { contacts: Chat[]; onCreate: (name: string, memberIds: string[]) => void; onClose: () => void }) {
   const [name, setName] = useState("");
   const [members, setMembers] = useState<string[]>([]);
-  return <Sheet title="New group" onClose={onClose}>
-    <input className="tg-field" autoFocus value={name} maxLength={60} placeholder="Group name" aria-label="Group name" onChange={(event) => setName(event.target.value)} />
+  return <Sheet title={t("New group")} onClose={onClose}>
+    <input className="tg-field" autoFocus value={name} maxLength={60} placeholder={t("Group name")} aria-label={t("Group name")} onChange={(event) => setName(event.target.value)} />
     {contacts.map((contact) => <label className="tg-row" key={contact.id}>
       <MiniFace id={contact.id} initials={contact.initials} className="tg-mini-avatar" />
       <span>{contact.name}</span>
       <input type="checkbox" checked={members.includes(contact.id)} onChange={() => setMembers((current) => current.includes(contact.id) ? current.filter((id) => id !== contact.id) : [...current, contact.id])} />
     </label>)}
-    {!contacts.length && <p className="tg-sheet-text">Connect with someone first, then add them to a group.</p>}
+    {!contacts.length && <p className="tg-sheet-text">{t("Connect with someone first, then add them to a group.")}</p>}
     <div className="tg-sheet-actions">
-      <button type="button" onClick={onClose}>Cancel</button>
-      <button type="button" className="is-primary" disabled={!name.trim() || !members.length} onClick={() => { onClose(); onCreate(name.trim(), members); }}>Create group</button>
+      <button type="button" onClick={onClose}>{t("Cancel")}</button>
+      <button type="button" className="is-primary" disabled={!name.trim() || !members.length} onClick={() => { onClose(); onCreate(name.trim(), members); }}>{t("Create group")}</button>
     </div>
   </Sheet>;
 }

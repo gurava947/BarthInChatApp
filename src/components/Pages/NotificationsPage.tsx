@@ -1,4 +1,5 @@
 // Notifications: what other people did with your posts, grouped by age, plus the alert settings.
+import { t } from "../../i18n";
 import { MuteAll } from "../Layout/MessageAlerts";
 import { useEffect, useState } from "react";
 import { Glyph, type GlyphName } from "../Social/Glyph";
@@ -40,7 +41,7 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
   const [view, setView] = useState<"list" | "settings" | "sleep">("list");
   const [showAll, setShowAll] = useState(false);
   const [hidden, setHidden] = useState<string[]>([]);
-  const reload = () => load().then(setItems).catch((cause: unknown) => { setItems((current) => current ?? []); notify(errorText(cause, "Could not load notifications.")); });
+  const reload = () => load().then(setItems).catch((cause: unknown) => { setItems((current) => current ?? []); notify(errorText(cause, t("Could not load notifications."))); });
   useEffect(() => { void reload(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayer(() => setView(view === "sleep" ? "settings" : "list"), view !== "list");
@@ -69,21 +70,21 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
       : item.others.length === 1 ? <><strong>{item.actorName}</strong> and <strong>{item.others[0].actorName}</strong></>
         : <><strong>{item.actorName}</strong>, <strong>{item.others[0].actorName}</strong> and {item.others.length - 1} other{item.others.length > 2 ? "s" : ""}</>;
     const what = item.postKind === "reel" ? "reel" : "post";
-    return <>{who} {item.type === "like" ? `liked your ${what}.` : item.type === "repost" ? `reposted your ${what}.` : item.type === "comment" ? `commented: ${item.text}` : item.type === "reply" ? `replied to your comment: ${item.text}` : item.type === "mention" ? `mentioned you${item.text ? `: ${item.text}` : "."}` : item.type === "follow" ? "started following you." : "accepted your request."}</>;
+    return <>{who} {item.type === "like" ? t("liked your {what}.", { what: t(what) }) : item.type === "repost" ? t("reposted your {what}.", { what: t(what) }) : item.type === "comment" ? t("commented: {text}", { text: item.text ?? "" }) : item.type === "reply" ? t("replied to your comment: {text}", { text: item.text ?? "" }) : item.type === "mention" ? item.text ? t("mentioned you: {text}", { text: item.text }) : t("mentioned you.") : item.type === "follow" ? t("started following you.") : t("accepted your request.")}</>;
   };
-  return <section className="so-page so-notifications" aria-label="Notifications">
+  return <section className="so-page so-notifications" aria-label={t("Notifications")}>
     <header className="so-bar is-left">
-      <button type="button" className="so-icon" aria-label="Back" onClick={onBack}><Glyph name="back" /></button>
-      <h1>Notifications</h1>
-      <button type="button" className="so-icon" aria-label="Notification settings" onClick={() => setView("settings")}><Glyph name="bell" /></button>
+      <button type="button" className="so-icon" aria-label={t("Back")} onClick={onBack}><Glyph name="back" /></button>
+      <h1>{t("Notifications")}</h1>
+      <button type="button" className="so-icon" aria-label={t("Notification settings")} onClick={() => setView("settings")}><Glyph name="bell" /></button>
     </header>
     <PullToRefresh onRefresh={reload} />
     {items === null && Array.from({ length: 7 }, (_, index) => <div className="so-row is-loading" key={index}><span className="skeleton-block" /><span className="skeleton-block" /></div>)}
-    {requests.length > 0 && <><h2 className="so-group-title">Follow requests</h2>{requests.map((request) => <div className="so-row" key={request.id}>
+    {requests.length > 0 && <><h2 className="so-group-title">{t("Follow requests")}</h2>{requests.map((request) => <div className="so-row" key={request.id}>
       <FaceButton id={request.senderId} name={request.senderName} size={46} />
-      <button type="button" className="so-row-main" onClick={() => openProfile(request.senderId)}><span><strong>{request.senderName}</strong><small>wants to connect · {ago(request.createdAt)}</small></span></button>
-      <button type="button" className="so-follow" onClick={() => void answerRequest(request.id, true)}>Confirm</button>
-      <button type="button" className="so-icon" aria-label={`Delete request from ${request.senderName}`} onClick={() => void answerRequest(request.id, false)}><Glyph name="close" size={16} /></button>
+      <button type="button" className="so-row-main" onClick={() => openProfile(request.senderId)}><span><strong>{request.senderName}</strong><small>{t("wants to connect ·")}{" "}{ago(request.createdAt)}</small></span></button>
+      <button type="button" className="so-follow" onClick={() => void answerRequest(request.id, true)}>{t("Confirm")}</button>
+      <button type="button" className="so-icon" aria-label={t("Delete request from {senderName}", { senderName: request.senderName })} onClick={() => void answerRequest(request.id, false)}><Glyph name="close" size={16} /></button>
     </div>)}</>}
     {sections.map((section) => <div key={section.title}><h2 className="so-group-title">{section.title}</h2>
       {section.list.map((item) => <div className="so-notice" key={item.id}>
@@ -93,21 +94,21 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
           {item.type === "like" && <i><Glyph name="heart" size={11} filled /></i>}
         </span>
         <div><button type="button" className="so-notice-text" onClick={() => open(item)}>{sentence(item)} <time>{ago(item.createdAt)}</time></button>
-          {(item.type === "comment" || item.type === "reply" || item.type === "mention") && <button type="button" className="so-notice-reply" onClick={() => reply(item)}>Reply</button>}</div>
-        {item.type === "follow" ? <FollowButton id={item.actorId} name={item.actorName} /> : item.postId && <button type="button" className="so-notice-thumb" aria-label="Open the post" onClick={() => open(item)}><Thumb post={{ media: item.media, caption: item.caption ?? "" }} size={46} /></button>}
+          {(item.type === "comment" || item.type === "reply" || item.type === "mention") && <button type="button" className="so-notice-reply" onClick={() => reply(item)}>{t("Reply")}</button>}</div>
+        {item.type === "follow" ? <FollowButton id={item.actorId} name={item.actorName} /> : item.postId && <button type="button" className="so-notice-thumb" aria-label={t("Open the post")} onClick={() => open(item)}><Thumb post={{ media: item.media, caption: item.caption ?? "" }} size={46} /></button>}
       </div>)}
     </div>)}
     {notFollowed.length > 0 && <>
-      <h2 className="so-group-title">People you don't follow back</h2>
+      <h2 className="so-group-title">{t("People you don't follow back")}</h2>
       {notFollowed.slice(0, showAll ? undefined : 3).map(([id, name]) => <div className="so-row" key={id}>
         <FaceButton id={id} name={name} size={46} />
         <button type="button" className="so-row-main" onClick={() => openProfile(id)}><span><strong>{name}</strong></span></button>
         <FollowButton id={id} name={name} />
-        <button type="button" className="so-icon" aria-label={`Hide ${name}`} onClick={() => setHidden((current) => [...current, id])}><Glyph name="close" size={16} /></button>
+        <button type="button" className="so-icon" aria-label={t("Hide {name}", { name })} onClick={() => setHidden((current) => [...current, id])}><Glyph name="close" size={16} /></button>
       </div>)}
-      {notFollowed.length > 3 && !showAll && <button type="button" className="so-show-more" onClick={() => setShowAll(true)}>Show more<Glyph name="down" size={15} /></button>}
+      {notFollowed.length > 3 && !showAll && <button type="button" className="so-show-more" onClick={() => setShowAll(true)}>{t("Show more")}<Glyph name="down" size={15} /></button>}
     </>}
-    {items !== null && !shown.length && !requests.length && <div className="so-empty"><span><Glyph name="heart" size={34} /></span><strong>Activity on your posts</strong><p>When someone likes or comments on one of your posts, you'll see it here.</p></div>}
+    {items !== null && !shown.length && !requests.length && <div className="so-empty"><span><Glyph name="heart" size={34} /></span><strong>{t("Activity on your posts")}</strong><p>{t("When someone likes or comments on one of your posts, you'll see it here.")}</p></div>}
   </section>;
 }
 
@@ -126,34 +127,34 @@ function NotificationSettings({ view, onView, deviceAlerts, onToggleDeviceAlerts
   const line = (title: string, detail: string, on: boolean, onChange: () => void) => <div className="so-setting"><span><strong>{title}</strong>{detail && <small>{detail}</small>}</span><Switch label={title} on={on} onChange={onChange} /></div>;
   const kind = (glyph: GlyphName, title: string, id: NotificationKind) => <div className="so-setting is-kind"><Glyph name={glyph} /><span>{title}</span><Switch label={title} on={!prefs.off.includes(id)} onChange={() => save({ off: prefs.off.includes(id) ? prefs.off.filter((item) => item !== id) : [...prefs.off, id] })} /></div>;
   const simple = (glyph: GlyphName, title: string, on: boolean, onChange: () => void) => <div className="so-setting is-kind"><Glyph name={glyph} /><span>{title}</span><Switch label={title} on={on} onChange={onChange} /></div>;
-  return <section className="so-page so-notifications" aria-label="Notification settings">
+  return <section className="so-page so-notifications" aria-label={t("Notification settings")}>
     <header className="so-bar is-left">
-      <button type="button" className="so-icon" aria-label="Back" onClick={() => onView(view === "sleep" ? "settings" : "list")}><Glyph name="back" /></button>
-      <h1>{view === "sleep" ? "Sleep mode" : "Notifications"}</h1>
+      <button type="button" className="so-icon" aria-label={t("Back")} onClick={() => onView(view === "sleep" ? "settings" : "list")}><Glyph name="back" /></button>
+      <h1>{view === "sleep" ? t("Sleep mode") : t("Notifications")}</h1>
     </header>
     {view === "sleep" ? <>
       {line("Sleep mode", "Automatically pause notifications at night", prefs.sleep.on, () => sleep({ on: !prefs.sleep.on }))}
-      <label className="so-setting"><span><strong>Start</strong></span><input type="time" value={prefs.sleep.start} disabled={!prefs.sleep.on} onChange={(event) => { if (event.target.value) sleep({ start: event.target.value }); }} /></label>
-      <label className="so-setting"><span><strong>End</strong></span><input type="time" value={prefs.sleep.end} disabled={!prefs.sleep.on} onChange={(event) => { if (event.target.value) sleep({ end: event.target.value }); }} /></label>
-      <p className="so-group-title">Days</p>
+      <label className="so-setting"><span><strong>{t("Start")}</strong></span><input type="time" value={prefs.sleep.start} disabled={!prefs.sleep.on} onChange={(event) => { if (event.target.value) sleep({ start: event.target.value }); }} /></label>
+      <label className="so-setting"><span><strong>{t("End")}</strong></span><input type="time" value={prefs.sleep.end} disabled={!prefs.sleep.on} onChange={(event) => { if (event.target.value) sleep({ end: event.target.value }); }} /></label>
+      <p className="so-group-title">{t("Days")}</p>
       <div className="so-days">{weekDays.map((letter, day) => <button type="button" key={dayNames[day]} aria-label={dayNames[day]} aria-pressed={prefs.sleep.days.includes(day)} disabled={!prefs.sleep.on} onClick={() => sleep({ days: prefs.sleep.days.includes(day) ? prefs.sleep.days.filter((item) => item !== day) : [...prefs.sleep.days, day] })}>{letter}</button>)}</div>
     </> : <>
-      <button type="button" className="so-setting" onClick={() => onView("sleep")}><span><strong>Sleep mode</strong><small>{prefs.sleep.on ? `On · ${prefs.sleep.start} – ${prefs.sleep.end}` : "Automatically pause notifications at night"}</small></span><Glyph name="right" size={20} /></button>
+      <button type="button" className="so-setting" onClick={() => onView("sleep")}><span><strong>{t("Sleep mode")}</strong><small>{prefs.sleep.on ? t("On · {start} – {end}", { start: prefs.sleep.start, end: prefs.sleep.end }) : t("Automatically pause notifications at night")}</small></span><Glyph name="right" size={20} /></button>
       <MuteAll />
       {line("Messages only", "Only alerts about new messages and requests", prefs.messagesOnly, () => save({ messagesOnly: !prefs.messagesOnly }))}
       {line("From profiles you follow only", "Only alerts about people you follow", prefs.followedOnly, () => save({ followedOnly: !prefs.followedOnly }))}
-      <p className="so-group-title">Your content</p>
+      <p className="so-group-title">{t("Your content")}</p>
       {kind("heart", "Likes", "likes")}
       {kind("comment", "Comments and replies", "comments")}
       {kind("repost", "Reposts", "reposts")}
-      <p className="so-group-title">Interactions with you</p>
+      <p className="so-group-title">{t("Interactions with you")}</p>
       {kind("send", "Messages", "messages")}
       {simple("text", "Message preview", all.messagePreview, () => setPrefs({ messagePreview: !all.messagePreview }))}
       {simple("sound", "Message sound", all.messageSound, () => setPrefs({ messageSound: !all.messageSound }))}
       {simple("call", "Call ringtone", all.callSound, () => setPrefs({ callSound: !all.callSound }))}
       {kind("addUser", "Follow requests", "requests")}
       {kind("users", "New followers", "follows")}
-      <p className="so-group-title">This device</p>
+      <p className="so-group-title">{t("This device")}</p>
       {simple("bell", "Device alerts", deviceAlerts, onToggleDeviceAlerts)}
       {simple("comment", "Unread count on the app", all.badgeCount, () => setPrefs({ badgeCount: !all.badgeCount }))}
     </>}
