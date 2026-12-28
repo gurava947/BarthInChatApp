@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { runInNewContext } from "node:vm";
 import { after, before, test } from "node:test";
 import { createLimits } from "../server/limits.mjs";
 import { createS3Store } from "../server/media-store.mjs";
@@ -304,6 +305,25 @@ test("a call the other one turns down is declined, one their phone turns away is
     caller.close();
     callee.close();
   }
+});
+
+test("without a connection a part of the app comes from the browser's own copy", async () => {
+  const handlers = {}, asked = [];
+  const context = {
+    self: { addEventListener: (name, handler) => { handlers[name] = handler; }, location: { origin: "https://inchat.test" } },
+    caches: { match: async () => undefined, open: async () => ({ put: async () => undefined }) },
+    fetch: async (request) => {
+      asked.push(request.cache);
+      if (request.cache !== "force-cache") throw new TypeError("offline");
+      return new Response("kept", { headers: { "content-type": "text/javascript" } });
+    },
+    URL, Request, Response,
+  };
+  runInNewContext(readFileSync(new URL("../public/service-worker.js", import.meta.url), "utf8"), context);
+  let answer;
+  handlers.fetch({ request: new Request("https://inchat.test/app/Chats-abc.js"), respondWith: (promise) => { answer = promise; } });
+  assert.equal(await (await answer).text(), "kept");
+  assert.deepEqual(asked, ["no-cache", "force-cache"]);
 });
 
 test("one account can sign in only so often", async () => {

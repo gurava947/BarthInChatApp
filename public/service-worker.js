@@ -136,6 +136,11 @@ self.addEventListener("fetch", (event) => {
       const copy = response.clone();
       void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
       return response;
+    }, async (error) => {
+      // Without a connection the browser's own copy will do: a part fetched before this worker took over is only there.
+      const own = await fetch(new Request(request, { cache: "force-cache" }));
+      if (!own.ok || (!page && isPage(own))) throw error;
+      return own;
     });
   }));
 });

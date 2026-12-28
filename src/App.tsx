@@ -40,6 +40,8 @@ const preloadPages = () => {
   void import("./components/Pages/NotificationsPage"); void import("./components/Pages/PostsPage"); void import("./components/Pages/CreatePage");
   void import("./components/Pages/ReelsPage"); void import("./components/Pages/CallsPage");
   void import("./components/Pages/SettingsPage"); void import("./components/Pages/ProfilePage");
+  // For signing out while there is no connection.
+  void loadLogin().catch(() => undefined);
   void loadParts();
 };
 import { Icon } from "./components/Icon";
@@ -110,6 +112,17 @@ function fileFromDataUrl(url: string, name: string) {
 function localProfile(userId: string) {
   try { return JSON.parse(localStorage.getItem(`inchat-profile-${userId}`) ?? "null") as Partial<ProfileFields> | null; } catch { return null; }
 }
+/** The account this device last signed in to, kept so that INChat opens without a connection. */
+function keptUser(): User | null {
+  try {
+    const user = JSON.parse(localStorage.getItem(userStorageKey) ?? "null") as User | null;
+    return user?.id ? user : null;
+  } catch { return null; }
+}
+/** Not a refusal: no connection, a server between two versions, or a part of the app that could not be fetched. */
+const unreachable = (error: unknown) => !navigator.onLine || error instanceof OfflineError
+  || error instanceof ApiError && [502, 503, 504].includes(error.status)
+  || error instanceof Error && (error.name === "AuthRetryableFetchError" || /dynamically imported module|module script failed/i.test(error.message));
 const loadSupabase = async () => (await import("./services/supabase")).supabase;
 /** Ends the sign-in kept on this device, also while there is no connection. */
 async function clearSession() {
@@ -1338,40 +1351,72 @@ function App() {
       return;
     }
     let active = true;
+    let retry = 0;
+    /** The sign-in this device keeps, checked with the server; null when it is not signed in (or a code is asked for). */
+    const signIn = async () => {
+      if (linkedKey()) return api.login("", "");
+      const supabase = await loadSupabase();
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (!data.session) {
+        localStorage.removeItem(userStorageKey);
+        return null;
+      }
+      const person = data.session.user;
+      if (!person.email && !person.phone) {
+        await clearSession();
+        throw new Error("That account did not share an email address. Use another one.");
+      }
+      if (await startMfaChallenge()) return null;
+      return api.login(nameFrom(person), person.email ?? "");
+    };
+    const refused = (error: unknown) => {
+      if (error instanceof ApiError && error.status === 401) setLinkedKey("");
+      localStorage.removeItem(userStorageKey);
+      setUser(null);
+      setData(null);
+      setServerError(error instanceof Error ? error.message : "Could not restore the sign-in session.");
+    };
+    // INChat opened without a connection: the sign-in is checked once there is one.
+    const checkAgain = () => {
+      window.removeEventListener("online", checkAgain);
+      window.clearTimeout(retry);
+      void signIn().then((result) => {
+        if (!active) return;
+        if (!result) { setUser(null); setData(null); return; }
+        deviceId.current = result.device ?? "";
+        localStorage.setItem(userStorageKey, JSON.stringify(result.user));
+      }).catch((error: unknown) => {
+        if (!active || (error instanceof ApiError && error.code === "mfa_required")) return;
+        if (unreachable(error)) later();
+        else refused(error);
+      });
+    };
+    const later = () => {
+      window.addEventListener("online", checkAgain);
+      retry = window.setTimeout(checkAgain, 30_000);
+    };
     const restoreSession = async () => {
       try {
-        if (linkedKey()) {
-          const result = await api.login("", "");
-          if (active) applyAuthenticatedUser(result);
-          return;
-        }
-        const supabase = await loadSupabase();
-        const { data, error } = await supabase.auth.getSession();
-        if (error) throw error;
-        if (!data.session) {
-          localStorage.removeItem(userStorageKey);
-          return;
-        }
-        const person = data.session.user;
-        if (!person.email && !person.phone) {
-          await clearSession();
-          throw new Error("That account did not share an email address. Use another one.");
-        }
-        if (await startMfaChallenge()) return;
-        const result = await api.login(nameFrom(person), person.email ?? "");
-        if (active) applyAuthenticatedUser(result);
+        const result = await signIn();
+        if (active && result) applyAuthenticatedUser(result);
       } catch (error) {
         if (!active || (error instanceof ApiError && error.code === "mfa_required")) return;
-        if (error instanceof ApiError && error.status === 401) setLinkedKey("");
-        localStorage.removeItem(userStorageKey);
-        setUser(null);
-        setServerError(error instanceof Error ? error.message : "Could not restore the sign-in session.");
+        // No connection is not a sign-out: open with what this device kept.
+        const kept = unreachable(error) ? keptUser() : null;
+        if (!kept) return refused(error);
+        applyAuthenticatedUser({ user: kept });
+        later();
       } finally {
         if (active) setAuthReady(true);
       }
     };
     void restoreSession();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.removeEventListener("online", checkAgain);
+      window.clearTimeout(retry);
+    };
   }, [passwordRecovery]);
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
