@@ -51,6 +51,7 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
   const context = new AudioContext();
   let music: HTMLAudioElement | null = null;
   let song = "";
+  let follow: (() => void) | null = null;
   try {
     await new Promise<void>((resolve, reject) => {
       video.onloadedmetadata = () => resolve();
@@ -111,8 +112,23 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     await Promise.all([video.play(), music?.play()]);
     paint();
     await new Promise<void>((resolve, reject) => {
+      const failed = () => reject(new Error("This video could not be prepared."));
       video.onended = () => resolve();
-      video.onerror = () => reject(new Error("This video could not be prepared."));
+      video.onerror = failed;
+      // A page that is left gets no frames to draw. The video, the song and the recording wait until it is back.
+      follow = () => {
+        if (document.hidden) {
+          if (recorder.state === "recording") recorder.pause();
+          video.pause();
+          music?.pause();
+        } else if (recorder.state === "paused") {
+          recorder.resume();
+          // Leaving again right away interrupts the start, which is no failure.
+          void Promise.all([context.resume(), video.play(), music?.play()]).catch((cause: unknown) => { if ((cause as Error).name !== "AbortError") failed(); });
+        }
+      };
+      document.addEventListener("visibilitychange", follow);
+      follow();
     });
     running = false;
     recorder.stop();
@@ -120,6 +136,7 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     if (!blob.size) throw new Error("This video could not be prepared.");
     return videoFile(blob);
   } finally {
+    if (follow) document.removeEventListener("visibilitychange", follow);
     music?.pause();
     video.pause();
     URL.revokeObjectURL(url);
