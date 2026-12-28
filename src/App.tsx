@@ -1935,13 +1935,13 @@ function App() {
     leaveDevice();
   };
 
-  const deleteAccount = async (confirmationEmail: string) => {
+  const deleteAccount = async (confirmationEmail: string, proof?: string) => {
     if (!user) return;
     if (isSupabaseChatMode) {
       notify("Account deletion is managed in Supabase Auth for hosted chat.");
       return;
     }
-    await api.deleteAccount(user.id, confirmationEmail);
+    await api.deleteAccount(user.id, confirmationEmail, proof);
     await wipeAccount(user.id).catch(() => undefined);
     await clearSession();
     localStorage.removeItem(`inchat-notifications-${user.id}`);

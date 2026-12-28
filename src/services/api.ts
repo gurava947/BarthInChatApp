@@ -601,9 +601,9 @@ export const api = {
         if (result.device) localStorage.setItem(deviceName, result.device);
         return result;
       }),
-  deleteAccount: (userId: string, confirmationEmail: string) => request<{ deleted: boolean }>("/account", {
+  deleteAccount: (userId: string, confirmationEmail: string, proof?: string) => request<{ deleted: boolean }>("/account", {
     method: "DELETE",
-    body: JSON.stringify({ userId, confirmationEmail }),
+    body: JSON.stringify({ userId, confirmationEmail, proof }),
   }),
   /** The account's data. With a scope, only that half: a chat message need not read the feed again. */
   /** `recent`: only the last messages of each chat; the older ones that are shown already stay (see mergeBootstrap). */

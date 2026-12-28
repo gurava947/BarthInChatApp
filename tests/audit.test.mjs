@@ -151,6 +151,19 @@ test("who comes and goes is told only to people who share a chat", local, async 
   }
 });
 
+test("deleting an account asks for a fresh sign-in, or for the password as proof", async () => {
+  const ravi = await person("ravi");
+  const [head, body, tail] = tokenFor(ravi.email).split(".");
+  const claims = JSON.parse(Buffer.from(body, "base64url"));
+  const old = [head, Buffer.from(JSON.stringify({ ...claims, amr: [{ method: "password", timestamp: claims.iat - 3600 }] })).toString("base64url"), tail].join(".");
+  const remove = (proof) => call(ravi, "DELETE", "/account", { userId: ravi.id, confirmationEmail: ravi.email, proof }, { Authorization: `Bearer ${old}` });
+  const refused = await remove();
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.code, "confirm_identity");
+  assert.equal((await remove(old)).status, 403, "an old sign-in proves nothing");
+  assert.equal((await remove(tokenFor(ravi.email, "again"))).status, 200);
+});
+
 test("a hosted server that keeps running tidies what has run out without being asked", hosted, async () => {
   assert.equal((await call(anil, "POST", "/notes", { userId: anil.id, body: "soon gone" })).status, 201);
   const db = new pg.Client({ connectionString: process.env.INCHAT_TEST_DATABASE_URL });

@@ -1334,7 +1334,7 @@ app.post("/api/logout", (request, response) => {
   response.json({ signedOut: true });
 });
 
-app.delete("/api/account", (request, response) => {
+app.delete("/api/account", async (request, response) => {
   const userId = request.body?.userId;
   const confirmationEmail = typeof request.body?.confirmationEmail === "string" ? request.body.confirmationEmail.trim().toLowerCase() : "";
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
@@ -1342,6 +1342,10 @@ app.delete("/api/account", (request, response) => {
   if (confirmationEmail !== account.email.toLowerCase()) {
     return response.status(400).json({ error: "Type the exact email for this account to confirm deletion." });
   }
+  // As for setting up a second step: a borrowed phone must not be able to destroy the account.
+  if (!await freshSignIn(request)) return response.status(403).json({ error: "First confirm that it is you.", code: "confirm_identity" });
+  // TODO: the sign-in at Supabase stays behind. Removing it needs the project's service-role key, which this server is not
+  // given. Once it is set (for the server only, never built into the app), call auth.admin.deleteUser for this account here.
 
   const ownedMedia = database.prepare("SELECT id, storage_name AS storageName FROM media_files WHERE owner_id = ?").all(userId);
   const ownedCopies = [...renditions.copiesOwnedBy(userId), ...photos.copiesOwnedBy(userId)];

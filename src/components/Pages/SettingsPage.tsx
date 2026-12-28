@@ -29,7 +29,7 @@ import { AutomationCard } from "./ChatAutomation";
 import { HelpSettings, LanguageSettings } from "./HelpPage";
 import { addAccount, maxAccounts, switchAccount, useAccounts } from "../../services/accounts";
 import { CallSettings, DraftsSettings, StickerSettings } from "./MoreSettings";
-import { api, isSupabaseChatMode, linkedKey } from "../../services/api";
+import { ApiError, api, isSupabaseChatMode, linkedKey } from "../../services/api";
 import { setPrefs, setupTips, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
 import { saveNewPassword } from "../../services/password";
@@ -389,7 +389,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   onClearStorage: () => void;
   onSignOut: () => void;
   onOpenProfile: () => void;
-  onDeleteAccount: (confirmationEmail: string) => Promise<void>;
+  onDeleteAccount: (confirmationEmail: string, proof?: string) => Promise<void>;
   onRenamed: (user: User) => void;
   chats: Chat[];
   onToggleTheme: (x: number, y: number) => void;
@@ -436,6 +436,8 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const [confirmationEmail, setConfirmationEmail] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  // Null until the server asks who this is: a sign-in older than a few minutes is not enough to delete an account.
+  const [deletePassword, setDeletePassword] = useState<string | null>(null);
   // A phone account is confirmed with its number. Digits only, with or without the country code: +91 98765 43210 and 9876543210 both count.
   const phoneAccount = isPhoneAccount(user.email);
   const typedDigits = confirmationEmail.replace(/\D/g, "");
@@ -456,16 +458,21 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     setDeleteDialogOpen(false);
     setConfirmationEmail("");
     setDeleteError("");
+    setDeletePassword(null);
   };
   const submitDelete = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!emailMatches || deleting) return;
     setDeleting(true);
     setDeleteError("");
+    const email = phoneAccount ? user.email : confirmationEmail.trim();
     try {
-      await onDeleteAccount(phoneAccount ? user.email : confirmationEmail.trim());
+      if (deletePassword === null) await onDeleteAccount(email);
+      else await (await import("../../services/supabase")).proveIt(user.email, deletePassword, (proof) => onDeleteAccount(email, proof));
     } catch (cause) {
-      setDeleteError(errorText(cause, "Could not delete this account. Try again."));
+      const unsure = cause instanceof ApiError && cause.code === "confirm_identity";
+      if (unsure) setDeletePassword("");
+      setDeleteError(unsure ? "Type your password to confirm. No password? Sign out, sign in again, then delete." : errorText(cause, "Could not delete this account. Try again."));
       setDeleting(false);
     }
   };
@@ -584,8 +591,9 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         <strong className="question-title">Delete your account?</strong>
         <p className="question-text">Everything in <b>{addressOf(user.email)}</b> goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files. {phoneAccount ? "Your number stays" : "Your email and password stay"}, so you can sign in again and start fresh.</p>
         <label>{phoneAccount ? "Type your phone number to continue" : "Type your account email to continue"}<input type={phoneAccount ? "tel" : "email"} value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={addressOf(user.email)} autoComplete="off" autoFocus /></label>
+        {deletePassword !== null && <PasswordField label="Password" autoFocus autoComplete="current-password" value={deletePassword} onChange={(event) => { setDeletePassword(event.target.value); setDeleteError(""); }} />}
         {deleteError && <p className="feed-error" role="alert">{deleteError}</p>}
-        <div className="tg-sheet-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep it</button><button className="is-danger" type="submit" disabled={!emailMatches || deleting}>{deleting ? "Deleting…" : "Delete"}</button></div>
+        <div className="tg-sheet-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep it</button><button className="is-danger" type="submit" disabled={!emailMatches || deleting || deletePassword === ""}>{deleting ? "Deleting…" : "Delete"}</button></div>
       </form>
     </Sheet>}
   </section>;
