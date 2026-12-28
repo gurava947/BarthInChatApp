@@ -11,6 +11,7 @@ import { isSupabaseChatMode } from "../../services/chatBackend";
 import { canMarkAdult } from "../../utils/adult";
 import { iconList, nameDuo, nameVars } from "../../utils/looks";
 import { discardMessage, justSent, retryMessage } from "../../utils/outbox";
+import { clockTime } from "../../utils/listTime";
 import { getPrefs, quickReactions } from "../../utils/prefs";
 import { shortText } from "../../utils/shortText";
 import type { CallEntry, Message } from "../../types";
@@ -47,10 +48,7 @@ const noProfile = () => undefined;
 const reactionEmojis = quickReactions;
 export const canForward = (message: Message) => (["text", "media", "feed"].includes(message.kind) && !(message.payload?.kind === "media" && message.payload.once))
   || (message.payload?.kind === "location" && !message.payload.liveShareId);
-const timeStyle: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
-// One formatter for all rows: making one for each message is most of the cost of showing a time.
-const clock = new Intl.DateTimeFormat([], timeStyle);
-const messageTimestamp = (value: string) => { const at = Date.parse(value); return Number.isNaN(at) ? "" : clock.format(at); };
+const messageTimestamp = (value: string) => { const at = Date.parse(value); return Number.isNaN(at) ? "" : clockTime(at, getPrefs().language); };
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 const durationLabel = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 

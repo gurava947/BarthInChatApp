@@ -1,7 +1,8 @@
 // Messages on their way. They show in the chat at once, go out in order, and wait here while there is no internet.
 import { useSyncExternalStore } from "react";
 import { api, OfflineError } from "../services/api";
-import { playSound } from "./prefs";
+import { getPrefs, playSound } from "./prefs";
+import { clockTime } from "./listTime";
 import { keepMine } from "./speed";
 import type { Chat, MediaFile, Message } from "../types";
 
@@ -202,7 +203,7 @@ export function withOutbox(chats: Chat[], waiting: Waiting[]): Chat[] {
     const saved = new Set(chat.messages.map((message) => message.clientId).filter(Boolean));
     const extra = waiting.filter((item) => item.chatId === chat.id && !saved.has(item.clientId)).map((item): Message => ({
       id: item.id, author: "me", text: item.once ? "" : item.text, kind: item.files ? "media" : "text", ...(item.files ? { payload: { kind: "media" as const, ...(item.once ? { files: [], once: { opened: false } } : { files: item.files }) }, progress: item.progress } : {}), clientId: item.clientId, createdAt: item.createdAt,
-      time: new Date(item.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+      time: clockTime(Date.parse(item.createdAt), getPrefs().language),
       replyTo: item.replyTo ?? null, error: item.error,
       sending: item.state === "failed" ? "failed" : item.state === "sent" ? undefined : "queued",
     }));
