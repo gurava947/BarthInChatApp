@@ -56,6 +56,8 @@
 /* ---------- My QR code ---------- */
 /* My QR code: the whole sheet takes the colour that was picked; the card, the code and the emoji sit on it. */
 .app-shell .tg-backdrop > .tg-sheet.qr-sheet { --qr-page: var(--sheet); --qr-text: var(--ink); min-height: min(640px, 84dvh); background-color: var(--qr-page); color: var(--qr-text); transition: translate .42s var(--glide), background-color .25s ease, color .25s ease; }
+/* The heading takes the page's colour too, or its white words sit on the white heading of every sheet. */
+.app-shell .tg-sheet.qr-sheet .tg-sheet-head { --head-bg: var(--qr-page); }
 .qr-sheet .tg-sheet-head strong { color: var(--qr-text); }
 .qr-sheet .tg-sheet-head .icon-button { background: color-mix(in srgb, var(--qr-text) 16%, transparent); color: var(--qr-text); }
 .qr-page { position: relative; isolation: isolate; display: grid; flex: 1; align-content: start; overflow: hidden; padding: 0 2px 4px; }
