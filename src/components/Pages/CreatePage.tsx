@@ -216,7 +216,8 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
     }
   };
   const reset = () => { setCaptured(null); setTextStory(null); setFilter("normal"); setCaption(""); };
-  const switchMode = (to: CreateMode) => { if (busy || recording) return; reset(); setPanel(""); setTemplate(null); setMode(to); };
+  // A countdown does not follow into another mode: Reel to Story keeps the same camera, so nothing else ends it.
+  const switchMode = (to: CreateMode) => { if (busy || recording) return; window.clearInterval(countTimer.current); setCount(0); reset(); setPanel(""); setTemplate(null); setMode(to); };
 
   // Templates come from reels people shared here.
   const reels = feed.filter((post) => post.kind === "reel" && post.media?.mimeType.startsWith("video/"));
