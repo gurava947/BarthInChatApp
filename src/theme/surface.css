@@ -63,7 +63,8 @@ html.float-bar .app-shell .so-nav::after { box-shadow: var(--lift-2), var(--pop-
 @media (min-width: 768px) {
   html.float-bar .app-shell.app-shell { --nav: 0px; }
   html.float-bar .app-shell.app-shell .so-nav { top: 10px; right: auto; bottom: 10px; left: 8px; width: 62px; height: auto; max-width: none; margin: 0; padding: 18px 4px 20px; border-radius: 31px; }
-  html.float-bar .app-shell .so-nav::before { top: calc(18px + var(--at) * 68px); bottom: auto; left: 5px; width: calc(100% - 10px); clip-path: none; border-radius: 26px; }
+  /* The rail rule above moves the pill with transform. A top that also follows --at would move it twice. */
+  html.float-bar .app-shell .so-nav::before { bottom: auto; left: 5px; width: calc(100% - 10px); clip-path: none; border-radius: 26px; }
 }
 
 /* ---------- Glass ---------- */
