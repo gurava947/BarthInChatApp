@@ -92,6 +92,11 @@ html:is([data-surface="glass"], [data-surface="liquid"]) .app-shell:not(.is-reel
   radial-gradient(64% 46% at 92% 98%, color-mix(in srgb, var(--badge) calc(var(--tint, 24%) * .8), transparent), transparent 74%),
   radial-gradient(60% 46% at 2% 88%, color-mix(in srgb, #8f7bff var(--tint, 24%), transparent), transparent 72%), var(--app-bg); }
 html.theme-dark:is([data-surface="glass"], [data-surface="liquid"]) .app-shell { --tint: 20%; }
+/* Messages leaves out the first patch of colour: it sat behind the logo and ran onto the search bar as a stray glow. */
+html:is([data-surface="glass"], [data-surface="liquid"]) .app-shell.is-chats-page::before { background:
+  radial-gradient(54% 40% at 100% 24%, color-mix(in srgb, #5f9dff var(--tint, 24%), transparent), transparent 72%),
+  radial-gradient(64% 46% at 92% 98%, color-mix(in srgb, var(--badge) calc(var(--tint, 24%) * .8), transparent), transparent 74%),
+  radial-gradient(60% 46% at 2% 88%, color-mix(in srgb, #8f7bff var(--tint, 24%), transparent), transparent 72%), var(--app-bg); }
 html:is([data-surface="glass"], [data-surface="liquid"]) .app-shell:not(.is-reels-page) :is(.main-content, .so-page, .page-section, .chat-sidebar, .chat-workspace, .conversation-panel, .settings-screen) { background: none; }
 html:is([data-surface="glass"], [data-surface="liquid"]) .app-shell.app-shell.is-chats-page .tg-chat-row:not(.selected, .is-checked) .tg-chat-content { background: none; }
 html[data-glass~="box"] .app-shell.app-shell .composer-wrap { padding-bottom: calc(10px + env(safe-area-inset-bottom)); background: none; box-shadow: none; }
