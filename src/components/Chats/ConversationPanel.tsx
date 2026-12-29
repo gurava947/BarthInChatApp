@@ -23,7 +23,7 @@ import { buzz, getPrefs, mayMove, nameColors, setPrefs, usePrefs, useThemeOnTria
 import { dateText, dayAndTime } from "../../utils/listTime";
 import { setDraftText, useDraft } from "../../utils/drafts";
 import { shortText } from "../../utils/shortText";
-import { buildTimeline, indexAt } from "../../utils/timeline";
+import { buildTimeline, firstSealed, indexAt } from "../../utils/timeline";
 import { useStable } from "../../utils/useStable";
 import { undoQueue, type Waiting } from "../../utils/undoQueue";
 import { useSocialCore } from "../Social/context";
@@ -584,7 +584,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const byId = useMemo(() => new Map(chat.messages.map((message) => [message.id, message])), [chat.messages]);
   // The first row that is encrypted, when older ones stand above it.
   const sealedAfter = chat.sealed?.on ? chat.sealed.after : 0;
-  const sealedFrom = useMemo(() => sealedAfter ? timeline.find((item) => item.type === "message" && (item.message.id > sealedAfter || item.message.id < 0))?.key ?? "" : "", [timeline, sealedAfter]);
+  const sealedFrom = useMemo(() => sealedAfter ? firstSealed(timeline, sealedAfter, chat.sealed?.since) : "", [timeline, sealedAfter, chat.sealed?.since]);
   const [codeOf, setCodeOf] = useState("");
   // Only the end of the chat is drawn; more rows come in as the top gets near. The place is kept as a time, so it holds
   // while messages come and go on either side of it.

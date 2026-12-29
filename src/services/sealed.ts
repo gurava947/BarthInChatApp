@@ -335,7 +335,7 @@ export async function openChats(chats: Chat[], people: { id: string; name: strin
     const messages = chat.messages.map((raw) => shown(room, raw));
     const last = messages[messages.length - 1];
     const preview = last && (last.sealed || last.problem) ? problemLine(last) || previewOf(last) : chat.preview;
-    return { ...chat, messages, preview, sealed: { on: true, after: room.after, ready: room.ready } };
+    return { ...chat, messages, preview, sealed: { ...chat.sealed, on: true, after: room.after, ready: room.ready } };
   });
 }
 /** An older page of one chat. */

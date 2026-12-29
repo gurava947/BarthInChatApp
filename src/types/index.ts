@@ -171,7 +171,7 @@ export type Chat = {
   unavailable?: boolean;
   group?: { kind: "group" | "saved"; ownerId: string; members: { id: string; name: string }[] };
   /** Encrypted from the message after `after` on; `ready`: everyone in it can be written to that way. */
-  sealed?: { on: boolean; after: number; ready: boolean };
+  sealed?: { on: boolean; after: number; ready: boolean; /** When it turned encrypted, as the server noted it. */ since?: string };
   messages: Message[];
 };
 

@@ -147,18 +147,18 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
 
   /** What the chat list needs, as a plan for readRound (server/reads.mjs). */
   const boxQueries = () => running ? {
-    sealedChats: [["SELECT chat_key AS chatKey, after_message_id AS after FROM e2ee_chats", []]],
+    sealedChats: [["SELECT chat_key AS chatKey, after_message_id AS after, started_at AS since FROM e2ee_chats", []]],
     enrolled: [["SELECT DISTINCT e2ee_identities.user_id AS id FROM e2ee_identities JOIN e2ee_devices ON e2ee_devices.user_id = e2ee_identities.user_id", []]],
   } : {};
   /** Adds to a chat whether it is encrypted, from where, and whether everyone in it could be written to that way. */
   const decorator = (viewerId, rows) => {
     if (!running) return (chat) => chat;
-    const chats = new Map((rows.sealedChats ?? []).map((row) => [row.chatKey, Number(row.after)]));
+    const chats = new Map((rows.sealedChats ?? []).map((row) => [row.chatKey, row]));
     const enrolled = new Set((rows.enrolled ?? []).map((row) => row.id));
     return (chat) => {
-      const after = chats.get(chat.group ? chat.id : [viewerId, chat.id].sort().join("|"));
+      const row = chats.get(chat.group ? chat.id : [viewerId, chat.id].sort().join("|"));
       const people = chat.group ? chat.group.members.map((member) => member.id) : [viewerId, chat.id];
-      return { ...chat, sealed: { on: after !== undefined, after: after ?? 0, ready: enabled && people.every((id) => enrolled.has(id)) } };
+      return { ...chat, sealed: { on: Boolean(row), after: row ? Number(row.after) : 0, ready: enabled && people.every((id) => enrolled.has(id)), ...(row && { since: row.since }) } };
     };
   };
 

@@ -31,6 +31,7 @@ test("a chat stays as it is until everyone in it has keys, and old messages are 
   assert.deepEqual(chat.messages.map(({ text, sealed }) => [text, sealed ?? false]), [["an old plain message", false], [`${phrase} hello`, true]]);
   assert.equal(chat.sealed.on, true);
   assert.equal(chat.sealed.after, chat.messages[0].id);
+  assert.ok(Date.parse(chat.sealed.since) > 0, "the server says when the chat turned encrypted");
   assert.equal(chat.preview, `${phrase} hello`);
 });
 

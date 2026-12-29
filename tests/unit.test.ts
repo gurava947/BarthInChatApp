@@ -13,7 +13,7 @@ import { formatLastActive, withPresence } from "../src/utils/presence.ts";
 import { isProblem, shortText, speakShortly } from "../src/utils/shortText.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
-import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
+import { buildTimeline, firstSealed, indexAt } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
 
@@ -57,6 +57,22 @@ test("the timeline merges calls into messages, and groups runs", () => {
   assert.equal(indexAt(items, Infinity), items.length);
   // Messages that arrive out of order are still put in order.
   assert.deepEqual(buildTimeline([message(2, 5), message(1, 1)], []).map((item) => item.key), ["message-1", "message-2"]);
+});
+
+test("the line of an encrypted chat stands where it turned encrypted, above the calls made after", () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 5, 10, minute)).toISOString();
+  const message = (id: number, minute: number) => ({ id, author: "me", kind: "text", createdAt: at(minute) });
+  const call = (id: number, from: number, to: number) => ({ id, createdAt: at(from), endedAt: at(to) });
+  const below = (messages: ReturnType<typeof message>[], calls: ReturnType<typeof call>[], after: number, since?: string) => firstSealed(buildTimeline(messages, calls), after, since);
+  // A call turned encryption on at minute 6: the call before stays above, that call and the later one go below.
+  assert.equal(below([message(1, 0)], [call(7, 2, 3), call(8, 5, 9), call(9, 20, 21)], 1, at(6)), "call-8");
+  // The first encrypted message turned it on.
+  assert.equal(below([message(1, 0), message(2, 8)], [call(7, 2, 3)], 1, at(8)), "message-2");
+  // A message from before never ends up below the line, also when a long call spans it.
+  assert.equal(below([message(1, 0), message(2, 4)], [call(7, 2, 30)], 2, at(10)), "");
+  // Without the time, as before: above the first newer message.
+  assert.equal(below([message(1, 0), message(2, 8)], [call(7, 9, 9)], 1), "message-2");
+  assert.equal(below([message(1, 0)], [call(7, 2, 3)], 1, at(6)), "");
 });
 
 test("pop-ups are short", () => {

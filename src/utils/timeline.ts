@@ -37,6 +37,20 @@ export function buildTimeline<M extends TimelineMessage, C extends TimelineCall>
   return items;
 }
 
+/** The key of the first row below the line of an encrypted chat, or "" when nothing stands below it yet. The chat turned
+ *  encrypted after the message `after`, at the time `since`: a call that was over by then stays above the line. */
+export function firstSealed(items: readonly TimelineItem<{ id: number }, { createdAt: string; endedAt?: string | null }>[], after: number, since?: string): string {
+  // No message from before may end up below the line.
+  let plain = items.length - 1;
+  while (plain >= 0) {
+    const item = items[plain];
+    if (item.type === "message" && item.message.id > 0 && item.message.id <= after) break;
+    plain -= 1;
+  }
+  const turned = since ? Date.parse(since) : Infinity;
+  return items.find((item, index) => index > plain && (item.type === "message" ? item.message.id > after || item.message.id < 0 : Date.parse(item.call.endedAt ?? item.call.createdAt) >= turned))?.key ?? "";
+}
+
 /** The first item at or after a time, by halving: O(log n). */
 export function indexAt(items: readonly { at: number }[], at: number): number {
   let low = 0;
