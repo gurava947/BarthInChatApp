@@ -38,6 +38,10 @@
     {
       "platform": "play",
       "id": "com.gurava947.inchat"
+    },
+    {
+      "platform": "webapp",
+      "url": "https://barth-in-chat-app.vercel.app/manifest.webmanifest"
     }
   ],
   "prefer_related_applications": false,

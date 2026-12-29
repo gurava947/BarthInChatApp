@@ -42,6 +42,7 @@ function show() {
   lamp.title = night ? t("Day mode") : t("Night mode");
   find("invited").hidden = !by;
   find("invited").textContent = t("@{name} invited you to INChat", { name: by });
+  install();
 }
 
 document.querySelectorAll<HTMLElement>("[data-language]").forEach((button) => {
@@ -63,38 +64,95 @@ phoneIsDark.addEventListener("change", () => {
   night = phoneIsDark.matches;
   show();
 });
-show();
 
 const agent = navigator.userAgent;
 const phone = /android/i.test(agent) ? "android" : /iphone|ipad|ipod/i.test(agent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? "iphone" : "other";
+/** This page is open inside an installed INChat, not in a browser tab. */
+const inApp = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 document.querySelectorAll<HTMLElement>("[data-phone]").forEach((part) => { part.hidden = part.dataset.phone !== phone; });
-if (phone === "android") {
-  find<HTMLAnchorElement>("open").href = `intent://${location.host}/#Intent;scheme=https;package=com.gurava947.inchat;end`;
-  find("open").onclick = () => { setTimeout(() => window.close(), 1200); };
-  find("file").onclick = () => { find("going").hidden = false; };
-  // Coming back from the installer, the page says that the app is there.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) void look(); });
-  void look();
-}
+// Add to Home Screen is Safari's; an iPhone's other browsers are sent there first.
+find("safari").hidden = !/crios|fxios|edgios|opios|fban|fbav|instagram/i.test(agent);
 
-/** "": the Android app is not on this phone, or the browser does not say. Otherwise its version. */
-async function installed() {
-  const asks = navigator as Navigator & { getInstalledRelatedApps?: () => Promise<{ id?: string; version?: string }[]> };
-  try {
-    const app = (await asks.getInstalledRelatedApps?.())?.find((item) => item.id === "com.gurava947.inchat");
-    return app ? app.version || version : "";
-  } catch {
-    return "";
-  }
+/** The browser's own offer to install, kept until the button is tapped. It can be used once. */
+type Offer = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
+let offer: Offer | null = null;
+/** The version of the Android app on this phone; "" where it is not there, or the browser does not say. */
+let android = "";
+/** INChat as installed by the browser. */
+let web: "" | "installing" | "installed" = "";
+let declined = false;
+/** The download of the Android app has been asked for. */
+let fetching = false;
+let stepsOpen = false;
+
+function install() {
+  const old = android !== "" && android !== version;
+  const ready = android !== "" && !old;
+  // The one main button: the browser's offer first, then the Android app's file, or the steps of an iPhone.
+  const way = ready || (!old && (web || inApp)) ? "" : old || fetching ? "apk" : offer ? "offer" : phone === "android" ? "apk" : phone === "iphone" ? "steps" : "";
+  const open = find<HTMLAnchorElement>("open");
+  open.hidden = !(ready || (inApp && !old));
+  open.href = ready ? `intent://${location.host}/#Intent;scheme=https;package=com.gurava947.inchat;end` : "/";
+  const button = find("install");
+  button.hidden = way !== "offer" && way !== "steps";
+  if (way === "steps") button.setAttribute("aria-expanded", String(stepsOpen)); else button.removeAttribute("aria-expanded");
+  find("file").hidden = way !== "apk";
+  find("word-new").hidden = old;
+  find("word-update").hidden = !old;
+  find("apk").hidden = way !== "offer" || phone !== "android";
+  find("steps").hidden = way !== "apk" || phone !== "android";
+  find("ios").hidden = way !== "steps" || !stepsOpen;
+  find("facts").textContent = way === "offer" ? t("Free. Your browser installs it in a few seconds.") : way === "apk" ? t("Free, under 2 MB, for Android 7 and later") : "";
+  const said = ready ? t("INChat is on this phone. You can close this page.")
+    : fetching ? t("The download has started. When it is done, tap INChat.apk.")
+    : web === "installing" ? t("Installing. INChat will appear on your Home screen.")
+    : web ? t("INChat is installed. Open it from your Home screen.")
+    : inApp ? t("INChat is installed on this device.")
+    : declined ? t("Not installed. You can install it later from your browser's menu.")
+    : phone === "other" ? t("Open this link on your phone: barth-in-chat-app.vercel.app/get")
+    : "";
+  // Written only when it changes, so that a screen reader says it once.
+  if (find("said").textContent !== said) find("said").textContent = said;
 }
 
 async function look() {
-  const found = await installed();
-  const old = Boolean(found) && found !== version;
-  const ready = Boolean(found) && !old;
-  find("open").hidden = find("here").hidden = !ready;
-  find("file").hidden = find("steps").hidden = ready;
-  if (ready) find("going").hidden = true;
-  find("word-new").hidden = old;
-  find("word-update").hidden = !old;
+  const asks = navigator as Navigator & { getInstalledRelatedApps?: () => Promise<{ platform: string; id?: string; version?: string }[]> };
+  const apps = (await asks.getInstalledRelatedApps?.().catch(() => [])) ?? [];
+  const app = apps.find((item) => item.id === "com.gurava947.inchat");
+  android = app ? app.version || version : "";
+  if (apps.some((item) => item.platform === "webapp")) web = "installed";
+  install();
 }
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  offer = event as Offer;
+  declined = false;
+  install();
+});
+window.addEventListener("appinstalled", () => {
+  offer = null;
+  web = "installed";
+  install();
+});
+find("install").onclick = async () => {
+  if (!offer) {
+    stepsOpen = !stepsOpen;
+    install();
+    return;
+  }
+  const asked = offer;
+  offer = null;
+  await asked.prompt();
+  if ((await asked.userChoice).outcome === "accepted") web ||= "installing"; else declined = true;
+  install();
+};
+find("file").onclick = find("apk").onclick = () => {
+  fetching = true;
+  install();
+};
+find("open").onclick = () => { if (android) setTimeout(() => window.close(), 1200); };
+// Coming back from the installer, the page says that the app is there.
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void look(); });
+show();
+void look();

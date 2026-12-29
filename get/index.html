@@ -22,7 +22,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100dvh; background: var(--app-bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans Telugu", sans-serif; -webkit-tap-highlight-color: transparent; }
 html[lang="te"] body { line-height: 1.65; }
-button, a.get { font: inherit; }
+button { font: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
 header { position: sticky; z-index: 2; top: 0; background: var(--app-bg); }
@@ -65,7 +65,12 @@ html[lang="te"] .notice span { line-height: 1.5; }
 .get svg { width: 22px; height: 22px; flex: 0 0 auto; }
 .get:active { filter: brightness(.92); }
 .facts { margin: 10px 0 0; color: var(--muted); font-size: 14.5px; text-align: center; }
-.now { margin: 12px 0 0; padding: 12px 16px; border-radius: 18px; background: var(--accent-soft); }
+.now { margin: 12px 0 0; padding: 12px 16px; border-radius: 18px; background: var(--accent-soft); text-align: center; overflow-wrap: anywhere; }
+/* Empty, they take no room but stay on the page, so that a screen reader hears what appears in them. */
+.facts:empty, .now:empty { margin: 0; padding: 0; }
+.install { margin-top: 20px; }
+.also { min-height: 44px; display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 650; text-align: center; }
+.steps h2 { margin-top: 24px; }
 
 h2 { margin: 38px 0 14px; font-size: 21px; font-weight: 720; line-height: 1.35; letter-spacing: -.02em; }
 html[lang="te"] h2 { letter-spacing: 0; }
@@ -114,41 +119,45 @@ details p { max-width: 60ch; margin: 0 0 16px; color: var(--muted); }
   <p class="invited" id="invited" hidden></p>
   <h1 data-t>Chat, calls and reels with your people</h1>
   <p class="lead" data-t>Put INChat on your phone. Messages ring even when the app is closed.</p>
+  <!-- One main button at a time, chosen in src/get/main.ts. -->
+  <div class="install">
+    <button type="button" class="get" id="install" aria-controls="ios" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+      <span data-t>Install INChat</span>
+    </button>
+    <a class="get" id="file" href="/inchat.apk" download="INChat.apk" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+      <span id="word-new" data-t>Install INChat</span>
+      <span id="word-update" data-t hidden>Download the new version</span>
+    </a>
+    <a class="get" id="open" href="/" data-t hidden>Open INChat</a>
+    <p class="facts" id="facts"></p>
+    <p class="now" id="said" role="status"></p>
+    <a class="also" id="apk" href="/inchat.apk" download="INChat.apk" data-t hidden>Or download the Android app (APK)</a>
+    <div class="steps" id="ios" hidden>
+      <h2 data-t>How to add it on iPhone</h2>
+      <ol>
+        <li id="safari" hidden><b data-t>Open this page in Safari</b></li>
+        <li><b data-t>Tap the Share button</b></li>
+        <li><b data-t>Choose Add to Home Screen</b><small data-t>Then open INChat from the Home Screen</small></li>
+      </ol>
+    </div>
+  </div>
   <div class="scene" aria-hidden="true">
     <div class="notice"><img src="/icon-192.png" alt=""><span><b data-t>Amma</b><small data-t>When are you coming home?</small></span></div>
     <p class="theirs" data-t>Shall we all meet on Sunday?</p>
     <p class="mine" data-t>Yes! Send me the location</p>
   </div>
 
-  <div data-phone="android" hidden>
-    <a class="get" id="file" href="/inchat.apk" download="INChat.apk">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
-      <span id="word-new" data-t>Download the app</span>
-      <span id="word-update" data-t hidden>Download the new version</span>
-    </a>
-    <a class="get" id="open" href="#" data-t hidden>Open INChat</a>
-    <p class="facts" data-t>Free, under 2 MB, for Android 7 and later</p>
-    <p class="now" id="going" role="status" data-t hidden>The download has started. When it is done, tap INChat.apk.</p>
-    <p class="now" id="here" role="status" data-t hidden>INChat is on this phone. You can close this page.</p>
-  </div>
-  <p class="now" data-phone="other" data-t hidden>Open this link on your phone: barth-in-chat-app.vercel.app/get</p>
 </section>
 
 <section class="rest">
-  <div data-phone="android" id="steps" hidden>
+  <div class="steps" id="steps" hidden>
     <h2 data-t>How to install</h2>
     <ol>
       <li><b data-t>Open INChat.apk</b><small data-t>It is in the download notification, or in Downloads</small></li>
       <li><b data-t>Allow it if the phone asks</b><small data-t>To install apps from this browser</small></li>
       <li><b data-t>Tap Install, then open INChat</b><small data-t>Sign in with the account you already have, or make one</small></li>
-    </ol>
-  </div>
-  <div data-phone="iphone" hidden>
-    <h2 data-t>How to add it on iPhone</h2>
-    <ol>
-      <li><b><a class="web" style="min-height:0;margin:0" href="/" data-t>Open INChat in Safari</a></b></li>
-      <li><b data-t>Tap the Share button</b></li>
-      <li><b data-t>Choose Add to Home Screen</b><small data-t>Then open INChat from the Home Screen</small></li>
     </ol>
   </div>
 
