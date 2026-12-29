@@ -80,6 +80,7 @@ import { alertPlan } from "./utils/messageAlert";
 import { AskForAlerts, GetTheApp, MessageBanner, type Banner } from "./components/Layout/MessageAlerts";
 import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
+import { clockTime } from "./utils/listTime";
 import { checkRing } from "./utils/ringHere";
 import { ringFor } from "./utils/callSounds";
 import { armStartup, openStartup } from "./services/startup";
@@ -2291,7 +2292,7 @@ function App() {
     {!isSupabaseChatMode && notificationsOn && !isMobileChat && page !== "Reels" && <GetTheApp />}
     {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}
     <ProgressHost />
-    {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>{sharingBefore}<strong>{liveLocation.contactName}</strong>{sharingAfter}</> : <>{sharedBefore}<strong>{liveLocation.contactName}</strong>{sharedAfter}</>} {untilBefore}{new Date(liveLocation.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{untilAfter}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify(t("Live location sharing stopped."))).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not stop live location sharing.")))}>{t("Stop sharing")}</button>}</div>}
+    {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>{sharingBefore}<strong>{liveLocation.contactName}</strong>{sharingAfter}</> : <>{sharedBefore}<strong>{liveLocation.contactName}</strong>{sharedAfter}</>} {untilBefore}{clockTime(new Date(liveLocation.expiresAt), language)}{untilAfter}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify(t("Live location sharing stopped."))).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not stop live location sharing.")))}>{t("Stop sharing")}</button>}</div>}
     <main ref={mainRef} key={screenKey} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>
       <Suspense fallback={<div className="page-skeleton" aria-busy="true" aria-label={t("Loading")}><span /><span /><span /><span /></div>}>
       {page === "Home" && <HomePage hasNews={hasNews || data.incomingRequests.some((request) => request.createdAt > (localStorage.getItem(seenKey(user.id)) ?? ""))} />}

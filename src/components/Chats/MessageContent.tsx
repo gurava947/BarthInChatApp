@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { VoicePlayer } from "./Voice";
 import { VideoStill } from "../Social/VideoStill";
 import { fittingVideo, photoCopy, stillOf } from "../../utils/speed";
-import { mayMove, usePrefs } from "../../utils/prefs";
+import { getPrefs, mayMove, usePrefs } from "../../utils/prefs";
+import { clockTime } from "../../utils/listTime";
 import { isCovered, isVisualFile } from "../../utils/adult";
 import { loadsByItself } from "../../utils/autoDownload";
 import { saveToGallery, type GalleryKind } from "../../utils/gallery";
@@ -202,7 +203,7 @@ function EventCard({ event, onReply, onCall }: { event: EventPayload; onReply: (
   const [showing, setShowing] = useState(false);
   const starts = new Date(event.startsAt);
   const ends = event.endsAt ? new Date(event.endsAt) : null;
-  const time = (date: Date) => date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const time = (date: Date) => clockTime(date, getPrefs().language);
   const day = (date: Date) => date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
   const over = (ends ?? new Date(starts.getTime() + 3_600_000)).getTime() < Date.now();
   return <div className={`shared-event-card${over ? " is-over" : ""}`}>
@@ -235,7 +236,7 @@ function Place({ sealed, spot, label, accuracy, live, expiresAt }: { sealed?: bo
     {spot ? <button type="button" className="location-picture" aria-label={t("Open map: {title}", { title })} onClick={() => { setCenter(spot); setOpen(true); }}>{sealed ? <span className="location-gone"><Icon name="location" size={26} />{t("Tap to load the map")}</span> : <TileMap spot={spot} zoom={15} />}</button> : <span className="location-gone"><Icon name="location" size={26} /></span>}
     <div className="shared-location-body">
       <span className="shared-location-title"><strong>{title}</strong>{live && !ended && <em>{t("LIVE")}</em>}</span>
-      <small>{!spot ? (live ? t("Sharing has ended") : t("This place is not available")) : live && expiresAt ? (ended ? t("Sharing has ended") : t("Until {time}", { time: new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) })) : near}</small>
+      <small>{!spot ? (live ? t("Sharing has ended") : t("This place is not available")) : live && expiresAt ? (ended ? t("Sharing has ended") : t("Until {time}", { time: clockTime(new Date(expiresAt), getPrefs().language) })) : near}</small>
     </div>
     {spot && <div className="card-actions"><a className="shared-location-open" href={mapLink(spot)} target="_blank" rel="noreferrer noopener">{t("Open in Maps")}</a></div>}
     {open && spot && center && <Sheet title={title} className="share-sheet is-map" onClose={() => setOpen(false)}>

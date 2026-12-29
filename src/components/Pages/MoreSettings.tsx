@@ -5,7 +5,8 @@ import { Icon } from "../Icon";
 import { Choices, Heading, SettingRow, ToggleRow } from "./SettingsSections";
 import { ConfirmSheet } from "../Chats/Dialogs";
 import { mineKey, readMine } from "../Chats/EmojiPanel";
-import { quickReactions, setPrefs, usePrefs } from "../../utils/prefs";
+import { getPrefs, quickReactions, setPrefs, usePrefs } from "../../utils/prefs";
+import { dayAndTime } from "../../utils/listTime";
 import { deleteAllDrafts, deleteDraft, useDrafts } from "../../utils/drafts";
 import { savingCallData } from "../../hooks/useCallSession";
 import type { Chat } from "../../types";
@@ -23,7 +24,7 @@ export function CallSettings({ onDevices }: { onDevices: () => void }) {
   </>;
 }
 
-const when = (time: string) => new Date(time).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const when = (time: string) => dayAndTime(new Date(time), { day: "numeric", month: "short" }, getPrefs().language);
 
 /** Settings › Drafts: text typed in a chat and not sent yet, kept on this device. */
 export function DraftsSettings({ chats, onOpen }: { chats: Chat[]; onOpen: (chatId: string) => void }) {

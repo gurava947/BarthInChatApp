@@ -2,9 +2,16 @@
 const clocks = new Map<string, Intl.DateTimeFormat>();
 /** The time of day, written one way everywhere: on messages, on calls in a chat and in the lists. */
 export function clockTime(at: Date | number, language = "en") {
+  if (Number.isNaN(Number(at))) return "";
   let clock = clocks.get(language);
   if (!clock) clocks.set(language, clock = new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" }));
   return clock.format(at);
+}
+
+/** A day and its time, for the lines that need both. The time reads as it does on a message. */
+export function dayAndTime(at: Date | number, day: Intl.DateTimeFormatOptions, language = "en") {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? "" : `${date.toLocaleDateString([], day)}, ${clockTime(date, language)}`;
 }
 
 /** The short time in a list: the hour today, "Yesterday", or the date. It is made on the phone, because the server is in another time zone. */

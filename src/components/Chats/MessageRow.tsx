@@ -12,7 +12,7 @@ import { canMarkAdult } from "../../utils/adult";
 import { personName } from "../../utils/kindWords";
 import { iconList, nameDuo, nameVars } from "../../utils/looks";
 import { discardMessage, justSent, retryMessage } from "../../utils/outbox";
-import { clockTime } from "../../utils/listTime";
+import { clockTime, dayAndTime } from "../../utils/listTime";
 import { getPrefs, quickReactions } from "../../utils/prefs";
 import { shortText } from "../../utils/shortText";
 import type { CallEntry, Message } from "../../types";
@@ -155,7 +155,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
                 <MessageContent message={message} me={me} chatKind={isGroup ? "group" : "private"} onPollVote={act.vote} onEventRsvp={act.rsvp} onOpenProfile={act.openProfile} onCall={canCall ? act.call : undefined} />
                 {message.text && message.payload?.kind === "media" && <MessageText text={message.text} sealed={message.sealed} />}
               </>}
-            <span className="message-time" title={seen && seenAt ? t("Seen {time}", { time: new Date(seenAt).toLocaleString() }) : undefined}>{message.problem === "restored" && <span className="sealed-restored" role="img" aria-label={t("Restored with your keys")} title={t("Restored with your keys")}><Icon name="key" size={11} /></span>}{message.pinned && <Icon name="pin" size={11} />}{message.editedAt ? t("edited · ") : ""}{messageTimestamp(message.createdAt)}{mine && (message.sending === "queued" ? <Clock /> : message.sending === "failed" ? null : <span className={`message-ticks${seen ? " is-read" : ""}`} role="img" aria-label={seen ? t("Seen") : delivered ? t("Delivered") : t("Sent")}><Icon name={seen || delivered ? "checkAll" : "check"} size={14} /></span>)}</span>
+            <span className="message-time" title={seen && seenAt ? t("Seen {time}", { time: dayAndTime(new Date(seenAt), {}, getPrefs().language) }) : undefined}>{message.problem === "restored" && <span className="sealed-restored" role="img" aria-label={t("Restored with your keys")} title={t("Restored with your keys")}><Icon name="key" size={11} /></span>}{message.pinned && <Icon name="pin" size={11} />}{message.editedAt ? t("edited · ") : ""}{messageTimestamp(message.createdAt)}{mine && (message.sending === "queued" ? <Clock /> : message.sending === "failed" ? null : <span className={`message-ticks${seen ? " is-read" : ""}`} role="img" aria-label={seen ? t("Seen") : delivered ? t("Delivered") : t("Sent")}><Icon name={seen || delivered ? "checkAll" : "check"} size={14} /></span>)}</span>
             {message.sending === "failed" && <span className="message-failed" role="alert">{shortText(message.error ? t(message.error) : t("Not sent"))} <button type="button" onClick={() => retryMessage(message.clientId!)}>{t("Try again")}</button><button type="button" onClick={() => discardMessage(message.clientId!)}>{t("Remove")}</button></span>}
             {Boolean(message.reactions?.length) && <span className="message-reactions">{message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => act.react(message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
           </div>

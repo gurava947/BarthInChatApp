@@ -9,9 +9,11 @@ import { Demo } from "../Security/Demo";
 import { ApiError, api, linkedKey } from "../../services/api";
 import { providers, signInProblem, signInWith, type Provider } from "../../services/auth";
 import type { TwoFactorStatus, User } from "../../types";
+import { dayAndTime } from "../../utils/listTime";
+import { getPrefs } from "../../utils/prefs";
 
 const loadSupabase = () => import("../../services/supabase");
-const when = (value: string) => new Date(value).toLocaleString([], { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+const when = (value: string) => dayAndTime(new Date(value), { day: "numeric", month: "long" }, getPrefs().language);
 /** Set while the person is away at Google or Microsoft proving who they are. */
 const awayKey = "inchat-two-step-away";
 

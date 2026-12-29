@@ -1,7 +1,8 @@
 // A new message while another page is open, and the question whether this device may show notifications.
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../i18n";
-import { isPaused, setPrefs, usePrefs } from "../../utils/prefs";
+import { getPrefs, isPaused, setPrefs, usePrefs } from "../../utils/prefs";
+import { dayAndTime } from "../../utils/listTime";
 import { onAndroid, onHomeScreen, onIphone, pushState } from "../../utils/push";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
@@ -41,7 +42,7 @@ export function MuteAll() {
   const { notifications } = usePrefs();
   const muted = isPaused(notifications);
   const save = (paused: boolean, hours = 0) => setPrefs({ notifications: { ...notifications, paused, pausedUntil: paused && hours ? new Date(Date.now() + hours * 3_600_000).toISOString() : "" } });
-  const until = notifications.pausedUntil ? new Date(notifications.pausedUntil).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+  const until = notifications.pausedUntil ? dayAndTime(new Date(notifications.pausedUntil), { weekday: "short" }, getPrefs().language) : "";
   return <div className="mute-all" role="group" aria-label={t("Mute everything")}>
     <span className="setting-icon"><Icon name={muted ? "mute" : "bell"} size={19} /></span>
     <span className="setting-copy"><strong>{t("Mute everything")}</strong><small>{!muted ? t("No message notifications or sounds. Calls still ring.") : until ? t("Muted until {time}", { time: until }) : t("Muted until you turn it on")}</small></span>

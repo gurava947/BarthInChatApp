@@ -20,6 +20,7 @@ import { useBars } from "../../utils/useBars";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
 import { isCovered } from "../../utils/adult";
 import { buzz, getPrefs, mayMove, nameColors, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
+import { dayAndTime } from "../../utils/listTime";
 import { setDraftText, useDraft } from "../../utils/drafts";
 import { shortText } from "../../utils/shortText";
 import { buildTimeline, indexAt } from "../../utils/timeline";
@@ -95,12 +96,12 @@ const linkPattern = /https?:\/\/[^\s<>"']+/gi;
 /** Saves the loaded conversation as a plain text file. */
 function exportChat(chat: Chat, userName: string) {
   const lines = chat.messages.map((message) => {
-    const when = new Date(message.createdAt).toLocaleString();
+    const when = dayAndTime(new Date(message.createdAt), {}, getPrefs().language);
     const who = message.author === "me" ? userName : message.senderName ?? chat.name;
     const files = message.payload?.kind === "media" ? message.payload.once ? t("<view once photo>") : message.payload.files.map((file) => `<${file.name}>`).join(" ") : "";
     return `[${when}] ${who}: ${[message.text, files].filter(Boolean).join(" ") || `(${message.kind})`}`;
   });
-  const blob = new Blob([`${t("INChat conversation with {name}", { name: chat.name })}\n${t("Exported {time}", { time: new Date().toLocaleString() })}\n\n${lines.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
+  const blob = new Blob([`${t("INChat conversation with {name}", { name: chat.name })}\n${t("Exported {time}", { time: dayAndTime(new Date(), {}, getPrefs().language) })}\n\n${lines.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = `INChat - ${chat.name.replace(/[\\/:*?"<>|]/g, "_")}.txt`;

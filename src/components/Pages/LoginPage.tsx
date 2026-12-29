@@ -6,6 +6,7 @@ import { Field, PasswordField } from "../Form/Field";
 import { Icon } from "../Icon";
 import { languages, setLanguage, t } from "../../i18n";
 import { usePrefs } from "../../utils/prefs";
+import { dayAndTime } from "../../utils/listTime";
 import { useShortScreenRules } from "../../utils/shortScreens";
 import { dialCodes, internationalNumber, isUnconfirmed, loginProviders, showPhone, showPhoneLogin, signInProblem, type Provider } from "../../services/auth";
 import { isSupabaseChatMode } from "../../services/chatBackend";
@@ -174,7 +175,7 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
   const askRecovery = () => run("form", async () => {
     const answer = await onLostPhone();
     setLost(false);
-    setNote(answer.done ? t("Two-step sign-in is now off. Sign in again.") : t("Request saved. To keep you safe it takes three days. Come back after {when} and choose this again.", { when: answer.readyAt ? new Date(answer.readyAt).toLocaleString([], { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) : t("three days") }));
+    setNote(answer.done ? t("Two-step sign-in is now off. Sign in again.") : t("Request saved. To keep you safe it takes three days. Come back after {when} and choose this again.", { when: answer.readyAt ? dayAndTime(new Date(answer.readyAt), { day: "numeric", month: "long" }, language) : t("three days") }));
   });
 
   const heading = { "sign-in": "Welcome to INChat", "sign-up": "Create your account", forgot: "Forgot your password?", phone: "Sign in with your phone", sms: "Enter the code", sent: "Check your email", recovery: "Choose a new password", code: useBackup ? "Enter a backup code" : "Enter your code" }[shown];

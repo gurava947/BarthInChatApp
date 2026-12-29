@@ -2,6 +2,8 @@ import type { BootstrapData, Chat, ChatTheme, ConnectionRequest, DirectoryUser, 
 import { t } from "../i18n";
 import { supabase } from "./supabase";
 import { initials } from "../utils/initials";
+import { clockTime } from "../utils/listTime";
+import { getPrefs } from "../utils/prefs";
 
 type ProfileRow = {
   id: string;
@@ -39,7 +41,7 @@ function colors(name: string) {
 function displayTime(value: string) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) throw new Error(t("Supabase returned an invalid message timestamp."));
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return clockTime(date, getPrefs().language);
 }
 
 function validChatTheme(value: unknown): ChatTheme | null {
