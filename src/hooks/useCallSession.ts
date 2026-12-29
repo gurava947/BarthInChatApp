@@ -47,16 +47,11 @@ export function askForLess(description: RTCSessionDescriptionInit | undefined) {
   return { ...description, sdp };
 }
 
-// STUN lets two browsers on different networks find a direct path to each other. Strict mobile or office
-// networks also need a TURN relay, which can be set with VITE_TURN_URL / _USERNAME / _CREDENTIAL.
+// STUN lets two browsers on different networks find a direct path to each other.
 const iceServers: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
-const turnUrls = import.meta.env.VITE_TURN_URL?.split(",").map((url) => url.trim()).filter(Boolean) ?? [];
-if (turnUrls.length) {
-  iceServers.push({ urls: turnUrls, username: import.meta.env.VITE_TURN_USERNAME, credential: import.meta.env.VITE_TURN_CREDENTIAL });
-}
 
-// A relay run by this server (TURN, with passwords that expire) is asked for before a call. Without one, or when it
-// cannot be reached, the list above is all there is.
+// Strict mobile or office networks also need a TURN relay. The server's own is asked for before a call; its password
+// expires, so none is built into the page. Without it, or when it cannot be reached, the list above is all there is.
 let serverIce = { servers: [] as RTCIceServer[], until: 0 };
 let serverIceRequest: Promise<void> | null = null;
 /** `early`: asked for ahead of any call, which can wait until the screen has its data. */
@@ -267,6 +262,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       if (peerRef.current !== connection || connection.connectionState === "connected" || !["stable", "have-local-offer"].includes(connection.signalingState)) return;
       if (activeCallRef.current?.direction !== "outgoing" || restarts >= 8) return;
       restarts += 1;
+      // The relay's password lasts an hour: a long call takes a new one with it to the new path.
+      loadServerIce();
+      try { connection.setConfiguration({ ...connection.getConfiguration(), iceServers: iceServersNow() }); } catch { /* the old list stays */ }
       void connection.createOffer({ iceRestart: true })
         .then((offer) => connection.setLocalDescription(offer))
         .then(() => sendSignal(callId, peerId, { description: connection.localDescription?.toJSON() }))
@@ -331,6 +329,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         socket.emit("call:decline", { callId: event.callId, missed: true });
         return;
       }
+      // Asked for while it rings, so that the relay is known when the call is taken.
+      loadServerIce();
       setCallError("");
       const next: CallView = {
         id: event.callId,

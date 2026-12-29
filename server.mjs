@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename, extname, relative, resolve } from "node:path";
@@ -22,6 +22,7 @@ import { contentSecurityPolicy } from "./server/csp.mjs";
 import { createE2ee, sealedEvent } from "./server/e2ee.mjs";
 import { createLimits } from "./server/limits.mjs";
 import { awayGraceMs, lookAtCall } from "./server/calls.mjs";
+import { turnSeconds, turnServers } from "./server/turn.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store, partSizes } from "./server/media-store.mjs";
 import { createPostgresDatabase } from "./server/pg.mjs";
@@ -1324,25 +1325,16 @@ app.get("/api/health", async (request, response) => {
   }
   response.json(checks);
 });
-// Calls ask for a relay (coturn, see docker-compose.yml) with a password that expires: the user name is the expiry
-// time and the password is its HMAC, which coturn checks with the same secret (use-auth-secret).
-// Without TURN_HOST and TURN_SECRET the list is empty and calls keep the built-in servers.
+// Calls ask for our own relay (coturn, see docker-compose.yml). Only a signed-in person is given its password, which
+// expires (server/turn.mjs). Without TURN_HOST and TURN_SECRET the list is empty and calls keep the built-in servers.
 const turnHost = firstEnv("TURN_HOST");
 const turnSecret = firstEnv("TURN_SECRET");
-const turnSeconds = 4 * 60 * 60;
 app.get("/api/turn", (request, response) => {
   response.setHeader("Cache-Control", "private, no-store");
   if (!turnHost || !turnSecret) return response.json({ iceServers: [], ttl: 0 });
-  const username = `${Math.floor(Date.now() / 1000) + turnSeconds}:${request.authenticatedLocalUserId ?? "guest"}`;
-  const credential = createHmac("sha1", turnSecret).update(username).digest("base64");
-  const host = /:\d+$/.test(turnHost) ? turnHost : `${turnHost}:3478`;
-  response.json({
-    iceServers: [
-      { urls: [`stun:${host}`] },
-      { urls: [`turn:${host}?transport=udp`, `turn:${host}?transport=tcp`], username, credential },
-    ],
-    ttl: turnSeconds,
-  });
+  // Without Supabase (a run on one computer) nobody is signed in, so nobody is given a password.
+  if (!request.authenticatedLocalUserId) return response.status(401).json({ error: apiErrors.signIn });
+  response.json({ iceServers: turnServers(turnHost, turnSecret, request.authenticatedLocalUserId), ttl: turnSeconds });
 });
 app.post("/api/logout", (request, response) => {
   if (request.deviceId) devices.end(request.deviceId);

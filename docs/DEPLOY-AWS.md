@@ -50,6 +50,7 @@ Console పైన కుడి వైపు region పేరు నొక్క�
    | HTTPS | TCP | 443 | Anywhere | app |
    | Custom TCP | TCP | 3478 | Anywhere | calls (TURN) |
    | Custom UDP | UDP | 3478 | Anywhere | calls (TURN) |
+   | Custom TCP | TCP | 5349 | Anywhere | calls (TURN over TLS) |
    | Custom UDP | UDP | 49152-65535 | Anywhere | calls (TURN relay) |
 
    మీ internet IP మారితే SSH ఆగిపోతుంది. అప్పుడు EC2 > Security Groups > `inchat-sg` > Edit inbound rules లో SSH source ని మళ్ళీ **My IP** చేయండి.
@@ -223,6 +224,28 @@ curl -s https://13-233-10-20.sslip.io/api/health
 
 Certificate Caddy తనే తీసుకుంటుంది (మొదటి request కి 1 నుండి 2 నిమిషాలు పడొచ్చు). Let's Encrypt sslip.io కి limit పెడితే Caddy ZeroSSL కి మారుతుంది.
 
+### Calls over TLS (port 5349): checklist
+
+కొన్ని office, mobile networks 3478 ని ఆపేస్తాయి. అప్పుడు calls TLS తో 5349 (`turns:`) ద్వారా వెళ్తాయి. దానికి coturn, `SITE_ADDRESS` కోసం Caddy తీసుకున్న certificate వాడుతుంది.
+
+1. **Security group:** EC2 > Security Groups > `inchat-sg` > **Edit inbound rules**: Custom TCP, **5349**, Anywhere (0.0.0.0/0).
+2. **Server `.env`:** `TURN_SECRET` (`openssl rand -hex 24`), `TURN_HOST` (`SITE_ADDRESS` తో సమానం), `TURN_EXTERNAL_IP` నిండి ఉండాలి.
+3. **Start:** కొత్త code తో `docker compose up -d --build` (step 11 లేదా 15). Site `https://` లో తెరుచుకున్నాక ఒకసారి `docker compose restart coturn`. Certificate రాక ముందే coturn మొదలైతే 5349 ఆన్ కాదు.
+4. **Certificate renewal:** Caddy certificate ని తనే కొత్తది చేస్తుంది. coturn దాన్ని మళ్ళీ చదవడానికి `crontab -e` చివర ఈ లైన్ add చేయండి (`docker compose kill` వాడకండి: తర్వాత reboot లో coturn మొదలవకపోవచ్చు):
+
+```
+45 21 * * * cd /home/ubuntu/inchat && docker compose exec -T coturn sh -c 'kill -USR2 1'
+```
+
+5. **Vercel:** project > Settings > Environment Variables (Production): `TURN_HOST` = అదే sslip.io పేరు, `TURN_SECRET` = server `.env` లోని అదే విలువ. రెండింటికీ **Sensitive** ఆన్ చేయండి. `VITE_TURN_URL`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` ఉంటే తీసేయండి (code వాటిని ఇక చదవదు). తర్వాత **Redeploy**.
+6. **చెక్** (server లో, మీ address తో):
+
+```bash
+openssl s_client -connect 13-233-10-20.sslip.io:5349 -servername 13-233-10-20.sslip.io </dev/null 2>/dev/null | openssl x509 -noout -subject -enddate
+```
+
+`subject` లో మీ sslip.io పేరు, `notAfter` లో రాబోయే తేదీ కనిపించాలి. ఏమీ రాకపోతే `docker compose logs coturn` చూడండి. coturn చదివే file `caddy_data` volume లో `caddy/certificates/acme-v02.api.letsencrypt.org-directory/<TURN_HOST>/<TURN_HOST>.crt` (మరియు `.key`). ఏ folder లో ఉందో చూడటానికి: `docker compose exec caddy sh -c 'ls /data/caddy/certificates/*/'`. అది `acme.zerossl.com-v2-dv90` లో ఉంటే `.env` లో `TURN_CERT_ISSUER=acme.zerossl.com-v2-dv90` రాసి `docker compose up -d`.
+
 ## 12. Supabase redirect URL
 
 Google, Microsoft, email links కొత్త address కి తిరిగి రావాలి.
@@ -334,7 +357,7 @@ Free plan credits అయిపోయినప్పుడు లేదా 6 న�
 | Certificate error | 1 నుండి 2 నిమిషాలు ఆగండి. `SITE_ADDRESS` లో చుక్కలు కాకుండా dashes ఉన్నాయా చూడండి |
 | Photos, reels upload కావు | CORS లో origin `https://13-233-10-20.sslip.io` సరిగ్గా (చివర `/` లేకుండా) ఉందా. `/api/health` లో `"media":"s3"` ఉందా. `docker compose logs app` |
 | File లోడ్ కాదు (403) | IAM policy లో `s3:ListBucket`, `GetObject` ఉన్నాయా. Bucket పేరు, region `.env` లో సరిగ్గా ఉన్నాయా |
-| Calls connect కావు (mobile data లో) | UDP 3478, UDP 49152-65535, TCP 3478 తెరిచారా. `TURN_EXTERNAL_IP` = Elastic IP. `docker compose logs coturn` |
+| Calls connect కావు (mobile data లో) | UDP 3478, UDP 49152-65535, TCP 3478, TCP 5349 తెరిచారా. `TURN_EXTERNAL_IP` = Elastic IP. `docker compose logs coturn` |
 | Memory అయిపోతోంది | `free -m`, `docker stats --no-stream`. Swap ఉందా (step 9) |
 | `.env` లో ఏదో మరచిపోయారు | `docker compose config` warnings లో పేరు చూపిస్తుంది. ఈ command output లో secrets కనిపిస్తాయి: ఎవరికీ పంపకండి |
 | Key leak అయింది | IAM > Users > `inchat-app` > Security credentials లో పాత key delete, కొత్తది create. `.env` మార్చి `docker compose up -d` |
