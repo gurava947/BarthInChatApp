@@ -66,7 +66,6 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const [modal, setModal] = useState<ProfileModal>(null);
   const [tab, setTab] = useState<ProfileTab>("posts");
   const [info, setInfo] = useState<ProfileInfo | null>(null);
-  const [scrolled, setScrolled] = useState(false);
   const [hiddenSuggestions, setHiddenSuggestions] = useState<string[]>([]);
   const [noteShown, setNoteShown] = useState(false);
   const { hiddenTips } = usePrefs();
@@ -101,14 +100,6 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const loadInfo = () => api.profileInfo(user.id, viewer.id).then(setInfo).catch(() => undefined);
   const statsKey = `${user.id}:${state}:${myPosts.length}`;
   useEffect(() => { void loadInfo(); }, [statsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Once the big button has scrolled away, a small one shows in the top bar.
-  useEffect(() => {
-    const page = root.current?.closest<HTMLElement>(".main-content");
-    if (!page) return;
-    const onScroll = () => setScrolled(page.scrollTop > 220);
-    page.addEventListener("scroll", onScroll, { passive: true });
-    return () => page.removeEventListener("scroll", onScroll);
-  }, []);
   const profileUrl = `${window.location.origin}/profile/${encodeURIComponent(fields.username)}`;
   const photoCropPreviewStyle = photoDimensions
     ? getImageCropGeometry(photoDimensions.width, photoDimensions.height, { aspect: "square", zoom: cropZoom, ...cropOffset }).previewStyle
@@ -261,25 +252,28 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const photo = (size: number) => fields.avatarUrl ? <span className="so-face" style={{ width: size, height: size }}><img src={photoCopy(fields.avatarUrl, size)} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
 
   return <section className={`so-page so-profile profile-page${isOwnProfile ? "" : " profile-readonly"}`} ref={root} aria-label={isOwnProfile ? t("Your profile") : t("{name}'s profile", { name: fields.name })}>
-    <header className={`so-bar so-profile-bar${isOwnProfile ? "" : " is-left"}`}>
-      {isOwnProfile
-        ? <button type="button" className="so-icon" aria-label={t("Create")} onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
-        : <button type="button" className="so-icon" aria-label={t("Back")} onClick={onGoBack}><Glyph name="back" /></button>}
+    {isOwnProfile && <header className="so-bar so-profile-bar">
+      <button type="button" className="so-icon" aria-label={t("Create")} onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
       <h1>{(info?.private ?? false) && <Glyph name="lock" size={15} />}<span>{fields.username}</span></h1>
-      {isOwnProfile
-        ? <><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button type="button" className="so-icon" aria-label={t("Settings")} onClick={onOpenSettings}><Glyph name="bars" size={26} /></button></>
-        : <>{scrolled && state !== "following" && <FollowButton id={user.id} name={fields.name} className="is-small" />}<ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} username={fields.username} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} /></>}
-    </header>
+      <ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button type="button" className="so-icon" aria-label={t("Settings")} onClick={onOpenSettings}><Glyph name="bars" size={26} /></button>
+    </header>}
     <PullToRefresh onRefresh={async () => { await Promise.all([refresh(), loadInfo()]); }} />
     <div className={`so-profile-top${cover.colour ? " has-cover" : ""}`} style={cover.colour ? coverVars(look.coverColor) : undefined}>
       {coverIcons.length > 0 && <span className="cover-icons" aria-hidden="true">{coverIcons.map((icon, at) => <i key={at}>{icon}</i>)}</span>}
+      {/* Someone else's profile has no top bar: Back and the ⋯ menu are in the corners of the header. */}
+      {!isOwnProfile && <div className="so-profile-corners">
+        <button type="button" className="so-icon" aria-label={t("Back")} onClick={onGoBack}><Glyph name="back" /></button>
+        <ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} username={fields.username} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} />
+      </div>}
       <div className="so-profile-photo">
         {note && <button type="button" className="so-note-bubble" aria-label={t("Read the note")} onClick={() => setNoteShown(true)}>{note.text}</button>}
         <button type="button" className={`so-ring${stories ? stories.items.every((item) => item.viewed) && !isOwnProfile ? " is-seen" : "" : " is-empty"}`} aria-label={stories ? t("View story") : isOwnProfile ? t("Edit profile photo") : t("{name}'s photo", { name: fields.name })} onClick={() => { if (stories) openStory(user.id); else if (isOwnProfile) setModal("edit"); }}>{photo(80)}</button>
         {isOwnProfile && <button type="button" className="so-story-add" aria-label={t("Create a story")} onClick={() => openCreate("story")}><Glyph name="plus" size={14} /></button>}
       </div>
       <div className="so-profile-numbers">
-        <strong>{fields.name}{fields.pronouns && <small>{fields.pronouns}</small>}</strong>
+        {isOwnProfile
+          ? <strong>{fields.name}{fields.pronouns && <small>{fields.pronouns}</small>}</strong>
+          : <h1>{(info?.private ?? false) && <Glyph name="lock" size={14} />}<span>{fields.name}{fields.pronouns && <small>{fields.pronouns}</small>}</span></h1>}
         <div aria-label={t("Activity totals")}>
           <button type="button" onClick={() => root.current?.querySelector(".so-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" })}><b>{info?.posts ?? myPosts.length}</b>{t("posts")}</button>
           <button type="button" disabled={!info?.visible} onClick={() => setModal("followers")}><b>{info?.followerCount ?? 0}</b>{t("followers")}</button>

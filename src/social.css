@@ -272,23 +272,28 @@ button.so-setting { cursor: pointer; }
 .so-profile-bar:not(.is-left) { grid-template-columns: 44px minmax(0, 1fr) 40px 44px; }
 .so-profile-bar:not(.is-left) h1 { padding-left: 40px; }
 .so-profile-bar h1 { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.so-profile-bar.is-left h1 { justify-content: flex-start; }
 .so-profile-bar h1 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .so-profile-bar .theme-toggle { border-color: transparent; background: transparent; }
-.so-profile-bar .so-follow { margin-right: 4px; animation: ui-pop .18s ease-out; }
 .so-profile-top { display: flex; align-items: center; gap: 18px; padding: 12px 16px 6px; }
 .so-profile-photo { position: relative; flex: 0 0 auto; padding-top: 6px; }
 .so-profile-photo .so-ring { margin-left: -4px; }
 .so-profile-photo .so-story-add { top: auto; right: -5px; bottom: -4px; }
 .so-profile-photo .so-note-bubble { top: -8px; left: 2px; transform: none; }
 .so-profile-numbers { display: grid; min-width: 0; flex: 1; gap: 8px; }
-.so-profile-numbers > strong { overflow-wrap: anywhere; font-size: 15px; }
-.so-profile-numbers > strong small { margin-left: 7px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.so-profile-numbers > :is(strong, h1) { overflow-wrap: anywhere; font-size: 15px; }
+.so-profile-numbers > :is(strong, h1) small { margin-left: 7px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.so-profile-numbers > h1 { display: flex; align-items: baseline; gap: 5px; margin: 0; }
+.so-profile-numbers > h1 .so-glyph { position: relative; top: 1px; }
+.so-profile-numbers > h1 span { min-width: 0; }
 .so-profile-numbers > div { display: grid; max-width: 360px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .so-profile-numbers button { display: grid; min-height: 44px; align-content: center; padding: 0; border: 0; background: transparent; color: var(--ink); font-size: 13.5px; text-align: left; cursor: pointer; }
 .so-profile-numbers button:disabled { cursor: default; }
 .so-profile-numbers b { font-size: 16.5px; line-height: 1.2; }
 .so-bio { margin: 0; padding: 4px 16px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Someone else's profile has no top bar: Back and the ⋯ menu sit in the top corners of the header, and the tabs keep no room for a bar. */
+.profile-readonly .so-profile-top { flex-wrap: wrap; row-gap: 10px; padding-top: 6px; }
+.so-profile-corners { position: relative; z-index: 1; display: flex; flex: 0 0 calc(100% + 16px); justify-content: space-between; margin: 0 -8px; }
+.profile-readonly .so-tabs { top: 0; }
 .so-profile-actions { display: flex; gap: 7px; padding: 12px 16px 6px; }
 .so-profile-actions > button { min-width: 0; flex: 1; padding: 0 8px; border: 0; cursor: pointer; }
 .so-profile-actions > .is-square { display: grid; width: 38px; flex: 0 0 38px; place-items: center; padding: 0; }
