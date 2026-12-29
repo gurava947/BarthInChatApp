@@ -215,6 +215,8 @@ input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob)
 .app-shell.is-chats-page .conversation-panel.is-app-theme .conversation-actions .icon-button { color: var(--ink); }
 .conversation-contact-info > strong { font-size: 16.5px; letter-spacing: -.2px; }
 @media (max-width: 767px) { .app-shell.is-chats-page .conversation-head { height: 60px; padding: 0 4px 0 6px; gap: 8px; } .app-shell.is-chats-page .conversation-head .mobile-back { width: 40px; min-width: 40px; height: 40px; flex: 0 0 40px; } }
+/* Back belongs to the one-pane view. Beside the chat list, the .icon-button rule above would keep its hidden box as a gap. */
+@media (min-width: 721px) { .app-shell .conversation-head .mobile-back { display: none; } }
 .app-shell.app-shell .composer { min-height: 50px; padding: 4px 5px 4px 8px; border: 0; border-radius: 26px; }
 .app-shell.app-shell .composer .composer-tool { width: 40px; height: 40px; border-radius: 50%; }
 .app-shell.app-shell .composer .send-button { width: 42px; min-width: 42px; height: 42px; }
