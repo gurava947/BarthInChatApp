@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t } from "../../i18n";
 import { buzz } from "../../utils/prefs";
 import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { Scanner } from "../Form/Scanner";
@@ -8,13 +9,13 @@ import { api } from "../../services/api";
 import { linkIdIn } from "../../utils/scan";
 import type { Device, DeviceList } from "../../types";
 
-const reason = (cause: unknown) => cause instanceof Error ? cause.message : "That did not work. Try again.";
+const reason = (cause: unknown) => cause instanceof Error ? cause.message : t("That did not work. Try again.");
 /** "Now", "12 min ago", "3 h ago", "2 Dec". */
 function ago(time: string) {
   const minutes = Math.round((Date.now() - Date.parse(time)) / 60_000);
-  if (minutes < 6) return "Active now";
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 24 * 60) return `${Math.round(minutes / 60)} h ago`;
+  if (minutes < 6) return t("Active now");
+  if (minutes < 60) return t("{count} min ago", { count: minutes });
+  if (minutes < 24 * 60) return t("{count} h ago", { count: Math.round(minutes / 60) });
   return new Date(time).toLocaleDateString([], { day: "numeric", month: "short" });
 }
 const full = (time: string) => new Date(time).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
@@ -41,46 +42,46 @@ export function DeviceSettings() {
   const shown = list?.devices.find((device) => device.id === open);
   const row = (device: Device) => <button type="button" className="setting-row setting-row-action device-row" key={device.id} onClick={() => setOpen(device.id)}>
     <span className="device-icon" data-kind={device.phone ? "phone" : "computer"}><DeviceIcon device={device} /></span>
-    <span className="setting-copy"><strong>{device.name}</strong><small>{[device.place, device.current ? "This device" : ago(device.seenAt)].filter(Boolean).join(" · ")}</small></span>
-    {!device.confirmed && <em className="device-new">New</em>}
+    <span className="setting-copy"><strong>{device.name}</strong><small>{[device.place, device.current ? t("This device") : ago(device.seenAt)].filter(Boolean).join(" · ")}</small></span>
+    {!device.confirmed && <em className="device-new">{t("New")}</em>}
     <Icon name="chevron" size={18} className="setting-chevron" />
   </button>;
   return <>
     <div className="device-hero">
       <span aria-hidden="true"><Icon name="computer" size={54} /><Icon name="phone" size={34} /></span>
-      <p>Use INChat on your computer too. Scan the code on its sign-in page with this phone.</p>
-      <button type="button" className="primary-button" onClick={() => setScanning(true)}><Icon name="scan" size={20} />Link a device</button>
+      <p>{t("Use INChat on your computer too. Scan the code on its sign-in page with this phone.")}</p>
+      <button type="button" className="primary-button" onClick={() => setScanning(true)}><Icon name="scan" size={20} />{t("Link a device")}</button>
     </div>
     {mine && row(mine)}
     {others.length > 0 && <>
-      <h2 className="settings-subheading">Other devices</h2>
+      <h2 className="settings-subheading">{t("Other devices")}</h2>
       {others.map(row)}
-      <button type="button" className="tg-row is-danger" onClick={() => setAsking("others")}><Icon name="logout" size={20} /><span>Sign out all other devices</span></button>
+      <button type="button" className="tg-row is-danger" onClick={() => setAsking("others")}><Icon name="logout" size={20} /><span>{t("Sign out all other devices")}</span></button>
     </>}
     {list && <>
-      <Choices label="Sign out when unused for" value={list.unusedDays} options={[[7, "1 week"], [30, "1 month"], [90, "3 months"], [180, "6 months"], [365, "1 year"]]} onChange={(days) => void run(api.setUnusedDays(days))} />
-      <p className="settings-hint">A device that is not used for this long is signed out by itself.</p>
+      <Choices label={t("Sign out when unused for")} value={list.unusedDays} options={[[7, t("1 week")], [30, t("1 month")], [90, t("3 months")], [180, t("6 months")], [365, t("1 year")]]} onChange={(days) => void run(api.setUnusedDays(days))} />
+      <p className="settings-hint">{t("A device that is not used for this long is signed out by itself.")}</p>
     </>}
     {error && <p className="feed-error" role="alert">{error}</p>}
-    {shown && <Sheet title={shown.current ? "This device" : "Device"} className="device-sheet" onClose={() => setOpen("")}>
+    {shown && <Sheet title={shown.current ? t("This device") : t("Device")} className="device-sheet" onClose={() => setOpen("")}>
       <div className="device-card">
         <span className="device-icon" data-kind={shown.phone ? "phone" : "computer"}><DeviceIcon device={shown} size={34} /></span>
         <strong>{shown.name}</strong>
-        <small>{shown.current ? "Active now" : `Last used ${ago(shown.seenAt) === "Active now" ? "just now" : full(shown.seenAt)}`}</small>
+        <small>{shown.current ? t("Active now") : t("Last used {when}", { when: ago(shown.seenAt) === t("Active now") ? t("just now") : full(shown.seenAt) })}</small>
       </div>
       <dl className="device-facts">
-        {shown.place && <div><dt>Place</dt><dd>{shown.place}</dd></div>}
-        <div><dt>Signed in</dt><dd>{full(shown.createdAt)}</dd></div>
-        {shown.linked && <div><dt>How</dt><dd>By scanning a code</dd></div>}
-        <div><dt>Ring for calls</dt><dd><Toggle label="Ring for calls" checked={shown.calls} onClick={() => void run(api.changeDevice(shown.id, { calls: !shown.calls }))} /></dd></div>
+        {shown.place && <div><dt>{t("Place")}</dt><dd>{shown.place}</dd></div>}
+        <div><dt>{t("Signed in")}</dt><dd>{full(shown.createdAt)}</dd></div>
+        {shown.linked && <div><dt>{t("How")}</dt><dd>{t("By scanning a code")}</dd></div>}
+        <div><dt>{t("Ring for calls")}</dt><dd><Toggle label={t("Ring for calls")} checked={shown.calls} onClick={() => void run(api.changeDevice(shown.id, { calls: !shown.calls }))} /></dd></div>
       </dl>
-      {!shown.confirmed && <div className="tg-sheet-actions"><button type="button" className="is-primary" onClick={() => { void run(api.changeDevice(shown.id, { confirmed: true })); setOpen(""); }}>It was me</button></div>}
-      {!shown.current && <div className="tg-sheet-actions"><button type="button" className="is-danger" onClick={() => { setOpen(""); setAsking(shown.id); }}>Sign out</button></div>}
+      {!shown.confirmed && <div className="tg-sheet-actions"><button type="button" className="is-primary" onClick={() => { void run(api.changeDevice(shown.id, { confirmed: true })); setOpen(""); }}>{t("It was me")}</button></div>}
+      {!shown.current && <div className="tg-sheet-actions"><button type="button" className="is-danger" onClick={() => { setOpen(""); setAsking(shown.id); }}>{t("Sign out")}</button></div>}
     </Sheet>}
-    {asking && <ConfirmSheet icon="logout" title={asking === "others" ? "Sign out everywhere else?" : "Sign out this device?"} message={asking === "others" ? "Every device except this one is signed out at once." : `${list?.devices.find((device) => device.id === asking)?.name ?? "It"} is signed out at once.`} action="Sign out" onClose={() => setAsking("")} onConfirm={() => void run(api.endDevice(asking))} />}
-    {scanning && <Scanner title="Link a device" hint="Open INChat on your computer, choose “Use your phone”, and point the camera at the code." onClose={() => setScanning(false)} onFound={(text) => {
+    {asking && <ConfirmSheet icon="logout" title={asking === "others" ? t("Sign out everywhere else?") : t("Sign out this device?")} message={asking === "others" ? t("Every device except this one is signed out at once.") : t("{name} is signed out at once.", { name: list?.devices.find((device) => device.id === asking)?.name ?? t("It") })} action={t("Sign out")} onClose={() => setAsking("")} onConfirm={() => void run(api.endDevice(asking))} />}
+    {scanning && <Scanner title={t("Link a device")} hint={t("Open INChat on your computer, choose “Use your phone”, and point the camera at the code.")} onClose={() => setScanning(false)} onFound={(text) => {
       const id = linkIdIn(text);
-      if (!id) return "That is not a sign-in code from INChat.";
+      if (!id) return t("That is not a sign-in code from INChat.");
       setScanning(false);
       setLinking(id);
     }} />}
@@ -108,17 +109,17 @@ export function LinkSheet({ id, onClose }: { id: string; onClose: () => void }) 
       setBusy(false);
     }
   };
-  return <Sheet title="Link a device" className="device-sheet" onClose={onClose}>
-    {done ? <div className="device-card"><span className="done-tick" aria-hidden="true"><Icon name="check" size={40} /></span><strong>Signed in</strong><small>Your chats are opening on that device.</small></div>
-      : error ? <div className="device-card"><span className="question-icon is-danger" aria-hidden="true"><Icon name="warning" size={26} /></span><strong>Not signed in</strong><small role="alert">{error}</small></div>
-      : !about ? <div className="device-card" aria-busy="true"><span className="question-icon"><i className="spin" /></span><small>Checking the code…</small></div>
+  return <Sheet title={t("Link a device")} className="device-sheet" onClose={onClose}>
+    {done ? <div className="device-card"><span className="done-tick" aria-hidden="true"><Icon name="check" size={40} /></span><strong>{t("Signed in")}</strong><small>{t("Your chats are opening on that device.")}</small></div>
+      : error ? <div className="device-card"><span className="question-icon is-danger" aria-hidden="true"><Icon name="warning" size={26} /></span><strong>{t("Not signed in")}</strong><small role="alert">{error}</small></div>
+      : !about ? <div className="device-card" aria-busy="true"><span className="question-icon"><i className="spin" /></span><small>{t("Checking the code…")}</small></div>
       : <>
-        <div className="device-card"><span className="device-icon" data-kind="computer"><Icon name="computer" size={34} /></span><strong>{about.name}</strong><small>{about.place || "Wants to open your INChat"}</small></div>
-        <p className="device-ask">Tap the number that device is showing.</p>
+        <div className="device-card"><span className="device-icon" data-kind="computer"><Icon name="computer" size={34} /></span><strong>{about.name}</strong><small>{about.place || t("Wants to open your INChat")}</small></div>
+        <p className="device-ask">{t("Tap the number that device is showing.")}</p>
         <div className="device-numbers">{about.choices.map((number) => <button type="button" key={number} disabled={busy} onClick={() => void choose(number)}>{number}</button>)}</div>
-        <p className="tg-hint">Only do this if you are in front of that device yourself. Anyone who is let in can read your chats.</p>
+        <p className="tg-hint">{t("Only do this if you are in front of that device yourself. Anyone who is let in can read your chats.")}</p>
       </>}
-    <div className="tg-sheet-actions"><button type="button" onClick={onClose}>{done || error ? "Close" : "Cancel"}</button></div>
+    <div className="tg-sheet-actions"><button type="button" onClick={onClose}>{done || error ? t("Close") : t("Cancel")}</button></div>
   </Sheet>;
 }
 
@@ -133,7 +134,7 @@ export function NewSignIn({ device, onClose }: { device: { id: string; name: str
   };
   return <div className="news-card" role="alert">
     <span className="question-icon" aria-hidden="true"><Icon name="shield" size={22} /></span>
-    <span><strong>New sign-in</strong><small>{[device.name, device.place].filter(Boolean).join(", ")}. Was it you?</small></span>
-    <div><button type="button" disabled={busy} onClick={() => void answer(() => api.changeDevice(device.id, { confirmed: true }))}>It was me</button><button type="button" className="is-danger" disabled={busy} onClick={() => void answer(() => api.endDevice(device.id))}>Sign it out</button></div>
+    <span><strong>{t("New sign-in")}</strong><small>{t("{device}. Was it you?", { device: [device.name, device.place].filter(Boolean).join(", ") })}</small></span>
+    <div><button type="button" disabled={busy} onClick={() => void answer(() => api.changeDevice(device.id, { confirmed: true }))}>{t("It was me")}</button><button type="button" className="is-danger" disabled={busy} onClick={() => void answer(() => api.endDevice(device.id))}>{t("Sign it out")}</button></div>
   </div>;
 }

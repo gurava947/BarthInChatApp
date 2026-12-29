@@ -1,5 +1,6 @@
 // Settings screens for deleting messages, people lists, hidden words, the story archive and saved collections.
 import { useEffect, useState } from "react";
+import { t } from "../../i18n";
 import type { FormEvent } from "react";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
@@ -10,7 +11,7 @@ import { saveExtras, toggleInList, useExtras } from "../../services/extras";
 import { setPrefs, usePrefs } from "../../utils/prefs";
 import { Heading, ToggleRow } from "./SettingsSections";
 
-const errorText = (cause: unknown) => cause instanceof Error ? cause.message : "Could not save. Try again.";
+const errorText = (cause: unknown) => cause instanceof Error ? cause.message : t("Could not save. Try again.");
 
 type Option<Value> = { value: Value; title: string; hint: string; icon: IconName };
 
@@ -40,32 +41,32 @@ export function DeleteSettings() {
   return <>
     <div className="settings-intro-card">
       <span className="settings-intro-icon"><Icon name="delete" size={22} /></span>
-      <span><strong>Make deleting feel right</strong><small>These choices apply to messages, calls, notes, stories and posts on this device.</small></span>
+      <span><strong>{t("Make deleting feel right")}</strong><small>{t("These choices apply to messages, calls, notes, stories and posts on this device.")}</small></span>
     </div>
-    <ToggleRow icon="delete" title="Ask before deleting" description="Show a confirmation every time you delete something" checked={prefs.deleteConfirm} onClick={() => setPrefs({ deleteConfirm: !prefs.deleteConfirm })} />
-    <OptionCards label="When I delete my own messages" value={prefs.deleteDefault} onChange={(deleteDefault) => setPrefs({ deleteDefault })} options={[
-      { value: "ask", title: "Ask me each time", hint: "Choose for me or for everyone", icon: "chat" },
-      { value: "me", title: "Delete for me", hint: "Others keep their copy", icon: "user" },
-      { value: "everyone", title: "Delete for everyone", hint: "Removes it in both chats", icon: "contacts" },
+    <ToggleRow icon="delete" title={t("Ask before deleting")} description={t("Show a confirmation every time you delete something")} checked={prefs.deleteConfirm} onClick={() => setPrefs({ deleteConfirm: !prefs.deleteConfirm })} />
+    <OptionCards label={t("When I delete my own messages")} value={prefs.deleteDefault} onChange={(deleteDefault) => setPrefs({ deleteDefault })} options={[
+      { value: "ask", title: t("Ask me each time"), hint: t("Choose for me or for everyone"), icon: "chat" },
+      { value: "me", title: t("Delete for me"), hint: t("Others keep their copy"), icon: "user" },
+      { value: "everyone", title: t("Delete for everyone"), hint: t("Removes it in both chats"), icon: "contacts" },
     ]} />
-    <OptionCards label="Undo time" value={prefs.deleteUndoSeconds} onChange={(deleteUndoSeconds) => setPrefs({ deleteUndoSeconds })} options={[
-      { value: 0, title: "Off", hint: "Delete straight away", icon: "close" },
-      { value: 5, title: "5 seconds", hint: "Quick second chance", icon: "back" },
-      { value: 10, title: "10 seconds", hint: "More time to undo", icon: "calendar" },
+    <OptionCards label={t("Undo time")} value={prefs.deleteUndoSeconds} onChange={(deleteUndoSeconds) => setPrefs({ deleteUndoSeconds })} options={[
+      { value: 0, title: t("Off"), hint: t("Delete straight away"), icon: "close" },
+      { value: 5, title: t("5 seconds"), hint: t("Quick second chance"), icon: "back" },
+      { value: 10, title: t("10 seconds"), hint: t("More time to undo"), icon: "calendar" },
     ]} />
-    <OptionCards label="Delete animation" value={prefs.deleteAnimation} onChange={(deleteAnimation) => setPrefs({ deleteAnimation })} options={[
-      { value: "dust", title: "Dust", hint: "Breaks into particles", icon: "ai" },
-      { value: "shatter", title: "Glass", hint: "Breaks like glass and falls", icon: "image" },
-      { value: "crumple", title: "Paper", hint: "Crumples and is thrown away", icon: "document" },
-      { value: "pop", title: "Bubble", hint: "Swells and pops", icon: "chat" },
-      { value: "slide", title: "Slide", hint: "Slides away to the side", icon: "send" },
-      { value: "none", title: "None", hint: "Disappears instantly", icon: "eye" },
+    <OptionCards label={t("Delete animation")} value={prefs.deleteAnimation} onChange={(deleteAnimation) => setPrefs({ deleteAnimation })} options={[
+      { value: "dust", title: t("Dust"), hint: t("Breaks into particles"), icon: "ai" },
+      { value: "shatter", title: t("Glass"), hint: t("Breaks like glass and falls"), icon: "image" },
+      { value: "crumple", title: t("Paper"), hint: t("Crumples and is thrown away"), icon: "document" },
+      { value: "pop", title: t("Bubble"), hint: t("Swells and pops"), icon: "chat" },
+      { value: "slide", title: t("Slide"), hint: t("Slides away to the side"), icon: "send" },
+      { value: "none", title: t("None"), hint: t("Disappears instantly"), icon: "eye" },
     ]} />
     <div className="delete-demo">
-      <div className="message-row mine"><div className="message-bubble mine-bubble">This message will be deleted ✨</div></div>
-      <button type="button" className="delete-demo-play" disabled={playing} onClick={() => void preview()}><Icon name="play" size={16} />Preview</button>
+      <div className="message-row mine"><div className="message-bubble mine-bubble">{t("This message will be deleted ✨")}</div></div>
+      <button type="button" className="delete-demo-play" disabled={playing} onClick={() => void preview()}><Icon name="play" size={16} />{t("Preview")}</button>
     </div>
-    <p className="settings-hint">"Delete for everyone" only applies to messages you sent. With an undo time, a bar lets you take the delete back before it is final.</p>
+    <p className="settings-hint">{t("\"Delete for everyone\" only applies to messages you sent. With an undo time, a bar lets you take the delete back before it is final.")}</p>
   </>;
 }
 
@@ -87,14 +88,14 @@ function PeopleList({ userId, listKey, chats }: { userId: string; listKey: ListK
   const contacts = chats.filter((chat) => !chat.group || chosen.includes(chat.id));
   const people = contacts.filter((chat) => !needle || chat.name.toLowerCase().includes(needle));
   return <>
-    <p className="settings-hint">{listInfo[listKey].hint}</p>
-    {contacts.length > 6 && <label className="search-box"><Icon name="search" size={18} /><input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Search people" aria-label="Search people" /></label>}
+    <p className="settings-hint">{t(listInfo[listKey].hint)}</p>
+    {contacts.length > 6 && <label className="search-box"><Icon name="search" size={18} /><input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={t("Search people")} aria-label={t("Search people")} /></label>}
     {people.map((chat) => <label className="people-pick-row" key={chat.id}>
       <MiniFace id={chat.id} initials={chat.initials} className="people-pick-avatar" />
       <span className="people-pick-name">{chat.name}</span>
-      <input type="checkbox" checked={chosen.includes(chat.id)} onChange={(event) => { setError(""); toggleInList(userId, listKey, chat.id, event.target.checked).catch((cause) => setError(errorText(cause))); }} aria-label={`${listInfo[listKey].title}: ${chat.name}`} />
+      <input type="checkbox" checked={chosen.includes(chat.id)} onChange={(event) => { setError(""); toggleInList(userId, listKey, chat.id, event.target.checked).catch((cause) => setError(errorText(cause))); }} aria-label={`${t(listInfo[listKey].title)}: ${chat.name}`} />
     </label>)}
-    {!contacts.length && <p className="tg-empty">Connect with people first, then add them here.</p>}
+    {!contacts.length && <p className="tg-empty">{t("Connect with people first, then add them here.")}</p>}
     {error && <p className="feed-error" role="alert">{error}</p>}
   </>;
 }
@@ -103,13 +104,13 @@ export function PeopleListsSettings({ userId, chats }: { userId: string; chats: 
   const extras = useExtras();
   const [open, setOpen] = useState<ListKey | null>(null);
   if (open) return <>
-    <button type="button" className="settings-inline-back" onClick={() => setOpen(null)}><Icon name="back" size={16} /> All lists</button>
-    <Heading>{listInfo[open].title}</Heading>
+    <button type="button" className="settings-inline-back" onClick={() => setOpen(null)}><Icon name="back" size={16} /> {t("All lists")}</button>
+    <Heading>{t(listInfo[open].title)}</Heading>
     <PeopleList userId={userId} listKey={open} chats={chats} />
   </>;
   return <>{(Object.keys(listInfo) as ListKey[]).map((key) => <button type="button" className="setting-row setting-row-action" key={key} onClick={() => setOpen(key)}>
     <span className="setting-icon"><Icon name={key === "restricted" ? "block" : key === "hideStoryFrom" ? "eye" : key === "favorites" ? "bookmark" : "user"} size={19} /></span>
-    <span className="setting-copy"><strong>{listInfo[key].title}</strong><small>{extras[key].length ? `${extras[key].length} ${extras[key].length === 1 ? "person" : "people"}` : "Nobody yet"}</small></span>
+    <span className="setting-copy"><strong>{t(listInfo[key].title)}</strong><small>{extras[key].length ? t(extras[key].length === 1 ? "{count} person" : "{count} people", { count: extras[key].length }) : t("Nobody yet")}</small></span>
     <Icon name="chevron" size={18} className="setting-chevron" />
   </button>)}</>;
 }
@@ -127,13 +128,13 @@ export function HiddenWordsSettings({ userId }: { userId: string }) {
     setWord("");
   };
   return <>
-    <p className="settings-hint">Messages and comments that contain these words are folded away. Tap one to read it anyway.</p>
+    <p className="settings-hint">{t("Messages and comments that contain these words are folded away. Tap one to read it anyway.")}</p>
     <form className="hidden-words-form" onSubmit={add}>
-      <input value={word} onChange={(event) => setWord(event.target.value)} maxLength={40} placeholder="Add a word or phrase" aria-label="Hidden word" />
-      <button type="submit" disabled={!word.trim()}>Add</button>
+      <input value={word} onChange={(event) => setWord(event.target.value)} maxLength={40} placeholder={t("Add a word or phrase")} aria-label={t("Hidden word")} />
+      <button type="submit" disabled={!word.trim()}>{t("Add")}</button>
     </form>
-    <div className="hidden-words-list">{extras.hiddenWords.map((item) => <span className="hidden-word-chip" key={item}>{item}<button type="button" aria-label={`Remove ${item}`} onClick={() => save(extras.hiddenWords.filter((value) => value !== item))}><Icon name="close" size={14} /></button></span>)}</div>
-    {!extras.hiddenWords.length && <p className="tg-empty">No hidden words yet.</p>}
+    <div className="hidden-words-list">{extras.hiddenWords.map((item) => <span className="hidden-word-chip" key={item}>{item}<button type="button" aria-label={t("Remove {word}", { word: item })} onClick={() => save(extras.hiddenWords.filter((value) => value !== item))}><Icon name="close" size={14} /></button></span>)}</div>
+    {!extras.hiddenWords.length && <p className="tg-empty">{t("No hidden words yet.")}</p>}
     {error && <p className="feed-error" role="alert">{error}</p>}
   </>;
 }
@@ -156,14 +157,14 @@ export function StoryArchiveSettings({ userId }: { userId: string }) {
     }
   };
   return <>
-    <p className="settings-hint">Only you can see your archive. Stories are kept here after 24 hours.</p>
-    {stories === null && <p className="tg-empty">Loading…</p>}
+    <p className="settings-hint">{t("Only you can see your archive. Stories are kept here after 24 hours.")}</p>
+    {stories === null && <p className="tg-empty">{t("Loading…")}</p>}
     {stories?.map((story) => <div className="archive-row" key={story.id}>
       <span className="archive-date"><strong>{new Date(story.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</strong><small>{new Date(story.createdAt).getFullYear()}</small></span>
-      <span className="archive-copy"><strong>{story.body || (story.hadMedia ? "Photo or video" : "Story")}</strong><small>{story.hadMedia ? "With media · " : ""}{story.audience === "close" ? "Close friends" : "Everyone"}</small></span>
-      <button type="button" className="icon-button" aria-label="Delete from archive" onClick={() => void remove(story.id)}><Icon name="delete" size={18} /></button>
+      <span className="archive-copy"><strong>{story.body || (story.hadMedia ? t("Photo or video") : t("Story"))}</strong><small>{story.hadMedia ? `${t("With media")} · ` : ""}{story.audience === "close" ? t("Close friends") : t("Everyone")}</small></span>
+      <button type="button" className="icon-button" aria-label={t("Delete from archive")} onClick={() => void remove(story.id)}><Icon name="delete" size={18} /></button>
     </div>)}
-    {stories && !stories.length && !error && <p className="tg-empty">Stories you share will be archived here.</p>}
+    {stories && !stories.length && !error && <p className="tg-empty">{t("Stories you share will be archived here.")}</p>}
     {error && <p className="feed-error" role="alert">{error}</p>}
   </>;
 }
@@ -181,17 +182,17 @@ export function CollectionsSettings({ userId }: { userId: string }) {
     setName("");
   };
   return <>
-    <p className="settings-hint">Group saved posts into collections. Add a post to a collection from its bookmark menu.</p>
+    <p className="settings-hint">{t("Group saved posts into collections. Add a post to a collection from its bookmark menu.")}</p>
     <form className="hidden-words-form" onSubmit={add}>
-      <input value={name} onChange={(event) => setName(event.target.value)} maxLength={40} placeholder="New collection name" aria-label="Collection name" />
-      <button type="submit" disabled={!name.trim()}>Create</button>
+      <input value={name} onChange={(event) => setName(event.target.value)} maxLength={40} placeholder={t("New collection name")} aria-label={t("Collection name")} />
+      <button type="submit" disabled={!name.trim()}>{t("Create")}</button>
     </form>
     {extras.collections.map((item) => <div className="archive-row" key={item.id}>
       <span className="setting-icon"><Icon name="folder" size={19} /></span>
-      <span className="archive-copy"><strong>{item.name}</strong><small>{item.postIds.length} {item.postIds.length === 1 ? "post" : "posts"}</small></span>
-      <button type="button" className="icon-button" aria-label={`Delete collection ${item.name}`} onClick={() => save(extras.collections.filter((value) => value.id !== item.id))}><Icon name="delete" size={18} /></button>
+      <span className="archive-copy"><strong>{item.name}</strong><small>{t(item.postIds.length === 1 ? "{count} post" : "{count} posts", { count: item.postIds.length })}</small></span>
+      <button type="button" className="icon-button" aria-label={t("Delete collection {name}", { name: item.name })} onClick={() => save(extras.collections.filter((value) => value.id !== item.id))}><Icon name="delete" size={18} /></button>
     </div>)}
-    {!extras.collections.length && <p className="tg-empty">No collections yet.</p>}
+    {!extras.collections.length && <p className="tg-empty">{t("No collections yet.")}</p>}
     {error && <p className="feed-error" role="alert">{error}</p>}
   </>;
 }

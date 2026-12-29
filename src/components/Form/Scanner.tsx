@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "../../i18n";
 import { buzz } from "../../utils/prefs";
 import { createPortal } from "react-dom";
 import { Icon } from "../Icon";
@@ -61,7 +62,7 @@ export function Scanner({ title, hint, onFound, onClose }: { title: string; hint
       if (!active || text && tell(text)) return;
       timer = window.setTimeout(() => void look(), text ? 1200 : 140);
     };
-    if (!navigator.mediaDevices?.getUserMedia) setProblem("This browser cannot use the camera here. Choose a picture instead.");
+    if (!navigator.mediaDevices?.getUserMedia) setProblem(t("This browser cannot use the camera here. Choose a picture instead."));
     else navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } }).then((camera) => {
       if (!active) { camera.getTracks().forEach((track) => track.stop()); return; }
       stream = camera;
@@ -69,7 +70,7 @@ export function Scanner({ title, hint, onFound, onClose }: { title: string; hint
       const [track] = camera.getVideoTracks();
       if ((track.getCapabilities?.() as { torch?: boolean } | undefined)?.torch) setTorch(track);
       void look();
-    }).catch(() => { if (active) setProblem("INChat may not use the camera. Allow it in the browser, or choose a picture."); });
+    }).catch(() => { if (active) setProblem(t("INChat may not use the camera. Allow it in the browser, or choose a picture.")); });
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -82,7 +83,7 @@ export function Scanner({ title, hint, onFound, onClose }: { title: string; hint
     setProblem("");
     const picture = await createImageBitmap(file).catch(() => null);
     const text = picture ? await (await (reader.current ??= makeReader()))(picture, picture.width, picture.height).catch(() => "") : "";
-    if (text) tell(text); else setProblem("No code was found in that picture.");
+    if (text) tell(text); else setProblem(t("No code was found in that picture."));
   };
   const flash = () => {
     const next = !lit;
@@ -90,12 +91,12 @@ export function Scanner({ title, hint, onFound, onClose }: { title: string; hint
   };
   return createPortal(<div className={`scanner${hit ? " is-hit" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
     <video ref={video} muted playsInline />
-    <header><button type="button" aria-label="Close" onClick={onClose}><Icon name="close" size={24} /></button><strong>{title}</strong></header>
+    <header><button type="button" aria-label={t("Close")} onClick={onClose}><Icon name="close" size={24} /></button><strong>{title}</strong></header>
     <div className="scanner-frame" aria-hidden="true"><i /><i /><i /><i /><u /></div>
     <p role="status">{problem || hint}</p>
     <footer>
-      <label><Icon name="image" size={22} /><span>From a picture</span><input type="file" accept="image/*" onChange={(event) => { void fromPicture(event.target.files?.[0]); event.target.value = ""; }} /></label>
-      {torch && <button type="button" aria-pressed={lit} onClick={flash}><Icon name="flash" size={22} /><span>{lit ? "Light off" : "Light"}</span></button>}
+      <label><Icon name="image" size={22} /><span>{t("From a picture")}</span><input type="file" accept="image/*" onChange={(event) => { void fromPicture(event.target.files?.[0]); event.target.value = ""; }} /></label>
+      {torch && <button type="button" aria-pressed={lit} onClick={flash}><Icon name="flash" size={22} /><span>{lit ? t("Light off") : t("Light")}</span></button>}
     </footer>
   </div>, document.querySelector(".app-shell") ?? document.body);
 }

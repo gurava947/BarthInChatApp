@@ -1,5 +1,6 @@
 // Settings › Data and storage › Storage usage: what this device keeps by kind of file and by chat, one button that clears it, and when old files go by themselves.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { t } from "../../i18n";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { appFilesBytes, clearDeviceFiles, forgetFiles, keptFiles, placeFiles, slices, sliceOf, sweepOldFiles, type Kept, type SliceKey } from "../../utils/deviceStorage";
@@ -32,12 +33,12 @@ function ownerOf(file: Kept, chats: Chat[]): Omit<Row, "bytes" | "files"> {
   const place = file.place;
   if (place?.chatId) {
     const chat = chats.find((item) => item.id === place.chatId);
-    const name = chat?.name || place.chatName || "Chat";
+    const name = chat?.name || place.chatName || t("Chat");
     return { id: place.chatId, name, initials: chat?.initials ?? name.slice(0, 2).toUpperCase(), icon: null };
   }
-  if (place?.kind === "story") return { id: "story", name: "Posts and stories", initials: "", icon: "movie" };
-  if (place?.kind === "profile") return { id: "profile", name: "Profile photos", initials: "", icon: "user" };
-  return { id: "none", name: "Not in a chat", initials: "", icon: "document" };
+  if (place?.kind === "story") return { id: "story", name: t("Posts and stories"), initials: "", icon: "movie" };
+  if (place?.kind === "profile") return { id: "profile", name: t("Profile photos"), initials: "", icon: "user" };
+  return { id: "none", name: t("Not in a chat"), initials: "", icon: "document" };
 }
 
 const inTab = (tab: Tab, file: Kept) => tab === "chats" || (tab === "media" ? file.type === "photo" || file.type === "sticker" || file.type === "video" : file.type === "voice" || file.type === "file");
@@ -80,49 +81,49 @@ export function StorageUsageScreen({ userId, chats }: { userId: string; chats: C
     try {
       await clearDeviceFiles();
       const next = await read();
-      setNote(`Cleared. ${formatBytes(Object.values(sizesOf(next)).reduce((sum, bytes) => sum + bytes, 0))} left.`);
-    } catch { setNote("Could not clear. Try again."); }
+      setNote(t("Cleared. {size} left.", { size: formatBytes(Object.values(sizesOf(next)).reduce((sum, bytes) => sum + bytes, 0)) }));
+    } catch { setNote(t("Could not clear. Try again.")); }
     setBusy(false);
   };
   const clearRow = async (row: Row) => {
     await forgetFiles(row.files).catch(() => undefined);
     await read();
-    setNote(`${row.name}: ${formatBytes(row.bytes)} cleared.`);
+    setNote(t("{name}: {size} cleared.", { name: row.name, size: formatBytes(row.bytes) }));
   };
   const keep = (rule: keyof AutoRemove, days: number) => {
     setPrefs({ autoRemove: { ...autoRemoveDefaults, ...prefs.autoRemove, [rule]: days } });
     void sweepOldFiles(userId).then((gone) => {
       if (!gone) return;
-      setNote(`${gone} old file${gone === 1 ? "" : "s"} removed.`);
+      setNote(t(gone === 1 ? "{count} old file removed." : "{count} old files removed.", { count: gone }));
       return read();
     });
   };
 
   const shown = all ? rows : rows.slice(0, firstRows);
   return <>
-    {loaded === null ? <p className="tg-empty" role="status">Counting…</p> : <Donut slices={parts} caption="on this device" empty="Nothing kept" />}
+    {loaded === null ? <p className="tg-empty" role="status">{t("Counting…")}</p> : <Donut slices={parts} caption={t("on this device")} empty={t("Nothing kept")} />}
     <div className="storage-summary">
-      <button type="button" className="primary-button clear-cache" disabled={busy || total === 0} onClick={() => void clearAll()}>Clear cache<b>{formatBytes(total)}</b></button>
+      <button type="button" className="primary-button clear-cache" disabled={busy || total === 0} onClick={() => void clearAll()}>{t("Clear cache")}<b>{formatBytes(total)}</b></button>
       {note && <small className="storage-preserve-note" role="status">{note}</small>}
     </div>
-    <p className="settings-hint">Photos, voice messages and files that INChat kept so they open at once. They load again when needed. Messages stay on the server.</p>
+    <p className="settings-hint">{t("Photos, voice messages and files that INChat kept so they open at once. They load again when needed. Messages stay on the server.")}</p>
 
-    <Heading>Storage by chat</Heading>
-    <div className="seg-tabs" role="tablist" aria-label="Storage by chat">
-      {tabs.map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} onClick={() => { setTab(id); setAll(false); }}>{label}</button>)}
+    <Heading>{t("Storage by chat")}</Heading>
+    <div className="seg-tabs" role="tablist" aria-label={t("Storage by chat")}>
+      {tabs.map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} onClick={() => { setTab(id); setAll(false); }}>{t(label)}</button>)}
     </div>
-    {loaded !== null && rows.length === 0 && <p className="tg-empty">{tab === "chats" ? "No chat keeps anything on this device." : tab === "media" ? "No photos or videos kept." : "No voice messages or files kept."}</p>}
+    {loaded !== null && rows.length === 0 && <p className="tg-empty">{tab === "chats" ? t("No chat keeps anything on this device.") : tab === "media" ? t("No photos or videos kept.") : t("No voice messages or files kept.")}</p>}
     <div className="storage-rows">
       {shown.map((row) => <div className="setting-row storage-row" key={row.id}>
         {row.icon ? <span className="setting-icon"><Icon name={row.icon} size={19} /></span> : <MiniFace id={row.id} initials={row.initials} className="storage-face" />}
-        <span className="setting-copy"><strong>{row.name}</strong><small>{row.files.length} file{row.files.length === 1 ? "" : "s"}, {formatBytes(row.bytes)}</small></span>
-        <button type="button" className="row-button" aria-label={`Clear ${row.name}`} onClick={() => void clearRow(row)}>Clear</button>
+        <span className="setting-copy"><strong>{row.name}</strong><small>{t(row.files.length === 1 ? "{count} file, {size}" : "{count} files, {size}", { count: row.files.length, size: formatBytes(row.bytes) })}</small></span>
+        <button type="button" className="row-button" aria-label={t("Clear {name}", { name: row.name })} onClick={() => void clearRow(row)}>{t("Clear")}</button>
       </div>)}
     </div>
-    {!all && rows.length > firstRows && <button type="button" className="row-button show-all" onClick={() => setAll(true)}>Show all {rows.length}</button>}
+    {!all && rows.length > firstRows && <button type="button" className="row-button show-all" onClick={() => setAll(true)}>{t("Show all {length}", { length: rows.length })}</button>}
 
-    <Heading>Remove from the cache</Heading>
-    {rules.map(([rule, label]) => <Choices key={rule} label={label} value={prefs.autoRemove[rule] ?? autoRemoveDefaults[rule]} options={keepOptions} onChange={(days) => keep(rule, days)} />)}
-    <p className="settings-hint">Files you opened stay on this device for the time you pick, then go by themselves. Never keeps them until you clear the cache.</p>
+    <Heading>{t("Remove from the cache")}</Heading>
+    {rules.map(([rule, label]) => <Choices key={rule} label={t(label)} value={prefs.autoRemove[rule] ?? autoRemoveDefaults[rule]} options={keepOptions.map(([days, name]) => [days, t(name)] as const)} onChange={(days) => keep(rule, days)} />)}
+    <p className="settings-hint">{t("Files you opened stay on this device for the time you pick, then go by themselves. Never keeps them until you clear the cache.")}</p>
   </>;
 }

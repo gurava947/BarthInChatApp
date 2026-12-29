@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t } from "../../i18n";
 
 /** A QR code painted with the INChat gradient, on a white card so every scanner can read it. */
 export function GradientQr({ value, label, name }: { value: string; label: string; name?: string }) {
@@ -11,7 +12,7 @@ export function GradientQr({ value, label, name }: { value: string; label: strin
   }, [value]);
   const initials = (name ?? "").trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
   return <div className="gradient-qr" role="img" aria-label={label}>
-    {mask ? <span className="gradient-qr-code" style={{ WebkitMaskImage: `url(${mask})`, maskImage: `url(${mask})` }} /> : <span className="gradient-qr-loading">Preparing QR code…</span>}
+    {mask ? <span className="gradient-qr-code" style={{ WebkitMaskImage: `url(${mask})`, maskImage: `url(${mask})` }} /> : <span className="gradient-qr-loading">{t("Preparing QR code…")}</span>}
     {mask && <span className="gradient-qr-badge">{initials || "IN"}</span>}
   </div>;
 }

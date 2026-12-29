@@ -67,8 +67,8 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
   };
   const sentence = (item: Group) => {
     const who = item.others.length === 0 ? <strong>{item.actorName}</strong>
-      : item.others.length === 1 ? <><strong>{item.actorName}</strong> and <strong>{item.others[0].actorName}</strong></>
-        : <><strong>{item.actorName}</strong>, <strong>{item.others[0].actorName}</strong> and {item.others.length - 1} other{item.others.length > 2 ? "s" : ""}</>;
+      : item.others.length === 1 ? <><strong>{item.actorName}</strong> {t("and")} <strong>{item.others[0].actorName}</strong></>
+        : <><strong>{item.actorName}</strong>, <strong>{item.others[0].actorName}</strong> {t(item.others.length > 2 ? "and {count} others" : "and {count} other", { count: item.others.length - 1 })}</>;
     const what = item.postKind === "reel" ? "reel" : "post";
     return <>{who} {item.type === "like" ? t("liked your {what}.", { what: t(what) }) : item.type === "repost" ? t("reposted your {what}.", { what: t(what) }) : item.type === "comment" ? t("commented: {text}", { text: item.text ?? "" }) : item.type === "reply" ? t("replied to your comment: {text}", { text: item.text ?? "" }) : item.type === "mention" ? item.text ? t("mentioned you: {text}", { text: item.text }) : t("mentioned you.") : item.type === "follow" ? t("started following you.") : t("accepted your request.")}</>;
   };
@@ -86,7 +86,7 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
       <button type="button" className="so-follow" onClick={() => void answerRequest(request.id, true)}>{t("Confirm")}</button>
       <button type="button" className="so-icon" aria-label={t("Delete request from {senderName}", { senderName: request.senderName })} onClick={() => void answerRequest(request.id, false)}><Glyph name="close" size={16} /></button>
     </div>)}</>}
-    {sections.map((section) => <div key={section.title}><h2 className="so-group-title">{section.title}</h2>
+    {sections.map((section) => <div key={section.title}><h2 className="so-group-title">{t(section.title)}</h2>
       {section.list.map((item) => <div className="so-notice" key={item.id}>
         <span className={`so-notice-faces${item.others.length ? " is-two" : ""}`}>
           <FaceButton id={item.actorId} name={item.actorName} size={item.others.length ? 34 : 46} />
@@ -116,7 +116,6 @@ export function Switch({ label, on, onChange }: { label: string; on: boolean; on
   return <button type="button" className={`toggle${on ? " checked" : ""}`} role="switch" aria-checked={on} aria-label={label} onClick={onChange}><span /></button>;
 }
 
-const weekDays = ["S", "M", "T", "W", "T", "F", "S"];
 const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function NotificationSettings({ view, onView, deviceAlerts, onToggleDeviceAlerts }: { view: "settings" | "sleep"; onView: (view: "list" | "settings" | "sleep") => void; deviceAlerts: boolean; onToggleDeviceAlerts: () => void }) {
@@ -124,9 +123,9 @@ function NotificationSettings({ view, onView, deviceAlerts, onToggleDeviceAlerts
   const prefs = all.notifications;
   const save = (change: Partial<NotificationPrefs>) => setPrefs({ notifications: { ...prefs, ...change } });
   const sleep = (change: Partial<NotificationPrefs["sleep"]>) => save({ sleep: { ...prefs.sleep, ...change } });
-  const line = (title: string, detail: string, on: boolean, onChange: () => void) => <div className="so-setting"><span><strong>{title}</strong>{detail && <small>{detail}</small>}</span><Switch label={title} on={on} onChange={onChange} /></div>;
-  const kind = (glyph: GlyphName, title: string, id: NotificationKind) => <div className="so-setting is-kind"><Glyph name={glyph} /><span>{title}</span><Switch label={title} on={!prefs.off.includes(id)} onChange={() => save({ off: prefs.off.includes(id) ? prefs.off.filter((item) => item !== id) : [...prefs.off, id] })} /></div>;
-  const simple = (glyph: GlyphName, title: string, on: boolean, onChange: () => void) => <div className="so-setting is-kind"><Glyph name={glyph} /><span>{title}</span><Switch label={title} on={on} onChange={onChange} /></div>;
+  const line = (title: string, detail: string, on: boolean, onChange: () => void) => <div className="so-setting"><span><strong>{t(title)}</strong>{detail && <small>{t(detail)}</small>}</span><Switch label={t(title)} on={on} onChange={onChange} /></div>;
+  const kind = (glyph: GlyphName, title: string, id: NotificationKind) => <div className="so-setting is-kind"><Glyph name={glyph} /><span>{t(title)}</span><Switch label={t(title)} on={!prefs.off.includes(id)} onChange={() => save({ off: prefs.off.includes(id) ? prefs.off.filter((item) => item !== id) : [...prefs.off, id] })} /></div>;
+  const simple = (glyph: GlyphName, title: string, on: boolean, onChange: () => void) => <div className="so-setting is-kind"><Glyph name={glyph} /><span>{t(title)}</span><Switch label={t(title)} on={on} onChange={onChange} /></div>;
   return <section className="so-page so-notifications" aria-label={t("Notification settings")}>
     <header className="so-bar is-left">
       <button type="button" className="so-icon" aria-label={t("Back")} onClick={() => onView(view === "sleep" ? "settings" : "list")}><Glyph name="back" /></button>
@@ -137,7 +136,7 @@ function NotificationSettings({ view, onView, deviceAlerts, onToggleDeviceAlerts
       <label className="so-setting"><span><strong>{t("Start")}</strong></span><input type="time" value={prefs.sleep.start} disabled={!prefs.sleep.on} onChange={(event) => { if (event.target.value) sleep({ start: event.target.value }); }} /></label>
       <label className="so-setting"><span><strong>{t("End")}</strong></span><input type="time" value={prefs.sleep.end} disabled={!prefs.sleep.on} onChange={(event) => { if (event.target.value) sleep({ end: event.target.value }); }} /></label>
       <p className="so-group-title">{t("Days")}</p>
-      <div className="so-days">{weekDays.map((letter, day) => <button type="button" key={dayNames[day]} aria-label={dayNames[day]} aria-pressed={prefs.sleep.days.includes(day)} disabled={!prefs.sleep.on} onClick={() => sleep({ days: prefs.sleep.days.includes(day) ? prefs.sleep.days.filter((item) => item !== day) : [...prefs.sleep.days, day] })}>{letter}</button>)}</div>
+      <div className="so-days">{t("S M T W T F S").split(" ").map((letter, day) => <button type="button" key={dayNames[day]} aria-label={t(dayNames[day])} aria-pressed={prefs.sleep.days.includes(day)} disabled={!prefs.sleep.on} onClick={() => sleep({ days: prefs.sleep.days.includes(day) ? prefs.sleep.days.filter((item) => item !== day) : [...prefs.sleep.days, day] })}>{letter}</button>)}</div>
     </> : <>
       <button type="button" className="so-setting" onClick={() => onView("sleep")}><span><strong>{t("Sleep mode")}</strong><small>{prefs.sleep.on ? t("On · {start} – {end}", { start: prefs.sleep.start, end: prefs.sleep.end }) : t("Automatically pause notifications at night")}</small></span><Glyph name="right" size={20} /></button>
       <MuteAll />

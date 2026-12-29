@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { t } from "../../i18n";
 import { buzz } from "../../utils/prefs";
 import { createPortal } from "react-dom";
 import { Logo } from "../Brand/Logo";
@@ -50,13 +51,13 @@ export function PasscodePad({ title, note = "", length, stopped = false, corner,
   }, []);
   return <div className={`passcode${state ? ` is-${state}` : ""}`}>
     <strong>{title}</strong>
-    <div className="passcode-dots" role="img" aria-label={`${code.length} of ${length} digits`}>{Array.from({ length }, (_, at) => <i key={at} className={at < code.length ? "is-full" : ""} />)}</div>
+    <div className="passcode-dots" role="img" aria-label={t("{count} of {total} digits", { count: code.length, total: length })}>{Array.from({ length }, (_, at) => <i key={at} className={at < code.length ? "is-full" : ""} />)}</div>
     <p role="status">{note}</p>
     <div className="passcode-keys">
       {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => <button type="button" key={digit} disabled={stopped} onClick={() => press(digit)}>{digit}</button>)}
       <span>{corner}</span>
       <button type="button" disabled={stopped} onClick={() => press("0")}>0</button>
-      <button type="button" className="is-plain" aria-label="Delete the last digit" onClick={back}><Icon name="backspace" size={26} /></button>
+      <button type="button" className="is-plain" aria-label={t("Delete the last digit")} onClick={back}><Icon name="backspace" size={26} /></button>
     </div>
   </div>;
 }
@@ -64,8 +65,8 @@ export function PasscodePad({ title, note = "", length, stopped = false, corner,
 /** A passcode page over everything else, for choosing or confirming one. */
 export function PasscodePage({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   useLayer(onClose);
-  return createPortal(<div className="lock-screen is-page" role="dialog" aria-modal="true" aria-label="Passcode">
-    <button type="button" className="icon-button lock-close" aria-label="Close" onClick={onClose}><Icon name="close" size={24} /></button>
+  return createPortal(<div className="lock-screen is-page" role="dialog" aria-modal="true" aria-label={t("Passcode")}>
+    <button type="button" className="icon-button lock-close" aria-label={t("Close")} onClick={onClose}><Icon name="close" size={24} /></button>
     {children}
   </div>, document.querySelector(".app-shell") ?? document.body);
 }
@@ -91,10 +92,10 @@ export function LockScreen({ onForgot }: { onForgot: () => void }) {
   const tries = triesLeft();
   return <main className="lock-screen">
     <Logo height={72} full className="lock-logo" />
-    <PasscodePad title="Enter your passcode" length={lock.length} stopped={left > 0} onFull={(code) => tryPasscode(code)}
-      note={left > 0 ? `Too many tries. Wait ${left > 90 ? `${Math.ceil(left / 60)} minutes` : `${left} s`}.` : tries < 4 ? `${tries} ${tries === 1 ? "try" : "tries"} left` : ""}
-      corner={finger && <button type="button" className="is-plain" aria-label="Open with fingerprint or face" onClick={() => void tryFinger()}><Icon name="fingerprint" size={30} /></button>} />
-    <button type="button" className="login-link" onClick={() => setAsking(true)}>Forgot your passcode?</button>
-    {asking && <ConfirmSheet icon="logout" title="Sign out of INChat?" message="That removes the passcode. Sign in again to see your chats. Nothing is deleted." action="Sign out" onClose={() => setAsking(false)} onConfirm={onForgot} />}
+    <PasscodePad title={t("Enter your passcode")} length={lock.length} stopped={left > 0} onFull={(code) => tryPasscode(code)}
+      note={left > 0 ? t("Too many tries. Wait {time}.", { time: left > 90 ? t("{count} minutes", { count: Math.ceil(left / 60) }) : t("{count} s", { count: left }) }) : tries < 4 ? t(tries === 1 ? "{count} try left" : "{count} tries left", { count: tries }) : ""}
+      corner={finger && <button type="button" className="is-plain" aria-label={t("Open with fingerprint or face")} onClick={() => void tryFinger()}><Icon name="fingerprint" size={30} /></button>} />
+    <button type="button" className="login-link" onClick={() => setAsking(true)}>{t("Forgot your passcode?")}</button>
+    {asking && <ConfirmSheet icon="logout" title={t("Sign out of INChat?")} message={t("That removes the passcode. Sign in again to see your chats. Nothing is deleted.")} action={t("Sign out")} onClose={() => setAsking(false)} onConfirm={onForgot} />}
   </main>;
 }

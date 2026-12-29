@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "../../i18n";
 import { Sheet } from "../Chats/Dialogs";
 import type { Page } from "../../types";
 
@@ -41,5 +42,5 @@ export function Shortcuts({ onPage, onNewMessage, onStep }: { onPage: (page: Pag
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  return help ? <Sheet title="Keyboard shortcuts" onClose={() => setHelp(false)}><dl className="key-list">{list.map(([keys, name]) => <div key={keys + name}><dt>{name}</dt><dd>{keys.split(" ").map((item) => <kbd key={item}>{item}</kbd>)}</dd></div>)}</dl></Sheet> : null;
+  return help ? <Sheet title={t("Keyboard shortcuts")} onClose={() => setHelp(false)}><dl className="key-list">{list.map(([keys, name]) => <div key={keys + name}><dt>{t(name)}</dt><dd>{keys.split(" ").map((item) => <kbd key={item}>{item}</kbd>)}</dd></div>)}</dl></Sheet> : null;
 }

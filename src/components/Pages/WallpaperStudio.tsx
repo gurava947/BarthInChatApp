@@ -1,5 +1,6 @@
 // The wallpaper studio: a pattern, on or off, over one to four colours. A small chat shows the result at once.
 import { useState, type CSSProperties } from "react";
+import { t } from "../../i18n";
 import { patterns, mixId, readMix, type Mix } from "../../data/wallpapers";
 import { themeById, themeVariables } from "../../theme/themes";
 import { ChatWall } from "../Chats/ChatWall";
@@ -48,33 +49,33 @@ export function WallpaperStudio({ backdrop, themeId, night, viewerId, onApply, o
     setPattern(lastPattern);
     setPanel("patterns");
   };
-  return <Sheet title="Wallpaper" className="wall-studio" onClose={onClose}>
-    <button type="button" className="look-preview skin studio-preview" style={themeVariables(themeById(themeId), night) as CSSProperties} aria-label="Preview. Tap to see the colours move" onClick={() => setStep((value) => value + 1)}>
+  return <Sheet title={t("Wallpaper")} className="wall-studio" onClose={onClose}>
+    <button type="button" className="look-preview skin studio-preview" style={themeVariables(themeById(themeId), night) as CSSProperties} aria-label={t("Preview. Tap to see the colours move")} onClick={() => setStep((value) => value + 1)}>
       <ChatWall id={id} themeId={themeId} night={night} viewerId={viewerId} blur={backdrop.blur} motion={backdrop.motion} step={step} />
-      <span className="is-theirs">How does this look?</span><span className="is-mine">Beautiful 😍</span>
+      <span className="is-theirs">{t("How does this look?")}</span><span className="is-mine">{t("Beautiful 😍")}</span>
     </button>
-    <div className="studio-chips" role="toolbar" aria-label="Wallpaper tools">
-      <button type="button" aria-pressed={patternOn} onClick={togglePattern}><Icon name="wallpaper" size={18} />Pattern</button>
-      <button type="button" className="is-icon" aria-label="Reset" title="Reset" onClick={reset}><Icon name="refresh" size={18} /></button>
-      <button type="button" aria-pressed={panel === "colours"} onClick={() => setPanel("colours")}><Icon name="palette" size={18} />Colors</button>
+    <div className="studio-chips" role="toolbar" aria-label={t("Wallpaper tools")}>
+      <button type="button" aria-pressed={patternOn} onClick={togglePattern}><Icon name="wallpaper" size={18} />{t("Pattern")}</button>
+      <button type="button" className="is-icon" aria-label={t("Reset")} title={t("Reset")} onClick={reset}><Icon name="refresh" size={18} /></button>
+      <button type="button" aria-pressed={panel === "colours"} onClick={() => setPanel("colours")}><Icon name="palette" size={18} />{t("Colors")}</button>
     </div>
-    {panel === "patterns" && <div className="wall-row studio-patterns" role="group" aria-label="Patterns">
+    {panel === "patterns" && <div className="wall-row studio-patterns" role="group" aria-label={t("Patterns")}>
       {patterns.map((option) => {
         const name = option.id.replace("pattern-", "");
-        return <button type="button" className="wall-tile" key={option.id} aria-label={option.label} aria-pressed={pattern === name} onClick={() => { setPattern(name); setLastPattern(name); }}>
-          <i style={{ background: "var(--wall)" }}><b className="wall-pattern" style={{ maskImage: option.mask, WebkitMaskImage: option.mask, maskSize: `${option.size * 0.6}px`, WebkitMaskSize: `${option.size * 0.6}px` }} /></i><small>{option.label}</small>
+        return <button type="button" className="wall-tile" key={option.id} aria-label={t(option.label)} aria-pressed={pattern === name} onClick={() => { setPattern(name); setLastPattern(name); }}>
+          <i style={{ background: "var(--wall)" }}><b className="wall-pattern" style={{ maskImage: option.mask, WebkitMaskImage: option.mask, maskSize: `${option.size * 0.6}px`, WebkitMaskSize: `${option.size * 0.6}px` }} /></i><small>{t(option.label)}</small>
         </button>;
       })}
     </div>}
     {panel === "colours" && <div className="studio-colours">
-      <div className="studio-stops" role="group" aria-label="Wallpaper colours">
-        {colours.map((colour, index) => <button type="button" key={index} aria-label={`Colour ${index + 1}`} aria-pressed={chosen === index} style={{ background: colour }} onClick={() => setAt(index)} />)}
-        <button type="button" className="is-tool" aria-label="Add colour" disabled={colours.length >= maxColours} onClick={() => { change([...colours, colours[colours.length - 1]]); setAt(colours.length); }}><Icon name="plus" size={18} /></button>
-        <button type="button" className="is-tool" aria-label="Remove colour" disabled={colours.length <= 1} onClick={() => { change(colours.filter((_, index) => index !== chosen)); setAt(Math.max(0, chosen - 1)); }}><Icon name="close" size={18} /></button>
-        {colours.length > 1 && <button type="button" className="is-tool" aria-label="Turn the colours" title="Turn the colours" onClick={() => setAngle((value) => (value + 45) % 360)}><Icon name="refresh" size={18} /></button>}
+      <div className="studio-stops" role="group" aria-label={t("Wallpaper colours")}>
+        {colours.map((colour, index) => <button type="button" key={index} aria-label={t("Colour {number}", { number: index + 1 })} aria-pressed={chosen === index} style={{ background: colour }} onClick={() => setAt(index)} />)}
+        <button type="button" className="is-tool" aria-label={t("Add colour")} disabled={colours.length >= maxColours} onClick={() => { change([...colours, colours[colours.length - 1]]); setAt(colours.length); }}><Icon name="plus" size={18} /></button>
+        <button type="button" className="is-tool" aria-label={t("Remove colour")} disabled={colours.length <= 1} onClick={() => { change(colours.filter((_, index) => index !== chosen)); setAt(Math.max(0, chosen - 1)); }}><Icon name="close" size={18} /></button>
+        {colours.length > 1 && <button type="button" className="is-tool" aria-label={t("Turn the colours")} title={t("Turn the colours")} onClick={() => setAngle((value) => (value + 45) % 360)}><Icon name="refresh" size={18} /></button>}
       </div>
-      <ColorPicker label="Wallpaper colour" value={colours[chosen]} onChange={(hex) => change(colours.map((colour, index) => index === chosen ? hex : colour))} />
+      <ColorPicker label={t("Wallpaper colour")} value={colours[chosen]} onChange={(hex) => change(colours.map((colour, index) => index === chosen ? hex : colour))} />
     </div>}
-    <div className="tg-sheet-actions"><button type="button" onClick={onClose}>Cancel</button><button type="button" className="is-primary" onClick={() => onApply(id)}>Apply</button></div>
+    <div className="tg-sheet-actions"><button type="button" onClick={onClose}>{t("Cancel")}</button><button type="button" className="is-primary" onClick={() => onApply(id)}>{t("Apply")}</button></div>
   </Sheet>;
 }

@@ -63,7 +63,7 @@ function OlderTwoFactor() {
       setFactorId(verified?.id ?? "");
       setEnabled(Boolean(verified));
     }).catch((cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : "Could not load authenticator settings.");
+      if (active) setError(cause instanceof Error ? cause.message : t("Could not load authenticator settings."));
     });
     return () => { active = false; };
   }, []);
@@ -80,7 +80,7 @@ function OlderTwoFactor() {
       if (enrollError) throw enrollError;
       setSetup({ factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start authenticator setup.");
+      setError(cause instanceof Error ? cause.message : t("Could not start authenticator setup."));
     } finally {
       setBusy(false);
     }
@@ -100,7 +100,7 @@ function OlderTwoFactor() {
 
   const confirmSetup = async () => {
     if (!setup || !/^\d{6}$/.test(code)) {
-      setError("Enter the six-digit code from your authenticator app.");
+      setError(t("Enter the six-digit code from your authenticator app."));
       return;
     }
     setBusy(true);
@@ -112,7 +112,7 @@ function OlderTwoFactor() {
       setSetup(null);
       setCode("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The authenticator code could not be verified.");
+      setError(cause instanceof Error ? cause.message : t("The authenticator code could not be verified."));
     } finally {
       setBusy(false);
     }
@@ -129,7 +129,7 @@ function OlderTwoFactor() {
       setSetup(null);
       setCode("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not cancel authenticator setup.");
+      setError(cause instanceof Error ? cause.message : t("Could not cancel authenticator setup."));
     } finally {
       setBusy(false);
     }
@@ -137,7 +137,7 @@ function OlderTwoFactor() {
 
   const disable = async () => {
     if (!factorId || !/^\d{6}$/.test(code)) {
-      setError("Enter a current six-digit authenticator code to turn off two-step verification.");
+      setError(t("Enter a current six-digit authenticator code to turn off two-step verification."));
       return;
     }
     setBusy(true);
@@ -151,7 +151,7 @@ function OlderTwoFactor() {
       setEnabled(false);
       setCode("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not disable two-step verification.");
+      setError(cause instanceof Error ? cause.message : t("Could not disable two-step verification."));
     } finally {
       setBusy(false);
     }
@@ -160,24 +160,24 @@ function OlderTwoFactor() {
   return <div className="two-factor-settings">
     <div className="setting-row">
       <span className="setting-icon"><Icon name="lock" size={19} /></span>
-      <span className="setting-copy"><strong>Two-step verification</strong><small>{enabled ? "Authenticator app is connected to this account." : "Add a time-based authenticator code to sign in."}</small></span>
-      <span className={`security-status-badge${enabled ? " is-enabled" : ""}`}>{enabled ? "ON" : "OFF"}</span>
+      <span className="setting-copy"><strong>{t("Two-step verification")}</strong><small>{enabled ? t("Authenticator app is connected to this account.") : t("Add a time-based authenticator code to sign in.")}</small></span>
+      <span className={`security-status-badge${enabled ? " is-enabled" : ""}`}>{enabled ? t("ON") : t("OFF")}</span>
     </div>
     {setup && <div className="totp-setup">
-      <p>Scan this QR code with an authenticator app, or enter the setup key manually.</p>
-      <img className="totp-qr" src={setup.qrCode} alt="Authenticator setup QR code" />
+      <p>{t("Scan this QR code with an authenticator app, or enter the setup key manually.")}</p>
+      <img className="totp-qr" src={setup.qrCode} alt={t("Authenticator setup QR code")} />
       <code className="totp-secret">{setup.secret}</code>
-      <label>Six-digit code<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></label>
+      <label>{t("Six-digit code")}<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></label>
       <div className="security-actions">
-        <button className="primary-button" type="button" disabled={busy} onClick={() => void confirmSetup()}>{busy ? "Verifying…" : "Verify and enable"}</button>
-        <button className="text-button" type="button" disabled={busy} onClick={() => void cancelSetup()}>Cancel setup</button>
+        <button className="primary-button" type="button" disabled={busy} onClick={() => void confirmSetup()}>{busy ? t("Verifying…") : t("Verify and enable")}</button>
+        <button className="text-button" type="button" disabled={busy} onClick={() => void cancelSetup()}>{t("Cancel setup")}</button>
       </div>
     </div>}
     {enabled && !setup && <>
-      <label className="totp-code-label">Authenticator code to disable<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></label>
-      <button className="text-button" type="button" disabled={busy} onClick={() => void disable()}>{busy ? "Checking…" : "Turn off two-step verification"}</button>
+      <label className="totp-code-label">{t("Authenticator code to disable")}<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></label>
+      <button className="text-button" type="button" disabled={busy} onClick={() => void disable()}>{busy ? t("Checking…") : t("Turn off two-step verification")}</button>
     </>}
-    {!enabled && !setup && <button className="primary-button" type="button" disabled={busy} onClick={() => void beginSetup()}>{busy ? "Preparing…" : "Set up authenticator"}</button>}
+    {!enabled && !setup && <button className="primary-button" type="button" disabled={busy} onClick={() => void beginSetup()}>{busy ? t("Preparing…") : t("Set up authenticator")}</button>}
     {error && <p className="feed-error" role="alert">{error}</p>}
   </div>;
 }
@@ -199,12 +199,12 @@ function PushHint({ userId, on }: { userId: string; on: boolean }) {
     look();
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [on]);
-  if (state === "install") return <p className="settings-hint is-strong">On iPhone and iPad: tap Share, choose “Add to Home Screen”, open INChat from there, then turn this on.</p>;
-  if (state === "denied") return <p className="settings-hint is-strong">Notifications are blocked for INChat. Allow them in your browser’s site settings, then turn this on.</p>;
-  if (state === "unsupported") return <p className="settings-hint">This browser shows notifications only while INChat is open.</p>;
-  if (on && state === "off") return <p className="settings-hint" role="status">Setting up this device…</p>;
+  if (state === "install") return <p className="settings-hint is-strong">{t("On iPhone and iPad: tap Share, choose “Add to Home Screen”, open INChat from there, then turn this on.")}</p>;
+  if (state === "denied") return <p className="settings-hint is-strong">{t("Notifications are blocked for INChat. Allow them in your browser’s site settings, then turn this on.")}</p>;
+  if (state === "unsupported") return <p className="settings-hint">{t("This browser shows notifications only while INChat is open.")}</p>;
+  if (on && state === "off") return <p className="settings-hint" role="status">{t("Setting up this device…")}</p>;
   if (state !== "on" || !on) return null;
-  return <p className="settings-hint">This device gets notifications. <button type="button" className="hint-link" onClick={() => void api.testPush(userId).then(() => setSent("Sent. It arrives in a few seconds."), (cause: unknown) => setSent(cause instanceof Error ? cause.message : "Could not send it."))}>Send a test</button> {sent}</p>;
+  return <p className="settings-hint">{t("This device gets notifications.")} <button type="button" className="hint-link" onClick={() => void api.testPush(userId).then(() => setSent(t("Sent. It arrives in a few seconds.")), (cause: unknown) => setSent(cause instanceof Error ? cause.message : t("Could not send it.")))}>{t("Send a test")}</button> {sent}</p>;
 }
 
 /** Accounts on this device: the one in use, the ones waiting, and Add account. */
@@ -213,11 +213,11 @@ function AccountsGroup({ user, avatarUrl }: { user: User; avatarUrl: string }) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState("");
   const waiting = list.filter((item) => item.id !== user.id && item.keep);
-  const go = (id: string, action: () => Promise<void>) => { setBusy(id); setProblem(""); void action().catch((cause: unknown) => { setBusy(""); setProblem(errorText(cause, "That did not work.")); }); };
-  return <div className="settings-group surface-card accounts-group" aria-label="Accounts">
+  const go = (id: string, action: () => Promise<void>) => { setBusy(id); setProblem(""); void action().catch((cause: unknown) => { setBusy(""); setProblem(errorText(cause, t("That did not work."))); }); };
+  return <div className="settings-group surface-card accounts-group" aria-label={t("Accounts")}>
     <div className="setting-row account-row is-current"><Avatar id={user.id} initials={initials(user.name)} imageUrl={avatarUrl} /><span className="setting-copy"><strong>{user.name}</strong><small>{t("In use")}</small></span><Icon name="check" size={18} /></div>
     {waiting.map((item) => <button type="button" className="setting-row setting-row-action account-row" key={item.id} disabled={Boolean(busy)} aria-busy={busy === item.id} onClick={() => go(item.id, () => switchAccount(user.id, item.id))}>
-      <Avatar id={item.id} initials={initials(item.name)} imageUrl={item.avatarUrl} /><span className="setting-copy"><strong>{item.name}</strong><small>{busy === item.id ? t("Switching…") : `@${item.username || "account"} · ${t("Switch")}`}</small></span><Icon name="accounts" size={18} />
+      <Avatar id={item.id} initials={initials(item.name)} imageUrl={item.avatarUrl} /><span className="setting-copy"><strong>{item.name}</strong><small>{busy === item.id ? t("Switching…") : `@${item.username || t("account")} · ${t("Switch")}`}</small></span><Icon name="accounts" size={18} />
     </button>)}
     {list.length < maxAccounts && <button type="button" className="setting-row setting-row-action account-row" disabled={Boolean(busy)} onClick={() => go("add", () => addAccount(user.id))}><span className="setting-icon is-tinted" style={{ background: "#2f8fe0" }}><Icon name="plus" size={18} /></span><span className="setting-copy"><strong>{t("Add account")}</strong><small>{t("Up to {count} on this device; switch with one tap", { count: maxAccounts })}</small></span></button>}
     {problem && <p className="feed-error" role="alert">{problem}</p>}
@@ -275,7 +275,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     try {
       setStatus(await action());
     } catch (cause) {
-      setStatus(errorText(cause, "That change could not be saved."));
+      setStatus(errorText(cause, t("That change could not be saved.")));
     } finally {
       setBusy(false);
     }
@@ -285,7 +285,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     void run(async () => {
       await api.saveProfile(user.id, { name: name.trim() });
       onRenamed({ ...user, name: name.trim() });
-      return "Name saved.";
+      return t("Name saved.");
     });
   };
   const [details, setDetails] = useState({ username: user.username || cleanUsername(user.name), bio: user.bio ?? "" });
@@ -295,7 +295,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     setDetails({ ...details, username });
     void run(async () => {
       await api.saveProfile(user.id, { username, bio: details.bio.trim(), pronouns: user.pronouns ?? "" });
-      return "Profile saved. Everyone sees it now.";
+      return t("Profile saved. Everyone sees it now.");
     });
   };
   const savePassword = (event: FormEvent) => {
@@ -304,7 +304,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
       const everywhere = await saveNewPassword(password, hasPassword ? { email: user.email, password: current } : undefined);
       setPassword("");
       setCurrent("");
-      return everywhere ? "Password changed. Your other devices were signed out." : "Password changed. Some devices may still be signed in: check Settings › Devices.";
+      return everywhere ? t("Password changed. Your other devices were signed out.") : t("Password changed. Some devices may still be signed in: check Settings › Devices.");
     });
   };
   // Someone who came with Google or Microsoft has no password yet.
@@ -330,25 +330,25 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     </div>
 
     <section className="account-card">
-      <header><Icon name="user" /><div><h2>Public profile</h2><p>How people see you in chats and on your profile.</p></div></header>
+      <header><Icon name="user" /><div><h2>{t("Public profile")}</h2><p>{t("How people see you in chats and on your profile.")}</p></div></header>
       <form className="account-inline-form" onSubmit={saveName}>
         <label className="account-field">
-          <span className="account-field-top"><span>Display name</span><small>{name.length}/60</small></span>
-          <span className="account-input-wrap"><input value={name} maxLength={60} placeholder="Your name" onChange={(event) => setName(event.target.value)} /></span>
+          <span className="account-field-top"><span>{t("Display name")}</span><small>{name.length}/60</small></span>
+          <span className="account-input-wrap"><input value={name} maxLength={60} placeholder={t("Your name")} onChange={(event) => setName(event.target.value)} /></span>
         </label>
-        <button className="account-save" type="submit" disabled={busy || !name.trim() || name.trim() === user.name}>Save name</button>
+        <button className="account-save" type="submit" disabled={busy || !name.trim() || name.trim() === user.name}>{t("Save name")}</button>
       </form>
       <form className="account-stack-form" onSubmit={saveDetails}>
         <label className="account-field">
-          <span className="account-field-top"><span>Username</span><small>{details.username.length}/30</small></span>
-          <span className="account-input-wrap has-prefix"><b aria-hidden="true">@</b><input value={details.username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="username" onChange={(event) => setDetails({ ...details, username: event.target.value.replace(/\s+/g, "").replace(/^@+/, "") })} /></span>
-          <small className="account-hint">Letters, numbers, dots and underscores. No spaces.</small>
+          <span className="account-field-top"><span>{t("Username")}</span><small>{details.username.length}/30</small></span>
+          <span className="account-input-wrap has-prefix"><b aria-hidden="true">@</b><input value={details.username} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={t("username")} onChange={(event) => setDetails({ ...details, username: event.target.value.replace(/\s+/g, "").replace(/^@+/, "") })} /></span>
+          <small className="account-hint">{t("Letters, numbers, dots and underscores. No spaces.")}</small>
         </label>
         <label className="account-field">
-          <span className="account-field-top"><span>Bio</span><small>{details.bio.length}/150</small></span>
-          <span className="account-input-wrap"><textarea rows={3} value={details.bio} maxLength={150} placeholder="A few words about you" onChange={(event) => setDetails({ ...details, bio: event.target.value })} /></span>
+          <span className="account-field-top"><span>{t("Bio")}</span><small>{details.bio.length}/150</small></span>
+          <span className="account-input-wrap"><textarea rows={3} value={details.bio} maxLength={150} placeholder={t("A few words about you")} onChange={(event) => setDetails({ ...details, bio: event.target.value })} /></span>
         </label>
-        <button className="account-save is-wide" type="submit">Save profile details</button>
+        <button className="account-save is-wide" type="submit">{t("Save profile details")}</button>
       </form>
     </section>
 
@@ -359,12 +359,12 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
     <AutomationCard />
 
     {!linkedKey() && !isPhoneAccount(user.email) && <section className="account-card">
-      <header><Icon name="lock" /><div><h2>Password</h2><p>{hasPassword ? "Changing it signs out your other devices." : `You sign in with ${(cameWith.length ? cameWith : loginProviders.map(({ name: label }) => label)).join(" or ")}. Add a password to sign in with your email too.`}</p></div></header>
+      <header><Icon name="lock" /><div><h2>{t("Password")}</h2><p>{hasPassword ? t("Changing it signs out your other devices.") : t("You sign in with {ways}. Add a password to sign in with your email too.", { ways: (cameWith.length ? cameWith : loginProviders.map(({ name: label }) => label)).join(` ${t("or")} `) })}</p></div></header>
       <form className="account-stack-form" onSubmit={savePassword}>
         <input type="text" autoComplete="username" value={user.email} readOnly hidden />
-        {hasPassword && <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />}
-        <PasswordField label="New password" isNew autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-        <button className="account-save is-wide" type="submit" disabled={busy || password.length < 12 || hasPassword && !current}>{hasPassword ? "Change password" : "Add password"}</button>
+        {hasPassword && <PasswordField label={t("Current password")} autoComplete="current-password" value={current} onChange={(event) => setCurrent(event.target.value)} />}
+        <PasswordField label={t("New password")} isNew autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+        <button className="account-save is-wide" type="submit" disabled={busy || password.length < 12 || hasPassword && !current}>{hasPassword ? t("Change password") : t("Add password")}</button>
       </form>
     </section>}
 
@@ -450,7 +450,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
       if (!active) return;
       setPrivacy(settings.privacy);
       setUsage(settings.usage);
-    }).catch((cause: unknown) => { if (active) setLoadError(errorText(cause, "Could not load these settings.")); });
+    }).catch((cause: unknown) => { if (active) setLoadError(errorText(cause, t("Could not load these settings."))); });
     return () => { active = false; };
   }, [section, user.id, storage.messages]);
   const closeDeleteDialog = () => {
@@ -472,7 +472,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
     } catch (cause) {
       const unsure = cause instanceof ApiError && cause.code === "confirm_identity";
       if (unsure) setDeletePassword("");
-      setDeleteError(unsure ? "Type your password to confirm. No password? Sign out, sign in again, then delete." : errorText(cause, "Could not delete this account. Try again."));
+      setDeleteError(unsure ? t("Type your password to confirm. No password? Sign out, sign in again, then delete.") : errorText(cause, t("Could not delete this account. Try again.")));
       setDeleting(false);
     }
   };
@@ -485,19 +485,20 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const found = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
   const listed = needle ? [...found].sort((one, other) => rank(one) - rank(other)) : found;
   const { username: handle } = useSocial();
+  const [goesBefore, goesAfter] = t("Everything in {address} goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files.").split("{address}");
 
   return <section ref={pageRef} className={`page-section settings-page tg-settings${wide ? " is-wide" : ""}`}>
     {(!current || wide) && <div className="settings-screen is-root">
       <div className="tg-head">
-        {onBack && <button type="button" className="icon-button" aria-label="Back" onClick={onBack}><Icon name="back" /></button>}
+        {onBack && <button type="button" className="icon-button" aria-label={t("Back")} onClick={onBack}><Icon name="back" /></button>}
         <h1>{t("Settings")}</h1>
-        <button type="button" className="icon-button" aria-label="My QR code" onClick={() => setShowQr(true)}><Icon name="qr" /></button>
+        <button type="button" className="icon-button" aria-label={t("My QR code")} onClick={() => setShowQr(true)}><Icon name="qr" /></button>
       </div>
       <label className="search-box"><Icon name="search" size={19} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search settings")} aria-label={t("Search settings")} /></label>
       {!needle && <div className="settings-hero">
         <span className="settings-hero-avatar">
           <ProfileAvatarButton userId={user.id} name={user.name} initials={initials(user.name)} imageUrl={avatarUrl} className="settings-hero-avatar-link" avatarClassName="profile-avatar" onOpenProfile={onOpenProfile} />
-          <button type="button" className="settings-hero-camera" aria-label="Change profile photo" onClick={onOpenProfile}><Icon name="camera" size={16} /></button>
+          <button type="button" className="settings-hero-camera" aria-label={t("Change profile photo")} onClick={onOpenProfile}><Icon name="camera" size={16} /></button>
         </span>
         <strong className="settings-hero-name" title={user.name}>{user.name}</strong>
         <span className="settings-hero-meta"><small title={addressOf(user.email)}>{addressOf(user.email)}</small><small>@{handle}</small></span>
@@ -527,42 +528,42 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           <AccountSection user={user} avatarUrl={avatarUrl} onRenamed={onRenamed} onSaved={onChanged} />
           {/* Off when any card was closed with its cross; turning it on brings every card back. */}
           <ToggleRow icon="check" title={t("Show setup tips")} description={t("The cards on your profile that help you finish setting it up. Turn on to bring back the ones you closed.")} checked={!prefs.hiddenTips.length} onClick={() => setPrefs({ hiddenTips: prefs.hiddenTips.length ? [] : [...setupTips] })} />
-          <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>Delete my account</button><small>Your chats, posts and media are removed for good. Your email stays registered for signing in.</small></div>
+          <div className="account-delete-area"><button className="account-delete-button" type="button" onClick={() => { setDeleteDialogOpen(true); setConfirmationEmail(""); setDeleteError(""); }}>{t("Delete my account")}</button><small>{t("Your chats, posts and media are removed for good. Your email stays registered for signing in.")}</small></div>
         </>}
         {section === "notifications" && <>
-          {toggleRow("bell", "Notifications", "Messages and calls, also while INChat is closed", notificationsOn, onToggleNotifications)}
+          {toggleRow("bell", t("Notifications"), t("Messages and calls, also while INChat is closed"), notificationsOn, onToggleNotifications)}
           <PushHint key={String(notificationsOn)} userId={user.id} on={notificationsOn} />
           <MuteAll />
           {onAndroid() && (onHomeScreen()
             ? <SettingRow icon="power" title={t("Background, auto start and tone")} description={t("The phone's own permissions, so that messages ring while INChat is closed")} onClick={openPhoneSetup} />
             : <SettingRow icon="download" title={t("Get the INChat app")} description={t("Its own message sound, also with the screen off")} onClick={() => { window.location.href = "/get/"; }} />)}
-          {toggleRow("eye", "Message preview", "Show the message text inside alerts", prefs.messagePreview, () => setPrefs({ messagePreview: !prefs.messagePreview }))}
-          {toggleRow("volumeUp", "Message sound", "Play a tone for new messages", prefs.messageSound, () => setPrefs({ messageSound: !prefs.messageSound }))}
-          {toggleRow("call", "Call sound", "Ring for incoming calls", prefs.callSound, () => setPrefs({ callSound: !prefs.callSound }))}
-          {toggleRow("chat", "Badge counter", "Unread count on the Chats tab and page title", prefs.badgeCount, () => setPrefs({ badgeCount: !prefs.badgeCount }))}
+          {toggleRow("eye", t("Message preview"), t("Show the message text inside alerts"), prefs.messagePreview, () => setPrefs({ messagePreview: !prefs.messagePreview }))}
+          {toggleRow("volumeUp", t("Message sound"), t("Play a tone for new messages"), prefs.messageSound, () => setPrefs({ messageSound: !prefs.messageSound }))}
+          {toggleRow("call", t("Call sound"), t("Ring for incoming calls"), prefs.callSound, () => setPrefs({ callSound: !prefs.callSound }))}
+          {toggleRow("chat", t("Badge counter"), t("Unread count on the Chats tab and page title"), prefs.badgeCount, () => setPrefs({ badgeCount: !prefs.badgeCount }))}
           <p className="settings-hint">{t("Mute a single chat from its ⋮ menu. While INChat is open, its sound follows the media volume of the phone.")}</p>
         </>}
         {section === "permissions" && <PermissionsPage notificationsOn={notificationsOn} onNotifications={onToggleNotifications} onOpenNotifications={() => openSub("notifications")} />}
         {section === "privacy" && (isSupabaseChatMode ? <OlderTwoFactor /> : <PrivacySection userId={user.id} privacy={privacy} showPresence={showPresenceStatus} onPresence={onTogglePresenceStatus} onPrivacy={setPrivacy} onError={setLoadError} onOpen={openSub} />)}
-        {section === "twoStep" && isPhoneAccount(user.email) && <p className="settings-hint">Two-step sign-in is not ready for accounts that sign in with a phone number. The text message code is the lock for now.</p>}
-        {section === "twoStep" && !isPhoneAccount(user.email) && <TwoFactorSettings user={user} older={linkedKey() ? <p className="settings-hint">This account uses an earlier kind of two-step sign-in. Change it on a device where you signed in with your password.</p> : <OlderTwoFactor />} />}
+        {section === "twoStep" && isPhoneAccount(user.email) && <p className="settings-hint">{t("Two-step sign-in is not ready for accounts that sign in with a phone number. The text message code is the lock for now.")}</p>}
+        {section === "twoStep" && !isPhoneAccount(user.email) && <TwoFactorSettings user={user} older={linkedKey() ? <p className="settings-hint">{t("This account uses an earlier kind of two-step sign-in. Change it on a device where you signed in with your password.")}</p> : <OlderTwoFactor />} />}
         {section === "passcode" && <PasscodeSettings name={user.name} />}
         {section === "blocked" && <BlockedUsers userId={user.id} onChanged={onChanged} />}
         {section === "data" && <>
           {usage && <UsageChart usage={usage} />}
           <DeviceCache />
-          <SettingRow icon="storage" title="Storage usage" description="What this device keeps, by kind and by chat" onClick={() => openSub("storage")} />
-          <SettingRow icon="chart" title="Data usage" description="Sent and received, by network" onClick={() => openSub("dataUsage")} />
+          <SettingRow icon="storage" title={t("Storage usage")} description={t("What this device keeps, by kind and by chat")} onClick={() => openSub("storage")} />
+          <SettingRow icon="chart" title={t("Data usage")} description={t("Sent and received, by network")} onClick={() => openSub("dataUsage")} />
           <LoadSettings />
-          <SettingRow icon="download" title="Auto-download media" description="What loads by itself on mobile data, Wi-Fi and roaming" onClick={() => openSub("autoDownload")} />
-          <ToggleRow icon="power" title="Power saving" description="Turns off animations and effects" checked={prefs.powerSaving} onClick={() => setPrefs({ powerSaving: !prefs.powerSaving })} />
-          <SettingRow icon="tune" title="Power saving options" description="What may move, low battery, screen speed" onClick={() => openSub("power")} />
-          {toggleRow("movie", "Reels autoplay", "Automatically play the active reel", reelsAutoplay, onToggleReelsAutoplay)}
-          {toggleRow("movie", "Loop Reels", "Repeat each video when it ends", loopReels, onToggleLoopReels)}
-          {toggleRow("down", "Reels auto scroll", "Move to the next reel when one ends", prefs.reelsAutoScroll, () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }))}
+          <SettingRow icon="download" title={t("Auto-download media")} description={t("What loads by itself on mobile data, Wi-Fi and roaming")} onClick={() => openSub("autoDownload")} />
+          <ToggleRow icon="power" title={t("Power saving")} description={t("Turns off animations and effects")} checked={prefs.powerSaving} onClick={() => setPrefs({ powerSaving: !prefs.powerSaving })} />
+          <SettingRow icon="tune" title={t("Power saving options")} description={t("What may move, low battery, screen speed")} onClick={() => openSub("power")} />
+          {toggleRow("movie", t("Reels autoplay"), t("Automatically play the active reel"), reelsAutoplay, onToggleReelsAutoplay)}
+          {toggleRow("movie", t("Loop Reels"), t("Repeat each video when it ends"), loopReels, onToggleLoopReels)}
+          {toggleRow("down", t("Reels auto scroll"), t("Move to the next reel when one ends"), prefs.reelsAutoScroll, () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }))}
           <div className="storage-summary">
-            <button className="danger-button" type="button" onClick={onClearStorage}>Clear my message and call history</button>
-            <small className="storage-preserve-note">Only your account view is cleared; other participants keep their messages.</small>
+            <button className="danger-button" type="button" onClick={onClearStorage}>{t("Clear my message and call history")}</button>
+            <small className="storage-preserve-note">{t("Only your account view is cleared; other participants keep their messages.")}</small>
           </div>
         </>}
         {section === "power" && <PowerSettings />}
@@ -583,20 +584,20 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "stickers" && <StickerSettings />}
         {section === "language" && <LanguageSettings />}
         {section === "help" && <HelpSettings />}
-        {isSupabaseChatMode && (section === "privacy" || section === "data") && <p className="settings-hint">Some of these settings are not available here yet.</p>}
+        {isSupabaseChatMode && (section === "privacy" || section === "data") && <p className="settings-hint">{t("Some of these settings are not available here yet.")}</p>}
         {loadError && <p className="feed-error" role="alert">{loadError}</p>}
       </div>
     </div>}
     {showQr && <MyQrCode onClose={() => setShowQr(false)} />}
-    {deleteDialogOpen && <Sheet title="Delete your account?" onClose={closeDeleteDialog} question>
+    {deleteDialogOpen && <Sheet title={t("Delete your account?")} onClose={closeDeleteDialog} question>
       <form className="sheet-form" onSubmit={submitDelete}>
         <span className="question-icon is-danger" aria-hidden="true"><Icon name="delete" size={24} /></span>
-        <strong className="question-title">Delete your account?</strong>
-        <p className="question-text">Everything in <b>{addressOf(user.email)}</b> goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files. {phoneAccount ? "Your number stays" : "Your email and password stay"}, so you can sign in again and start fresh.</p>
-        <label>{phoneAccount ? "Type your phone number to continue" : "Type your account email to continue"}<input type={phoneAccount ? "tel" : "email"} value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={addressOf(user.email)} autoComplete="off" autoFocus /></label>
-        {deletePassword !== null && <PasswordField label="Password" autoFocus autoComplete="current-password" value={deletePassword} onChange={(event) => { setDeletePassword(event.target.value); setDeleteError(""); }} />}
+        <strong className="question-title">{t("Delete your account?")}</strong>
+        <p className="question-text">{goesBefore}<b>{addressOf(user.email)}</b>{goesAfter} {t(phoneAccount ? "Your number stays, so you can sign in again and start fresh." : "Your email and password stay, so you can sign in again and start fresh.")}</p>
+        <label>{phoneAccount ? t("Type your phone number to continue") : t("Type your account email to continue")}<input type={phoneAccount ? "tel" : "email"} value={confirmationEmail} onChange={(event) => setConfirmationEmail(event.target.value)} placeholder={addressOf(user.email)} autoComplete="off" autoFocus /></label>
+        {deletePassword !== null && <PasswordField label={t("Password")} autoFocus autoComplete="current-password" value={deletePassword} onChange={(event) => { setDeletePassword(event.target.value); setDeleteError(""); }} />}
         {deleteError && <p className="feed-error" role="alert">{deleteError}</p>}
-        <div className="tg-sheet-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>Keep it</button><button className="is-danger" type="submit" disabled={!emailMatches || deleting || deletePassword === ""}>{deleting ? "Deleting…" : "Delete"}</button></div>
+        <div className="tg-sheet-actions"><button type="button" disabled={deleting} onClick={closeDeleteDialog}>{t("Keep it")}</button><button className="is-danger" type="submit" disabled={!emailMatches || deleting || deletePassword === ""}>{deleting ? t("Deleting…") : t("Delete")}</button></div>
       </form>
     </Sheet>}
   </section>;

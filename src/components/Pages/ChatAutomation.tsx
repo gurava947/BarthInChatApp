@@ -1,5 +1,6 @@
 // Settings › My account › Chat automation: an away message that INChat sends for you, always or on a schedule.
 import { useEffect, useState } from "react";
+import { t } from "../../i18n";
 import type { FormEvent } from "react";
 import { Icon } from "../Icon";
 import { Toggle } from "./SettingsSections";
@@ -36,7 +37,7 @@ export function AutomationCard() {
     void api.automation().then((answer) => { if (live) { setSaved(answer); setDraft(draftOf(answer)); } }).catch(() => undefined);
     return () => { live = false; };
   }, []);
-  if (!saved || !draft) return <section className="account-card automation-card"><header><Icon name="reply" /><div><h2>Chat automation</h2><p>Loading…</p></div></header></section>;
+  if (!saved || !draft) return <section className="account-card automation-card"><header><Icon name="reply" /><div><h2>{t("Chat automation")}</h2><p>{t("Loading…")}</p></div></header></section>;
   const change = (part: Partial<Draft>) => { setDraft({ ...draft, ...part }); setStatus(""); };
   const changed = significant(draft) !== significant(draftOf(saved));
   const submit = (event: FormEvent) => {
@@ -47,37 +48,37 @@ export function AutomationCard() {
       enabled: draft.enabled, message: draft.message, mode: draft.mode,
       ...(draft.mode === "daily" ? { from: draft.from, to: draft.to, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}),
       ...(draft.mode === "period" ? { startsAt: draft.startsAt, endsAt: draft.endsAt } : {}),
-    }).then((answer) => { setSaved(answer); setDraft(draftOf(answer)); setStatus(answer.enabled ? "Saved. The away message is on." : "Saved. The away message is off."); })
-      .catch((cause: unknown) => setStatus(cause instanceof Error ? cause.message : "That could not be saved."))
+    }).then((answer) => { setSaved(answer); setDraft(draftOf(answer)); setStatus(answer.enabled ? t("Saved. The away message is on.") : t("Saved. The away message is off.")); })
+      .catch((cause: unknown) => setStatus(cause instanceof Error ? cause.message : t("That could not be saved.")))
       .finally(() => setBusy(false));
   };
-  const state = !saved.enabled ? "Off" : saved.due ? "Answering now" : "On, waiting for its time";
+  const state = !saved.enabled ? t("Off") : saved.due ? t("Answering now") : t("On, waiting for its time");
   return <section className="account-card automation-card">
-    <header><Icon name="reply" /><div><h2>Chat automation</h2><p>INChat answers for you with an away message while you are not around.</p></div></header>
+    <header><Icon name="reply" /><div><h2>{t("Chat automation")}</h2><p>{t("INChat answers for you with an away message while you are not around.")}</p></div></header>
     <form className="account-stack-form" onSubmit={submit}>
       <div className="automation-switch">
-        <span><strong>Away message</strong><small role="status">{state}</small></span>
-        <Toggle checked={draft.enabled} label="Away message" onClick={() => change({ enabled: !draft.enabled, ...(!draft.enabled && !draft.message.trim() ? { message: startMessage } : {}) })} />
+        <span><strong>{t("Away message")}</strong><small role="status">{state}</small></span>
+        <Toggle checked={draft.enabled} label={t("Away message")} onClick={() => change({ enabled: !draft.enabled, ...(!draft.enabled && !draft.message.trim() ? { message: t(startMessage) } : {}) })} />
       </div>
       <label className="account-field">
-        <span className="account-field-top"><span>Message</span><small>{draft.message.length}/{saved.limit}</small></span>
-        <span className="account-input-wrap"><textarea rows={3} value={draft.message} maxLength={saved.limit} placeholder={startMessage} aria-label="Away message text" onChange={(event) => change({ message: event.target.value })} /></span>
+        <span className="account-field-top"><span>{t("Message")}</span><small>{draft.message.length}/{saved.limit}</small></span>
+        <span className="account-input-wrap"><textarea rows={3} value={draft.message} maxLength={saved.limit} placeholder={t(startMessage)} aria-label={t("Away message text")} onChange={(event) => change({ message: event.target.value })} /></span>
       </label>
-      <span className="account-field-top"><span>When</span></span>
-      <div className="seg-tabs" role="tablist" aria-label="When to answer">
-        {modes.map(({ id, label }) => <button type="button" key={id} role="tab" aria-selected={draft.mode === id} onClick={() => change({ mode: id })}>{label}</button>)}
+      <span className="account-field-top"><span>{t("When")}</span></span>
+      <div className="seg-tabs" role="tablist" aria-label={t("When to answer")}>
+        {modes.map(({ id, label }) => <button type="button" key={id} role="tab" aria-selected={draft.mode === id} onClick={() => change({ mode: id })}>{t(label)}</button>)}
       </div>
       {draft.mode === "daily" && <div className="automation-times">
-        <label className="account-field"><span className="account-field-top"><span>From</span></span><span className="account-input-wrap"><input type="time" value={draft.from} aria-label="From time" onChange={(event) => change({ from: event.target.value })} /></span></label>
-        <label className="account-field"><span className="account-field-top"><span>To</span></span><span className="account-input-wrap"><input type="time" value={draft.to} aria-label="To time" onChange={(event) => change({ to: event.target.value })} /></span></label>
+        <label className="account-field"><span className="account-field-top"><span>{t("From")}</span></span><span className="account-input-wrap"><input type="time" value={draft.from} aria-label={t("From time")} onChange={(event) => change({ from: event.target.value })} /></span></label>
+        <label className="account-field"><span className="account-field-top"><span>{t("To")}</span></span><span className="account-input-wrap"><input type="time" value={draft.to} aria-label={t("To time")} onChange={(event) => change({ to: event.target.value })} /></span></label>
       </div>}
       {draft.mode === "period" && <div className="automation-times">
-        <label className="account-field"><span className="account-field-top"><span>From</span></span><span className="account-input-wrap"><input type="datetime-local" value={toField(draft.startsAt)} aria-label="From date and time" onChange={(event) => change({ startsAt: fromField(event.target.value) })} /></span></label>
-        <label className="account-field"><span className="account-field-top"><span>Until</span></span><span className="account-input-wrap"><input type="datetime-local" value={toField(draft.endsAt)} aria-label="Until date and time" onChange={(event) => change({ endsAt: fromField(event.target.value) })} /></span></label>
+        <label className="account-field"><span className="account-field-top"><span>{t("From")}</span></span><span className="account-input-wrap"><input type="datetime-local" value={toField(draft.startsAt)} aria-label={t("From date and time")} onChange={(event) => change({ startsAt: fromField(event.target.value) })} /></span></label>
+        <label className="account-field"><span className="account-field-top"><span>{t("Until")}</span></span><span className="account-input-wrap"><input type="datetime-local" value={toField(draft.endsAt)} aria-label={t("Until date and time")} onChange={(event) => change({ endsAt: fromField(event.target.value) })} /></span></label>
       </div>}
-      <small className="account-hint">Each person gets one reply every 24 hours. It shows as an automatic reply and works in private chats only.</small>
-      <button className="account-save is-wide" type="submit" disabled={busy || !changed}>Save automation</button>
-      {changed && <p className="settings-hint">Not saved yet.</p>}
+      <small className="account-hint">{t("Each person gets one reply every 24 hours. It shows as an automatic reply and works in private chats only.")}</small>
+      <button className="account-save is-wide" type="submit" disabled={busy || !changed}>{t("Save automation")}</button>
+      {changed && <p className="settings-hint">{t("Not saved yet.")}</p>}
       {status && <p className="settings-hint" role="status">{status}</p>}
     </form>
   </section>;

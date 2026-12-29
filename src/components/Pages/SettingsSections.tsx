@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { t } from "../../i18n";
 import { Icon } from "../Icon";
 import { ConfirmSheet } from "../Chats/Dialogs";
 import { api } from "../../services/api";
@@ -102,58 +103,58 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
   const themeMode = prefs.themeMode || (darkMode ? "dark" : "light");
 
   return <div className="appearance-block">
-    <span className="settings-label">Theme</span>
+    <span className="settings-label">{t("Theme")}</span>
     <ThemeSettings darkMode={darkMode} userId={userId} />
     <StyleSettings />
-    <label className="settings-label">Message text size · {prefs.textSize}<input type="range" min={12} max={22} value={prefs.textSize} onChange={(event) => setPrefs({ textSize: Number(event.target.value) })} /></label>
+    <label className="settings-label">{t("Message text size · {size}", { size: prefs.textSize })}<input type="range" min={12} max={22} value={prefs.textSize} onChange={(event) => setPrefs({ textSize: Number(event.target.value) })} /></label>
     <div className="chat-preview-sample" aria-hidden="true">
-      <p className="sample-theirs"><span className="sample-quote"><b>You</b>What time is it?</span>It’s morning here ☀️</p>
-      <p className="sample-mine">Looks good 👌</p>
+      <p className="sample-theirs"><span className="sample-quote"><b>{t("You")}</b>{t("What time is it?")}</span>{t("It’s morning here ☀️")}</p>
+      <p className="sample-mine">{t("Looks good 👌")}</p>
     </div>
 
-    <span className="settings-label">Chat wallpaper</span>
-    <WallpaperGallery value={{ id: prefs.wallpaper, blur: prefs.wallpaperBlur, motion: prefs.wallpaperMotion }} plainId="none" plainLabel="None" themeId={prefs.colorTheme} night={darkMode} viewerId={userId} onChange={({ id, blur, motion }) => setPrefs({ wallpaper: id, wallpaperBlur: blur, wallpaperMotion: motion })} />
-    <label className="settings-label">Darken wallpaper · {Math.round(prefs.wallpaperDim * 100)}%<input type="range" min={0} max={0.7} step={0.05} value={prefs.wallpaperDim} onChange={(event) => setPrefs({ wallpaperDim: Number(event.target.value) })} /></label>
-    <p className="settings-hint">A single chat can use its own wallpaper from its ⋮ menu → Chat theme.</p>
+    <span className="settings-label">{t("Chat wallpaper")}</span>
+    <WallpaperGallery value={{ id: prefs.wallpaper, blur: prefs.wallpaperBlur, motion: prefs.wallpaperMotion }} plainId="none" plainLabel={t("None")} themeId={prefs.colorTheme} night={darkMode} viewerId={userId} onChange={({ id, blur, motion }) => setPrefs({ wallpaper: id, wallpaperBlur: blur, wallpaperMotion: motion })} />
+    <label className="settings-label">{t("Darken wallpaper · {percent}%", { percent: Math.round(prefs.wallpaperDim * 100) })}<input type="range" min={0} max={0.7} step={0.05} value={prefs.wallpaperDim} onChange={(event) => setPrefs({ wallpaperDim: Number(event.target.value) })} /></label>
+    <p className="settings-hint">{t("A single chat can use its own wallpaper from its ⋮ menu → Chat theme.")}</p>
 
-    <span className="settings-label">Name colour</span>
-    <div className="accent-row" role="group" aria-label="Name colour">{nameColors.map((color, index) => <button type="button" key={color} aria-label={`Name colour ${index + 1}`} aria-pressed={prefs.nameColor === color} style={{ background: color }} onClick={() => { setPrefs({ nameColor: color }); void api.saveProfile(userId, { nameColor: color }).catch(() => undefined); }} />)}</div>
-    {user && <button type="button" className="colours-open" onClick={() => setColours(true)}><Icon name="palette" size={17} />More colours and icons</button>}
+    <span className="settings-label">{t("Name colour")}</span>
+    <div className="accent-row" role="group" aria-label={t("Name colour")}>{nameColors.map((color, index) => <button type="button" key={color} aria-label={t("Name colour {number}", { number: index + 1 })} aria-pressed={prefs.nameColor === color} style={{ background: color }} onClick={() => { setPrefs({ nameColor: color }); void api.saveProfile(userId, { nameColor: color }).catch(() => undefined); }} />)}</div>
+    {user && <button type="button" className="colours-open" onClick={() => setColours(true)}><Icon name="palette" size={17} />{t("More colours and icons")}</button>}
     {colours && user && <ColoursSheet user={user} avatarUrl={avatarUrl} start="name" onClose={() => setColours(false)} onSaved={() => onChanged?.()} onUser={onUser} />}
 
-    <button type="button" className="tg-row" onClick={(event) => onToggleTheme(event.clientX, event.clientY)}><Icon name={darkMode ? "sun" : "moon"} size={19} /><span>Switch to {darkMode ? "day" : "night"} mode</span></button>
+    <button type="button" className="tg-row" onClick={(event) => onToggleTheme(event.clientX, event.clientY)}><Icon name={darkMode ? "sun" : "moon"} size={19} /><span>{darkMode ? t("Switch to day mode") : t("Switch to night mode")}</span></button>
 
-    <Choices label="Auto-night mode" value={themeMode} options={[["light", "Light"], ["dark", "Dark"], ["system", "System"], ["schedule", "7pm–7am"]]} onChange={onThemeMode} />
-    <label className="settings-label">Message corners · {prefs.bubbleRadius}<input type="range" min={4} max={17} value={prefs.bubbleRadius} onChange={(event) => setPrefs({ bubbleRadius: Number(event.target.value) })} /></label>
-    <Choices label="Chat list view" value={prefs.chatListLines} options={[[2, "Two lines"], [3, "Three lines"]]} onChange={(chatListLines) => setPrefs({ chatListLines })} />
-    <button type="button" className="tg-row" onClick={() => setResetting(true)}><Icon name="refresh" size={19} /><span>Reset chat settings</span></button>
-    {resetting && <ConfirmSheet title="Reset settings" message="Are you sure you want to reset text size and colour settings?" action="Reset" icon="refresh" danger={false} onConfirm={reset} onClose={() => setResetting(false)} />}
+    <Choices label={t("Auto-night mode")} value={themeMode} options={[["light", t("Light")], ["dark", t("Dark")], ["system", t("System")], ["schedule", t("7pm–7am")]]} onChange={onThemeMode} />
+    <label className="settings-label">{t("Message corners · {radius}", { radius: prefs.bubbleRadius })}<input type="range" min={4} max={17} value={prefs.bubbleRadius} onChange={(event) => setPrefs({ bubbleRadius: Number(event.target.value) })} /></label>
+    <Choices label={t("Chat list view")} value={prefs.chatListLines} options={[[2, t("Two lines")], [3, t("Three lines")]]} onChange={(chatListLines) => setPrefs({ chatListLines })} />
+    <button type="button" className="tg-row" onClick={() => setResetting(true)}><Icon name="refresh" size={19} /><span>{t("Reset chat settings")}</span></button>
+    {resetting && <ConfirmSheet title={t("Reset settings")} message={t("Are you sure you want to reset text size and colour settings?")} action={t("Reset")} icon="refresh" danger={false} onConfirm={reset} onClose={() => setResetting(false)} />}
 
-    <span className="settings-label">App icon</span>
-    <div className="app-icon-row" role="group" aria-label="App icon">{appIcons.map((icon) => <button type="button" key={icon.id} aria-pressed={prefs.appIcon === icon.id} onClick={() => setPrefs({ appIcon: icon.id })}><i style={{ background: icon.tile }}><img src="/brand/symbol.webp" alt="" /></i><small>{icon.label}</small></button>)}</div>
-    <p className="settings-hint">Changes the browser tab icon.</p>
+    <span className="settings-label">{t("App icon")}</span>
+    <div className="app-icon-row" role="group" aria-label={t("App icon")}>{appIcons.map((icon) => <button type="button" key={icon.id} aria-pressed={prefs.appIcon === icon.id} onClick={() => setPrefs({ appIcon: icon.id })}><i style={{ background: icon.tile }}><img src="/brand/symbol.webp" alt="" /></i><small>{t(icon.label)}</small></button>)}</div>
+    <p className="settings-hint">{t("Changes the browser tab icon.")}</p>
 
     <SwipeWheel />
 
-    <Heading>Motion and touch</Heading>
-    <ToggleRow icon="ai" title="Animations" description="Sending, deleting, dialogs and moving themes" checked={prefs.animations} onClick={() => setPrefs({ animations: !prefs.animations })} />
-    <ToggleRow icon="volumeUp" title="App sounds" description="Small sounds for sending and deleting" checked={prefs.appSounds} onClick={() => setPrefs({ appSounds: !prefs.appSounds })} />
-    <ToggleRow icon="touchUp" title="Vibration" description="A short buzz on phones" checked={prefs.vibration} onClick={() => setPrefs({ vibration: !prefs.vibration })} />
+    <Heading>{t("Motion and touch")}</Heading>
+    <ToggleRow icon="ai" title={t("Animations")} description={t("Sending, deleting, dialogs and moving themes")} checked={prefs.animations} onClick={() => setPrefs({ animations: !prefs.animations })} />
+    <ToggleRow icon="volumeUp" title={t("App sounds")} description={t("Small sounds for sending and deleting")} checked={prefs.appSounds} onClick={() => setPrefs({ appSounds: !prefs.appSounds })} />
+    <ToggleRow icon="touchUp" title={t("Vibration")} description={t("A short buzz on phones")} checked={prefs.vibration} onClick={() => setPrefs({ vibration: !prefs.vibration })} />
 
-    <span className="settings-label">Double tap on a message</span>
-    <div className="quick-reactions" role="group" aria-label="Double tap reaction">{[...quickReactions, ""].map((emoji) => <button type="button" key={emoji} aria-label={emoji ? `React with ${emoji}` : "No reaction"} aria-pressed={prefs.quickReaction === emoji} onClick={(event) => { setPrefs({ quickReaction: emoji }); if (emoji) burst(emoji, event.currentTarget); }}>{emoji || "Off"}</button>)}</div>
+    <span className="settings-label">{t("Double tap on a message")}</span>
+    <div className="quick-reactions" role="group" aria-label={t("Double tap reaction")}>{[...quickReactions, ""].map((emoji) => <button type="button" key={emoji} aria-label={emoji ? t("React with {emoji}", { emoji }) : t("No reaction")} aria-pressed={prefs.quickReaction === emoji} onClick={(event) => { setPrefs({ quickReaction: emoji }); if (emoji) burst(emoji, event.currentTarget); }}>{emoji || t("Off")}</button>)}</div>
 
-    <Heading>Media and sound</Heading>
-    <ToggleRow icon="image" title="Tap to show next media" description="Tap the sides of an open photo" checked={prefs.tapNextMedia} onClick={() => setPrefs({ tapNextMedia: !prefs.tapNextMedia })} />
-    <ToggleRow icon="mic" title="Pause media while recording" description="Stops audio and video playing in INChat" checked={prefs.pauseWhileRecording} onClick={() => setPrefs({ pauseWhileRecording: !prefs.pauseWhileRecording })} />
-    <ToggleRow icon="volumeUp" title="Play one thing at a time" description="Pause other media when a voice message plays" checked={prefs.pauseOthersWhilePlaying} onClick={() => setPrefs({ pauseOthersWhilePlaying: !prefs.pauseOthersWhilePlaying })} />
-    <Choices label="Microphone for voice messages" value={prefs.microphoneId} options={[["", "System default"] as const, ...microphones.map((device, index) => [device.deviceId, device.label || `Microphone ${index + 1}`] as const)]} onChange={(microphoneId) => setPrefs({ microphoneId })} />
+    <Heading>{t("Media and sound")}</Heading>
+    <ToggleRow icon="image" title={t("Tap to show next media")} description={t("Tap the sides of an open photo")} checked={prefs.tapNextMedia} onClick={() => setPrefs({ tapNextMedia: !prefs.tapNextMedia })} />
+    <ToggleRow icon="mic" title={t("Pause media while recording")} description={t("Stops audio and video playing in INChat")} checked={prefs.pauseWhileRecording} onClick={() => setPrefs({ pauseWhileRecording: !prefs.pauseWhileRecording })} />
+    <ToggleRow icon="volumeUp" title={t("Play one thing at a time")} description={t("Pause other media when a voice message plays")} checked={prefs.pauseOthersWhilePlaying} onClick={() => setPrefs({ pauseOthersWhilePlaying: !prefs.pauseOthersWhilePlaying })} />
+    <Choices label={t("Microphone for voice messages")} value={prefs.microphoneId} options={[["", t("System default")] as const, ...microphones.map((device, index) => [device.deviceId, device.label || t("Microphone {number}", { number: index + 1 })] as const)]} onChange={(microphoneId) => setPrefs({ microphoneId })} />
 
-    <Heading>Other</Heading>
-    <ToggleRow icon="send" title="Send with Enter" description="Off: Enter adds a line, Ctrl+Enter sends" checked={prefs.sendWithEnter} onClick={() => setPrefs({ sendWithEnter: !prefs.sendWithEnter })} />
-    <ToggleRow icon="link" title="Open external links within the app" description="Links in messages open in a window inside INChat when the site allows it" checked={prefs.openLinksInApp} onClick={() => setPrefs({ openLinksInApp: !prefs.openLinksInApp })} />
-    <ToggleRow icon="eyeOff" title="Show 18+ content" description="Off: photos and videos their sender marked 18+ stay blurred until you tap them" checked={prefs.showAdult} onClick={() => setPrefs({ showAdult: !prefs.showAdult })} />
-    <Choices label="Distance units" value={prefs.distanceUnit} options={[["auto", "Automatic"], ["metric", "Kilometres"], ["imperial", "Miles"]]} onChange={(distanceUnit) => setPrefs({ distanceUnit })} />
+    <Heading>{t("Other")}</Heading>
+    <ToggleRow icon="send" title={t("Send with Enter")} description={t("Off: Enter adds a line, Ctrl+Enter sends")} checked={prefs.sendWithEnter} onClick={() => setPrefs({ sendWithEnter: !prefs.sendWithEnter })} />
+    <ToggleRow icon="link" title={t("Open external links within the app")} description={t("Links in messages open in a window inside INChat when the site allows it")} checked={prefs.openLinksInApp} onClick={() => setPrefs({ openLinksInApp: !prefs.openLinksInApp })} />
+    <ToggleRow icon="eyeOff" title={t("Show 18+ content")} description={t("Off: photos and videos their sender marked 18+ stay blurred until you tap them")} checked={prefs.showAdult} onClick={() => setPrefs({ showAdult: !prefs.showAdult })} />
+    <Choices label={t("Distance units")} value={prefs.distanceUnit} options={[["auto", t("Automatic")], ["metric", t("Kilometres")], ["imperial", t("Miles")]]} onChange={(distanceUnit) => setPrefs({ distanceUnit })} />
   </div>;
 }
 
@@ -166,12 +167,12 @@ function useOverview(userId: string) {
   useEffect(() => {
     let active = true;
     api.accountOverview(userId).then((next) => { if (active) setOverview(next); })
-      .catch((cause: unknown) => { if (active) setError(errorText(cause, "Could not load these settings.")); });
+      .catch((cause: unknown) => { if (active) setError(errorText(cause, t("Could not load these settings."))); });
     return () => { active = false; };
   }, [userId, version]);
   const run = (work: Promise<unknown>) => {
     setError("");
-    return work.then(() => setVersion((value) => value + 1)).catch((cause: unknown) => setError(errorText(cause, "That change could not be saved.")));
+    return work.then(() => setVersion((value) => value + 1)).catch((cause: unknown) => setError(errorText(cause, t("That change could not be saved."))));
   };
   return { overview, error, run };
 }
@@ -179,9 +180,9 @@ function useOverview(userId: string) {
 export function BlockedUsers({ userId, onChanged }: { userId: string; onChanged: () => void }) {
   const { overview, error, run } = useOverview(userId);
   return <>
-    <Heading>Blocked users</Heading>
-    {overview?.blocked.map((person) => <div className="tg-row" key={person.id}><Icon name="block" size={18} /><span>{person.name}</span><button type="button" onClick={() => void run(api.setBlocked(userId, person.id, false)).then(onChanged)}>Unblock</button></div>)}
-    {overview && !overview.blocked.length && <p className="settings-hint">Nobody is blocked.</p>}
+    <Heading>{t("Blocked users")}</Heading>
+    {overview?.blocked.map((person) => <div className="tg-row" key={person.id}><Icon name="block" size={18} /><span>{person.name}</span><button type="button" onClick={() => void run(api.setBlocked(userId, person.id, false)).then(onChanged)}>{t("Unblock")}</button></div>)}
+    {overview && !overview.blocked.length && <p className="settings-hint">{t("Nobody is blocked.")}</p>}
     {error && <p className="feed-error" role="alert">{error}</p>}
   </>;
 }
