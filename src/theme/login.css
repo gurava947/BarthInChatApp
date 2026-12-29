@@ -10,7 +10,7 @@
 .login-lamp { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: 16px; }
 .login-lamp button { background: none; }
 .login-card { width: min(372px, 100%); margin: 0; padding: 0; display: grid; justify-items: center; gap: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: center; }
-.login-card .login-logo { margin: 0 auto 14px; display: block; transition: height .3s var(--ease); }
+.login-card .login-logo { margin: 0 auto 14px; display: block; }
 .login-view { width: 100%; display: grid; gap: 14px; }
 .login-view > * { animation: login-in .42s var(--ease) backwards; }
 .login-view > :nth-child(2) { animation-delay: .03s; }

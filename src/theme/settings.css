@@ -129,7 +129,7 @@
 .language-list .setting-row { justify-content: space-between; }
 :root:lang(te) body { line-height: 1.5; }
 .cache-meter { display: grid; gap: 6px; padding: 4px 16px 12px; }
-.cache-meter i { display: block; height: 6px; border-radius: 3px; background: var(--accent, #2f8fe0); min-width: 2px; transition: width .4s ease; }
+.cache-meter i { display: block; height: 6px; border-radius: 3px; background: var(--accent, #2f8fe0); transform-origin: left center; transition: transform .3s ease; }
 .cache-meter::before { content: ""; grid-area: 1 / 1; height: 6px; border-radius: 3px; background: rgba(127, 127, 127, .2); }
 .cache-meter i { grid-area: 1 / 1; }
 .cache-meter small { color: var(--muted); font-size: 12px; }

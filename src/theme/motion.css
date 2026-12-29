@@ -1,0 +1,18 @@
+/* How long things move and how they ease, for every style sheet (utils/motion.ts has the same values for scripts).
+   Only transform and opacity move, between 150 and 300 ms. polish.css stops it all for prefers-reduced-motion. */
+:root {
+  --motion-fast: 150ms;
+  --motion: 220ms;
+  --motion-slow: 300ms;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-out: cubic-bezier(.22, .9, .28, 1);
+  --glide: cubic-bezier(.32, .72, 0, 1);
+  --spring: cubic-bezier(.3, 1.45, .5, 1);
+}
+
+/* A press shows at once, on anything that can be pressed. This sheet is the first of the lowest layer, so any rule
+   of its own for a button wins over this one. */
+:where(button, a[href], [role="button"], .tg-row):active:not(:disabled) { opacity: .72; transition: opacity 0s; }
+
+/* A message that comes in fades in, with a small rise. */
+@keyframes message-arrive { from { opacity: 0; transform: translate3d(0, 8px, 0); } }

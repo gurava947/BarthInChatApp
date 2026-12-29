@@ -45,13 +45,13 @@ html.no-animations *, html.no-animations *::before, html.no-animations *::after 
 @keyframes voice-blink { 50% { opacity: .25; } }
 .voice-clock { font-size: 12px; font-variant-numeric: tabular-nums; }
 .voice-levels { display: flex; flex: 1; min-width: 0; height: 28px; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
-.voice-levels i { width: 3px; flex: 0 0 auto; border-radius: 3px; background: #e5484d; transition: height .1s linear; }
+.voice-levels i { width: 3px; height: 100%; flex: 0 0 auto; border-radius: 3px; background: #e5484d; transform-origin: center; transition: transform .1s linear; }
 .voice-player { display: flex; align-items: center; gap: 9px; width: min(260px, 62vw); }
 .voice-play { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(127, 127, 127, .25); color: inherit; cursor: pointer; }
 .voice-body { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .voice-body small { font-size: 11.5px; opacity: .75; }
 .voice-wave { display: flex; height: 26px; align-items: center; gap: 2px; cursor: pointer; }
-.voice-wave i { min-width: 1px; flex: 1; border-radius: 2px; background: currentColor; opacity: .35; transition: height .3s ease, opacity .12s linear; }
+.voice-wave i { min-width: 1px; height: 100%; flex: 1; border-radius: 2px; background: currentColor; opacity: .35; transition: transform .3s ease, opacity .12s linear; }
 .voice-wave i.is-played { opacity: 1; }
 .voice-rate { flex: 0 0 auto; padding: 3px 6px; border: 0; border-radius: 8px; background: rgba(127, 127, 127, .22); color: inherit; font-size: 11.5px; cursor: pointer; }
 
@@ -274,8 +274,8 @@ button.shared-media-image-link { padding: 0; border: 0; background: transparent;
 html[data-theme-change]::view-transition-old(root) { z-index: 1; animation: theme-leave .26s linear both; }
 /* The moving pictures let taps and swipes through to the page. */
 ::view-transition { pointer-events: none; }
-html[data-screen]::view-transition-new(root) { animation: screen-over .34s var(--glide, ease-out); }
-html[data-screen]::view-transition-old(root) { animation: screen-under .34s var(--glide, ease-out) both; }
+html[data-screen]::view-transition-new(root) { animation: screen-over var(--motion-slow) var(--glide, ease-out); }
+html[data-screen]::view-transition-old(root) { animation: screen-under var(--motion-slow) var(--glide, ease-out) both; }
 html[data-screen="out"]::view-transition-old(root) { z-index: 1; animation: screen-off .3s var(--glide, ease-out) both; }
 html[data-screen="out"]::view-transition-new(root) { animation: screen-back .3s var(--glide, ease-out); }
 @keyframes screen-over { from { transform: translateX(100%); } }
@@ -576,8 +576,9 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 
 /* ---- Round 6: modern toggle switch ---- */
 .app-shell .toggle { display: flex; align-items: center; border: 0; cursor: pointer; }
-.app-shell .toggle span { width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .22), 0 0 0 .5px rgba(0, 0, 0, .04); transition: transform .32s cubic-bezier(.3, 1.5, .5, 1), width .2s; }
-.app-shell .toggle:active span { width: 28px; }
+.app-shell .toggle span { width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .22), 0 0 0 .5px rgba(0, 0, 0, .04); transform-origin: left center; transition: transform .3s cubic-bezier(.3, 1.5, .5, 1), scale .15s; }
+.app-shell .toggle:active span { scale: 1.17 1; }
+.app-shell .toggle.checked span { transform-origin: right center; }
 .app-shell .toggle.checked span { transform: translateX(20px); }
 .app-shell .toggle.checked:active span { transform: translateX(16px); }
 .app-shell .toggle:disabled { opacity: .45; cursor: not-allowed; }

@@ -43,7 +43,7 @@
 @keyframes nav-hop { 40% { transform: scale(.82); } }
 .app-shell.is-reels-page .so-nav { --bar-bg: #000; --wash: rgba(255, 255, 255, .14); --hair: #1f1f1f; }
 @media (min-width: 768px) {
-  .app-shell .so-nav::before { top: calc(18px + var(--at) * 68px); bottom: auto; left: 8px; width: calc(100% - 16px); height: 56px; clip-path: none; border-radius: 18px; transform: none; transition: top .42s var(--spring); }
+  .app-shell .so-nav::before { top: 18px; bottom: auto; left: 8px; width: calc(100% - 16px); height: 56px; clip-path: none; border-radius: 18px; transform: translateY(calc(var(--at) * 68px)); transition: transform .3s var(--spring); }
   .app-shell .so-nav::after { box-shadow: 1px 0 0 var(--hair); }
   .app-shell.app-shell .so-nav .nav-item:hover { background: none; }
 }

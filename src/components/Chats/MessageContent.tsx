@@ -87,7 +87,9 @@ function Media({ message, files: given, chatKind }: { message: Message; files: M
   const visuals = files.filter(isVisual);
   const others = files.filter((file) => !isVisual(file));
   // A photo or video someone sent is saved to the device when it is opened, in the kinds of chat that are switched on.
-  const open = (place: number) => {
+  const [openedFrom, setOpenedFrom] = useState<DOMRect | undefined>();
+  const open = (place: number, thumbnail?: Element) => {
+    setOpenedFrom(thumbnail?.getBoundingClientRect());
     const file = visuals[place];
     if (file && chatKind && message.author === "them") { if (file.sealed) void sealingNow()?.openFile(file).then((url) => saveToGallery({ ...file, url }, chatKind)).catch(() => undefined); else saveToGallery(file, chatKind); }
     setViewing(place);
@@ -97,12 +99,12 @@ function Media({ message, files: given, chatKind }: { message: Message; files: M
   const width = lone?.width ?? lone?.sealed?.width, height = lone?.height ?? lone?.sealed?.height;
   const shape = !lone ? undefined : width && height ? { aspectRatio: `${width} / ${height}` } : lone.url.startsWith("blob:") && !lone.sealed ? undefined : { aspectRatio: "4 / 3" };
   return <div className="shared-media-list">
-    {viewing !== null && <PhotoViewer files={visual} start={viewing} onClose={() => setViewing(null)} />}
+    {viewing !== null && <PhotoViewer files={visual} start={viewing} from={openedFrom} onClose={() => setViewing(null)} />}
     {visuals.length > 0 && (held
       ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />{t("Load")}{" "}{visuals.length > 1 ? `${visuals.length} items` : visuals[0].mimeType.startsWith("image/") ? "photo" : "video"} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
       : <div className={`album is-${Math.min(visuals.length, 4)}`}>
         {/* By place: a photo that has just been sent keeps its picture when the saved message takes over. */}
-        {visuals.slice(0, 4).map((file, place) => <button type="button" key={place} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? t("Photo or video marked 18+. Tap to show") : t("Open {name}", { name: file.name })} onClick={() => covered ? setShown(true) : open(place)}>
+        {visuals.slice(0, 4).map((file, place) => <button type="button" key={place} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? t("Photo or video marked 18+. Tap to show") : t("Open {name}", { name: file.name })} onClick={(event) => covered ? setShown(true) : open(place, event.currentTarget)}>
           {file.mimeType === "image/gif" && !mayMove("gifs")
             ? <><FirstFrame className="shared-media-image" src={file.url} alt={file.name} style={shape} /><b className="album-gif">{t("GIF")}</b></>
             : file.mimeType.startsWith("image/")
@@ -170,7 +172,7 @@ function Poll({ poll, onVote }: { poll: PollPayload; onVote: (optionId: number, 
       <span>{option.text}</span>
       <em>{option.voters?.slice(0, 3).map((voter) => <MiniFace key={voter.id} id={voter.id} initials={initialsOf(voter.name)} />)}</em>
       <small>{option.votes}</small>
-      <b className="poll-bar"><i style={{ width: voted || closed || option.votes ? `${(option.votes / most) * 100}%` : 0 }} /></b>
+      <b className="poll-bar"><i style={{ transform: `scaleX(${voted || closed || option.votes ? option.votes / most : 0})` }} /></b>
     </button>)}</div>
     <div className="card-actions"><button type="button" disabled={!poll.totalVotes} onClick={() => setShowing(true)}>{poll.totalVotes ? t("View votes · {totalVotes}", { totalVotes: poll.totalVotes }) : t("No votes yet")}</button></div>
     {showing && <Sheet title={t("Votes")} onClose={() => setShowing(false)}>{poll.options.map((option) => <PeopleList key={option.id} title={option.text} people={option.voters ?? []} count={option.votes} />)}</Sheet>}

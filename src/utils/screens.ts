@@ -2,6 +2,7 @@
 // browser moves two pictures of the page, so it stays smooth however much the page itself has to do.
 import { flushSync } from "react-dom";
 import { mayMove } from "./prefs";
+import { duration as times, easing } from "./motion";
 
 type Mover = Document & { startViewTransition?: (update: () => void) => { finished: Promise<void> } };
 let turn = 0;
@@ -17,12 +18,12 @@ export function slideScreen(way: "in" | "out", change: () => void) {
 }
 
 /** Lets things that now stand somewhere else glide there from where they were. */
-export function glideFrom(items: Iterable<Element>, x: number, y: number, duration = 280) {
+export function glideFrom(items: Iterable<Element>, x: number, y: number, duration: number = times.slow) {
   // Measured first, moved after, so the page is laid out once.
   const height = window.innerHeight;
   const shown = [...items].filter((item) => {
     const { top, bottom } = item.getBoundingClientRect();
     return bottom + Math.max(0, y) >= 0 && top + Math.min(0, y) <= height;
   });
-  for (const item of shown) item.animate([{ transform: `translate3d(${x}px, ${y}px, 0)` }, { transform: "none" }], { duration, easing: "cubic-bezier(.22, .9, .28, 1)" });
+  for (const item of shown) item.animate([{ transform: `translate3d(${x}px, ${y}px, 0)` }, { transform: "none" }], { duration, easing: easing.out });
 }

@@ -7,7 +7,7 @@ Phase 1 ran on branch `perf/full-optimization`, base `668ccac` (1.24.0). Phases 
 | 1 Audit and baseline | done |
 | 2 Remove unused code | done |
 | 3 Speed | done |
-| 4 Animation | not started |
+| 4 Animation | done |
 | 5 Verify | not started |
 
 ## How the baseline was measured
@@ -187,6 +187,23 @@ Kept as they were:
 - Encryption stays in `src/e2ee/worker.ts`. No change touches it.
 - Signed in, the sign-in library still loads before the first screen: the session and the two-step check (`startMfaChallenge`) need it before the account is read. Changing that order changes security checks, so it stays.
 - Listeners, timers and sockets: every `addEventListener` and `setInterval` in `components`, `hooks` and `App.tsx` has its remove or clear.
+
+## Phase 4: animation
+
+- One motion file: `src/theme/motion.css` (CSS: `--motion-fast` 150 ms, `--motion` 220 ms, `--motion-slow` 300 ms, `--ease`, `--ease-out`, `--glide`, `--spring`) and `src/utils/motion.ts` (the same for scripts, with `move()` and `growFrom()`). `screens.ts` and `dust.ts` take their time and easing from it. No animation library: CSS and the Web Animations API.
+- `prefers-reduced-motion`: `polish.css` already stops every animation and transition; `mayMove()` (used by `motion.ts`, `screens.ts`, `dust.ts`) is false then too.
+- Only transform and opacity: the 9 transitions of width, height or top are now `transform` or `scale`: recording levels and voice waves (`scaleY`), switch press (`scale`), camera shutter (`scale`), storage meter and poll bars (`scaleX`), desktop rail highlight (`translateY`). The sign-in logo no longer animates its height.
+- 150 to 300 ms: sheets slide and pop in 300 ms (was 420 ms), chat open and close slide in 300 ms (was 340 ms), the bars above in 150 to 300 ms.
+- Received message: a soft fade with an 8 px rise, 220 ms (was a 24 px jump with a scale).
+- Press feedback: anything that can be pressed dims to 72% at once on touch (`:where(...):active`, lowest layer, so the app's own press styles still win).
+- Photo: it grows out of the tapped thumbnail into the viewer (`growFrom`, 300 ms), in place of a pop.
+- Logo: plays once (Phase 3).
+
+Already there and kept: the page follows the finger (`App.tsx` page swipe); sheets drag down to close (`Dialogs.tsx`); a sent text shows at once from the outbox with its rise; deleted rows play the effect chosen in Settings (dust, slide, shatter, crumple, pop or none, `utils/prefs.ts:155`) and the rows around glide into the gap with transforms (`dust.ts glide`); no spinner on send, receive or delete (a small clock shows only after 0.7 s).
+
+Not changed:
+- The chat open and back slide is a View Transition. It cannot be stopped halfway; a swipe that starts during it waits for its 300 ms. Making it follow the finger needs the chat and the list both drawn during the move, which is a new layout for phones.
+- The reel progress line still grows from 2 to 4 px in height on press. A scale would stretch the round knob into an oval.
 
 ## Checklist
 

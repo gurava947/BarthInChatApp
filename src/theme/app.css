@@ -101,10 +101,9 @@ html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation
 .message-forward:hover { color: var(--accent); }
 .message-actions { align-self: center; gap: 2px; }
 .app-shell.app-shell .message-row.is-flying .message-bubble { transform-origin: 100% 100%; animation: message-fly .28s cubic-bezier(.22, .9, .28, 1); }
-.app-shell.app-shell .message-row.is-arriving .message-bubble { transform-origin: 0 100%; animation: message-arrive .28s cubic-bezier(.22, .9, .28, 1); }
+.app-shell.app-shell .message-row.is-arriving .message-bubble { transform-origin: 0 100%; animation: message-arrive var(--motion) ease-out; }
 /* It rises out of the writing box with the same movement as the messages above it make room. */
 @keyframes message-fly { from { opacity: 0; transform: translate3d(0, 52px, 0) scale(.94); } 45% { opacity: 1; } }
-@keyframes message-arrive { from { opacity: 0; transform: translate3d(-10px, 24px, 0) scale(.94); } }
 html.no-animations :is(.message-bubble, .message-clock) { animation: none !important; }
 .jump-end { position: absolute; z-index: 3; right: 14px; bottom: 12px; width: 42px; height: 42px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); box-shadow: 0 4px 14px rgba(0, 0, 0, .16); cursor: pointer; animation: dialog-pop .2s ease-out; }
 .jump-end b { position: absolute; top: -7px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; border-radius: 10px; background: var(--badge); color: #fff; font-size: 11px; box-sizing: border-box; }

@@ -1,6 +1,7 @@
 // How a deleted message (or chat, post…) leaves the screen. The person picks one in Settings.
 import { buzz, getPrefs, mayMove, playSound, type DeleteAnimation } from "./prefs";
 import type { Piece } from "./effects";
+import { duration, easing } from "./motion";
 
 type Restore = () => void;
 
@@ -32,7 +33,7 @@ function glide(rows: HTMLElement[], change: () => void) {
     const x = places[index].left - now.left;
     const y = places[index].top - now.top;
     if ((Math.abs(x) < 1 && Math.abs(y) < 1) || (Math.max(now.bottom, places[index].bottom) < -80 || Math.min(now.top, places[index].top) > limit + 80)) return;
-    item.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: 300, easing: "cubic-bezier(.22, .9, .28, 1)" });
+    item.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: duration.slow, easing: easing.out });
   });
 }
 

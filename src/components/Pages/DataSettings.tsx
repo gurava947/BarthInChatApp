@@ -76,7 +76,7 @@ export function DeviceCache() {
   return <>
     <SettingRow icon="refresh" title="Files kept on this device" description={state === "done" ? `Cleared. ${formatBytes(bytes ?? 0)} left.` : bytes === null ? "Counting…" : `${formatBytes(bytes)}: ${media.files} photo${media.files === 1 ? "" : "s"} and voice messages, and the app. They load again when needed.`} trailing={<button type="button" className="row-button" disabled={state === "busy" || !bytes} onClick={() => void clear()}>{state === "busy" ? "Clearing…" : "Clear"}</button>} />
     <Choices label="Keep photos and voice messages" value={limit} options={mediaLimits.map((size) => [size, size === 0 ? "Do not keep" : size >= 1000 ? `Up to ${size / 1000} GB` : `Up to ${size} MB`] as const)} onChange={(mediaCacheMB) => { setPrefs({ mediaCacheMB }); void applyMediaLimit(mediaCacheMB).then(count); }} />
-    {limit > 0 && <div className="cache-meter" role="meter" aria-label="Kept photos and voice messages" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.round(media.bytes / 1048576)}><i style={{ width: `${Math.min(100, media.bytes / (limit * 1048576) * 100)}%` }} /><small>{formatBytes(media.bytes)} of {limit >= 1000 ? `${limit / 1000} GB` : `${limit} MB`}. The oldest go first when it is full.</small></div>}
+    {limit > 0 && <div className="cache-meter" role="meter" aria-label="Kept photos and voice messages" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.round(media.bytes / 1048576)}><i style={{ transform: `scaleX(${Math.max(0.01, Math.min(1, media.bytes / (limit * 1048576)))})` }} /><small>{formatBytes(media.bytes)} of {limit >= 1000 ? `${limit / 1000} GB` : `${limit} MB`}. The oldest go first when it is full.</small></div>}
   </>;
 }
 

@@ -482,9 +482,10 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
 .so-tools button > :first-child { width: 46px; height: 46px; flex: 0 0 auto; padding: 12px; box-sizing: border-box; border-radius: 50%; background: rgba(20, 22, 26, .55); }
 .so-tools button > b:first-child { display: grid; place-items: center; padding: 0; font-size: 15px; }
 .so-shutter { position: absolute; z-index: 3; bottom: 26px; left: 50%; display: grid; width: 80px; height: 80px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: conic-gradient(#ff3040 var(--done, 0%), rgba(255, 255, 255, .95) 0); transform: translateX(-50%); cursor: pointer; touch-action: none; transition: transform .2s; -webkit-touch-callout: none; }
-.so-shutter i { width: 66px; height: 66px; border: 4px solid #0b0d10; border-radius: 50%; background: #fff; box-sizing: border-box; transition: background-color .2s, border-radius .2s, width .2s, height .2s; }
+.so-shutter i { width: 66px; height: 66px; border: 4px solid #0b0d10; border-radius: 50%; background: #fff; box-sizing: border-box; transition: background-color .2s, border-radius .2s, transform .2s; }
 .so-shutter.is-recording { transform: translateX(-50%) scale(1.1); }
-.so-shutter.is-recording i { width: 34px; height: 34px; border: 0; border-radius: 9px; background: #ff3040; }
+/* 34 px across while recording: drawn at 66 px and scaled, with the corner scaled back to 9 px. */
+.so-shutter.is-recording i { border: 0; border-radius: 17.5px; background: #ff3040; transform: scale(.515); }
 .so-shutter:disabled { opacity: .35; cursor: default; }
 .so-rec-time { position: absolute; z-index: 3; top: 60px; left: 50%; padding: 5px 13px; border-radius: 99px; background: #ff3040; font-size: 13px; font-weight: 700; transform: translateX(-50%); }
 .so-open-gallery, .so-flip { position: absolute; z-index: 3; bottom: 42px; background: rgba(20, 22, 26, .55); }

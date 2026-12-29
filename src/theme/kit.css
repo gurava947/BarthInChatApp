@@ -10,9 +10,6 @@
   --lift-2: 0 2px 6px rgba(12, 16, 28, .07), 0 12px 36px rgba(12, 16, 28, .16);
   --lift-3: 0 6px 18px rgba(8, 10, 18, .12), 0 30px 90px rgba(8, 10, 18, .28);
   --danger: #e5383b;
-  --ease: cubic-bezier(.2, .8, .2, 1);
-  --glide: cubic-bezier(.32, .72, 0, 1);
-  --spring: cubic-bezier(.3, 1.45, .5, 1);
 }
 html.theme-dark { color-scheme: dark; }
 button { border: 0; }
@@ -22,7 +19,7 @@ button { border: 0; }
 .tg-backdrop::before { content: ""; position: absolute; z-index: -1; inset: 0; opacity: calc(1 - var(--pulled, 0)); animation: kit-fade .26s ease-out backwards; }
 .tg-backdrop > .tg-sheet {
   position: relative; width: min(420px, 100%); max-width: none; max-height: min(84dvh, 740px); padding: 0 12px 14px; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin;
-  border: 0; border-radius: 28px; color: var(--ink); transition: translate .42s var(--glide); animation: kit-pop .3s var(--ease) backwards; box-sizing: border-box;
+  border: 0; border-radius: 28px; color: var(--ink); transition: translate var(--motion-slow) var(--glide); animation: kit-pop var(--motion-slow) var(--ease) backwards; box-sizing: border-box;
 }
 .tg-backdrop > .tg-sheet.is-dragged { transition: none; }
 .tg-sheet-grip { display: none; }
@@ -102,10 +99,10 @@ button { border: 0; }
 
 /* ---------- Switches, ticks and sliders ---------- */
 .app-shell .toggle { position: relative; width: 52px; height: 32px; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 17%, transparent); box-shadow: none; transition: background-color .26s ease; }
-.app-shell .toggle > span { width: 26px; height: 26px; border-radius: 999px; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .22); transition: transform .34s var(--spring), width .2s ease; }
-.app-shell .toggle:active > span { width: 31px; }
+.app-shell .toggle > span { width: 26px; height: 26px; border-radius: 999px; background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .22); transform-origin: left center; transition: transform .3s var(--spring), scale .15s ease; }
+.app-shell .toggle:active > span { scale: 1.19 1; }
 .app-shell .toggle.checked { background: var(--accent); box-shadow: none; }
-.app-shell .toggle.checked > span { background: #fff; transform: translateX(20px); }
+.app-shell .toggle.checked > span { background: #fff; transform: translateX(20px); transform-origin: right center; }
 .app-shell .toggle.checked:active > span { transform: translateX(15px); }
 html.theme-dark .app-shell .toggle:not(.checked) { background: color-mix(in srgb, var(--ink) 20%, transparent); }
 :is(.tg-row, .tg-check, .people-pick-row, .login-trust) input[type="checkbox"] { position: relative; width: 24px; height: 24px; min-height: 0; margin: 0; padding: 0; flex: 0 0 auto; appearance: none; border: 2px solid color-mix(in srgb, var(--ink) 26%, transparent); border-radius: 50%; background: transparent; cursor: pointer; transition: background-color .16s, border-color .16s; box-sizing: border-box; }
