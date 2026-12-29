@@ -1,4 +1,4 @@
-// How much a call may use: the choice in Settings › Calls, and what this phone can carry.
+// How much a call may use: the choice in Settings › Close friends and lists, and what this phone can carry.
 import { ladder, lightRung, savingRung } from "../services/callLadder.ts";
 
 /** "cellular": on mobile data, and on slow or data-saving connections. */

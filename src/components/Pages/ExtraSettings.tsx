@@ -10,6 +10,7 @@ import { saveExtras, toggleInList, useExtras } from "../../services/extras";
 import { getPrefs } from "../../utils/prefs";
 import { dateText } from "../../utils/listTime";
 import { Heading } from "./SettingsSections";
+import { CallSettings } from "./MoreSettings";
 
 const errorText = (cause: unknown) => cause instanceof Error ? cause.message : t("Could not save. Try again.");
 
@@ -43,7 +44,7 @@ function PeopleList({ userId, listKey, chats }: { userId: string; listKey: ListK
   </>;
 }
 
-export function PeopleListsSettings({ userId, chats }: { userId: string; chats: Chat[] }) {
+export function PeopleListsSettings({ userId, chats, onDevices }: { userId: string; chats: Chat[]; onDevices: () => void }) {
   const extras = useExtras();
   const [open, setOpen] = useState<ListKey | null>(null);
   if (open) return <>
@@ -51,11 +52,14 @@ export function PeopleListsSettings({ userId, chats }: { userId: string; chats: 
     <Heading>{t(listInfo[open].title)}</Heading>
     <PeopleList userId={userId} listKey={open} chats={chats} />
   </>;
-  return <>{(Object.keys(listInfo) as ListKey[]).map((key) => <button type="button" className="setting-row setting-row-action" key={key} onClick={() => setOpen(key)}>
+  return <>
+    {(Object.keys(listInfo) as ListKey[]).map((key) => <button type="button" className="setting-row setting-row-action" key={key} onClick={() => setOpen(key)}>
     <span className="setting-icon"><Icon name={key === "restricted" ? "block" : key === "hideStoryFrom" ? "eye" : key === "favorites" ? "bookmark" : "user"} size={19} /></span>
     <span className="setting-copy"><strong>{t(listInfo[key].title)}</strong><small>{extras[key].length ? t(extras[key].length === 1 ? "{count} person" : "{count} people", { count: extras[key].length }) : t("Nobody yet")}</small></span>
     <Icon name="chevron" size={18} className="setting-chevron" />
-  </button>)}</>;
+  </button>)}
+    <CallSettings onDevices={onDevices} />
+  </>;
 }
 
 export function HiddenWordsSettings({ userId }: { userId: string }) {

@@ -215,10 +215,11 @@ export async function dropFiles(userId: string) {
 const leftAt = new Map<string, number>();
 export const justSent = (clientId?: string | null) => Boolean(clientId) && Date.now() - (leftAt.get(clientId!) ?? 0) < 700;
 
-export function sendText(chatId: string, text: string, replyTo?: Quote) {
+/** `known`: the id of words typed in a notification, which the server may have already. */
+export function sendText(chatId: string, text: string, replyTo?: Quote, known = "") {
   lastId = Math.max(lastId + 1, Date.now());
-  playSound("send");
-  const clientId = crypto.randomUUID?.() ?? `m-${lastId}-${Math.random().toString(36).slice(2)}`;
+  if (!known) playSound("send");
+  const clientId = known || (crypto.randomUUID?.() ?? `m-${lastId}-${Math.random().toString(36).slice(2)}`);
   leftAt.set(clientId, Date.now());
   change([...items, { id: -lastId, clientId, chatId, text, createdAt: new Date().toISOString(), replyTo, state: "queued" }]);
   void run();

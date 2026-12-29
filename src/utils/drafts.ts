@@ -51,14 +51,7 @@ export function setDraftText(chatId: string, text: string) {
   drafts = next;
   changed();
 }
-export function deleteDraft(chatId: string) {
-  if (!drafts[chatId]) return;
-  const next = { ...drafts };
-  delete next[chatId];
-  drafts = next;
-  changed(false);
-}
-export function deleteAllDrafts() {
+function deleteAllDrafts() {
   drafts = {};
   changed(false);
 }
@@ -73,6 +66,5 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
-export const useDrafts = () => useSyncExternalStore(subscribe, () => drafts);
 export const useDraft = (chatId: string) => useSyncExternalStore(subscribe, () => getDraft(chatId));
 window.addEventListener("pagehide", save);

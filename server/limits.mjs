@@ -5,7 +5,7 @@ const rules = [
   { what: "comments", method: "POST", path: /^\/feed\/[^/]+\/comments$/, most: 40, per: minute },
   { what: "reactions", method: "POST", path: /^\/feed\/[^/]+\/(like|repost|save)$/, most: 120, per: minute },
   { what: "posts", method: "POST", path: /^\/(feed|updates|notes)$/, most: 60, per: 10 * minute },
-  { what: "messages", method: "POST", path: /^\/(messages|messages\/[^/]+\/forward|location-shares|scheduled)$/, most: 150, per: minute },
+  { what: "messages", method: "POST", path: /^\/(messages|messages\/[^/]+\/forward|location-shares|scheduled|push\/(reply|read))$/, most: 150, per: minute },
   { what: "requests", method: "POST", path: /^\/(connection-requests|follows)$/, most: 60, per: 60 * minute },
   { what: "groups", method: "POST", path: /^\/(groups|groups\/[^/]+\/members|folder-links)$/, most: 40, per: 60 * minute },
   { what: "reports", method: "POST", path: /^\/reports$/, most: 20, per: 60 * minute },

@@ -734,6 +734,7 @@ export const teMore: Record<string, string> = {
   "Folders appear as tabs above your chat list, on all your devices.": "ఫోల్డర్‌లు మీ అన్ని పరికరాల్లో చాట్ జాబితా పైన ట్యాబ్‌లుగా కనిపిస్తాయి.",
   "Show folder tags": "ఫోల్డర్ ట్యాగ్‌లు చూపించు",
   "A small label with the folder's name on each chat in the list": "జాబితాలో ప్రతి చాట్‌పై ఫోల్డర్ పేరుతో చిన్న గుర్తు",
+  "New folder": "కొత్త ఫోల్డర్",
   "New folder name": "కొత్త ఫోల్డర్ పేరు",
   "Folder emoji (optional)": "ఫోల్డర్ ఎమోజీ (ఐచ్ఛికం)",
   "For example 💼": "ఉదాహరణకు 💼",

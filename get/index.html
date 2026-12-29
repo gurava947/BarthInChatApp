@@ -27,7 +27,13 @@ button { font: inherit; }
 
 /* One column in the middle, with the same room on both sides. */
 .bar, main { width: 100%; max-width: 480px; margin-left: auto; margin-right: auto; padding-right: max(20px, env(safe-area-inset-right)); padding-left: max(20px, env(safe-area-inset-left)); }
-header { position: sticky; z-index: 2; top: 0; background: var(--app-bg); }
+header { position: sticky; z-index: 2; top: 0; background: color-mix(in srgb, var(--app-bg) 92%, transparent); }
+/* One of the app's chat wallpapers (src/get/main.ts), behind the page and at full strength in the sample chat. */
+.wall { position: fixed; z-index: -1; inset: 0; overflow: hidden; background-size: cover !important; background-position: center !important; opacity: 0; transition: opacity .35s; }
+:root[data-wall] .wall { opacity: 1; }
+.wall i { position: absolute; inset: 0; background: var(--accent); opacity: .16; mask-repeat: repeat; -webkit-mask-repeat: repeat; }
+.scene .wall { position: absolute; }
+.sheet { padding: 24px 16px; border-radius: 28px; background: color-mix(in srgb, var(--app-bg) 90%, transparent); }
 .bar { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 10px; display: flex; align-items: center; gap: 10px; }
 .bar > b { margin-right: auto; font-size: 19px; letter-spacing: -.4px; }
 .tongues { padding: 3px; display: flex; border-radius: 99px; background: var(--field); }
@@ -45,7 +51,7 @@ header { position: sticky; z-index: 2; top: 0; background: var(--app-bg); }
 .theme-dark .theme-toggle-cut { transform: translate(-6px, 4px); }
 
 /* A page shorter than the screen stands in its middle, so that no empty space is left below it. */
-main { margin-top: auto; margin-bottom: auto; padding-top: 16px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+main { margin-top: auto; margin-bottom: auto; padding: 16px max(12px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 .hero { text-align: center; }
 h1 { max-width: 15em; margin: 0 auto; font-size: clamp(29px, 8.4vw, 46px); font-weight: 750; line-height: 1.14; letter-spacing: -.03em; text-wrap: balance; }
 html[lang="te"] h1 { font-size: clamp(26px, 7.4vw, 40px); line-height: 1.4; letter-spacing: 0; }
@@ -53,7 +59,7 @@ html[lang="te"] h1 { font-size: clamp(26px, 7.4vw, 40px); line-height: 1.4; lett
 .invited { margin: 0 0 12px; color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
 
 /* A chat of INChat, with the next message arriving at the top. */
-.scene { margin-top: 24px; padding: 14px 12px 16px; display: grid; gap: 8px; border-radius: 28px; background: var(--green-faint); overflow: hidden; text-align: left; }
+.scene { position: relative; z-index: 0; margin-top: 24px; padding: 14px 12px 16px; display: grid; gap: 8px; border-radius: 28px; background: var(--green-faint); overflow: hidden; text-align: left; }
 .theme-dark .scene { background: var(--wall); box-shadow: inset 0 0 0 1px var(--line); }
 .scene p { width: fit-content; max-width: 82%; margin: 0; padding: 8px 14px; border-radius: 20px; line-height: 1.45; }
 .scene .mine { margin-left: auto; border-bottom-right-radius: 6px; background: var(--bubble-mine); color: var(--bubble-mine-text); }
@@ -92,7 +98,7 @@ li:not(:last-child)::after { content: ""; position: absolute; top: 37px; bottom:
 li b, li small { display: block; }
 li small { color: var(--muted); font-size: 14.5px; }
 
-.rest { margin-top: 32px; }
+.rest { margin-top: 14px; }
 details { border-top: 1px solid var(--line); }
 details:last-of-type { border-bottom: 1px solid var(--line); }
 summary { min-height: 56px; padding: 12px 4px; display: flex; align-items: center; justify-content: space-between; gap: 14px; font-weight: 640; list-style: none; cursor: pointer; }
@@ -105,13 +111,15 @@ details p { margin: 0 0 16px; padding: 0 4px; color: var(--muted); }
 
 @media (min-width: 820px) {
   .bar, main { max-width: 1000px; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; column-gap: 64px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; column-gap: 28px; }
+  .sheet { padding: 36px 30px; }
   .rest { margin-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
+<div class="wall" aria-hidden="true"><i></i></div>
 <header><div class="bar">
   <img src="/brand/mark.svg" alt="" width="45" height="36"><b>INChat</b>
   <div class="tongues" role="group" aria-label="Language / భాష">
@@ -127,7 +135,7 @@ details p { margin: 0 0 16px; padding: 0 4px; color: var(--muted); }
   </button>
 </div></header>
 <main>
-<section class="hero">
+<section class="hero sheet">
   <p class="invited" id="invited" hidden></p>
   <h1 data-t>Chat, calls and reels with your people</h1>
   <p class="lead" data-t>Put INChat on your phone. Messages ring even when the app is closed.</p>
@@ -156,13 +164,14 @@ details p { margin: 0 0 16px; padding: 0 4px; color: var(--muted); }
     </div>
   </div>
   <div class="scene" aria-hidden="true">
+    <div class="wall"><i></i></div>
     <div class="notice"><img src="/icon-192.png" alt=""><span><b data-t>Amma</b><small data-t>When are you coming home?</small></span></div>
     <p class="theirs" data-t>Shall we all meet on Sunday?</p>
     <p class="mine" data-t>Yes! Send me the location</p>
   </div>
 </section>
 
-<section class="rest">
+<section class="rest sheet">
   <div class="steps" id="steps" hidden>
     <h2 data-t>How to install</h2>
     <ol>

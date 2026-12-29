@@ -3,6 +3,8 @@
 import { teGet } from "../i18n/teGet";
 import { currentThemeId, dressApp, themeById } from "../theme/themes";
 import { keepPrefs, keptPrefs } from "../utils/keptPrefs";
+import { gradients, patterns, scenes, wallOf } from "../data/wallpapers";
+import { pickWall, suits } from "../utils/pickWall";
 
 const version = "1.7"; // versionName in android/app/build.gradle
 const root = document.documentElement;
@@ -28,7 +30,29 @@ if (by) try { localStorage.setItem("inchat-invited-by", by); } catch { /* A priv
 /** Elements marked data-t hold the English sentence, which is looked up each time the language changes. */
 const lines = [...document.querySelectorAll<HTMLElement>("[data-t]")].map((element) => [element, element.textContent!.trim()] as const);
 
+// Behind the page and in the sample chat hangs one of the app's chat wallpapers, another one each time the page opens.
+const walls: { id: string; background?: string }[] = [...patterns.map(({ id }) => ({ id })), ...scenes, ...gradients];
+const wallKey = "inchat-get-wall";
+let hung: (typeof walls)[number] | null = null;
+function hang() {
+  if (hung && suits(hung, night)) return;
+  let last = "";
+  try { last = localStorage.getItem(wallKey) ?? ""; } catch { /* a private window */ }
+  hung = pickWall(walls, night, last);
+  try { localStorage.setItem(wallKey, hung.id); } catch { /* then the same one may come again */ }
+  const { paint = "", mask = "none", size } = wallOf(hung.id, "", night, "");
+  for (const wall of document.querySelectorAll<HTMLElement>(".wall")) {
+    wall.style.background = paint;
+    const pattern = wall.firstElementChild as HTMLElement;
+    pattern.hidden = mask === "none";
+    pattern.style.maskImage = pattern.style.webkitMaskImage = mask;
+    pattern.style.maskSize = pattern.style.webkitMaskSize = size ? `${size}px` : "";
+  }
+  root.dataset.wall = "1";
+}
+
 function show() {
+  hang();
   const theme = currentThemeId(kept.colorTheme ?? "normal");
   dressApp(theme, Boolean(kept.highContrast) || moreContrast.matches);
   root.classList.toggle("theme-dark", night);

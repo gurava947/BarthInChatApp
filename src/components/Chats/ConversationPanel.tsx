@@ -36,7 +36,7 @@ import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, DeleteCallSheet, GroupSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
-import { SealedLabel, SealedNotice, SealLine, UnsealedNote } from "./Sealed";
+import { SealedLabel, SealedLock, SealedNotice, SealLine } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
@@ -911,7 +911,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         </span>}
       </div>
       <div className="conversation-actions">
-        {!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}
+        {!isSaved && !chat.blocked && !chat.unavailable && <SealedLock key={chat.id} chat={chat} onOpen={() => setCodeOf(chat.id)} />}
         {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <><button className="icon-button conversation-call-action" type="button" aria-label={t("Start audio call with {name}", { name: chat.name })} title={t("Start audio call with {name}", { name: chat.name })} onClick={() => onCall(chat.id, "voice")}><Icon name="call" size={18} /></button>
         <button className="icon-button conversation-call-action conversation-video-action" type="button" aria-label={t("Start video call with {name}", { name: chat.name })} title={t("Start video call with {name}", { name: chat.name })} onClick={() => onCall(chat.id, "video")}><Icon name="video" size={18} /></button></>}
         <div className="chat-more-wrap">
@@ -979,7 +979,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       <Icon name="pin" size={16} />
       <span className="bar-copy"><strong>{t("Pinned message")}{pinnedMessages.length > 1 ? ` · ${pinnedMessages.length}` : ""}</strong><small>{shortly(pinnedMessage)}</small></span>
     </button>}
-    {searchQuery === null && !isSaved && !chat.blocked && !chat.unavailable && <UnsealedNote key={chat.id} chat={chat} />}
     </div>
     <div className="chat-body">
     <ChatWall id={ownWall ? theme.wallpaper : prefs.wallpaper} themeId={themeId} night={darkMode} viewerId={user.id} blur={ownWall ? theme.blur : theme.blur || prefs.wallpaperBlur} motion={theme.motion || !ownWall && prefs.wallpaperMotion} step={sentCount} />
@@ -1116,8 +1115,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         onBack();
       });
     }} />}
-    {codeOf && (chat.group && codeOf === chat.id ? <GroupCodes chat={chat} me={user.id} onClose={() => setCodeOf("")} />
-      : <SecurityCode userId={codeOf} name={chat.group?.members.find((member) => member.id === codeOf)?.name ?? chat.name} onClose={() => setCodeOf("")} />)}
+    {codeOf && (chat.group && codeOf === chat.id ? <GroupCodes chat={chat} me={user} onClose={() => setCodeOf("")} />
+      : <SecurityCode userId={codeOf} name={chat.group?.members.find((member) => member.id === codeOf)?.name ?? chat.name} me={user} onClose={() => setCodeOf("")} />)}
     {confirming === "leave" && <ConfirmSheet title={t("Leave group")} message={t("Leave “{name}”? It disappears from your chats.", { name: chat.name })} action={t("Leave group")} onClose={() => setConfirming("")} onConfirm={() => {
       void runAction(async () => {
         await api.deleteChat(user.id, chat.id);

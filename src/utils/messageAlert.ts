@@ -14,11 +14,13 @@ export type AlertSituation = {
   noticesAllowed: boolean;
   /** Settings › Message sound. */
   sound: boolean;
+  /** An Android phone: its own notification is the only sign of a message, also while INChat is open. */
+  onPhone?: boolean;
 };
 
-export function alertPlan({ hidden, focused, chatOpen, locked, pushOn, noticesAllowed, sound }: AlertSituation) {
-  // The service worker stays quiet only for a page that is visible and focused (public/service-worker.js), so exactly one of the two makes a sound.
-  const here = !hidden && focused;
+export function alertPlan({ hidden, focused, chatOpen, locked, pushOn, noticesAllowed, sound, onPhone = false }: AlertSituation) {
+  // When the service worker stays quiet (public/service-worker.js decides the same), so that exactly one of the two shows and sounds.
+  const here = !pushOn || (!hidden && (onPhone ? chatOpen : focused));
   const notice = hidden && noticesAllowed && !pushOn;
-  return { tone: sound && (here || (!pushOn && !notice)), banner: !hidden && !chatOpen && !locked, notice };
+  return { tone: sound && here && !notice, banner: here && !hidden && !chatOpen && !locked, notice };
 }

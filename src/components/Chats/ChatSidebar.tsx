@@ -21,6 +21,7 @@ import { buzz, getPrefs, setPrefs, usePrefs, type ChatFolder, type SwipeAction }
 import { carry } from "../../utils/carry";
 import { useDraft } from "../../utils/drafts";
 import { inFolder, putIn } from "../../utils/folders";
+import { part } from "../../utils/part";
 import { animateRemoval } from "../../utils/animateRemoval";
 import { shortText } from "../../utils/shortText";
 import { useStable } from "../../utils/useStable";
@@ -30,6 +31,8 @@ import { AccountsToFollow, NotesRow } from "../Social/Notes";
 import { useSocial } from "../Social/context";
 import { PullToRefresh } from "../Social/usePull";
 import type { Chat, IconName, Message } from "../../types";
+
+const FoldersSheet = part(() => import("../Pages/ChatFolders").then((file) => file.FoldersSheet));
 
 export type ChatListActions = {
   darkMode: boolean;
@@ -252,6 +255,8 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const [fabOpen, setFabOpen] = useState(false);
   const [deleting, setDeleting] = useState<Chat[] | null>(null);
   const [folderChats, setFolderChats] = useState<string[] | null>(null);
+  /** The folder editor is open; the chats in it go into a folder made there. */
+  const [editFolders, setEditFolders] = useState<string[] | null>(null);
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [error, setError] = useState("");
@@ -480,6 +485,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     {!searching && !viewingArchive && prefs.folders.length > 0 && <div className="tg-tabs" role="tablist" aria-label={t("Chat folders")}>
       <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>{t("All")}</button>
       {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} data-drop={`folder:${item.id}`} onPointerDown={folderPress(item.id)} onContextMenu={(event) => event.preventDefault()} onClick={() => setFolderId(item.id)} style={item.color ? { "--tab-tone": item.color } as CSSProperties : undefined}>{item.emoji && <span className="tab-emoji">{item.emoji}</span>}{item.icon && item.icon !== "folder" && !item.emoji && <Icon name={item.icon} size={18} />}{item.name}</button>)}
+      <button type="button" className="tab-add" aria-label={t("New folder")} title={t("New folder")} onClick={() => setEditFolders([])}><Icon name="plus" size={18} /></button>
     </div>}
     {searching && <div className="tg-tabs" role="tablist" aria-label={t("Search categories")}>{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{t(item)}</button>)}</div>}
     {error && <p className="feed-error" role="alert">{error}</p>}
@@ -494,6 +500,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
           <button type="button" role="menuitem" onClick={actions.onOpenCalls}><Icon name="call" size={17} />{t("Calls")}</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setNewGroup(true); }}><Icon name="group" size={17} />{t("New group")}</button>
           <button type="button" role="menuitem" onClick={openSaved}><Icon name="bookmark" size={17} />{t("Saved Messages")}</button>
+          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setEditFolders([]); }}><Icon name="folder" size={17} />{t("Chat folders")}</button>
         </> : <>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); void archive(selection, !selection.every((chat) => chat.archived)); }}><Icon name="archive" size={17} />{selection.every((chat) => chat.archived) ? t("Unarchive") : t("Archive")}</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); markRead(selection); }}><Icon name="checkAll" size={17} />{t("Mark as read")}</button>
@@ -562,7 +569,8 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
         setPrefs({ folders: prefs.folders.map((other) => other.id === item.id ? putIn(other, folderChats) : other) });
         setFolderChats(null);
       }}><Icon name="folder" size={17} /><span>{item.name}</span></button>)}
-      {!prefs.folders.length && <p className="tg-sheet-text">{t("Create a folder first in Settings → Chat folders.")}</p>}
+      <button type="button" className="tg-row" onClick={() => { setEditFolders(folderChats); setFolderChats(null); }}><Icon name="plus" size={17} /><span>{t("New folder")}</span></button>
     </Sheet>}
+    {editFolders && <FoldersSheet chats={everyChat} chosen={editFolders} onClose={() => setEditFolders(null)} />}
   </aside>;
 }

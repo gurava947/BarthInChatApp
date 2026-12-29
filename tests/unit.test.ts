@@ -18,6 +18,7 @@ import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
 import { buildTimeline, firstSealed, indexAt } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
+import { brightnessOf, pickWall } from "../src/utils/pickWall.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
 
 test("keepSame gives back the old objects where nothing changed", () => {
@@ -257,6 +258,14 @@ test("a new message makes one sound, in INChat or from the phone, never both and
   assert.equal(alertPlan({ ...base, hidden: true, focused: false, pushOn: false, noticesAllowed: false }).tone, true);
   assert.equal(alertPlan({ ...base, sound: false }).tone, false);
   assert.equal(alertPlan({ ...base, locked: true }).banner, false);
+  assert.equal(alertPlan({ ...base, focused: false }).banner, false, "and only the notification");
+});
+test("on a phone the phone's own notification is the only sign of a message", () => {
+  const base = { hidden: false, focused: true, chatOpen: false, locked: false, pushOn: true, noticesAllowed: true, sound: true, onPhone: true };
+  assert.deepEqual(alertPlan(base), { tone: false, banner: false, notice: false });
+  assert.deepEqual(alertPlan({ ...base, focused: false }), { tone: false, banner: false, notice: false });
+  assert.deepEqual(alertPlan({ ...base, chatOpen: true }), { tone: true, banner: false, notice: false }, "the chat itself is on the screen");
+  assert.deepEqual(alertPlan({ ...base, pushOn: false }), { tone: true, banner: true, notice: false }, "without notifications INChat shows it itself");
 });
 
 test("contacts brought by the Android app are read from the address", () => {
@@ -406,4 +415,27 @@ test("a disappearing message is due by its own time, and only one sent after the
   assert.deepEqual(dueNow([chat], now), { due: [2], next: Date.parse(at(5)) + 86_400_000 });
   assert.deepEqual(dueNow([{ ...chat, disappearSeconds: 0 }], now + 1e9), { due: [], next: null });
   assert.deepEqual(dueNow([{ ...chat, disappearSince: undefined }], now + 1e9), { due: [], next: null });
+});
+
+test("the install page shows another chat wallpaper each time, one that suits day or night", () => {
+  const walls = [{ id: "pattern-dots" }, { id: "sea", background: "url(\"data:image/svg+xml,%3Cstop stop-color='%23071029'/%3E%3Cstop stop-color='%23173063'/%3E\")" }, { id: "dunes", background: "linear-gradient(#ffd9a0, #f08c6b)" }];
+  assert.ok(brightnessOf(walls[1].background!) < 0.3 && brightnessOf(walls[2].background!) > 0.6);
+  const all = (night: boolean, last = "") => new Set([0, 0.3, 0.6, 0.99].map((chance) => pickWall(walls, night, last, () => chance).id));
+  assert.deepEqual(all(false), new Set(["pattern-dots", "dunes"]));
+  assert.deepEqual(all(true), new Set(["pattern-dots", "sea"]));
+  assert.deepEqual(all(false, "dunes"), new Set(["pattern-dots"]), "never the same twice in a row");
+  assert.equal(pickWall(walls.slice(0, 1), true, "pattern-dots").id, "pattern-dots", "unless there is no other");
+});
+
+test("a page or a part that was fetched ahead is there with the first drawing, not after an empty one", async () => {
+  const { createElement } = await import("react");
+  const { renderToString } = await import("react-dom/server");
+  const { loadParts, page, part } = await import("../src/utils/part.ts");
+  const Words = ({ say }: { say: string }) => createElement("b", null, say);
+  const Page = page(async () => Words);
+  const Part = part(async () => Words);
+  assert.ok(!renderToString(createElement(Part, { say: "hello" })).includes("hello"), "not fetched yet: nothing for a moment");
+  await loadParts();
+  assert.equal(renderToString(createElement(Page, { say: "settings" })), "<b>settings</b>");
+  assert.equal(renderToString(createElement(Part, { say: "sheet" })), "<b>sheet</b>");
 });

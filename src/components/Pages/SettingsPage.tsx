@@ -11,7 +11,6 @@ import { useLayer } from "../../utils/layers";
 import { Logo } from "../Brand/Logo";
 import type { Chat, PrivacySettings, StorageInfo, StorageUsage, User } from "../../types";
 import { CollectionsSettings, HiddenWordsSettings, PeopleListsSettings, StoryArchiveSettings } from "./ExtraSettings";
-import { FolderSettings } from "./ChatFolders";
 import { DeviceCache, LoadSettings, PowerSettings, UsageChart } from "./DataSettings";
 import { StorageUsageScreen } from "./StorageUsage";
 import { DataUsageScreen } from "./DataUsage";
@@ -28,7 +27,7 @@ import { ChannelCard } from "./PersonalChannel";
 import { AutomationCard } from "./ChatAutomation";
 import { HelpSettings, LanguageSettings } from "./HelpPage";
 import { addAccount, maxAccounts, switchAccount, useAccounts } from "../../services/accounts";
-import { CallSettings, DraftsSettings, StickerSettings } from "./MoreSettings";
+import { StickerSettings } from "./MoreSettings";
 import { ApiError, api, isSupabaseChatMode, linkedKey } from "../../services/api";
 import { setPrefs, setupTips, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
@@ -225,26 +224,23 @@ function AccountsGroup({ user, avatarUrl }: { user: User; avatarUrl: string }) {
   </div>;
 }
 
-export type Section = "account" | "appearance" | "privacy" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "calls" | "drafts" | "stickers" | "language" | "help";
+export type Section = "account" | "appearance" | "privacy" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "stickers" | "language" | "help";
 /** `hidden`: works as before, but has no row and is not found by searching. */
 const sections: { id: Section | "history"; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; hidden?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media delete undo remove everyone confirm" },
   { id: "privacy", icon: "lock", title: "Privacy and security", description: "Last seen, blocked users, two-step verification", color: "#8e8e93", words: "read receipts typing presence block" },
-  { id: "lists", icon: "user", title: "Close friends and lists", description: "Close friends, hide story, restricted, favorites", color: "#1fa855", words: "close friends restrict favorite story hide" },
+  { id: "lists", icon: "user", title: "Close friends and lists", description: "Close friends, restricted, favorites, calls", color: "#1fa855", words: "close friends restrict favorite story hide calls data saver mobile bitrate quality ring device" },
   { id: "history", icon: "history", title: "History", description: "Watched, saved and liked videos, stories archive", color: "#c2410c", words: "watch interested reels story stories archive bookmark collection", local: true },
   { id: "hiddenWords", icon: "eye", title: "Hidden words", description: "Fold away messages and comments with these words", color: "#6e6e73", words: "filter offensive mute words comments", hidden: true },
   { id: "archive", icon: "calendar", title: "Stories archive", description: "Every story you shared", color: "#c2410c", words: "story stories archive history", hidden: true },
   { id: "collections", icon: "bookmark", title: "Saved collections", description: "Group your saved posts", color: "#0e7490", words: "saved bookmark collection", hidden: true },
   { id: "notifications", icon: "bell", title: "Notifications", description: "Sounds, calls, badges", color: "#e5484d", words: "preview alerts ringtone" },
   { id: "permissions", icon: "shield", title: "Permissions", description: "Notifications, auto start, contacts, location, storage", color: "#0e7490", words: "allow access background battery anumathi అనుమతులు", local: true },
-  { id: "calls", icon: "call", title: "Calls", description: "Less data, which devices ring", color: "#1f9d55", words: "data saver mobile bitrate quality ring device" },
   { id: "stickers", icon: "sticker", title: "Stickers and emoji", description: "Large emoji, moving stickers, recent", color: "#e8913a", words: "emoji sticker reaction big" },
-  { id: "drafts", icon: "draft", title: "Drafts", description: "Unsent text in your chats", color: "#6e6e73", words: "draft unsent typed delete" },
   { id: "language", icon: "language", title: "Language", description: "English or Telugu", color: "#7a5af8", words: "telugu english bhasha భాష voice text speech transcript" },
   { id: "help", icon: "help", title: "Help", description: "Questions and answers, report a problem", color: "#3aa0d8", words: "faq question support problem sahayam సహాయం" },
   { id: "data", icon: "storage", title: "Data and storage", description: "Storage used, media loading, reels", color: "#17935f", words: "autoplay loop clear history power saving battery" },
-  { id: "folders", icon: "folder", title: "Chat folders", description: "Group chats into tabs", color: "#3aa0d8", words: "tabs", local: true },
   { id: "devices", icon: "devices", title: "Devices", description: "Signed-in browsers", color: "#7a5af8", words: "sessions qr link sign in phone computer", local: true },
   { id: "twoStep", icon: "shield", title: "Two-step sign-in", description: "A code from your phone after your password", color: "#1f9d55", words: "verification authenticator backup codes security", local: true, parent: "privacy" },
   { id: "passcode", icon: "fingerprint", title: "Passcode lock", description: "Lock INChat on this device", color: "#1f9d55", words: "pin fingerprint face security", parent: "privacy" },
@@ -370,7 +366,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
   </div>;
 }
 
-export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onAllowNotifications, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged, startSection = null, onBack, onOpenChat }: {
+export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onAllowNotifications, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged, startSection = null, onBack }: {
   user: User;
   avatarUrl?: string;
   storage: StorageInfo;
@@ -396,7 +392,6 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   onChanged: () => void;
   startSection?: Section | null;
   onBack?: () => void;
-  onOpenChat?: (chatId: string) => void;
 }) {
   const prefs = usePrefs();
   const [section, setSection] = useState<Section | null>(startSection);
@@ -575,15 +570,12 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "dataUsage" && <DataUsageScreen />}
         {section === "autoDownload" && <AutoDownloadScreen />}
         {section === "appearance" && <ChatSettings userId={user.id} user={user} avatarUrl={avatarUrl} onChanged={onChanged} onUser={onRenamed} darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
-        {section === "lists" && <PeopleListsSettings userId={user.id} chats={chats} />}
+        {section === "lists" && <PeopleListsSettings userId={user.id} chats={chats} onDevices={() => openSub("devices")} />}
         {section === "hiddenWords" && <HiddenWordsSettings userId={user.id} />}
         {section === "archive" && <StoryArchiveSettings userId={user.id} />}
         {section === "collections" && <CollectionsSettings userId={user.id} />}
-        {section === "folders" && <FolderSettings chats={chats} />}
         {section === "privacy" && <EncryptionSettings />}
         {section === "devices" && <DeviceSettings />}
-        {section === "calls" && <CallSettings onDevices={() => openSub("devices")} />}
-        {section === "drafts" && <DraftsSettings chats={chats} onOpen={(chatId) => onOpenChat?.(chatId)} />}
         {section === "stickers" && <StickerSettings />}
         {section === "language" && <LanguageSettings />}
         {section === "help" && <HelpSettings />}

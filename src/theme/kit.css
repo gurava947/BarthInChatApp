@@ -19,7 +19,7 @@ button { border: 0; }
 .tg-backdrop::before { content: ""; position: absolute; z-index: -1; inset: 0; opacity: calc(1 - var(--pulled, 0)); animation: kit-fade .26s ease-out backwards; }
 .tg-backdrop > .tg-sheet {
   position: relative; width: min(420px, 100%); max-width: none; max-height: min(84dvh, 740px); padding: 0 12px 14px; display: flex; flex-direction: column; gap: 2px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin;
-  border: 0; border-radius: 28px; color: var(--ink); transition: translate var(--motion-slow) var(--glide); animation: kit-pop var(--motion-slow) var(--ease) backwards; box-sizing: border-box;
+  border: 0; border-radius: 28px; color: var(--ink); transition: translate var(--motion-slow) var(--glide); animation: kit-pop var(--motion-slow) var(--ease) backwards, var(--clears, none) .56s linear; box-sizing: border-box;
 }
 .tg-backdrop > .tg-sheet.is-dragged { transition: none; }
 .tg-sheet-grip { display: none; }
@@ -48,12 +48,17 @@ button { border: 0; }
 
 @media (max-width: 640px) {
   .tg-backdrop:not(.is-question) { place-items: end center; padding: 40px 8px calc(8px + env(safe-area-inset-bottom)); }
-  .tg-backdrop:not(.is-question) > .tg-sheet { width: 100%; max-width: 560px; max-height: 100%; padding-bottom: 12px; animation: kit-rise .44s var(--glide) backwards; }
+  .tg-backdrop:not(.is-question) > .tg-sheet { width: 100%; max-width: 560px; max-height: 100%; padding-bottom: 12px; animation: kit-rise .44s var(--glide) backwards, var(--clears, none) .62s linear; }
   .tg-backdrop:not(.is-question) .tg-sheet-grip { position: absolute; z-index: 7; top: 8px; left: 50%; width: 36px; height: 4px; margin: 0 0 0 -18px; display: block; border-radius: 4px; background: color-mix(in srgb, var(--ink) 20%, transparent); }
   .tg-backdrop:not(.is-question) .tg-sheet-head { min-height: 62px; padding-top: 18px; }
 }
 @keyframes kit-fade { from { opacity: 0; } }
 @keyframes kit-pop { from { opacity: 0; transform: translateY(14px) scale(.94); } }
+/* Glass blurs everything behind it again for every frame it moves, which no phone does 120 times a second. A sheet is
+   plain while it comes, goes or follows the finger, and turns to glass once it rests. */
+html[data-glass~="menus"] .tg-backdrop > .tg-sheet { --clears: sheet-clears; }
+@keyframes sheet-clears { from, 70% { background: var(--solid, var(--sheet)); -webkit-backdrop-filter: none; backdrop-filter: none; } 71% { background: var(--solid, var(--sheet)); -webkit-backdrop-filter: var(--pop-fx); backdrop-filter: var(--pop-fx); } }
+.tg-backdrop > .tg-sheet.is-dragged, .tg-backdrop[data-leaving] > .tg-sheet { background: var(--solid, var(--sheet)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @keyframes kit-rise { from { transform: translateY(calc(100% + 30px)); } }
 @keyframes kit-sink { to { transform: translateY(calc(100% + 30px)); } }
 @keyframes kit-shrink { to { opacity: 0; transform: scale(.94); } }

@@ -80,6 +80,17 @@ export async function showNotice(title: string, { body = "", tag, url, silent = 
   }
 }
 
+type Reply = { chatId: string; text: string; id: string };
+/** Words typed in a notification that only an open INChat could send (public/service-worker.js). Given once, and only for a few minutes. */
+export async function takeReply(): Promise<Reply | null> {
+  const cache = await caches.open("inchat-state");
+  const kept = await cache.match("/reply");
+  if (!kept) return null;
+  await cache.delete("/reply");
+  const { at, ...reply } = await kept.json() as Reply & { at: number };
+  return Date.now() - at < 5 * 60_000 ? reply : null;
+}
+
 /** A chat that is being read needs no notification any more. */
 export async function closeChatNotices(chatId: string) {
   const shown = await (await worker())?.getNotifications().catch(() => []);

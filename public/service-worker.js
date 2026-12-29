@@ -170,28 +170,66 @@ async function pageToOpen() {
   return usable.find((page) => page.focused) || usable[0];
 }
 
+/** Asks open pages something. True when one says yes; a page that sleeps, or an older one, says nothing in time. */
+const asks = async (pages, question, patience) => (await Promise.all(pages.map((page) => new Promise((resolve) => {
+  const line = new MessageChannel();
+  const end = (answer) => { clearTimeout(timer); line.port1.close(); resolve(answer); };
+  const timer = setTimeout(end, patience, false);
+  line.port1.onmessage = ({ data }) => end(data === true);
+  page.postMessage(question, [line.port2]);
+})))).includes(true);
+
+const onPhone = /android/i.test(self.navigator?.userAgent || "");
+/** What this worker says itself, in Telugu; everything else comes in the push. */
+const telugu = {
+  "Reply": "రిప్లై", "Mark as read": "చదివినట్లు గుర్తించు", "Accept": "ఎత్తండి", "Decline": "కట్ చేయండి",
+  "New message": "కొత్త మెసేజ్", "New message from {name}": "{name} నుండి కొత్త మెసేజ్", "Incoming call": "కాల్ వస్తోంది", "Missed call": "మిస్డ్ కాల్",
+};
+/** The sender's photo, read here because the phone would ask for it without the sign-in. */
+async function pictureOf(address) {
+  try {
+    const answer = await fetch(address, { signal: AbortSignal.timeout(2500) });
+    const type = answer.headers.get("content-type") || "";
+    if (!answer.ok || !type.startsWith("image/")) return "";
+    const bytes = new Uint8Array(await answer.arrayBuffer());
+    if (bytes.length > 200_000) return "";
+    let text = "";
+    for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode(...bytes.subarray(at, at + 8192));
+    return `data:${type};base64,${btoa(text)}`;
+  } catch {
+    return "";
+  }
+}
+
 async function notify(note) {
   const shown = await self.registration.getNotifications({ tag: note.tag });
   if (note.kind === "call" && note.ended) shown.forEach((item) => item.close());
-  // Someone looking at INChat already sees the message or the ringing screen.
-  const watching = (await appWindows()).some((page) => page.focused && page.visibilityState === "visible");
-  if (watching && (note.kind === "messages" || note.kind === "call")) return;
+  const visible = (await appWindows()).filter((page) => page.visibilityState === "visible");
+  const watching = visible.some((page) => page.focused);
+  // Someone looking at INChat already sees the ringing screen.
+  if (watching && note.kind === "call") return;
+  // On a phone this notification is the only sign of a message, unless its own chat is on the screen. On a computer INChat
+  // shows it itself while it is in use (src/utils/messageAlert.ts decides the same).
+  if (note.kind === "messages" && (onPhone ? await asks(visible, { type: "inchat:reading", chatId: note.chatId }, 500) : watching)) return;
   const ringing = note.kind === "call" && !note.ended;
+  const say = (words) => (note.lang === "te" && telugu[words]) || words;
   // Behind a passcode, a notification says that something came but not what.
   const lock = await caches.open("inchat-state").then((cache) => cache.match("/lock")).then((found) => found?.json()).catch(() => null);
-  if (lock?.hide && (lock.locked || !(await appWindows()).length) && note.kind !== "security") note = { ...note, title: "INChat", body: ringing ? "Incoming call" : note.kind === "call" ? "Missed call" : "New message" };
-  await self.registration.showNotification(note.title || "INChat", {
-    body: note.body || "",
+  if (lock?.hide && (lock.locked || !(await appWindows()).length) && note.kind !== "security") note = { ...note, title: "INChat", body: say(ringing ? "Incoming call" : note.kind === "call" ? "Missed call" : "New message"), face: "", token: "", from: "" };
+  const buttons = ringing ? [{ action: "accept", title: say("Accept") }, { action: "decline", title: say("Decline") }]
+    : note.kind === "messages" && note.token ? [{ action: "reply", type: "text", title: say("Reply"), placeholder: say("Reply") }, { action: "read", title: say("Mark as read") }] : [];
+  await self.registration.showNotification(note.from || note.title || "INChat", {
+    body: note.from ? say("New message") : note.body || "",
     // The Android app picks the sound by this mark (android/, NoticeService).
     tag: `${note.tag || note.kind || "inchat"}${note.silent ? "~quiet" : ""}`,
     renotify: true,
-    icon: "/icon-192.png",
+    icon: (note.face && await pictureOf(note.face)) || "/icon-192.png",
     badge: "/badge.png",
     data: note,
     requireInteraction: ringing,
     // The phone plays its own notification sound, unless Message sound is off in INChat. A silent notice may not ask to vibrate.
     ...(note.silent ? { silent: true } : { silent: false, vibrate: ringing ? [400, 200, 400, 200, 400, 200, 400] : [120, 60, 120] }),
-    actions: ringing ? [{ action: "accept", title: "Accept" }, { action: "decline", title: "Decline" }] : [],
+    actions: buttons,
   });
 }
 
@@ -201,9 +239,31 @@ self.addEventListener("push", (event) => {
   event.waitUntil(notify(note));
 });
 
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((answer) => answer.ok, () => false);
+/** Words typed in a notification: an open INChat sends them, or the server does; an encrypted chat needs INChat, so it opens. */
+async function reply(note, text) {
+  // The same id everywhere, so that a page that wakes up late does not send it a second time.
+  const id = crypto.randomUUID();
+  if (await asks(await appWindows(), { type: "inchat:reply", chatId: note.chatId, text, id }, 1200)) return;
+  const { userId, device, chatId, messageId, token } = note;
+  if (!note.sealed && await post("/api/push/reply", { userId, device, chatId, messageId, token, text, id })) return;
+  // Not in the address: addresses are written down along the way.
+  await (await state()).put("/reply", new Response(JSON.stringify({ chatId, text, id, at: Date.now() })));
+  await self.clients.openWindow(`${note.url}&reply=1`);
+}
+
 self.addEventListener("notificationclick", (event) => {
   const note = event.notification.data || {};
   event.notification.close();
+  if (event.action === "read") {
+    const { userId, device, chatId, messageId, token } = note;
+    event.waitUntil(post("/api/push/read", { userId, device, chatId, messageId, token }));
+    return;
+  }
+  if (event.action === "reply" && event.reply?.trim()) {
+    event.waitUntil(reply(note, event.reply.trim().slice(0, 2000)));
+    return;
+  }
   if (event.action === "decline") {
     event.waitUntil(fetch("/api/push/decline", {
       method: "POST",

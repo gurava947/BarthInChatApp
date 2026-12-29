@@ -62,7 +62,7 @@ try {
   if (await send.count()) await send.click().catch((error) => console.log("send photo", error.message.slice(0, 200)));
   await a.waitForTimeout(3500);
   await shot(a, "3-photo-anna"); await shot(r, "3-photo-ravi");
-  await a.locator(".sealed-label").first().click().catch((error) => console.log("label", error.message.slice(0, 200)));
+  await a.locator(".sealed-lock").first().click().catch((error) => console.log("label", error.message.slice(0, 200)));
   await a.waitForTimeout(1200);
   await shot(a, "4-code");
   await a.getByRole("button", { name: "They are the same" }).click();

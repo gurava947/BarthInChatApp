@@ -176,6 +176,11 @@ export function createAccount({ database, keepAlive }) {
     database.prepare("UPDATE profiles SET phone = ? WHERE user_id = ? AND phone = ''").run(phone, userId);
   }
 
+  /** The address of someone's profile photo for one viewer, as far as they show it to that person. */
+  const faceOf = (ownerId, viewerId) => {
+    const mediaId = database.prepare("SELECT avatar_media_id AS id FROM profiles WHERE user_id = ?").get(ownerId)?.id;
+    return mediaId && allowed(ownerId, viewerId, "photo") ? `${avatarUrl(mediaId, viewerId)}&w=160` : "";
+  };
   /** Whose profile photo this file is, if it is one. */
   const avatarOwner = (mediaId) => database.prepare("SELECT user_id AS id FROM profiles WHERE avatar_media_id = ?").get(mediaId)?.id ?? "";
 
@@ -200,7 +205,7 @@ export function createAccount({ database, keepAlive }) {
 
   /** Sends a notification to every device of an account, unless that person switched this kind off. */
   function notify(userId, kind, payload, options = {}) {
-    const { notifications = {}, messagePreview, messageSound } = prefsOf(userId);
+    const { notifications = {}, messagePreview, messageSound, language } = prefsOf(userId);
     const important = kind === "call" || kind === "security";
     if (notifications.paused && !important && !(Date.parse(notifications.pausedUntil) <= Date.now())) return;
     if (Array.isArray(notifications.off) && notifications.off.includes(kind)) return;
@@ -211,7 +216,9 @@ export function createAccount({ database, keepAlive }) {
     if (kind === "call") {
       try { quiet = new Set(database.prepare("SELECT id FROM sign_ins WHERE user_id = ? AND calls = 0").all(userId).map((row) => row.id)); } catch { /* no device list yet */ }
     }
-    push.send(userId, { ...payload, kind, body: String(body ?? "").slice(0, 180), ...(kind === "messages" && messageSound === false && { silent: true }) }, {
+    const note = { ...payload, kind, body: String(body ?? "").slice(0, 180), ...(language === "te" && { lang: "te" }), ...(kind === "messages" && messageSound === false && { silent: true }) };
+    // Each device gets a key of its own for the buttons of a message.
+    push.send(userId, kind !== "messages" || !payload.messageId ? note : ({ deviceId }) => ({ ...note, userId, device: deviceId ?? "", token: answerToken({ userId, device: deviceId ?? "", chatId: payload.chatId, messageId: payload.messageId }) }), {
       ...options,
       allow: (target) => {
         if (target.deviceId && quiet.has(target.deviceId)) return false;
@@ -220,7 +227,16 @@ export function createAccount({ database, keepAlive }) {
     });
   }
 
-  const declineToken = (callId, userId) => createHmac("sha256", push.signingKey().export({ type: "pkcs8", format: "der" })).update(`${callId}:${userId}`).digest("base64url");
+  const signed = (text) => createHmac("sha256", push.signingKey().export({ type: "pkcs8", format: "der" })).update(text).digest("base64url");
+  const declineToken = (callId, userId) => signed(`${callId}:${userId}`);
+  const answerToken = ({ userId, device, chatId, messageId }) => signed(`answer:${userId}:${device}:${chatId}:${messageId}`);
+  /** Who presses a button of a message's notification: nobody is signed in there, so the key it was sent with speaks for one device and one message. */
+  function whoAnswers({ userId, device, chatId, messageId, token } = {}) {
+    if (![userId, device, chatId, token].every((value) => typeof value === "string") || !Number.isSafeInteger(messageId)) return null;
+    if (!sameText(token, answerToken({ userId, device, chatId, messageId }))) return null;
+    if (device && database.prepare("SELECT 1 FROM sign_ins WHERE id = ? AND user_id = ? AND ended_at IS NULL").get(device, userId) === undefined) return null;
+    return { userId, chatId, messageId };
+  }
   const validDecline = (callId, userId, token) => typeof token === "string" && sameText(token, declineToken(callId, userId));
 
   // ---------- Two-factor sign-in ----------
@@ -641,5 +657,5 @@ export function createAccount({ database, keepAlive }) {
     });
   }
 
-  return { register, profileQuery, profiles, channelOf, giveUsername, givePhone, avatarOwner, avatarUrl, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
+  return { register, profileQuery, profiles, channelOf, giveUsername, givePhone, avatarOwner, avatarUrl, faceOf, whoAnswers, prefsOf, notify, declineToken, assured, secondStep, sessionKey, markVerified, setReminder, dueReminders };
 }

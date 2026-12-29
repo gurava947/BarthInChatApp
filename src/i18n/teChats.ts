@@ -191,7 +191,6 @@ export const teChats: Record<string, string> = {
   "Leave and delete “{name}”?": "“{name}” నుంచి బయటకు వచ్చి డిలీట్ చేయాలా?",
   "Delete the chat with {name}? Messages and calls are removed for both of you.": "{name}తో చాట్ డిలీట్ చేయాలా? మెసేజ్‌లు, కాల్స్ ఇద్దరికీ పోతాయి.",
   "Block this person": "ఈ వ్యక్తిని బ్లాక్ చేయండి",
-  "Create a folder first in Settings → Chat folders.": "ముందు Settings → Chat folders‌లో ఒక ఫోల్డర్ తయారుచేయండి.",
   // Questions, reports and groups
   "What is wrong with": "సమస్య ఏమిటి:",
   ". Add details if you like.": ". కావాలంటే వివరాలు రాయండి.",

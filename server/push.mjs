@@ -101,7 +101,7 @@ export function createPush({ database, keepAlive }) {
     else if (!response.ok) console.warn(`A push service answered ${response.status}.`);
   }
 
-  /** Sends to every device of one account. It never delays or breaks the request that caused it. */
+  /** Sends to every device of one account. It never delays or breaks the request that caused it. A payload that differs from device to device is a function of the device. */
   function send(userId, payload, { ttl = 86_400, urgent = false, allow = () => true } = {}) {
     let targets;
     try {
@@ -111,7 +111,7 @@ export function createPush({ database, keepAlive }) {
       return;
     }
     if (!targets.length) return;
-    keepAlive(Promise.all(targets.map((target) => deliver(target, payload, { ttl, urgent })
+    keepAlive(Promise.all(targets.map((target) => deliver(target, typeof payload === "function" ? payload(target) : payload, { ttl, urgent })
       .catch((error) => console.warn("Could not send a notification:", error.message)))));
   }
 

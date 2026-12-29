@@ -1,4 +1,4 @@
-// Settings › Chat folders: which chats a folder shows, its icon and its colour.
+// Chats › Chat folders: which chats a folder shows, its icon and its colour.
 import { useState } from "react";
 import { t } from "../../i18n";
 import { Icon } from "../Icon";
@@ -9,7 +9,12 @@ import type { Chat } from "../../types";
 import { FolderLinkSection } from "./FolderLink";
 import { ToggleRow } from "./SettingsSections";
 
-export function FolderSettings({ chats }: { chats: Chat[] }) {
+/** Opened from the chat list. `chosen`: chats that go into the folder made here. */
+export function FoldersSheet({ chats, chosen = [], onClose }: { chats: Chat[]; chosen?: string[]; onClose: () => void }) {
+  return <Sheet title={t("Chat folders")} className="folders-sheet" onClose={onClose}><Folders chats={chats} chosen={chosen} /></Sheet>;
+}
+
+function Folders({ chats, chosen }: { chats: Chat[]; chosen: string[] }) {
   const { folders, folderTags } = usePrefs();
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("");
@@ -22,7 +27,7 @@ export function FolderSettings({ chats }: { chats: Chat[] }) {
     <ToggleRow icon="folder" title={t("Show folder tags")} description={t("A small label with the folder's name on each chat in the list")} checked={folderTags} onClick={() => setPrefs({ folderTags: !folderTags })} />
     <form className="settings-form" onSubmit={(event) => {
       event.preventDefault();
-      const folder: ChatFolder = { id: crypto.randomUUID?.() ?? String(Date.now()), name: name.trim(), chatIds: [], ...(emoji ? { emoji } : {}) };
+      const folder: ChatFolder = { id: crypto.randomUUID?.() ?? String(Date.now()), name: name.trim(), chatIds: chosen, ...(emoji ? { emoji } : {}) };
       setPrefs({ folders: [...folders, folder] });
       setName("");
       setEmoji("");

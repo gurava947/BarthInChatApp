@@ -12,14 +12,14 @@ export type ChatTheme = { bubble: ChatBubbleTheme; wallpaper: ChatWallpaperTheme
 export type IconName =
   | "search" | "camera" | "more" | "plus" | "chat" | "updates" | "movie"
   | "call" | "callEnd" | "settings" | "video" | "videoOff" | "back" | "send" | "attach" | "smile"
-  | "user" | "lock" | "bell" | "palette" | "storage" | "chevron" | "play"
+  | "user" | "lock" | "lockOpen" | "bell" | "palette" | "storage" | "chevron" | "play"
   | "heart" | "eye" | "missed" | "close" | "check" | "phone-out" | "mic" | "micOff"
   | "flipCamera" | "volumeUp" | "volumeOff" | "minimize" | "moreVertical"
   | "noiseSuppression" | "touchUp" | "location" | "poll" | "event" | "image" | "contact" | "document" | "ai"
   | "repost" | "bookmark" | "edit" | "delete" | "share" | "link" | "pause" | "shopping"
   | "reply" | "pin" | "mute" | "archive" | "forward" | "copy"
   | "sun" | "moon" | "group" | "folder" | "devices" | "power" | "report" | "block" | "calendar" | "clear" | "keyboard" | "backspace" | "qr" | "checkAll" | "invite" | "sort" | "contacts" | "down"
-  | "eyeOff" | "mail" | "shield" | "key" | "fingerprint" | "logout" | "scan" | "phone" | "computer" | "history" | "wallpaper" | "blur" | "motion" | "shuffle" | "dropper" | "download" | "drag" | "help" | "language" | "sticker" | "cake" | "accounts" | "flash" | "chart" | "refresh" | "tune" | "at" | "public" | "timer" | "swipe" | "star" | "undo" | "draft" | "warning" | "findPerson" | "dialpad" | "gif" | "contrast";
+  | "eyeOff" | "mail" | "shield" | "key" | "fingerprint" | "logout" | "scan" | "phone" | "computer" | "history" | "wallpaper" | "blur" | "motion" | "shuffle" | "dropper" | "download" | "drag" | "help" | "language" | "sticker" | "cake" | "accounts" | "flash" | "chart" | "refresh" | "tune" | "at" | "public" | "timer" | "swipe" | "star" | "undo" | "warning" | "findPerson" | "dialpad" | "gif" | "contrast";
 
 /** The away message that answers for the account (Settings › My account › Chat automation). */
 export type Automation = { enabled: boolean; message: string; mode: "always" | "daily" | "period"; from: string; to: string; zone: string; startsAt: string; endsAt: string; due: boolean; limit: number };

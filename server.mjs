@@ -572,7 +572,7 @@ const requestContext = database.prepare(`
   LEFT JOIN sign_ins ON sign_ins.user_id = users.id AND sign_ins.session_id = ?
   WHERE users.email = ? COLLATE NOCASE
 `);
-const openPaths = new Set(["/health", "/push/decline"]);
+const openPaths = new Set(["/health", "/push/decline", "/push/reply", "/push/read"]);
 /** When the person last proved who they are, as their sign-in says (milliseconds). */
 function signedInAt(claims) {
   const times = (Array.isArray(claims?.amr) ? claims.amr : []).map((step) => Number(step?.timestamp)).filter(Number.isFinite);
@@ -2972,7 +2972,8 @@ function pushMessage({ id, senderId, recipientId, kind, body, payload }) {
   const title = sealed ? "INChat" : group ? `${sender} · ${userById.get(recipientId)?.name ?? "Group"}` : sender;
   for (const userId of groups.audience(recipientId)) {
     if (userId === senderId || features.isMuted(userId, chatId)) continue;
-    account.notify(userId, "messages", { title, body: sealed ? `New message from ${sender}` : messageSummary(kind, body, payload), tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id }, { urgent: true });
+    const face = group ? "" : account.faceOf(senderId, userId);
+    account.notify(userId, "messages", { title, body: sealed ? `New message from ${sender}` : messageSummary(kind, body, payload), tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, chatId, messageId: id, ...(face && { face }), ...(sealed && { sealed, from: sender }) }, { urgent: true });
   }
 }
 
@@ -3211,14 +3212,8 @@ app.post("/api/events/:id/rsvp", (request, response) => {
   response.json({ messageId: message.id, status, response: normalizedResponse });
 });
 
-app.post("/api/chats/:contactId/read", (request, response) => {
-  const { userId, upTo } = request.body;
-  const peerId = request.params.contactId;
-  if (!isValidUser(userId) || !isValidUser(peerId) || userId === peerId) return response.status(400).json({ error: "A valid account and contactId are required." });
-  if (!groups.isLinked(userId, peerId)) return response.status(403).json({ error: "Chat markers require an accepted connection." });
-  // The newest message the client has shown, so one that arrived meanwhile stays unread. Older clients send none.
-  if (upTo !== undefined && !(Number.isSafeInteger(upTo) && upTo >= 0)) return response.status(400).json({ error: "upTo must be a message id." });
-  const limit = upTo ?? Number.MAX_SAFE_INTEGER;
+/** Marks a chat read up to a message, or up to its last one. */
+function markRead(userId, peerId, limit = Number.MAX_SAFE_INTEGER) {
   const lastMessageId = groups.groupOf(peerId)
     ? database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE recipient_id = ? AND id <= ?").get(peerId, limit).id
     : database.prepare(`
@@ -3233,7 +3228,41 @@ app.post("/api/chats/:contactId/read", (request, response) => {
       last_read_message_id = CASE WHEN chat_reads.last_read_message_id > excluded.last_read_message_id THEN chat_reads.last_read_message_id ELSE excluded.last_read_message_id END
   `).run(userId, peerId, lastMessageId, updatedAt);
   emitUserChange([userId, peerId], "read", { contactId: peerId });
-  response.json({ contactId: peerId, lastReadMessageId: lastMessageId, updatedAt });
+  return { contactId: peerId, lastReadMessageId: lastMessageId, updatedAt };
+}
+app.post("/api/chats/:contactId/read", (request, response) => {
+  const { userId, upTo } = request.body;
+  const peerId = request.params.contactId;
+  if (!isValidUser(userId) || !isValidUser(peerId) || userId === peerId) return response.status(400).json({ error: "A valid account and contactId are required." });
+  if (!groups.isLinked(userId, peerId)) return response.status(403).json({ error: "Chat markers require an accepted connection." });
+  // The newest message the client has shown, so one that arrived meanwhile stays unread. Older clients send none.
+  if (upTo !== undefined && !(Number.isSafeInteger(upTo) && upTo >= 0)) return response.status(400).json({ error: "upTo must be a message id." });
+  response.json(markRead(userId, peerId, upTo));
+});
+
+// The buttons of a message's notification (public/service-worker.js). They work for a day; after that a tap opens INChat.
+const answersFor = 86_400_000;
+function answering(request, response) {
+  const who = account.whoAnswers(request.body);
+  const message = who && database.prepare("SELECT created_at AS createdAt FROM messages WHERE id = ?").get(who.messageId);
+  if (who && message && Date.now() - Date.parse(message.createdAt) < answersFor && groups.canTalk(who.userId, who.chatId)) return who;
+  response.status(403).json({ error: "This can only be answered in INChat." });
+  return null;
+}
+app.post("/api/push/read", (request, response) => {
+  const who = answering(request, response);
+  if (who) response.json(markRead(who.userId, who.chatId, who.messageId));
+});
+app.post("/api/push/reply", (request, response) => {
+  const who = answering(request, response);
+  if (!who) return;
+  const { id } = request.body;
+  const body = typeof request.body.text === "string" ? request.body.text.trim() : "";
+  if (!body || body.length > 2000 || typeof id !== "string" || !/^[\w-]{8,60}$/.test(id)) return response.status(400).json({ error: "Text messages must contain 1–2,000 characters." });
+  // Only a device of the person can seal it.
+  if (e2ee.isSealed(who.userId, who.chatId)) return response.status(409).json({ error: "This chat is encrypted. Answer it in INChat.", code: "sealed" });
+  if (!sentAlready(who.userId, id)) saveMessage({ senderId: who.userId, recipientId: who.chatId, kind: "text", body, payload: {}, clientId: id });
+  response.status(201).json({ sent: true });
 });
 
 app.post("/api/messages/read-all", (request, response) => {

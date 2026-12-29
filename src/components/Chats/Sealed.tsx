@@ -35,15 +35,17 @@ export function MessageProblem({ message }: { message: Message }) {
 
 /** Every kind of message in an encrypted chat is sealed, so the chat itself is what decides. */
 export const isCoveredChat = (chat: Chat) => chat.sealed?.on === true;
+/** At the start of a chat, where there is room for the words. */
 export function SealedLabel({ chat, onOpen }: { chat: Chat; onOpen: () => void }) {
-  return isCoveredChat(chat) ? <button type="button" className="sealed-label" aria-label={t("End-to-end encrypted")} title={t("End-to-end encrypted")} onClick={onOpen}><Icon name="lock" size={13} /><span>{t("End-to-end encrypted")}</span></button> : null;
+  return isCoveredChat(chat) ? <button type="button" className="sealed-label" onClick={onOpen}><Icon name="lock" size={13} /><span>{t("End-to-end encrypted")}</span></button> : null;
 }
 /**
- * Encryption needs no yes from anyone: when everyone in a chat has keys, it turns on as soon as the chat is open, before a
- * first message. Only where that cannot be yet stands a line under the header, with why. Nothing where the server has no
- * encryption.
+ * The small lock in the top bar: closed on an encrypted chat, where it opens the security code; open on one that is not
+ * encrypted yet, where it says why. Encryption needs no yes from anyone: when everyone in a chat has keys, it turns on as
+ * soon as the chat is open, before a first message, and until that is known nothing is shown. Nothing either where the
+ * server has no encryption.
  */
-export function UnsealedNote({ chat }: { chat: Chat }) {
+export function SealedLock({ chat, onOpen }: { chat: Chat; onOpen: () => void }) {
   const [why, setWhy] = useState(false);
   const [refused, setRefused] = useState(false);
   const view = useSealingView();
@@ -55,9 +57,10 @@ export function UnsealedNote({ chat }: { chat: Chat }) {
     void loadSealing().then((sealing) => sealing.willSeal(chat.id)).catch(() => false).then((on) => { if (live) setRefused(!on); });
     return () => { live = false; };
   }, [possible, chat.id, view?.me, view?.status.state]);
-  if (!chat.sealed || chat.sealed.on || (possible && !refused)) return null;
+  if (isCoveredChat(chat)) return <button type="button" className="icon-button sealed-lock" aria-label={t("End-to-end encrypted")} title={t("End-to-end encrypted")} onClick={onOpen}><Icon name="lock" size={18} /></button>;
+  if (!chat.sealed || (possible && !refused)) return null;
   return <>
-    <button type="button" className="unsealed-note" aria-haspopup="dialog" onClick={() => setWhy(true)}><Icon name="report" size={14} /><span>{t("Encryption is not on in this chat yet. Tap to see why.")}</span></button>
+    <button type="button" className="icon-button sealed-lock is-open" aria-haspopup="dialog" aria-label={t("Not encrypted yet")} title={t("Not encrypted yet")} onClick={() => setWhy(true)}><Icon name="lockOpen" size={18} /></button>
     {why && <Sheet title={t("Not encrypted yet")} className="sealed-sheet" onClose={() => setWhy(false)}>
       <p className="sealed-text">{chat.sealed.ready ? t("Everyone in this chat is ready. Encryption turns on by itself when this chat is opened on an approved device with a connection. Until then, the INChat server can read the messages in this chat.") : t("Encryption turns on by itself when everyone in this chat opens the newest INChat on an approved device. Until then, the INChat server can read the messages in this chat.")}</p>
     </Sheet>}

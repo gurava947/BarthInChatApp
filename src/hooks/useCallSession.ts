@@ -16,7 +16,7 @@ import { keepChoice, lastChoice, routesOf, startsLoud, type Routes } from "../ut
 
 type NetworkLink = EventTarget & { saveData?: boolean; type?: string; effectiveType?: string };
 const networkLink = () => (navigator as Navigator & { connection?: NetworkLink }).connection;
-/** Settings › Calls › Use less data: always, or on mobile data and slow or data-saving connections. */
+/** Settings › Close friends and lists › Use less data: always, or on mobile data and slow or data-saving connections. */
 export const savingCallData = () => savesData(getPrefs().callData, networkLink());
 const lowVideo: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { max: 15 } };
 const lowBits = { video: 300_000, audio: 24_000 };

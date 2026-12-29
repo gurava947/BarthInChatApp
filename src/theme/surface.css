@@ -121,3 +121,8 @@ html[data-glass~="menus"] .tg-sheet .tg-sheet-head { -webkit-mask: none; }
 [data-icons="filled"] { --icon-fill: 1; --icon-weight: 450; }
 html[data-icons="bold"] .so-glyph { stroke-width: var(--icon-line); }
 html[data-icons="filled"] .so-glyph:not(.is-filled) { fill: color-mix(in srgb, currentColor 24%, transparent); }
+
+/* While one page slides over another (utils/screens.ts) its bars are plain: the blur would be worked out anew for every frame. */
+html[data-screen] :is(.so-bar, .so-tabs, .so-history-top, .side-top, .chat-top)::before, html[data-screen] .so-nav::after { background: var(--app-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-screen] .app-shell.app-shell :is(.composer-wrap, .composer, .conversation-panel .chat-tray) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-screen][data-glass~="box"] .app-shell.app-shell :is(.composer, .conversation-panel .chat-tray) { background: var(--sheet); }

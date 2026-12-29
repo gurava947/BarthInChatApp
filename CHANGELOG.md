@@ -2,6 +2,18 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.30.0 (2026-12-30)
+
+One notification for each message, with answers in it, and screens that open without a stumble.
+
+- A message brings one notification. On a phone it is the phone's own; INChat's own banner shows only where notifications are not allowed. Nothing rings for the chat that is being read.
+- The notification has the sender's photo, Reply and Mark as read. Reply sends without opening INChat. In an encrypted chat it shows only who wrote; if INChat is closed, the reply opens it with the words already in it, because only the phone can encrypt them. A button in a notification works for 24 hours, for that one chat, and only while the device is signed in.
+- The download page has one of the chat wallpapers behind it, another one each time, bright by day and dark by night.
+- Settings has three rows fewer. The call options stand in Close friends and lists. Chat folders are made in Chats: from the menu at the top, from + after the folder tabs, or from Add to folder. The page of drafts is gone; what is typed in a chat and left there is still kept.
+- The bar about encryption is gone. A small lock in the top bar says it: closed on an encrypted chat, open on one that is not encrypted yet, with why behind a tap.
+- The security code shows who it is between and whether it was checked, and has its full height from the first moment.
+- Settings, History and the other pages slid in empty the first time and were filled in on the way, also when their files had been fetched long before. Now they are drawn before they move. Sheets and bars are not blurred while they move; the glass comes back when they rest.
+
 ## 1.29.0 (2026-12-30)
 
 One place for History, fewer rows in Settings, and permissions that are asked for inside the app.

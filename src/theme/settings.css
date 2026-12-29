@@ -51,11 +51,13 @@
 .folder-kinds button { min-height: 38px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--wash); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .folder-kinds button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .folder-out { color: var(--muted); }
+.app-shell .tg-tabs > .tab-add { padding: 0 9px; color: var(--muted); }
+.app-shell .tg-tabs > button.tab-add > .material-icon { margin: 0; vertical-align: middle; }
 .app-shell .tg-tabs > button > .material-icon { margin-right: 6px; vertical-align: -4px; color: var(--tab-tone, inherit); }
 
 /* ---------- My QR code ---------- */
 /* My QR code: the whole sheet takes the colour that was picked; the card, the code and the emoji sit on it. */
-.app-shell .tg-backdrop > .tg-sheet.qr-sheet { --qr-page: var(--sheet); --qr-text: var(--ink); min-height: min(640px, 84dvh); background-color: var(--qr-page); color: var(--qr-text); transition: translate .42s var(--glide), background-color .25s ease, color .25s ease; }
+.app-shell .tg-backdrop > .tg-sheet.qr-sheet { --qr-page: var(--sheet); --solid: var(--qr-page); --qr-text: var(--ink); min-height: min(640px, 84dvh); background-color: var(--qr-page); color: var(--qr-text); transition: translate .42s var(--glide), background-color .25s ease, color .25s ease; }
 /* The heading takes the page's colour too, or its white words sit on the white heading of every sheet. */
 .app-shell .tg-sheet.qr-sheet .tg-sheet-head { --head-bg: var(--qr-page); }
 .qr-sheet .tg-sheet-head strong { color: var(--qr-text); }
@@ -91,10 +93,6 @@
 .qr-actions button { min-height: 64px; display: grid; place-items: center; align-content: center; gap: 4px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--qr-text) 14%, transparent); color: inherit; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: transform .12s; }
 .qr-actions button:active { transform: scale(.96); }
 .app-shell .toast.qr-toast { z-index: 1300; }
-.draft-row { gap: 6px; }
-.draft-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
-.draft-open .setting-copy small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.draft-time { opacity: .7; font-size: 11px; }
 .sticker-recent { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 16px 10px; font-size: 26px; }
 .sticker-mine-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 10px; padding: 8px 16px; }
 .sticker-mine-list button { position: relative; padding: 0; border: 0; background: none; cursor: pointer; }

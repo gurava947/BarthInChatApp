@@ -16,19 +16,19 @@ import { takeInviter } from "./utils/invite";
 import { cleanUsername } from "./utils/username";
 // Pages other than Home and Chats load on first visit, so the app opens faster.
 // The chat screens are the biggest part of the app; Home is what opens first, so they come a moment later.
-const loadChats = () => import("./components/Chats/ChatsPage");
-const ChatsPage = lazy(() => loadChats().then((module) => ({ default: module.ChatsPage })));
-const NewMessageModal = lazy(() => import("./components/Chats/NewMessageModal").then((module) => ({ default: module.NewMessageModal })));
-const CallsPage = lazy(() => import("./components/Pages/CallsPage").then((module) => ({ default: module.CallsPage })));
-const ContactsPage = lazy(() => import("./components/Pages/ContactsPage").then((module) => ({ default: module.ContactsPage })));
-const ExplorePage = lazy(() => import("./components/Pages/ExplorePage").then((module) => ({ default: module.ExplorePage })));
-const ProfilePage = lazy(() => import("./components/Pages/ProfilePage").then((module) => ({ default: module.ProfilePage })));
-const ReelsPage = lazy(() => import("./components/Pages/ReelsPage").then((module) => ({ default: module.ReelsPage })));
-const SettingsPage = lazy(() => import("./components/Pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
-const NotificationsPage = lazy(() => import("./components/Pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })));
-const PostsPage = lazy(() => import("./components/Pages/PostsPage").then((module) => ({ default: module.PostsPage })));
-const HistoryPage = lazy(() => import("./components/Pages/HistoryPage").then((module) => ({ default: module.HistoryPage })));
-const CreatePage = lazy(() => import("./components/Pages/CreatePage").then((module) => ({ default: module.CreatePage })));
+import { loadParts, page as lazyPage, part } from "./utils/part";
+const ChatsPage = lazyPage(() => import("./components/Chats/ChatsPage").then((module) => module.ChatsPage));
+const NewMessageModal = lazyPage(() => import("./components/Chats/NewMessageModal").then((module) => module.NewMessageModal));
+const CallsPage = lazyPage(() => import("./components/Pages/CallsPage").then((module) => module.CallsPage));
+const ContactsPage = lazyPage(() => import("./components/Pages/ContactsPage").then((module) => module.ContactsPage));
+const ExplorePage = lazyPage(() => import("./components/Pages/ExplorePage").then((module) => module.ExplorePage));
+const ProfilePage = lazyPage(() => import("./components/Pages/ProfilePage").then((module) => module.ProfilePage));
+const ReelsPage = lazyPage(() => import("./components/Pages/ReelsPage").then((module) => module.ReelsPage));
+const SettingsPage = lazyPage(() => import("./components/Pages/SettingsPage").then((module) => module.SettingsPage));
+const NotificationsPage = lazyPage(() => import("./components/Pages/NotificationsPage").then((module) => module.NotificationsPage));
+const PostsPage = lazyPage(() => import("./components/Pages/PostsPage").then((module) => module.PostsPage));
+const HistoryPage = lazyPage(() => import("./components/Pages/HistoryPage").then((module) => module.HistoryPage));
+const CreatePage = lazyPage(() => import("./components/Pages/CreatePage").then((module) => module.CreatePage));
 const CallOverlay = part(() => import("./components/Pages/CallOverlay").then((module) => module.CallOverlay));
 const LinkSheet = part(() => import("./components/Pages/Devices").then((module) => module.LinkSheet));
 const NewSignIn = part(() => import("./components/Pages/Devices").then((module) => module.NewSignIn));
@@ -38,19 +38,13 @@ const ApprovalDesk = part(() => import("./components/Chats/SealedSheets").then((
 const FolderInviteSheet = part(() => import("./components/Pages/FolderLink").then((module) => module.FolderInviteSheet));
 const loadLogin = () => import("./components/Pages/LoginPage").then((module) => ({ default: module.LoginPage }));
 const LoginPage = lazy(loadLogin);
-// Warm the other pages in the background once the app is idle, so switching tabs stays instant.
+// Warm the other pages in the background once the app is idle, so opening one stays instant. The sign-in page is for
+// signing out while there is no connection.
 const preloadPages = () => {
-  void loadChats(); void import("./components/Chats/NewMessageModal");
-  void import("./components/Pages/ContactsPage"); void import("./components/Pages/ExplorePage");
-  void import("./components/Pages/NotificationsPage"); void import("./components/Pages/PostsPage"); void import("./components/Pages/CreatePage");
-  void import("./components/Pages/ReelsPage"); void import("./components/Pages/CallsPage");
-  void import("./components/Pages/SettingsPage"); void import("./components/Pages/ProfilePage");
-  // For signing out while there is no connection.
-  void loadLogin().catch(() => undefined);
   void loadParts();
+  void loadLogin().catch(() => undefined);
 };
 import { Icon } from "./components/Icon";
-import { loadParts, part } from "./utils/part";
 import { api, canSend, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
 import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
@@ -73,11 +67,11 @@ import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
 import { isThemeId, type ThemeId } from "./theme/themes";
-import { openOutbox, sendFiles, shownUpTo, useOutbox, withOutbox } from "./utils/outbox";
+import { openOutbox, sendFiles, sendText, shownUpTo, useOutbox, withOutbox } from "./utils/outbox";
 import { ShareIntoSheet, takeShared, type Shared } from "./components/Chats/ShareInto";
 import { Logo } from "./components/Brand/Logo";
 import { setFaces } from "./utils/faces";
-import { closeChatNotices, showNotice, turnOffPush, turnOnPush } from "./utils/push";
+import { closeChatNotices, onAndroid, showNotice, takeReply, turnOffPush, turnOnPush } from "./utils/push";
 import { alertPlan } from "./utils/messageAlert";
 import { AskForAlerts, GetTheApp, MessageBanner, type Banner } from "./components/Layout/MessageAlerts";
 import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
@@ -842,7 +836,7 @@ function App() {
       const prefs = getPrefs();
       if (!alertAllowed("messages", acceptedFollows.current.has(event.senderId))) return;
       const plan = alertPlan({
-        hidden: document.hidden, focused: document.hasFocus(), chatOpen: openChatId.current === chatId, locked: isLocked(), pushOn: pushOn.current,
+        hidden: document.hidden, focused: document.hasFocus(), chatOpen: openChatId.current === chatId, locked: isLocked(), pushOn: pushOn.current, onPhone: onAndroid(),
         noticesAllowed: notificationsRef.current && "Notification" in window && Notification.permission === "granted", sound: prefs.messageSound,
       });
       // Several messages at once ring one time.
@@ -2168,7 +2162,10 @@ function App() {
     const asked = new URL(link, window.location.origin).searchParams;
     const chatId = asked.get("chat");
     const target = asked.get("open");
-    if (chatId) openChat(chatId);
+    if (chatId) {
+      openChat(chatId);
+      if (asked.get("reply") === "1") void takeReply().then((reply) => { if (reply?.chatId === chatId) sendText(chatId, reply.text, undefined, reply.id); }).catch(() => undefined);
+    }
     else if (asked.get("link")) setLinking(asked.get("link")!);
     else if (asked.get("call") && asked.get("answer") === "1") setAnswering(asked.get("call")!);
     else if (target === "calls") openPage("Calls");
@@ -2181,7 +2178,17 @@ function App() {
     else if (target === "devices" || target === "two-step") pushPage({ page: "Settings", section: target === "devices" ? "devices" : "twoStep" });
   };
   useEffect(() => {
-    const onMessage = (event: MessageEvent<{ type?: string; url?: string }>) => { if (event.data?.type === "inchat:open" && event.data.url) openLinkRef.current(event.data.url); };
+    // The service worker opens a link, asks which chat is on the screen, or hands over words typed in a notification.
+    const onMessage = (event: MessageEvent<{ type?: string; url?: string; chatId?: string; text?: string; id?: string }>) => {
+      const { type, url, chatId = "", text = "", id = "" } = event.data ?? {};
+      if (type === "inchat:open" && url) openLinkRef.current(url);
+      else if (type === "inchat:reading") event.ports[0]?.postMessage(!document.hidden && !isLocked() && openChatId.current === chatId);
+      else if (type === "inchat:reply") {
+        const known = Boolean(text && id) && chatNames.current.has(chatId);
+        event.ports[0]?.postMessage(known);
+        if (known) sendText(chatId, text, undefined, id);
+      }
+    };
     navigator.serviceWorker?.addEventListener("message", onMessage);
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
   }, []);
@@ -2358,7 +2365,7 @@ function App() {
         if (mode === "system" || mode === "schedule") return;
         setDarkMode(mode === "dark");
         localStorage.setItem(`inchat-theme-${user.id}`, mode);
-      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} onOpenChat={openChat} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
+      }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
       </Suspense>
     </main>
     <Shortcuts onPage={openPage} onNewMessage={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} onStep={(by) => {

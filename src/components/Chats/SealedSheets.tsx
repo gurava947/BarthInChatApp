@@ -5,12 +5,16 @@ import { useSealingView, type Sealing } from "../../services/sealing";
 import type { Chat } from "../../types";
 import { Scanner } from "../Form/Scanner";
 import { Icon } from "../Icon";
+import { MiniFace } from "../Avatar/MiniFace";
 import { GradientQr } from "../Form/GradientQr";
 import { ConfirmSheet, Sheet } from "./Dialogs";
 import { Problem, useStep } from "./Sealed";
 
+const initialsOf = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+
+type Me = { id: string; name: string };
 /** Both people see the same sixty digits when nobody stands between them. */
-export function SecurityCode({ userId, name, onClose }: { userId: string; name: string; onClose: () => void }) {
+export function SecurityCode({ userId, name, me, onClose }: { userId: string; name: string; me: Me; onClose: () => void }) {
   const [code, setCode] = useState<Awaited<ReturnType<Sealing["codeOf"]>> | null>(null);
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<"" | "same" | "different">("");
@@ -24,25 +28,35 @@ export function SecurityCode({ userId, name, onClose }: { userId: string; name: 
     if (code && text === code.qr) confirm();
     else setResult("different");
   }} />;
+  // The sheet has its full height from the first moment: the numbers take the place kept for them.
+  const digits = code?.digits ?? Array.from({ length: 12 }, () => "");
   return <Sheet title={t("Security code")} className="sealed-sheet" onClose={onClose}>
+    <div className="code-head">
+      <span className="code-faces"><MiniFace id={me.id} initials={initialsOf(me.name)} /><Icon name="lock" size={17} /><MiniFace id={userId} initials={initialsOf(name)} /></span>
+      <span className={`code-state${code?.verified ? " is-checked" : ""}`} role="status">{code?.verified && <Icon name="check" size={16} />}{!code ? t("One moment…") : code.verified ? t("You have checked {name}.", { name }) : t("Not checked yet")}</span>
+      <p className="code-text">{t("Only you and {name} can open the messages, photos and files sent here. INChat cannot.", { name })}</p>
+    </div>
     {result === "different" && <p className="sealed-error" role="alert">{t("The codes are not the same. Do not send anything private here.")}</p>}
-    {code && <>
-      <GradientQr value={code.qr} label={t("Security code")} />
-      <div className="sealed-digits" translate="no">{code.digits.map((group, place) => <span key={place}>{group}</span>)}</div>
-      <p className="sealed-text">{code.verified ? <><Icon name="check" size={16} /> {t("You have checked {name}.", { name })}</> : t("Compare this with the code on {name}'s phone, side by side or on a call. If they are the same, only the two of you can read this chat.", { name })}</p>
-    </>}
     <Problem>{error}</Problem>
+    <div className="code-card">
+      <GradientQr value={code?.qr ?? ""} label={t("Security code")} />
+      <div className={`sealed-digits${code ? "" : " is-coming"}`} translate="no">{digits.map((group, place) => <span key={place}>{group}</span>)}</div>
+    </div>
+    {!code?.verified && <p className="sealed-text">{t("Compare this with the code on {name}'s phone, side by side or on a call. If they are the same, only the two of you can read this chat.", { name })}</p>}
     <div className="tg-sheet-actions">
-      {code && <button type="button" onClick={() => { setResult(""); setScanning(true); }}><Icon name="scan" size={17} /> {t("Scan")}</button>}
-      {code && !code.verified && <button type="button" className="primary-button" disabled={busy} onClick={confirm}>{t("They are the same")}</button>}
+      <button type="button" disabled={!code} onClick={() => { setResult(""); setScanning(true); }}><Icon name="scan" size={17} /> {t("Scan")}</button>
+      {!code?.verified && <button type="button" className="is-primary" disabled={busy || !code} onClick={confirm}>{t("They are the same")}</button>}
     </div>
   </Sheet>;
 }
 /** In a group each person has a code of their own. */
-export function GroupCodes({ chat, me, onClose }: { chat: Chat; me: string; onClose: () => void }) {
+export function GroupCodes({ chat, me, onClose }: { chat: Chat; me: Me; onClose: () => void }) {
   const [one, setOne] = useState<{ id: string; name: string } | null>(null);
-  if (one) return <SecurityCode userId={one.id} name={one.name} onClose={() => setOne(null)} />;
-  return <Sheet title={t("Security code")} onClose={onClose}>{chat.group!.members.filter((member) => member.id !== me).map((member) => <button type="button" className="tg-row" key={member.id} onClick={() => setOne(member)}><Icon name="lock" size={18} /><span>{member.name}</span></button>)}</Sheet>;
+  if (one) return <SecurityCode userId={one.id} name={one.name} me={me} onClose={() => setOne(null)} />;
+  return <Sheet title={t("Security code")} className="sealed-sheet" onClose={onClose}>
+    <p className="sealed-text">{t("Each person has a code of their own. Choose whose to compare.")}</p>
+    {chat.group!.members.filter((member) => member.id !== me.id).map((member) => <button type="button" className="tg-row" key={member.id} onClick={() => setOne(member)}><MiniFace id={member.id} initials={initialsOf(member.name)} /><span>{member.name}</span><Icon name="chevron" size={18} className="setting-chevron" /></button>)}
+  </Sheet>;
 }
 
 const Pictures = ({ emoji }: { emoji: { symbol: string; name: string }[] }) => <div className="sealed-emoji" translate="no">{emoji.map((one, place) => <span key={place}><b>{one.symbol}</b><small>{one.name}</small></span>)}</div>;
@@ -110,7 +124,7 @@ export function EncryptionSettings() {
   const { state, canRecover } = view.status;
   return <section className="settings-card sealed-settings">
     <header><Icon name="key" /><div><h2>{t("Encrypted chats")}</h2><p>{state === "ready" ? canRecover ? t("Your keys are backed up. Only your recovery key opens the backup.") : t("Make a recovery key, or messages are lost with your last device.") : state === "starting" ? t("One moment…") : state === "broken" ? t("Encrypted chats cannot open in this browser.") : t("This device is not approved yet.")}</p></div></header>
-    <p className="sealed-text">{t("INChat cannot read encrypted chats and cannot restore them. Chats still waiting for encryption show a note at the top. A new password does not bring messages back; only another device of yours or the recovery key does.")}</p>
+    <p className="sealed-text">{t("INChat cannot read encrypted chats and cannot restore them. Chats still waiting for encryption show an open lock at the top. A new password does not bring messages back; only another device of yours or the recovery key does.")}</p>
     <Problem>{error}</Problem>
     {state === "ready" && <button type="button" className="primary-button" disabled={busy} onClick={() => void go(async (sealing) => { setSaved(false); setKey(await sealing.createRecovery()); })}>{canRecover ? t("Make a new recovery key") : t("Make a recovery key")}</button>}
     {(state === "approve" || state === "replaced") && <button type="button" className="primary-button" onClick={() => setEntering(true)}>{t("Approve this device")}</button>}
