@@ -42,7 +42,9 @@ test("two people with two devices each: send, answer, edit, and what was sent wh
   await assert.rejects(a2.send(ravi.id, phrase), /Approve this device first/);
   await Promise.all([approve(a2, a1), approve(r2, r1)]);
   // The approved device hands over the older keys; what they open is marked, because its sender cannot be proven again.
-  const older = await until(async () => (await a2.chat(ravi.id, 2)).messages.find((message) => message.text === `${phrase} hello`), "the older message");
+  // Without live updates (Postgres) both devices are told to ask for news, as in approve().
+  const news = (page) => page.do(() => { window.dispatchEvent(new Event("online")); });
+  const older = await until(async () => { await Promise.all([news(a1), news(a2)]); return (await a2.chat(ravi.id, 2)).messages.find((message) => message.text === `${phrase} hello`); }, "the older message");
   assert.equal(older.problem, "restored");
   const first = await a2.send(ravi.id, `${phrase} from the second device`);
   for (const page of [a1, r1, r2]) assert.equal((await last(page, page.who === anna ? ravi.id : anna.id)).text, `${phrase} from the second device`);
