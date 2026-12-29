@@ -103,10 +103,10 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
     if (!sent) return;
     if (sent.kind === "confirm") await onResend(sent.to); else await onResetPassword(sent.to);
     setWait(60);
-    setNote("Sent again.");
+    setNote(t("Sent again."));
   });
   const withProvider = async (id: Provider) => { if (!await run(id, () => onProvider(id))) setBusy(""); };
-  const emailProblem = checked && !emailShape.test(email.trim()) ? email.trim() ? "That email address does not look right." : "Enter your email address." : "";
+  const emailProblem = checked && !emailShape.test(email.trim()) ? email.trim() ? t("That email address does not look right.") : t("Enter your email address.") : "";
   const verify = async (text = code) => {
     if (!await run("form", () => onVerifyMfa(text, trust))) setCode("");
   };
@@ -114,17 +114,17 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
   const phoneChoice = showPhoneLogin && !isSupabaseChatMode;
   const phoneForm = phoneChoice && how === "phone" && (shown === "sign-in" || shown === "sign-up");
   const typedNumber = internationalNumber(dial, number);
-  const numberProblem = phoneForm && checked && !typedNumber ? number.trim() ? "That phone number does not look right." : "Enter your phone number." : "";
+  const numberProblem = phoneForm && checked && !typedNumber ? number.trim() ? t("That phone number does not look right.") : t("Enter your phone number.") : "";
   // The six digits that were texted. Wrong ones are told and cleared so that they can be typed again.
   const verifyText = async (text = code) => {
-    if (text.length !== 6) { setProblem("Enter the six digits from the text message."); return; }
+    if (text.length !== 6) { setProblem(t("Enter the six digits from the text message.")); return; }
     await run("form", () => onVerifyCode(texted, text, name.trim()));
     setCode("");
   };
   const sendCodeAgain = () => run("form", async () => {
     await onSendCode(texted, from === "sign-up", name.trim());
     setWait(30);
-    setNote("Sent again.");
+    setNote(t("Sent again."));
   });
 
   const submit = (event: FormEvent) => {
@@ -162,7 +162,7 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
       } catch (cause) {
         if (!isUnconfirmed(cause)) throw cause;
         mailed("confirm", address, 0);
-        setNote("Confirm your email address to sign in.");
+        setNote(t("Confirm your email address to sign in."));
         return;
       }
       mailed("confirm", address);
@@ -172,13 +172,14 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
   const askRecovery = () => run("form", async () => {
     const answer = await onLostPhone();
     setLost(false);
-    setNote(answer.done ? "Two-step sign-in is now off. Sign in again." : `Request saved. To keep you safe it takes three days. Come back after ${answer.readyAt ? new Date(answer.readyAt).toLocaleString([], { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) : "three days"} and choose this again.`);
+    setNote(answer.done ? t("Two-step sign-in is now off. Sign in again.") : t("Request saved. To keep you safe it takes three days. Come back after {when} and choose this again.", { when: answer.readyAt ? new Date(answer.readyAt).toLocaleString([], { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) : t("three days") }));
   });
 
   const heading = { "sign-in": "Welcome to INChat", "sign-up": "Create your account", forgot: "Forgot your password?", phone: "Sign in with your phone", sms: "Enter the code", sent: "Check your email", recovery: "Choose a new password", code: useBackup ? "Enter a backup code" : "Enter your code" }[shown];
   const lead = { "sign-in": "", "sign-up": "", forgot: "We will email you a link to choose a new one.", phone: "", sms: "", sent: "", recovery: "Use at least 12 letters or numbers.", code: useBackup ? "Each of the codes you saved works once." : "Open your authenticator app and type the six digits." }[shown];
   const action = { "sign-in": phoneForm ? "Send code" : "Sign in", "sign-up": phoneForm ? "Send code" : "Create account", forgot: "Send the link", phone: "", sms: "Verify", sent: "", recovery: "Save new password", code: "Verify" }[shown];
   const message = problem || (shown === "sign-in" ? error : "");
+  const [linkBefore, linkAfter = ""] = t("We sent a link to {email}.").split("{email}");
   const told = <>
     {message && <div className="login-error" role="alert">{message}</div>}
     {note && <div className="login-note" role="status">{note}</div>}
@@ -186,7 +187,7 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
 
   return <main className="login-screen">
     <div className="login-lamp"><ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /></div>
-    <div className="login-language" role="group" aria-label="Language">{languages.map((item) => <button type="button" key={item.id} aria-pressed={language === item.id} onClick={() => setLanguage(item.id)}>{item.name}</button>)}</div>
+    <div className="login-language" role="group" aria-label={t("Language")}>{languages.map((item) => <button type="button" key={item.id} aria-pressed={language === item.id} onClick={() => setLanguage(item.id)}>{item.name}</button>)}</div>
     <form className="login-card" onSubmit={submit} noValidate aria-busy={Boolean(busy)}>
       {shown === "sent" || shown === "code" || shown === "sms"
         ? <span className={`login-art is-${shown === "sms" ? "code" : shown}`} aria-hidden="true"><i /><Icon name={shown === "sent" ? "mail" : shown === "sms" ? "phone" : "shield"} size={38} /></span>
@@ -204,22 +205,22 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
             <button type="button" aria-pressed={how === "phone"} disabled={Boolean(busy)} onClick={() => { setHow("phone"); setProblem(""); setChecked(false); }}><Icon name="phone" size={18} /><span>{t("Phone")}</span></button>
           </div>}
         </>}
-        {shown === "sign-up" && <Field label={t("Your name")} value={name} autoComplete="name" maxLength={60} problem={checked && !name.trim() ? "Enter your name." : ""} onChange={(event) => setName(event.target.value)} />}
+        {shown === "sign-up" && <Field label={t("Your name")} value={name} autoComplete="name" maxLength={60} problem={checked && !name.trim() ? t("Enter your name.") : ""} onChange={(event) => setName(event.target.value)} />}
         {phoneForm && <div className="login-phone">
           <select aria-label={t("Country code")} value={dial} onChange={(event) => setDial(event.target.value)}>{dialCodes.map((item) => <option key={item.code} value={item.code}>{`+${item.code} ${item.name}`}</option>)}</select>
           <Field label={t("Phone number")} type="tel" inputMode="tel" autoComplete="tel-national" value={number} problem={numberProblem} onChange={(event) => setNumber(event.target.value)} />
         </div>}
         {!phoneForm && (shown === "sign-in" || shown === "sign-up" || shown === "forgot") && <Field label={t("Email")} type="email" inputMode="email" autoCapitalize="none" spellCheck={false} autoComplete={shown === "sign-up" ? "email" : "username"} value={email} problem={emailProblem} onChange={(event) => setEmail(event.target.value)} />}
         {shown === "sign-in" && !phoneForm && <>
-          <PasswordField label={t("Password")} autoComplete="current-password" value={password} problem={checked && !emailProblem && !password ? "Enter your password." : ""} onChange={(event) => setPassword(event.target.value)} />
+          <PasswordField label={t("Password")} autoComplete="current-password" value={password} problem={checked && !emailProblem && !password ? t("Enter your password.") : ""} onChange={(event) => setPassword(event.target.value)} />
           <button className="login-link is-end" type="button" onClick={() => go("forgot")}>{t("Forgot password?")}</button>
         </>}
-        {(shown === "recovery" || (shown === "sign-up" && !phoneForm)) && <PasswordField label={t(shown === "recovery" ? "New password" : "Password")} isNew autoComplete="new-password" value={password} problem={checked && password.length < 12 ? "Use at least 12 letters or numbers." : ""} onChange={(event) => setPassword(event.target.value)} />}
+        {(shown === "recovery" || (shown === "sign-up" && !phoneForm)) && <PasswordField label={t(shown === "recovery" ? "New password" : "Password")} isNew autoComplete="new-password" value={password} problem={checked && password.length < 12 ? t("Use at least 12 letters or numbers.") : ""} onChange={(event) => setPassword(event.target.value)} />}
 
         {shown === "code" && <>
           {useBackup
-            ? <Field label="Backup code" key="backup" autoFocus autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} value={code} maxLength={12} onChange={(event) => { setCode(event.target.value); setProblem(""); }} />
-            : <CodeInput label="Authenticator code" autoFocus value={code} wrong={Boolean(problem)} busy={busy === "form"} onChange={(digits) => { setCode(digits); if (digits) setProblem(""); }} onDone={(digits) => void verify(digits)} />}
+            ? <Field label={t("Backup code")} key="backup" autoFocus autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} value={code} maxLength={12} onChange={(event) => { setCode(event.target.value); setProblem(""); }} />
+            : <CodeInput label={t("Authenticator code")} autoFocus value={code} wrong={Boolean(problem)} busy={busy === "form"} onChange={(digits) => { setCode(digits); if (digits) setProblem(""); }} onDone={(digits) => void verify(digits)} />}
           {mfaByApp && <label className="login-trust"><span>{t("Trust this device for 30 days")}</span><input type="checkbox" role="switch" checked={trust} onChange={(event) => setTrust(event.target.checked)} /></label>}
         </>}
 
@@ -229,7 +230,7 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
         </>}
 
         {shown === "sent" && sent && <>
-          <p>We sent a link to <b>{sent.to}</b>. {sent.kind === "confirm" ? "Open it to finish making your account." : "Open it to choose a new password."}</p>
+          <p>{linkBefore}<b>{sent.to}</b>{linkAfter} {sent.kind === "confirm" ? t("Open it to finish making your account.") : t("Open it to choose a new password.")}</p>
           <p className="login-quiet">{t("Nothing there? Look in Spam too.")}</p>
         </>}
 
@@ -241,7 +242,7 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
         {shown === "sms" && <button className="login-submit is-soft" type="button" disabled={wait > 0 || Boolean(busy)} onClick={() => void sendCodeAgain()}>{wait > 0 ? t("Send again in {seconds} s", { seconds: wait }) : t("Send again")}</button>}
 
         {shown === "code" && mfaByApp && (lost
-          ? <div className="login-lost"><p>No phone and no backup codes? INChat can turn two-step sign-in off after three days. Your signed-in devices are told and can stop it.</p><div><button type="button" className="login-link" onClick={() => setLost(false)}>Not now</button><button type="button" className="login-link" disabled={Boolean(busy)} onClick={() => void askRecovery()}>Start the three days</button></div></div>
+          ? <div className="login-lost"><p>{t("No phone and no backup codes? INChat can turn two-step sign-in off after three days. Your signed-in devices are told and can stop it.")}</p><div><button type="button" className="login-link" onClick={() => setLost(false)}>{t("Not now")}</button><button type="button" className="login-link" disabled={Boolean(busy)} onClick={() => void askRecovery()}>{t("Start the three days")}</button></div></div>
           : <div className="login-pair"><button className="login-link" type="button" onClick={() => { setUseBackup((on) => !on); setCode(""); setProblem(""); }}>{t(useBackup ? "Use the app code" : "Use a backup code")}</button><button className="login-link" type="button" onClick={() => setLost(true)}>{t("I lost my phone")}</button></div>)}
 
         <p className="login-foot">

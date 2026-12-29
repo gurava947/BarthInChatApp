@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "../../i18n";
 import { GradientQr } from "../Form/GradientQr";
 import { api } from "../../services/api";
 
@@ -29,24 +30,26 @@ export function LinkSignIn({ onSignedIn }: { onSignedIn: (key: string) => Promis
         if (!active) return;
         if ("token" in answer && answer.token) { await signedIn.current(answer.token); return; }
         if ("gone" in answer && answer.gone) {
-          if (round < 4) setRound((count) => count + 1); else setProblem("This code is no longer fresh.");
+          if (round < 4) setRound((count) => count + 1); else setProblem(t("This code is no longer fresh."));
           return;
         }
         timer = window.setTimeout(() => void ask(), document.hidden ? 4000 : 1500);
       };
       timer = window.setTimeout(() => void ask(), 1500);
-    })().catch((cause: unknown) => { if (active) setProblem(cause instanceof Error ? cause.message : "The code could not be made."); });
+    })().catch((cause: unknown) => { if (active) setProblem(cause instanceof Error ? cause.message : t("The code could not be made.")); });
     return () => { active = false; window.clearTimeout(timer); };
   }, [round]);
+  const [goBefore, goMiddle = "", goAfter = ""] = t("Go to {place} and tap {button}.").split(/\{place\}|\{button\}/);
+  const [scanBefore, scanAfter = ""] = t("Scan this code, then tap {number}").split("{number}");
   return <div className="link-sign-in">
     <div className={`link-code${problem ? " is-old" : ""}`}>
-      {link ? <GradientQr value={`${window.location.origin}/?link=${link.id}`} label="Code to scan with your phone" name="IN" /> : <span className="gradient-qr"><i className="spin" /></span>}
-      {problem && <button type="button" className="login-submit" onClick={() => setRound((count) => count + 1)}>Show a new code</button>}
+      {link ? <GradientQr value={`${window.location.origin}/?link=${link.id}`} label={t("Code to scan with your phone")} name="IN" /> : <span className="gradient-qr"><i className="spin" /></span>}
+      {problem && <button type="button" className="login-submit" onClick={() => setRound((count) => count + 1)}>{t("Show a new code")}</button>}
     </div>
     <ol>
-      <li>Open INChat on your phone.</li>
-      <li>Go to <b>Settings › Devices</b> and tap <b>Link a device</b>.</li>
-      <li>Scan this code, then tap <strong>{link?.number ?? "··"}</strong></li>
+      <li>{t("Open INChat on your phone.")}</li>
+      <li>{goBefore}<b>{t("Settings › Devices")}</b>{goMiddle}<b>{t("Link a device")}</b>{goAfter}</li>
+      <li>{scanBefore}<strong>{link?.number ?? "··"}</strong>{scanAfter}</li>
     </ol>
     {problem && <div className="login-error" role="alert">{problem}</div>}
   </div>;
