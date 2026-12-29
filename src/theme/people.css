@@ -21,6 +21,13 @@
 .person-text strong { font-size: 16px; font-weight: 650; letter-spacing: -.15px; }
 .person-text small { color: var(--muted); font-size: 13.5px; }
 .person-text em { color: var(--accent); font-size: 13px; font-style: normal; }
+/* A request has two buttons. On a narrow screen they go under the name, so the name is not squeezed out. */
+.find-people .person-card:has(> .icon-button) { container: request / inline-size; flex-wrap: wrap; }
+@container request (max-width: 370px) {
+  .find-people .person-card > .person-open { flex-basis: 100%; }
+  .find-people .person-card > .connect-button { margin-left: 68px; }
+}
+@media (max-width: 420px) { .find-people .search-box.is-big input::placeholder { font-size: 13px; } }
 
 .connect-button { min-width: 92px; height: 38px; padding: 0 16px; flex: 0 0 auto; overflow: hidden; border-radius: 99px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; transition: background-color .3s, color .3s; interpolate-size: allow-keywords; }
 .connect-button > span { height: 100%; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; animation: connect-swap .32s var(--ease); }
