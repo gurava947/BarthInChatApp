@@ -446,6 +446,15 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
   .so-accounts .so-row > .so-icon { grid-area: hide; }
 }
 .so-note-sheet form { display: grid; gap: 8px; padding: 0 6px; }
+/* A request among the notifications, in Telugu on a phone: the button goes under the name, so "wants to connect" shows whole. */
+@media (max-width: 480px) {
+  :root:lang(te) .so-notifications .so-row:has(> .so-follow) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "face name hide" "face join hide"; row-gap: 4px; }
+  :root:lang(te) .so-notifications .so-row > .so-face-button { grid-area: face; }
+  :root:lang(te) .so-notifications .so-row > .so-row-main { grid-area: name; min-height: 0; }
+  :root:lang(te) .so-notifications .so-row > .so-follow { grid-area: join; justify-self: start; }
+  :root:lang(te) .so-notifications .so-row > .so-icon { grid-area: hide; }
+}
+:root:lang(te) .so-notifications .so-row-main small { white-space: normal; }
 .so-note-stage { display: grid; justify-items: center; gap: 12px; padding: 10px 8px 4px; }
 .so-note-stage textarea, .so-note-stage p { order: -1; width: min(230px, 100%); margin: 0; box-sizing: border-box; padding: 12px 16px; border: 0; border-radius: 20px; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; text-align: center; resize: none; overflow-wrap: anywhere; }
 .so-note-full { margin: 0; padding: 8px 16px 20px; color: var(--ink); font-size: 18px; text-align: center; overflow-wrap: anywhere; }

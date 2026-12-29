@@ -28,6 +28,14 @@
   .find-people .person-card > .connect-button { margin-left: 68px; }
 }
 @media (max-width: 420px) { .find-people .search-box.is-big input::placeholder { font-size: 13px; } }
+/* Telugu words are longer ("Accept" is half as wide again): the buttons go under the name on wider screens too, on the
+   search page as well, and the line under the name may take a second line. */
+:root:lang(te) .person-card:has(> .icon-button) { container: request / inline-size; flex-wrap: wrap; }
+@container request (max-width: 440px) {
+  :root:lang(te) .person-card > .person-open { flex-basis: 100%; }
+  :root:lang(te) .person-card > .connect-button { margin-left: 68px; }
+}
+:root:lang(te) .person-text em { white-space: normal; }
 
 .connect-button { min-width: 92px; height: 38px; padding: 0 16px; flex: 0 0 auto; overflow: hidden; border-radius: 99px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; transition: background-color .3s, color .3s; interpolate-size: allow-keywords; }
 .connect-button > span { height: 100%; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; animation: connect-swap .32s var(--ease); }
