@@ -1,6 +1,8 @@
 // Sends a big file to a bucket in parts, several at a time. Each part goes to a link of its own. A part that fails is sent
 // again on its own, a lost connection waits for the network to come back, and nothing that arrived is sent twice.
 
+import { t } from "../i18n";
+
 export type PartLink = { number: number; url: string };
 /** What the server answers when asked which parts the bucket already has, with fresh links for the others. */
 export type PartsAgain = { done: number[]; parts: PartLink[] };
@@ -15,7 +17,7 @@ const waitForNetworkMs = 10 * 60_000;
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   const timer = window.setTimeout(done, ms);
   function done() { signal?.removeEventListener("abort", stop); resolve(); }
-  function stop() { window.clearTimeout(timer); reject(new DOMException("Cancelled.", "AbortError")); }
+  function stop() { window.clearTimeout(timer); reject(new DOMException(t("Cancelled."), "AbortError")); }
   if (signal?.aborted) return stop();
   signal?.addEventListener("abort", stop, { once: true });
 });
@@ -26,8 +28,8 @@ function networkBack(signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const finish = (action: () => void) => { window.removeEventListener("online", back); signal?.removeEventListener("abort", stop); window.clearTimeout(timer); action(); };
     const back = () => finish(resolve);
-    const stop = () => finish(() => reject(new DOMException("Cancelled.", "AbortError")));
-    const timer = window.setTimeout(() => finish(() => reject(Object.assign(new Error("The connection did not come back."), { retry: true }))), waitForNetworkMs);
+    const stop = () => finish(() => reject(new DOMException(t("Cancelled."), "AbortError")));
+    const timer = window.setTimeout(() => finish(() => reject(Object.assign(new Error(t("The connection did not come back.")), { retry: true }))), waitForNetworkMs);
     window.addEventListener("online", back, { once: true });
     if (signal?.aborted) return stop();
     signal?.addEventListener("abort", stop, { once: true });
@@ -39,16 +41,16 @@ type PartError = Error & { status?: number; retry?: boolean };
 /** One part, with the progress of its bytes. XMLHttpRequest, because fetch cannot report upload progress. */
 function putPart(url: string, body: Blob, onBytes: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) return reject(new DOMException("Cancelled.", "AbortError"));
+    if (signal?.aborted) return reject(new DOMException(t("Cancelled."), "AbortError"));
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
     xhr.upload.onprogress = (event) => onBytes(event.loaded);
     xhr.onload = () => xhr.status >= 200 && xhr.status < 300
       ? resolve()
-      : reject(Object.assign(new Error(`The storage answered ${xhr.status}.`), { status: xhr.status }) as PartError);
-    xhr.onerror = () => reject(Object.assign(new Error("The connection dropped."), { retry: true }) as PartError);
+      : reject(Object.assign(new Error(t("The storage answered {status}.", { status: xhr.status })), { status: xhr.status }) as PartError);
+    xhr.onerror = () => reject(Object.assign(new Error(t("The connection dropped.")), { retry: true }) as PartError);
     xhr.ontimeout = xhr.onerror;
-    xhr.onabort = () => reject(new DOMException("Cancelled.", "AbortError"));
+    xhr.onabort = () => reject(new DOMException(t("Cancelled."), "AbortError"));
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(body);
   });
@@ -79,7 +81,7 @@ export async function putParts(options: {
   // One signal for everything in flight: the caller's, and the first failure, which stops the other parts at once.
   const inner = new AbortController();
   const signal = inner.signal;
-  const cancelled = () => new DOMException("Cancelled.", "AbortError");
+  const cancelled = () => new DOMException(t("Cancelled."), "AbortError");
   const onOuter = () => inner.abort();
   if (options.signal?.aborted) throw cancelled();
   options.signal?.addEventListener("abort", onOuter, { once: true });

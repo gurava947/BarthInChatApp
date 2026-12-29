@@ -1,6 +1,7 @@
 // How a message comes apart: dust, broken glass, crumpled paper, a burst bubble. The graphics chip draws it
 // from a picture of the message, so the colours are its own and it moves as often as the screen can show.
 import { isSlow } from "./frames";
+import { t } from "../i18n";
 import { snapshot } from "./snapshot";
 
 export type Effect = "dust" | "shatter" | "crumple" | "pop";
@@ -164,7 +165,7 @@ function programOf({ gl, made }: Stage, source: readonly [string, string]) {
     gl.attachShader(program, shader);
   });
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || "The effect could not be prepared.");
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || t("The effect could not be prepared."));
   made.set(source, program);
   return program;
 }

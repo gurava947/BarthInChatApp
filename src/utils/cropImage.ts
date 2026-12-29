@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export type ImageCropAspect = "square" | "portrait" | "landscape";
 export type ImageCropSettings = { aspect: ImageCropAspect; zoom: number; x: number; y: number };
 
@@ -46,7 +48,7 @@ export async function cropImageFile(file: File, settings: ImageCropSettings) {
   try {
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve();
-      image.onerror = () => reject(new Error("The selected image could not be decoded."));
+      image.onerror = () => reject(new Error(t("The selected image could not be decoded.")));
       image.src = imageUrl;
     });
   } finally {
@@ -63,14 +65,14 @@ export async function cropImageFile(file: File, settings: ImageCropSettings) {
   canvas.width = outputWidth;
   canvas.height = outputHeight;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Image cropping is unavailable in this browser.");
+  if (!context) throw new Error(t("Image cropping is unavailable in this browser."));
   context.drawImage(image, geometry.sourceX, geometry.sourceY, geometry.cropWidth, geometry.cropHeight, 0, 0, outputWidth, outputHeight);
 
   const outputType = file.type === "image/png" ? "image/png" : file.type === "image/webp" ? "image/webp" : "image/jpeg";
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((result) => {
       if (result) resolve(result);
-      else reject(new Error("The selected image could not be cropped."));
+      else reject(new Error(t("The selected image could not be cropped.")));
     }, outputType, 0.92);
   });
   const extension = blob.type === "image/png" ? ".png" : blob.type === "image/webp" ? ".webp" : ".jpg";

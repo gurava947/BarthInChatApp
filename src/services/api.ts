@@ -1,4 +1,5 @@
 import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
+import { t } from "../i18n";
 import { keepAnswer, keptAnswer } from "./keptChats";
 import { isSupabaseChatMode } from "./chatBackend";
 import { compressVideo, worthCompressing } from "./compressVideo";
@@ -62,8 +63,8 @@ export async function authorizationHeaders(headers?: HeadersInit): Promise<Heade
   }
   const { supabase } = await import("./supabase");
   const { data, error } = await supabase.auth.getSession();
-  if (error) throw new OfflineError(`Could not read the sign-in session: ${error.message}`);
-  if (!data.session?.access_token) throw new Error("Your session has expired. Sign in again.");
+  if (error) throw new OfflineError(t("Could not read the sign-in session: {error}", { error: error.message }));
+  if (!data.session?.access_token) throw new Error(t("Your session has expired. Sign in again."));
   result.set("Authorization", `Bearer ${data.session.access_token}`);
   lastAuthorization = `Bearer ${data.session.access_token}`;
   return result;
@@ -95,7 +96,7 @@ export function serverInfo(): Promise<ServerInfo> {
     .then((info): ServerInfo => ({ live: info.live === "broadcast" ? "broadcast" : "socket", uploads: info.uploads === "direct" ? "direct" : "server", maxUploadBytes: typeof info.maxUploadBytes === "number" && info.maxUploadBytes > 0 ? info.maxUploadBytes : 25 * 1024 * 1024, gifs: info.gifs === true, directTo: "media" in info && info.media === "s3" ? "s3" : "blob", multipart: info.multipart === true, ...(info.copies === "device" ? { copies: "device" } : {}) }))
     .catch((error: unknown) => {
       serverInfoRequest = null;
-      throw new OfflineError("You are offline. Check your connection and try again.");
+      throw new OfflineError(t("You are offline. Check your connection and try again."));
     });
   return serverInfoRequest;
 }
@@ -131,7 +132,7 @@ function readyFile(file: File): File {
     if (byName.length && !byName.includes(type)) type = byName.find((key) => key.split("/")[0] === type.split("/")[0]) ?? byName[0];
   }
   const wanted = fileExtensions[type];
-  if (!wanted) throw new Error(`"${file.name}" cannot be sent. Choose a photo, a video, a sound, a PDF, an Office file, a text file or a ZIP.`);
+  if (!wanted) throw new Error(t("\"{name}\" cannot be sent. Choose a photo, a video, a sound, a PDF, an Office file, a text file or a ZIP.", { name: file.name }));
   const base = file.name.slice(0, file.name.length - (extension ? file.name.length - file.name.lastIndexOf(".") : 0))
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/^\.+|[. ]+$/g, "").slice(0, 100) || "file";
   const name = `${base}${wanted}`;
@@ -147,16 +148,16 @@ async function putToBucket(pathname: string, file: File, onProgress?: UploadProg
   for (let attempt = 1; ; attempt += 1) {
     try {
       await new Promise<void>((resolve, reject) => {
-        if (signal?.aborted) return reject(new DOMException("Cancelled.", "AbortError"));
+        if (signal?.aborted) return reject(new DOMException(t("Cancelled."), "AbortError"));
         // XMLHttpRequest, because fetch cannot report upload progress.
         const xhr = new XMLHttpRequest();
         xhr.open("PUT", link.url);
         for (const [name, value] of Object.entries(link.headers)) xhr.setRequestHeader(name, value);
         xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress?.(Math.min(0.99, event.loaded / event.total)); };
-        xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(Object.assign(new Error(`The storage answered ${xhr.status}.`), { retry: xhr.status >= 500 }));
-        xhr.onerror = () => reject(Object.assign(new Error("The connection dropped."), { retry: true }));
+        xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(Object.assign(new Error(t("The storage answered {status}.", { status: xhr.status })), { retry: xhr.status >= 500 }));
+        xhr.onerror = () => reject(Object.assign(new Error(t("The connection dropped.")), { retry: true }));
         xhr.ontimeout = xhr.onerror;
-        xhr.onabort = () => reject(new DOMException("Cancelled.", "AbortError"));
+        xhr.onabort = () => reject(new DOMException(t("Cancelled."), "AbortError"));
         signal?.addEventListener("abort", () => xhr.abort(), { once: true });
         xhr.send(file);
       });
@@ -274,7 +275,7 @@ async function putInParts(userId: string, key: File, file: File, onProgress?: Up
       // Cancelled for good: the bucket may let go of the parts.
       openUploads.delete(key);
       void call("/media/multipart/abort", pathname, uploadId).catch(() => undefined);
-      throw new DOMException("Cancelled.", "AbortError");
+      throw new DOMException(t("Cancelled."), "AbortError");
     }
     // Over for now: a lost connection or a busy server leaves the upload open for the next try of the same file.
     if (!(error instanceof JoinRefused)) {
@@ -323,7 +324,7 @@ async function uploadToStorage(userId: string, key: File, file: File, info: Serv
         });
       }
     } catch (error) {
-      if (signal?.aborted) throw new DOMException("Cancelled.", "AbortError");
+      if (signal?.aborted) throw new DOMException(t("Cancelled."), "AbortError");
       throw new OfflineError(error instanceof Error && error.message ? `Upload failed: ${error.message}` : "The file could not be uploaded. Try again.");
     }
   }
@@ -366,7 +367,7 @@ async function sealingOf(userId: string, chatId: string, must = false): Promise<
   const sealing = must ? await openSealing(userId) : sealingNow();
   // The outbox may wake before the chats are read. A chat known to be encrypted waits for its keys; it never goes out plain.
   if (!sealing || !sealing.knows(userId, chatId)) {
-    if (knowsSealed(userId) && chatId in (JSON.parse(localStorage.getItem(listName(userId)) ?? "{}") as object)) throw new OfflineError("You are offline. Check your connection and try again.");
+    if (knowsSealed(userId) && chatId in (JSON.parse(localStorage.getItem(listName(userId)) ?? "{}") as object)) throw new OfflineError(t("You are offline. Check your connection and try again."));
     if (!sealing || !must) return null;
   }
   return await sealing.willSeal(chatId, must) ? sealing : null;
@@ -499,7 +500,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       keepalive: init?.method === "DELETE",
     });
   } catch {
-    throw new OfflineError("You are offline. Check your connection and try again.");
+    throw new OfflineError(t("You are offline. Check your connection and try again."));
   }
 
   const result = await response.json().catch(() => ({})) as T & { error?: string };
@@ -510,7 +511,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 /** For the pages that come before signing in. */
 async function ask<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(`${apiBase}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-    .catch(() => { throw new OfflineError("You are offline. Check your connection and try again."); });
+    .catch(() => { throw new OfflineError(t("You are offline. Check your connection and try again.")); });
   const result = await response.json().catch(() => ({})) as T & { error?: string };
   if (!response.ok) throw refusal(response.status, result, "Something went wrong. Try again in a moment.");
   return result;
@@ -609,7 +610,7 @@ async function uploadFile(userId: string, original: File, onProgress?: UploadPro
     };
     xhr.onerror = () => reject(new OfflineError("The file could not be uploaded. Check your connection and try again."));
     xhr.ontimeout = xhr.onerror;
-    xhr.onabort = () => reject(new DOMException("Cancelled.", "AbortError"));
+    xhr.onabort = () => reject(new DOMException(t("Cancelled."), "AbortError"));
     if (signal?.aborted) return xhr.onabort(new ProgressEvent("abort"));
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(file);

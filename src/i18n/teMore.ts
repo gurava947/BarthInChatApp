@@ -1539,4 +1539,16 @@ export const teMore: Record<string, string> = {
   "Sign in to that account again.": "ఆ ఖాతాలో మళ్లీ సైన్ ఇన్ చేయండి.",
   "Up to {count} accounts fit on one device.": "ఒక పరికరంలో {count} ఖాతాల వరకు ఉంచవచ్చు.",
   "That password is not right.": "ఆ పాస్‌వర్డ్ సరైనది కాదు.",
+  // Messages from the services: the server connection, uploads and picture editing.
+  "Could not read the sign-in session: {error}": "సైన్ ఇన్ సెషన్ చదవలేకపోయాం: {error}",
+  "Your session has expired. Sign in again.": "మీ సెషన్ ముగిసింది. మళ్లీ సైన్ ఇన్ చేయండి.",
+  "\"{name}\" cannot be sent. Choose a photo, a video, a sound, a PDF, an Office file, a text file or a ZIP.": "\"{name}\" పంపలేం. ఫోటో, వీడియో, ఆడియో, PDF, Office ఫైల్, టెక్స్ట్ ఫైల్ లేదా ZIP ఎంచుకోండి.",
+  "The connection dropped.": "కనెక్షన్ తెగిపోయింది.",
+  "Cancelled.": "రద్దు చేశాం.",
+  "The storage answered {status}.": "స్టోరేజ్ నుంచి {status} ఎర్రర్ వచ్చింది.",
+  "The connection did not come back.": "కనెక్షన్ తిరిగి రాలేదు.",
+  "The selected image could not be decoded.": "ఎంచుకున్న చిత్రం తెరవలేకపోయాం.",
+  "Image cropping is unavailable in this browser.": "ఈ బ్రౌజర్‌లో చిత్రం కత్తిరించలేం.",
+  "The selected image could not be cropped.": "ఎంచుకున్న చిత్రం కత్తిరించలేకపోయాం.",
+  "The effect could not be prepared.": "ఎఫెక్ట్ సిద్ధం చేయలేకపోయాం.",
 };

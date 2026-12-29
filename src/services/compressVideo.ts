@@ -3,6 +3,7 @@
 // Anything that cannot be shrunk (no WebCodecs, a format the browser cannot read, an error) is sent as it was.
 
 import { speedNow } from "../utils/speed";
+import { t } from "../i18n";
 
 const MiB = 1024 * 1024;
 /**
@@ -37,7 +38,7 @@ function uploadGuess(): number {
 export async function compressVideo(file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<File> {
   if (!worthCompressing(file)) return file;
   const { longSide, bitrate: targetBitrate, leaveAt } = plan();
-  const aborted = () => new DOMException("Cancelled.", "AbortError");
+  const aborted = () => new DOMException(t("Cancelled."), "AbortError");
   if (signal?.aborted) throw aborted();
   let conversion: { cancel: () => Promise<void> } | null = null;
   const onAbort = () => { void conversion?.cancel().catch(() => undefined); };
