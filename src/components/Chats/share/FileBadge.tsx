@@ -24,6 +24,9 @@ export function FileName({ name }: { name: string }) {
   return <span className="file-name"><span>{name.slice(0, cut)}</span><span>{name.slice(cut)}</span></span>;
 }
 
+/** Words that end like a document's name, as a reply's quote of a file does. */
+export const endsAsFile = (words: string) => /\S\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip|rar|apk)$/i.test(words);
+
 export function FileBadge({ name }: { name: string }) {
   const kind = fileKind(name);
   return <span className={`file-badge is-${kind}`} aria-hidden="true">{kind === "file" ? name.slice(name.lastIndexOf(".") + 1, name.lastIndexOf(".") + 5).toUpperCase() : { pdf: "PDF", word: "DOC", excel: "XLS", slides: "PPT", zip: "ZIP" }[kind]}</span>;

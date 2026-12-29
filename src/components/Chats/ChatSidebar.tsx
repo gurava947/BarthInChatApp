@@ -132,6 +132,8 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
   const sender = chat.group?.kind === "group" && last ? (last.author === "me" ? t("You") : last.senderName) : "";
   // A text is the person's own words. Anything else came as a few English words.
   const preview = last?.kind === "text" ? chat.preview : last || looksLikeKindWords(chat.preview) ? kindWords(chat.preview, t) : chat.preview;
+  // A document's line reads "📄 name.pdf": the name is drawn apart, so its ending stays in view.
+  const file = last?.kind !== "text" && preview.startsWith("📄 ") ? preview.slice("📄 ".length) : "";
   const action = swipeAction === "off" ? null : swipeLabels[swipeAction];
 
   return <div className={`tg-chat-row${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id} data-drop={`chat:${chat.id}`}>
@@ -178,7 +180,7 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
           </span>
         </span>
         <span className="tg-line">
-          <span className={`tg-preview${typing ? " is-typing" : ""}`}>{typing ? t("typing…") : draftText ? <><b className="tg-draft">{t("Draft: ")}</b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{preview}</>}</span>
+          <span className={`tg-preview${typing ? " is-typing" : file ? " is-file" : ""}`}>{typing ? t("typing…") : draftText ? <><b className="tg-draft">{t("Draft: ")}</b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{file ? <><span aria-hidden="true">📄</span><FileName name={file} /></> : preview}</>}</span>
           {chat.pinned && !chat.unread && <Icon name="pin" size={13} />}
           {chat.unread > 0 && <span className={`tg-unread${chat.muted ? " is-muted" : ""}`} key={chat.unread}>{chat.unread}</span>}
         </span>

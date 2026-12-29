@@ -6,6 +6,7 @@ import { Icon } from "../Icon";
 import { MessageContent } from "./MessageContent";
 import { MessageText } from "./MessageText";
 import { MessageProblem } from "./Sealed";
+import { endsAsFile, FileName } from "./share/FileBadge";
 import { t } from "../../i18n";
 import { isSupabaseChatMode } from "../../services/chatBackend";
 import { canMarkAdult } from "../../utils/adult";
@@ -146,7 +147,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
               ? <button type="button" className="forwarded-label" onClick={() => act.openProfile(message.forwardedId!)}>{t("Forwarded from")}{" "}{message.forwardedFrom}</button>
               : <small className="forwarded-label">{t("Forwarded from")}{" "}{message.forwardedFrom}</small>)}
             {message.automatic && <small className="forwarded-label automatic-label"><Icon name="reply" size={12} /> {inSealed ? t("Automatic reply, not end-to-end encrypted") : t("Automatic reply")}</small>}
-            {message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(quoteTone)} style={nameVars(quoteTone)} onClick={() => act.jump(message.replyTo!.id)}><strong>{personName(message.replyTo.authorName, t)}</strong><span>{quoteText}</span>{iconList(quoteIcon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
+            {message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(quoteTone)} style={nameVars(quoteTone)} onClick={() => act.jump(message.replyTo!.id)}><strong>{personName(message.replyTo.authorName, t)}</strong><span>{endsAsFile(quoteText) ? <FileName name={quoteText} /> : quoteText}</span>{iconList(quoteIcon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
             {covered
               ? <button type="button" className="hidden-word-message" onClick={() => act.reveal(message.id)}><Icon name="eye" size={14} />{" "}{t("Hidden by your hidden words · Tap to show")}</button>
               : <>

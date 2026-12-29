@@ -26,6 +26,10 @@
 .file-name { display: flex; min-width: 0; white-space: pre; }
 .file-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file-name > span:last-child { flex: none; }
+/* A file's line in the chat list: the sender, the page mark and the name, which keeps its ending. */
+.tg-preview.is-file, .lines-3 .tg-preview.is-file { display: flex; gap: 4px; white-space: nowrap; }
+.tg-preview.is-file > b { max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.tg-preview.is-file > .file-name { flex: 1; }
 .shared-poll-card, .shared-event-card { padding: 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
 .shared-poll-heading { display: flex; align-items: flex-start; gap: 8px; color: var(--green); }
 .shared-poll-heading strong { color: var(--ink); line-height: 1.4; }
