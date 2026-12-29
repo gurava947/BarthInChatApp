@@ -52,3 +52,8 @@ html .call-overlay.skin.video-call-overlay, html[data-surface] .call-overlay.ski
   .calls-page .call-actions .delete-call-action { width: 28px; min-width: 28px; }
   .calls-page .call-type { width: 18px; height: 18px; background: none; }
 }
+
+/* The call settings were drawn for a dark sheet. On a light one the lines, icons and notes take the theme's colours. */
+.app-shell:not(.theme-dark) .call-settings-sheet .call-setting-row { border-top-color: var(--hair); }
+.app-shell:not(.theme-dark) .call-settings-sheet .call-setting-icon { background: var(--wash); color: var(--ink); }
+.app-shell:not(.theme-dark) .call-settings-sheet .call-setting-copy small { color: var(--muted); }
