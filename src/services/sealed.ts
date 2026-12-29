@@ -11,7 +11,8 @@ import { openLive, type LiveConnection } from "./live";
 import { listName } from "./sealing";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
-type Room = { chatId: string; group: boolean; others: string[]; on: boolean; after: number; ready: boolean; ttl: number };
+/** `turn`: which answer of the server said this, so that an older one read later (the kept chats) cannot undo a newer one. */
+type Room = { chatId: string; group: boolean; others: string[]; on: boolean; after: number; ready: boolean; ttl: number; turn: number };
 type RawPayload = { kind: "encrypted"; sealed: Sealed | null; by: string; files: string[] };
 type RawMessage = Message & { notes?: { by: string; sealed: Sealed }[] };
 type Known = { room: Room; by: string; raw: RawMessage; content?: Content; problem?: Message["problem"]; notes: { by: string; note: Note }[]; seal: string };
@@ -203,26 +204,32 @@ function remember(chatId: string, after: number) {
   if (list[chatId] !== least) localStorage.setItem(listName(me), JSON.stringify({ ...list, [chatId]: least }));
   return least;
 }
-function noteRoom(chat: Chat, list: Record<string, number>): Room {
+function noteRoom(chat: Chat, list: Record<string, number>, turn: number): Room {
+  names.set(chat.id, chat.name);
+  for (const one of chat.group?.members ?? []) names.set(one.id, one.name);
+  // An older answer read late, such as the chats kept on this device, would put back an old "not ready" and the next message would go plain.
+  const newer = rooms.get(chat.id);
+  if (newer && newer.turn > turn) return newer;
   const local = list[chat.id];
   const others = chat.group ? chat.group.members.map((one) => one.id).filter((id) => id !== me) : [chat.id];
   // Another device of this account may know it too, when the server does not say so.
   const on = Boolean(chat.sealed?.on) || local !== undefined || status.rooms.includes(roomName({ chatId: chat.id, group: Boolean(chat.group) }));
   const after = on ? Math.min(local ?? Infinity, chat.sealed?.on ? chat.sealed.after : Infinity) : 0;
   if (on && after < Infinity && local !== after) remember(chat.id, after);
-  const room: Room = { chatId: chat.id, group: Boolean(chat.group), others, on, after, ready: Boolean(chat.sealed?.ready), ttl: chat.disappearSeconds ?? 0 };
+  const room: Room = { chatId: chat.id, group: Boolean(chat.group), others, on, after, ready: Boolean(chat.sealed?.ready), ttl: chat.disappearSeconds ?? 0, turn };
   rooms.set(chat.id, room);
-  names.set(chat.id, chat.name);
-  for (const one of chat.group?.members ?? []) names.set(one.id, one.name);
   return room;
 }
 /** Makes a chat encrypted from here on, when everyone in it can read it that way. Throws only if it is encrypted already and cannot be written to. */
 async function begin(room: Room, must = false): Promise<boolean> {
   if (room.on) return true;
   if (!room.ready && !must) return false;
-  await ready().catch((cause) => { if (must) throw cause; });
+  // Everyone here has keys. While this device's keys are still opening, the message waits for them: it does not go plain.
+  await ready();
+  // This device is not approved, or cannot keep keys: it writes as before, and the chat stays as it was.
   if (status.state !== "ready" && !must) return false;
-  if (!must && !await ask<boolean>("canSeal", room.others).catch(() => false)) return false;
+  // No connection for the check is not a no: the message waits in the outbox and is tried again.
+  if (!must && !await ask<boolean>("canSeal", room.others).catch((cause) => { if (cause instanceof OfflineError) throw cause; return false; })) return false;
   let answer: { after: number };
   try {
     answer = await request<{ after: number }>("/e2ee/chats", { method: "POST", body: JSON.stringify({ chatId: room.chatId }) });
@@ -314,10 +321,11 @@ export const problemWords: Record<NonNullable<Message["problem"]>, string> = {
 };
 
 /** The chats of an answer from the server, with their encrypted messages opened. */
-export async function openChats(chats: Chat[], people: { id: string; name: string }[] = []): Promise<Chat[]> {
+/** `turn`: the higher, the newer the answer; 0 for the chats kept on this device. */
+export async function openChats(chats: Chat[], people: { id: string; name: string }[] = [], turn = 0): Promise<Chat[]> {
   for (const one of people) names.set(one.id, one.name);
   const list = listed();
-  const all = chats.map((chat) => ({ chat, room: noteRoom(chat, list) }));
+  const all = chats.map((chat) => ({ chat, room: noteRoom(chat, list, turn) }));
   await openAll(all.flatMap(({ chat, room }) => room.on ? chat.messages.map((raw) => ({ room, raw })) : []));
   return all.map(({ chat, room }) => {
     if (!room.on) {

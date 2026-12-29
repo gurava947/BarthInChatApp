@@ -364,6 +364,9 @@ function lighten(media: MediaFile, file: File, info: { copies?: string } | null)
 
 /** The encrypted side of a chat, when this one is encrypted or can become so now. Null: it is written to as before. */
 async function sealingOf(userId: string, chatId: string, must = false): Promise<Sealing | null> {
+  // Until this page has the server's chats, a chat that is ready for encryption looks like one that is not. It waits for them.
+  const known = sealingNow();
+  if (!(known?.knows(userId, chatId) && known.isSealedChat(chatId))) await chatsRead(userId);
   const sealing = must ? await openSealing(userId) : sealingNow();
   // The outbox may wake before the chats are read. A chat known to be encrypted waits for its keys; it never goes out plain.
   if (!sealing || !sealing.knows(userId, chatId)) {
@@ -399,19 +402,40 @@ async function forgotten<T>(work: Promise<T>, forget: (sealing: Sealing) => Prom
 /** Whether this message can only be changed by this device's keys. */
 const sealedMessage = (messageId: number) => { const sealing = sealingNow(); return sealing?.handles(messageId) ? sealing : null; };
 
+/** Each answer of the server gets a number when it is asked for, so that an older one read late does not count over a newer one. */
+let asks = 0;
+/** Whether this page has read the account's chats from the server, for each account. */
+const reads = new Map<string, { done: Promise<void>; resolve: () => void }>();
+const readOf = (userId: string) => {
+  let one = reads.get(userId);
+  if (!one) { let resolve = () => undefined as void; const done = new Promise<void>((settle) => { resolve = settle; }); one = { done, resolve }; reads.set(userId, one); }
+  return one;
+};
+/** Waits for the chats, but not for ever: without a connection the message waits in the outbox instead. */
+async function chatsRead(userId: string) {
+  const { done } = readOf(userId);
+  let late = 0;
+  const gone = await Promise.race([done.then(() => false), new Promise<boolean>((resolve) => { late = window.setTimeout(resolve, 12_000, true); })]);
+  window.clearTimeout(late);
+  if (gone) throw new OfflineError(t("You are offline. Check your connection and try again."));
+}
+
 /** The keys take a moment to open, so they start while the chats are still on their way. */
 const early = <T,>(userId: string, answer: Promise<T>) => {
   if (!sealingNow() && knowsSealed(userId)) void openSealing(userId).catch(() => undefined);
   return answer;
 };
 /** Opens what is encrypted in an answer. Nothing extra is loaded for accounts without encrypted chats. */
-async function opened(userId: string, data: BootstrapPart): Promise<BootstrapPart> {
-  if (!data.chats?.some((chat) => chat.sealed) && !knowsSealed(userId) && !sealingNow()) return data;
+/** `turn`: the number of a server answer (see asks), or 0 for the chats kept on this device; only a server answer counts as read. */
+async function opened(userId: string, data: BootstrapPart, turn: number): Promise<BootstrapPart> {
+  const read = () => { if (turn && data.chats) readOf(userId).resolve(); };
+  if (!data.chats?.some((chat) => chat.sealed) && !knowsSealed(userId) && !sealingNow()) { read(); return data; }
   const sealing = await openSealing(userId);
   if (data.user?.name) sealing.setMyName(data.user.name);
   if (data.feed) sealing.learnPosts(data.feed);
   if (!data.chats) return data;
-  const chats = await sealing.openChats(data.chats, data.directory);
+  const chats = await sealing.openChats(data.chats, data.directory, turn);
+  read();
   return { ...data, chats, ...(data.locationShares ? { locationShares: [...data.locationShares, ...sealing.liveShares()] } : {}) };
 }
 
@@ -643,17 +667,19 @@ export const api = {
   }),
   /** The account's data. With a scope, only that half: a chat message need not read the feed again. */
   /** `recent`: only the last messages of each chat; the older ones that are shown already stay (see mergeBootstrap). */
-  bootstrap: async (userId: string, scope: BootstrapScope = "all", recent = 0): Promise<BootstrapPart> => isSupabaseChatMode
-    ? await (await import("./supabaseChat")).loadSupabaseChatBootstrap(userId)
-    : opened(userId, normalizeBootstrap(await early(userId, request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`).then((answer) => {
+  bootstrap: async (userId: string, scope: BootstrapScope = "all", recent = 0): Promise<BootstrapPart> => {
+    if (isSupabaseChatMode) return (await import("./supabaseChat")).loadSupabaseChatBootstrap(userId);
+    const turn = ++asks;
+    return opened(userId, normalizeBootstrap(await early(userId, request<BootstrapPart>(`/bootstrap?userId=${encodeURIComponent(userId)}${scope === "all" ? "" : `&scope=${scope}`}${recent ? `&recent=${recent}` : ""}`).then((answer) => {
       keepAnswer(userId, answer, scope === "all" && !recent, recent > 0);
       return answer;
-    })))),
+    }))), turn);
+  },
   /** The chats as this device last had them, to show while the server is asked. */
   keptBootstrap: async (userId: string): Promise<BootstrapPart | null> => {
     if (isSupabaseChatMode) return null;
     const kept = await keptAnswer(userId);
-    return kept && opened(userId, normalizeBootstrap(kept));
+    return kept && opened(userId, normalizeBootstrap(kept), 0);
   },
   loadOlderMessages: async (contactId: string, beforeMessageId: number) => {
     if (isSupabaseChatMode) return (await import("./supabaseChat")).loadOlderSupabaseMessages(contactId, beforeMessageId);
