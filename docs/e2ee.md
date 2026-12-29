@@ -1,7 +1,7 @@
 # End-to-end encryption in INChat
 
 Only the people in a chat can read it. The server, the database, the hosting company and the app's owner cannot.
-The switch is the server setting `INCHAT_E2EE=1`. It is off by default. A chat that has been encrypted stays encrypted even when the switch goes off again.
+The switch is the server setting `INCHAT_E2EE=1`. It is off by default. A chat that has been encrypted stays encrypted even when the switch goes off again, until somebody in it turns it off.
 
 An item is ticked only after its test passes.
 
@@ -9,6 +9,7 @@ An item is ticked only after its test passes.
 - Library: `@matrix-org/matrix-sdk-crypto-wasm` 19.3.1 (OlmMachine), in a Web Worker that is loaded when it is needed. `src/e2ee/engine.ts` is the only file that touches it.
 - Every chat is a "room" of the library. A message is one encrypted event; its kind, text, reply, forward mark and file keys are inside it.
 - Nobody has to agree to it. A chat turns encrypted by itself when it is opened and everyone in it has keys, before a first message. Keys are made when someone opens INChat, so a chat with a person who has not opened it since encryption came waits for that.
+- Encryption can be turned off and on again for one chat, from the lock at its top: by either of two people, and in a group by its owner. It is on until then, and it never turns itself on again after that. Turning it off is a sealed message ("switch") in the chat; everybody sees who did it. The other devices believe that message, not the server: without it, or with an old one said again, they go on sealing and do not show plain messages. A chat keeps its turns as "marks" (`src/e2ee/marks.ts`): the numbers of the messages after which it was encrypted, plain, encrypted again. Messages sealed before stay sealed, with their reactions.
 - `server/e2ee.mjs` keeps public keys, passes encrypted device messages on, and remembers which chats are encrypted.
 - Reactions, votes, answers to events and pins are one encrypted note for each person and message, so the server does not learn which of these it is.
 
@@ -20,7 +21,7 @@ An item is ticked only after its test passes.
 ## Strength rules
 - [x] Private keys, recovery keys and decrypted text never reach the server, logs, analytics or crash reports
 - [x] No admin, support or debug way to read messages; no copy of a key for the owner
-- [x] An encrypted chat stays encrypted; the server refuses plain messages; the app never falls back; old apps see "Update INChat"
+- [x] An encrypted chat stays encrypted until a person in it turns it off (`tests/switch.test.mjs`); the server refuses plain messages; the app never falls back; old apps see "Update INChat"
 - [x] Each account's identity signs its devices; nothing is sent to an unsigned device; a new device needs approval or the recovery key
 - [x] A contact's changed identity stops sending until it is accepted
 - [x] Group keys change on leaving, on device removal, and at least every 100 messages or 7 days
@@ -81,6 +82,7 @@ Node runs the app's own code on whole devices against a real server: `tests/e2ee
 - [ ] Screens looked at in a browser (`tests/browser/look.mjs`). Seen: chat, label, old-messages line, photo, security code, approving a device, recovery key, starting over, changed code, someone new in a group, the sign-out warning, Telugu settings. Not seen: video, calls, view once, scheduled, the message banner
 
 ## Limits: what is still not encrypted or not fully met
+- While a chat is turned off, the server can read what is sent in it. A dishonest server could keep the news that it was turned on again from the other person for a while; that person's messages would go plain until a sealed message arrives there.
 - The server sees who writes to whom and when, sizes, that files are attached, who is in a group and its name, read receipts, typing, and the time set for disappearing messages. "Only what delivery needs" is therefore not fully met.
 - INChat is a web app: the server also delivers its code. A server that sent changed code could read chats. The Content Security Policy stops scripts from elsewhere, not from INChat's own server.
 - The first contact is trusted until the security codes are compared. Before a chat is encrypted for the first time, the server could say that someone has no keys, and the chat would stay plain, without the label.

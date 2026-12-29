@@ -2,6 +2,16 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.32.0 (2026-12-30)
+
+Encryption for each chat, off and on.
+
+- Every chat is encrypted by itself as before: as soon as everyone in it has opened a new INChat on an approved device, also in the middle of a chat that began without it.
+- The lock at the top of a chat now has a switch. Between two people either can turn encryption off or on again; in a group its owner can. It is on until somebody turns it off, and it does not turn itself on again after that.
+- Turning it off asks first and says what it means: from then on the server can read what is sent. Everybody in the chat sees who turned it off or on. What was sent before stays encrypted, and what was sent in between stays readable after it is on again.
+- A phone believes that a chat was turned off only when it finds the sealed message of the person who did it, never on the server's word alone.
+- The line about a changed chat theme is said in Telugu too.
+
 ## 1.31.0 (2026-12-30)
 
 Emoji that move, stickers on every device, and a delete that leaves nothing behind.

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { Icon } from "../Icon";
 import { ConfirmSheet } from "../Chats/Dialogs";
+import { Toggle, ToggleRow } from "../Form/Toggle";
 import { api } from "../../services/api";
 import { appIcons, chatLookDefaults, nameColors, setPrefs, tryTheme, usePrefs, type Prefs, quickReactions } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
@@ -15,17 +16,7 @@ import type { IconName, User } from "../../types";
 
 const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 
-export function Toggle({ checked, onClick, label }: { checked: boolean; onClick: () => void; label: string }) {
-  return <button className={`toggle${checked ? " checked" : ""}`} type="button" role="switch" aria-checked={checked} aria-label={label} onClick={(event) => { event.stopPropagation(); onClick(); }}><span /></button>;
-}
-
-export function ToggleRow({ icon, title, description, checked, onClick }: { icon: IconName; title: string; description: string; checked: boolean; onClick: () => void }) {
-  return <div className="setting-row" onClick={onClick}>
-    <span className="setting-icon"><Icon name={icon} size={19} /></span>
-    <span className="setting-copy"><strong>{title}</strong><small>{description}</small></span>
-    <Toggle checked={checked} onClick={onClick} label={title} />
-  </div>;
-}
+export { Toggle, ToggleRow };
 
 export function SettingRow({ icon, title, description, trailing, onClick }: { icon: IconName; title: string; description: string; trailing?: ReactNode; onClick?: () => void }) {
   const contents = <>

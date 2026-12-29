@@ -11,6 +11,7 @@ import { withOlderPosts } from "../utils/olderPosts";
 import type { HistoryKind } from "../utils/history";
 import type { Presence } from "../utils/presence";
 import { knowMedia } from "../utils/speed";
+import { isOn, marksIn } from "../e2ee/marks";
 import { knowsSealed, listName, loadSealing, sealingNow, type Sealing } from "./sealing";
 
 const apiBase = "/api";
@@ -372,7 +373,7 @@ async function sealingOf(userId: string, chatId: string, must = false): Promise<
   const sealing = must ? await openSealing(userId) : sealingNow();
   // The outbox may wake before the chats are read. A chat known to be encrypted waits for its keys; it never goes out plain.
   if (!sealing || !sealing.knows(userId, chatId)) {
-    if (knowsSealed(userId) && chatId in (JSON.parse(localStorage.getItem(listName(userId)) ?? "{}") as object)) throw new OfflineError(t("You are offline. Check your connection and try again."));
+    if (knowsSealed(userId) && isOn(marksIn((JSON.parse(localStorage.getItem(listName(userId)) ?? "{}") as Record<string, unknown>)[chatId]))) throw new OfflineError(t("You are offline. Check your connection and try again."));
     if (!sealing || !must) return null;
   }
   return await sealing.willSeal(chatId, must) ? sealing : null;

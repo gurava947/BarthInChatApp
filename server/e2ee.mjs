@@ -90,23 +90,28 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
     );
   `);
 
+  // `marks`: the numbers of the messages after which encryption was on, off, on and so on; none means that it was turned on
+  // once and stayed so. `offs`: the sealed messages in which a person turned it off. Each device checks those itself.
+  const columns = new Set(database.prepare("PRAGMA table_info(e2ee_chats)").all().map((column) => column.name));
+  for (const name of ["marks_json", "offs_json"]) if (!columns.has(name)) database.exec(`ALTER TABLE e2ee_chats ADD COLUMN ${name} TEXT`);
+
   // One way only: once any chat is encrypted these routes keep working with the switch off.
   let running = enabled || Boolean(database.prepare("SELECT 1 FROM e2ee_chats LIMIT 1").get());
   /** Whether the app should load its crypto. "on" also lets new chats begin. */
   const state = () => enabled ? "on" : running ? "kept" : "off";
-  const known = new Map();
-  const chatRow = database.prepare("SELECT after_message_id AS after, started_at AS startedAt FROM e2ee_chats WHERE chat_key = ?");
+  const chatRow = database.prepare("SELECT after_message_id AS after, started_at AS since, marks_json AS marks, offs_json AS offs FROM e2ee_chats WHERE chat_key = ?");
+  const turnsOf = (row) => ({ marks: parse(row.marks, [Number(row.after)]), offs: parse(row.offs, []), stored: row.marks ?? null });
   let groups = { groupOf: () => null, audience: (id) => [id] };
   const keyOf = (first, second) => groups.groupOf(second) ? second : groups.groupOf(first) ? first : [first, second].sort().join("|");
-  /** The row of an encrypted chat, or null. A yes never changes, so it is remembered. */
+  /** The turns of a chat that is or was encrypted, or null. Any copy of the server may have changed them a moment ago, so they are read each time. */
   function sealedChat(first, second) {
-    if (!running) return null;
-    const key = keyOf(first, second);
-    const row = known.get(key) ?? chatRow.get(key) ?? null;
-    if (row) known.set(key, row);
-    return row;
+    const row = running ? chatRow.get(keyOf(first, second)) : null;
+    return row ? turnsOf(row) : null;
   }
-  const isSealed = (first, second) => Boolean(sealedChat(first, second));
+  const isOn = (chat) => Boolean(chat) && chat.marks.length % 2 === 1;
+  const isSealed = (first, second) => isOn(sealedChat(first, second));
+  /** Sealed messages are taken in a chat that was ever encrypted: one may be under way while somebody turns it off. */
+  const wasSealed = (first, second) => Boolean(sealedChat(first, second));
 
   const deviceRows = database.prepare("SELECT device_id AS id, keys_json AS keys FROM e2ee_devices WHERE user_id = ?");
   const identityRow = database.prepare("SELECT master_json AS master, self_signing_json AS selfSigning, user_signing_json AS userSigning FROM e2ee_identities WHERE user_id = ?");
@@ -147,7 +152,7 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
 
   /** What the chat list needs, as a plan for readRound (server/reads.mjs). */
   const boxQueries = () => running ? {
-    sealedChats: [["SELECT chat_key AS chatKey, after_message_id AS after, started_at AS since FROM e2ee_chats", []]],
+    sealedChats: [["SELECT chat_key AS chatKey, after_message_id AS after, started_at AS since, marks_json AS marks, offs_json AS offs FROM e2ee_chats", []]],
     enrolled: [["SELECT DISTINCT e2ee_identities.user_id AS id FROM e2ee_identities JOIN e2ee_devices ON e2ee_devices.user_id = e2ee_identities.user_id", []]],
   } : {};
   /** Adds to a chat whether it is encrypted, from where, and whether everyone in it could be written to that way. */
@@ -158,11 +163,13 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
     return (chat) => {
       const row = chats.get(chat.group ? chat.id : [viewerId, chat.id].sort().join("|"));
       const people = chat.group ? chat.group.members.map((member) => member.id) : [viewerId, chat.id];
-      return { ...chat, sealed: { on: Boolean(row), after: row ? Number(row.after) : 0, ready: enabled && people.every((id) => enrolled.has(id)), ...(row && { since: row.since }) } };
+      const turns = row && turnsOf(row);
+      const on = isOn(turns);
+      return { ...chat, sealed: { on, after: row ? Number(row.after) : 0, ready: enabled && people.every((id) => enrolled.has(id)), ...(row && { off: !on, since: row.since, marks: turns.marks, offs: turns.offs }) } };
     };
   };
 
-  function register({ app, emitTo, connections, chatGroups, canTalk, findMessage, emitUserChange, removeMedia = () => undefined }) {
+  function register({ app, emitTo, connections, chatGroups, canTalk, findMessage, emitUserChange, saveMessage, removeMedia = () => undefined }) {
     emit = emitTo;
     connectionsOf = connections;
     groups = chatGroups;
@@ -338,23 +345,65 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
       });
     });
 
-    /** From here on the chat is encrypted, for good. */
-    app.post("/api/e2ee/chats", (request, response) => {
+    const newest = (userId, chatId) => Number((groups.groupOf(chatId)
+      ? database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE recipient_id = ?").get(chatId)
+      : database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)").get(userId, chatId, chatId, userId)).id);
+    /** Whether this person may turn the encryption of this chat on and off: either of two people, and in a group its owner. */
+    const refuses = (userId, chatId, response) => {
+      const group = groups.groupOf(chatId);
+      if (!group || group.ownerId === userId) return false;
+      response.status(403).json({ error: "Only the owner of the group can change it." });
+      return true;
+    };
+    /** Writes the next turn, unless somebody else was quicker. */
+    const turned = (userId, chatId, before, marks, offs) => Number(database.prepare("UPDATE e2ee_chats SET marks_json = ?, offs_json = ? WHERE chat_key = ? AND COALESCE(marks_json, '') = ?")
+      .run(JSON.stringify(marks), JSON.stringify(offs), keyOf(userId, chatId), before.stored ?? "").changes) === 1;
+    const chatFor = (request, response) => {
       const [userId] = me(request);
       const chatId = typeof request.body.chatId === "string" ? request.body.chatId : "";
-      if (!chatId || chatId === userId || !canTalk(userId, chatId)) return response.status(403).json({ error: "This conversation is not available." });
+      if (chatId && chatId !== userId && canTalk(userId, chatId)) return { userId, chatId };
+      return void response.status(403).json({ error: "This conversation is not available." });
+    };
+    const quicker = { error: "Somebody else has just changed this. Try again.", code: "changed" };
+
+    /** From here on the chat is encrypted. After somebody turned it off, only a person who asks for it (`again`) turns it on. */
+    app.post("/api/e2ee/chats", (request, response) => {
+      const chat = chatFor(request, response);
+      if (!chat) return;
+      const { userId, chatId } = chat;
       const people = [...new Set([userId, ...groups.audience(chatId)])];
-      if (!sealedChat(userId, chatId)) {
+      const before = sealedChat(userId, chatId);
+      if (!isOn(before)) {
+        if (before && request.body.again !== true) return response.status(409).json({ error: "Encryption was turned off in this chat.", code: "turned_off" });
+        if (before && refuses(userId, chatId, response)) return;
         if (!enabled) return response.status(409).json({ error: "Encryption is off on this server.", code: "off" });
         if (!people.every((id) => identityRow.get(id) && deviceRows.all(id).length)) return response.status(409).json({ error: "Someone in this chat needs to update INChat first.", code: "not_ready" });
-        const last = groups.groupOf(chatId)
-          ? database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE recipient_id = ?").get(chatId).id
-          : database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)").get(userId, chatId, chatId, userId).id;
-        database.prepare("INSERT OR IGNORE INTO e2ee_chats (chat_key, after_message_id, started_at) VALUES (?, ?, ?)").run(keyOf(userId, chatId), Number(last), now());
+        if (!before) database.prepare("INSERT OR IGNORE INTO e2ee_chats (chat_key, after_message_id, started_at) VALUES (?, ?, ?)").run(keyOf(userId, chatId), newest(userId, chatId), now());
+        else if (!turned(userId, chatId, before, [...before.marks, Math.max(newest(userId, chatId), before.marks.at(-1))], before.offs)) return response.status(409).json(quicker);
         running = true;
         emitUserChange(people, "message");
       }
-      response.json({ after: Number(sealedChat(userId, chatId).after) });
+      const { marks, offs } = sealedChat(userId, chatId);
+      response.json({ after: marks[0], marks, offs });
+    });
+    /** Turns it off with a sealed message that says so: the others' devices believe that message, not the server. */
+    app.post("/api/e2ee/chats/off", (request, response) => {
+      const chat = chatFor(request, response);
+      if (!chat || refuses(chat.userId, chat.chatId, response)) return;
+      const { userId, chatId } = chat;
+      const sealed = sealedEvent(request.body.sealed);
+      const clientId = typeof request.body.clientId === "string" && /^[\w-]{8,60}$/.test(request.body.clientId) ? request.body.clientId : null;
+      if (!sealed || !clientId) return response.status(400).json(updateApp);
+      const before = sealedChat(userId, chatId);
+      if (!isOn(before)) return response.status(409).json(quicker);
+      const { id, createdAt } = saveMessage({ senderId: userId, recipientId: chatId, kind: "encrypted", body: "", payload: { sealed }, clientId });
+      const marks = [...before.marks, id];
+      if (!turned(userId, chatId, before, marks, [...before.offs, { id, by: userId, sealed, createdAt }])) {
+        database.prepare("DELETE FROM messages WHERE id = ?").run(id);
+        return response.status(409).json(quicker);
+      }
+      emitUserChange([...new Set([userId, ...groups.audience(chatId)])], "message");
+      response.status(201).json({ id, createdAt, marks });
     });
 
     /** Puts another sealed text in the place of the sender's own: an edit, or a live place that has moved. */
@@ -374,7 +423,7 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
       const message = findMessage(request, response);
       if (!message) return;
       const sealed = sealedEvent(request.body.sealed);
-      if (!sealed || !isSealed(message.senderId, message.recipientId)) return response.status(400).json(updateApp);
+      if (!sealed || !wasSealed(message.senderId, message.recipientId)) return response.status(400).json(updateApp);
       database.prepare("INSERT INTO e2ee_notes (message_id, user_id, sealed_json) VALUES (?, ?, ?) ON CONFLICT(message_id, user_id) DO UPDATE SET sealed_json = excluded.sealed_json")
         .run(message.id, message.userId, JSON.stringify(sealed));
       emitUserChange([message.senderId, message.recipientId], "message-updated", { messageId: message.id });
@@ -438,5 +487,5 @@ export function createE2ee({ database, enabled = process.env.INCHAT_E2EE === "1"
   /** Waiting messages for devices that have not come for them in a long time. */
   const tidy = () => { if (running) database.prepare("DELETE FROM e2ee_waiting WHERE created_at < ?").run(new Date(Date.now() - keepWaitingMs).toISOString()); };
 
-  return { register, state, sealedChat, isSealed, forgetDevice, peopleMark, boxQueries, decorator, tidy, updateApp, enabled };
+  return { register, state, sealedChat, isSealed, wasSealed, forgetDevice, peopleMark, boxQueries, decorator, tidy, updateApp, enabled };
 }

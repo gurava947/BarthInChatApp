@@ -18,6 +18,7 @@ import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
 import { buildTimeline, firstSealed, indexAt } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
+import { isOn, joinMarks, marksIn, sealedAt } from "../src/e2ee/marks.ts";
 import { bigEmoji, moveOf } from "../src/utils/bigEmoji.ts";
 import { brightnessOf, pickWall } from "../src/utils/pickWall.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
@@ -447,4 +448,21 @@ test("one to three emoji are big and each has its own way to move", () => {
   assert.deepEqual(bigEmoji("👨‍👩‍👧‍👦🇮🇳"), ["👨‍👩‍👧‍👦", "🇮🇳"], "a family is one, a flag is one");
   for (const text of ["", "  ", "😂😂😂😂", "ok 👍", "12", "#", "©"]) assert.equal(bigEmoji(text), null, JSON.stringify(text));
   assert.deepEqual(["❤️", "👋🏽", "😂", "🎉", "⚽", "😴", "👍", "🫠"].map(moveOf), ["beat", "wave", "shake", "party", "spin", "float", "bounce", "bounce"]);
+});
+
+test("a chat stops being encrypted only where somebody in it said so", () => {
+  const no = () => false, yes = () => true;
+  assert.deepEqual([marksIn(7), marksIn([7, 9]), marksIn(undefined)], [[7], [7, 9], []], "what an older version kept is still understood");
+  assert.deepEqual(joinMarks([], [7], no), [7], "anybody may say that it is encrypted");
+  assert.deepEqual(joinMarks([7], [], no), [7], "and the server cannot take it back");
+  assert.deepEqual(joinMarks([7], [7, 12], no), [7]);
+  assert.deepEqual(joinMarks([7], [7, 12], yes), [7, 12]);
+  assert.deepEqual(joinMarks([7], [7, 12, 20], no), [7], "an end that is not proven takes the next start with it");
+  assert.deepEqual(joinMarks([7, 12], [7, 12, 20], no), [7, 12, 20]);
+  assert.deepEqual(joinMarks([7, 12], [], no), [7, 12], "what this device knew stays");
+  assert.deepEqual(joinMarks([9], [7, 12], (id) => id === 12), [7, 12], "the earliest start counts");
+  assert.deepEqual(joinMarks([7, 12], [7, 12], no, [15]), [7, 12, 15], "a sealed word that it is on again is enough");
+  assert.deepEqual([joinMarks([Infinity], [], no), joinMarks([Infinity], [7, 12], no), joinMarks([Infinity], [7, 12], yes)], [[], [7], [7, 12]], "known to be encrypted, not since when");
+  assert.deepEqual([[7], [7, 12], [7, 12, 20]].map(isOn), [true, false, true]);
+  assert.deepEqual([5, 7, 8, 12, 13, 20, 21].map((id) => sealedAt([7, 12, 20], id)), [false, false, true, true, false, false, true]);
 });

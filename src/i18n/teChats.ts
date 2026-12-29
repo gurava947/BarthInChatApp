@@ -34,6 +34,7 @@ export const teChats: Record<string, string> = {
   "Jump to date": "తేదీకి వెళ్లండి",
   "Hide list": "లిస్ట్ దాచండి",
   "Show as list": "లిస్ట్‌గా చూపించండి",
+  "changed the chat theme": "చాట్ థీమ్ మార్చారు",
   "You": "మీరు",
   "Pinned message": "పిన్ చేసిన మెసేజ్",
   "Refreshing": "రిఫ్రెష్ అవుతోంది",

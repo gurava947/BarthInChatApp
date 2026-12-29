@@ -677,7 +677,9 @@ app.use("/api", (request, response, next) => {
   if (method === "POST" && /^\/messages\/\d+\/forward$/.test(path)) return refuse(actorId, body?.recipientId);
   const [, id] = /^\/messages\/(\d+)(?:\/(?:reaction|pin|adult))?$/.exec(path) ?? /^\/(?:polls|events)\/(\d+)\/(?:votes|rsvp)$/.exec(path) ?? [];
   if (id) {
-    const message = database.prepare("SELECT sender_id AS senderId, recipient_id AS recipientId FROM messages WHERE id = ?").get(Number(id));
+    const message = database.prepare("SELECT sender_id AS senderId, recipient_id AS recipientId, content_type AS kind FROM messages WHERE id = ?").get(Number(id));
+    // A sealed message stays sealed, also after its chat was turned off.
+    if (message?.kind === "encrypted") return response.status(409).json(e2ee.updateApp);
     return refuse(message?.senderId, message?.recipientId);
   }
   if (method === "PATCH" && path.startsWith("/location-shares")) {
@@ -696,6 +698,7 @@ e2ee.register({
   findMessage,
   emitUserChange: (...args) => emitUserChange(...args),
   removeMedia: (...args) => removeMedia(...args),
+  saveMessage: (...args) => saveMessage(...args),
 });
 const deleting = createDeleting({
   database,
@@ -3045,7 +3048,7 @@ app.post("/api/messages", (request, response) => {
     const sealed = sealedEvent(payload.sealed);
     const mediaIds = payload.mediaIds ?? [];
     if (!sealed || body) return response.status(400).json({ error: "This message could not be read as an encrypted one." });
-    if (!e2ee.isSealed(senderId, recipientId)) return response.status(409).json({ error: "This chat is not encrypted yet.", code: "not_sealed" });
+    if (!e2ee.wasSealed(senderId, recipientId)) return response.status(409).json({ error: "This chat is not encrypted yet.", code: "not_sealed" });
     if (!Array.isArray(mediaIds) || mediaIds.length > 20 || new Set(mediaIds).size !== mediaIds.length || mediaIds.some((id) => typeof id !== "string" || !database.prepare("SELECT 1 FROM media_files WHERE id = ? AND owner_id = ? AND recipient_id IS NULL").get(id, senderId))) {
       return response.status(404).json({ error: "Every mediaId must be an unshared upload owned by senderId." });
     }

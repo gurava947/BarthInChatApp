@@ -6,7 +6,9 @@ export type SentFile = SealedFile & { id: string; name: string; mimeType: string
 export type Content = {
   /** The message's own id, made by the sender's device; `rev` grows with each edit; `at`: when this was written. */
   mid: string; rev: number; at: number;
-  kind: Exclude<MessageKind, "notice">;
+  /** "switch": a person turned the encryption of this chat on or off (docs/e2ee.md). */
+  kind: Exclude<MessageKind, "notice"> | "switch";
+  on?: boolean;
   text?: string;
   reply?: { mid?: string; id?: number; by: string; text: string };
   fwd?: { from: string; id?: string };
@@ -99,6 +101,7 @@ export function toMessage(raw: Message, by: string, opened: Opened, context: Con
   const notes = opened.notes;
   const shell = { id: raw.id, author: raw.author, time: raw.time, createdAt: raw.createdAt, senderName: raw.senderName, senderId: raw.senderId, clientId: raw.clientId, sealed: true as const };
   if (!content || !isPlaceable(content)) return { ...shell, text: "", kind: "text", payload: { kind: "text" } };
+  if (content.kind === "switch") return { ...shell, kind: "notice", text: content.on === true ? "turned encryption on" : "turned encryption off", payload: { kind: "notice", notice: "encryption" } };
   const reply = content.reply;
   return {
     ...shell,

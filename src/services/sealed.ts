@@ -5,6 +5,7 @@ import type { Chat, EventDraft, FeedPost, LiveLocationShare, MediaFile, Message,
 import type { Json, Opened, OpenItem, Sealed, Status } from "../e2ee/engine";
 import { fileFrom, previewOf, toMessage, withNotes, type Content, type Context, type Note, type SentFile } from "../e2ee/contents";
 import type { FromWorker, ToWorker } from "../e2ee/worker";
+import { isOn, joinMarks, marksIn, sealedAt, type Marks } from "../e2ee/marks";
 import { t } from "../i18n";
 import { ApiError, OfflineError, type ServerInfo } from "./api";
 import { openLive, type LiveConnection } from "./live";
@@ -12,7 +13,7 @@ import { listName } from "./sealing";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 /** `turn`: which answer of the server said this, so that an older one read later (the kept chats) cannot undo a newer one. */
-type Room = { chatId: string; group: boolean; others: string[]; on: boolean; after: number; ready: boolean; ttl: number; turn: number };
+type Room = { chatId: string; group: boolean; others: string[]; marks: Marks; readonly on: boolean; ready: boolean; ttl: number; turn: number };
 type RawPayload = { kind: "encrypted"; sealed: Sealed | null; by: string; files: string[] };
 type RawMessage = Message & { notes?: { by: string; sealed: Sealed }[] };
 type Known = { room: Room; by: string; raw: RawMessage; content?: Content; problem?: Message["problem"]; notes: { by: string; note: Note }[]; seal: string };
@@ -113,7 +114,7 @@ function heard({ data }: MessageEvent<FromWorker>) {
   status = data.status;
   if (status.state !== "starting") settle();
   // At the start the chats were often read whole from what this device kept: then nothing has to be fetched twice.
-  const whole = before === "starting" && status.state === "ready" && !unfinished && (!rooms.size || status.rooms.every((name) => [...rooms.values()].some((room) => room.on && roomName(room) === name)));
+  const whole = before === "starting" && status.state === "ready" && !unfinished && (!rooms.size || status.rooms.every((name) => [...rooms.values()].some((room) => room.marks.length > 0 && roomName(room) === name)));
   if (data.what === "keys" || (before !== status.state && !whole)) readAgain();
   if (before === "starting" && status.state === "ready") tidyTimer = window.setTimeout(() => void tidy().catch(() => undefined), 2000);
   tell();
@@ -215,32 +216,45 @@ async function ready() {
 }
 
 // ---------- Which chats are encrypted. This device remembers it, and the server cannot take it back. ----------
-const listed = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(listName(me)) ?? "{}") as Record<string, number>; } catch { return {}; } };
-function remember(chatId: string, after: number) {
+type Listed = Record<string, number | Marks>;
+const listed = (): Listed => { try { return JSON.parse(localStorage.getItem(listName(me)) ?? "{}") as Listed; } catch { return {}; } };
+function remember({ chatId, marks }: Room) {
+  if (!marks.length || marks[0] === Infinity) return;
   const list = listed();
-  const least = Math.min(list[chatId] ?? Infinity, after);
-  if (list[chatId] !== least) localStorage.setItem(listName(me), JSON.stringify({ ...list, [chatId]: least }));
-  return least;
+  if (marksIn(list[chatId]).join() !== marks.join()) localStorage.setItem(listName(me), JSON.stringify({ ...list, [chatId]: marks }));
 }
-function noteRoom(chat: Chat, list: Record<string, number>, turn: number): Room {
+/** Whether a person in the chat said in a sealed message, opened here, that its encryption goes off. */
+const saidOff = (id: number) => { const one = known.get(id); return one?.content?.kind === "switch" && one.content.on === false && (!one.problem || one.problem === "restored"); };
+/** The messages of this chat in which somebody turned it on again, as far as they were opened here: each stands right after such a start. */
+const saidOn = (chatId: string) => [...known.values()].filter((one) => one.room.chatId === chatId && one.content?.kind === "switch" && one.content.on === true).map((one) => one.raw.id - 1);
+/** Works out the turns of a chat again, once more of its messages are open. */
+function settleRoom(room: Room, said: Marks = room.marks) {
+  const marks = joinMarks(room.marks, said, saidOff, saidOn(room.chatId));
+  if (marks.length) room.marks = marks;
+  remember(room);
+}
+function noteRoom(chat: Chat, list: Listed, turn: number): Room {
   names.set(chat.id, chat.name);
   for (const one of chat.group?.members ?? []) names.set(one.id, one.name);
   // An older answer read late, such as the chats kept on this device, would put back an old "not ready" and the next message would go plain.
   const newer = rooms.get(chat.id);
   if (newer && newer.turn > turn) return newer;
-  const local = list[chat.id];
+  const local = marksIn(list[chat.id]);
   const others = chat.group ? chat.group.members.map((one) => one.id).filter((id) => id !== me) : [chat.id];
   // Another device of this account may know it too, when the server does not say so.
-  const on = Boolean(chat.sealed?.on) || local !== undefined || status.rooms.includes(roomName({ chatId: chat.id, group: Boolean(chat.group) }));
-  const after = on ? Math.min(local ?? Infinity, chat.sealed?.on ? chat.sealed.after : Infinity) : 0;
-  if (on && after < Infinity && local !== after) remember(chat.id, after);
-  const room: Room = { chatId: chat.id, group: Boolean(chat.group), others, on, after, ready: Boolean(chat.sealed?.ready), ttl: chat.disappearSeconds ?? 0, turn };
+  const said = chat.sealed?.marks ?? (chat.sealed?.on ? [chat.sealed.after] : []);
+  const marks = joinMarks(local, said, saidOff, saidOn(chat.id));
+  if (!marks.length && status.rooms.includes(roomName({ chatId: chat.id, group: Boolean(chat.group) }))) marks.push(Infinity);
+  const room: Room = { chatId: chat.id, group: Boolean(chat.group), others, marks, get on() { return isOn(this.marks); }, ready: Boolean(chat.sealed?.ready), ttl: chat.disappearSeconds ?? 0, turn };
   rooms.set(chat.id, room);
+  remember(room);
   return room;
 }
 /** Makes a chat encrypted from here on, when everyone in it can read it that way. Throws only if it is encrypted already and cannot be written to. */
 async function begin(room: Room, must = false): Promise<boolean> {
   if (room.on) return true;
+  // Somebody turned it off: nothing but a person's choice (turnOn) turns it on again. What has to go sealed still does.
+  if (room.marks.length) return must;
   if (!room.ready && !must) return false;
   // Everyone here has keys. While this device's keys are still opening, the message waits for them: it does not go plain.
   await ready();
@@ -248,18 +262,43 @@ async function begin(room: Room, must = false): Promise<boolean> {
   if (status.state !== "ready" && !must) return false;
   // No connection for the check is not a no: the message waits in the outbox and is tried again.
   if (!must && !await ask<boolean>("canSeal", room.others).catch((cause) => { if (cause instanceof OfflineError) throw cause; return false; })) return false;
-  let answer: { after: number };
+  let answer: { after: number; marks?: Marks };
   try {
-    answer = await request<{ after: number }>("/e2ee/chats", { method: "POST", body: JSON.stringify({ chatId: room.chatId }) });
+    answer = await request<{ after: number; marks?: Marks }>("/e2ee/chats", { method: "POST", body: JSON.stringify({ chatId: room.chatId }) });
   } catch (cause) {
     // Someone's keys are not there after all. The chat goes on as it was: it has never been encrypted.
     if (!must && cause instanceof ApiError && cause.status === 409) { room.ready = false; return false; }
     throw cause;
   }
-  room.on = true;
-  room.after = remember(room.chatId, answer.after);
+  settleRoom(room, answer.marks ?? [answer.after]);
   readAgain();
   return true;
+}
+const switchWords = { on: "🔒 Encryption was turned on", off: "🔓 Encryption was turned off" };
+/** A person ends the encryption of a chat. The others' devices believe the sealed message that says so, and show it. */
+export async function turnOff(chatId: string) {
+  const room = rooms.get(chatId);
+  if (!room?.on) return;
+  const content: Content = { kind: "switch", on: false, text: switchWords.off, mid: crypto.randomUUID(), rev: 0, at: Date.now() };
+  const sealed = await sealFor(room, content);
+  const answer = await request<{ id: number; createdAt: string; marks: Marks }>("/e2ee/chats/off", { method: "POST", body: JSON.stringify({ chatId, sealed, clientId: content.mid }) });
+  await ask("keepSent", roomName(room), answer.id, sealed, content).catch(() => undefined);
+  room.marks = [...room.marks, answer.id];
+  remember(room);
+  readAgain();
+}
+/** A person turns it on again, and tells the others with the first sealed message. */
+export async function turnOn(chatId: string) {
+  const room = rooms.get(chatId);
+  if (!room || room.on) return;
+  await ready();
+  if (status.state !== "ready") throw new SealedError("not-approved");
+  if (!await ask<boolean>("canSeal", room.others)) throw new SealedError("no-devices");
+  const again = room.marks.length > 0;
+  const answer = await request<{ after: number; marks: Marks }>("/e2ee/chats", { method: "POST", body: JSON.stringify({ chatId, again: true }) });
+  settleRoom(room, answer.marks);
+  if (again) await sendContent(room, { kind: "switch", on: true, text: switchWords.on });
+  readAgain();
 }
 /** Whether what is sent to this chat now goes encrypted. A chat that can become encrypted does so here. */
 export async function willSeal(chatId: string, must = false): Promise<boolean> {
@@ -313,7 +352,7 @@ async function openAll(items: { room: Room; raw: RawMessage }[]) {
 const isServerLine = (raw: Message) => raw.kind === "notice" || raw.automatic === true;
 function shown(room: Room, raw: RawMessage): Message {
   if (!isEncrypted(raw)) {
-    if (room.on && raw.id > room.after && !isServerLine(raw)) return { id: raw.id, author: raw.author, text: "", time: raw.time, createdAt: raw.createdAt, senderId: raw.senderId, senderName: raw.senderName, kind: "text", payload: { kind: "text" }, problem: "plain" };
+    if (sealedAt(room.marks, raw.id) && !isServerLine(raw)) return { id: raw.id, author: raw.author, text: "", time: raw.time, createdAt: raw.createdAt, senderId: raw.senderId, senderName: raw.senderName, kind: "text", payload: { kind: "text" }, problem: "plain" };
     const { notes: _, ...message } = raw;
     plain.set(raw.id, { room, message });
     const noted = known.get(raw.id)?.notes;
@@ -344,22 +383,26 @@ export async function openChats(chats: Chat[], people: { id: string; name: strin
   for (const one of people) names.set(one.id, one.name);
   const list = listed();
   const all = chats.map((chat) => ({ chat, room: noteRoom(chat, list, turn) }));
-  await openAll(all.flatMap(({ chat, room }) => room.on ? chat.messages.map((raw) => ({ room, raw })) : []));
+  // Where the server says that somebody ended it, the words in which they did so are opened too, however long ago that was.
+  const endings = ({ chat, room }: (typeof all)[number]) => (chat.sealed?.offs ?? []).filter(({ id }) => !room.marks.includes(id) && !chat.messages.some((raw) => raw.id === id))
+    .map(({ id, by, sealed, createdAt }) => ({ room, raw: { id, author: by === me ? "me" : "them", text: "", time: "", createdAt, senderId: by, kind: "encrypted", payload: { kind: "encrypted", by, sealed, files: [] } } as unknown as RawMessage }));
+  await openAll(all.flatMap((one) => one.room.marks.length ? [...endings(one), ...one.chat.messages.map((raw) => ({ room: one.room, raw }))] : []));
+  for (const { chat, room } of all) if (room.marks.length) settleRoom(room, chat.sealed?.marks);
   return all.map(({ chat, room }) => {
-    if (!room.on) {
+    if (!room.marks.length) {
       for (const message of chat.messages) plain.set(message.id, { room, message });
       return chat;
     }
     const messages = chat.messages.map((raw) => shown(room, raw));
     const last = messages[messages.length - 1];
-    const preview = last && (last.sealed || last.problem) ? problemLine(last) || previewOf(last) : chat.preview;
-    return { ...chat, messages, preview, sealed: { ...chat.sealed, on: true, after: room.after, ready: room.ready } };
+    const preview = last && (last.sealed || last.problem) ? problemLine(last) || (last.kind === "notice" ? `${last.author === "me" ? t("You") : last.senderName ?? chat.name} ${t(last.text)}` : previewOf(last)) : chat.preview;
+    return { ...chat, messages, preview, sealed: { ...chat.sealed, on: room.on, off: !room.on, after: room.marks[0], ready: room.ready } };
   });
 }
 /** An older page of one chat. */
 export async function openPage(chatId: string, messages: Message[]): Promise<Message[]> {
   const room = rooms.get(chatId);
-  if (!room?.on) return messages;
+  if (!room?.marks.length) return messages;
   await openAll(messages.map((raw) => ({ room, raw })));
   return messages.map((raw) => shown(room, raw));
 }

@@ -171,7 +171,9 @@ export type Chat = {
   unavailable?: boolean;
   group?: { kind: "group" | "saved"; ownerId: string; members: { id: string; name: string }[] };
   /** Encrypted from the message after `after` on; `ready`: everyone in it can be written to that way. */
-  sealed?: { on: boolean; after: number; ready: boolean; /** When it turned encrypted, as the server noted it. */ since?: string };
+  sealed?: { on: boolean; after: number; ready: boolean; /** When it turned encrypted, as the server noted it. */ since?: string;
+    /** Somebody turned it off. */ off?: boolean; /** See e2ee/marks.ts. */ marks?: number[];
+    /** The sealed messages in which it was turned off. */ offs?: { id: number; by: string; createdAt: string; sealed: { algorithm: string; ciphertext: string; session_id: string } }[] };
   messages: Message[];
 };
 

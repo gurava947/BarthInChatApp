@@ -610,7 +610,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const timeline = useMemo(() => buildTimeline(chat.messages, calls), [chat.messages, calls]);
   const byId = useMemo(() => new Map(chat.messages.map((message) => [message.id, message])), [chat.messages]);
   // The first row that is encrypted, when older ones stand above it.
-  const sealedAfter = chat.sealed?.on ? chat.sealed.after : 0;
+  const sealedAfter = chat.sealed?.on || chat.sealed?.off ? chat.sealed.after : 0;
   const sealedFrom = useMemo(() => sealedAfter ? firstSealed(timeline, sealedAfter, chat.sealed?.since) : "", [timeline, sealedAfter, chat.sealed?.since]);
   const [codeOf, setCodeOf] = useState("");
   // Only the end of the chat is drawn; more rows come in as the top gets near. The place is kept as a time, so it holds
@@ -837,7 +837,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         {item.type === "call"
           ? <CallRow call={item.call} timestamp={item.timestamp} me={user.id} myName={user.name} chatId={chat.id} name={chat.name} chatInitials={chat.initials} menu={menuId === `call-${item.call.id}` ? menuOpensDown ? "down" : "up" : ""} act={act} />
           : item.message.kind === "notice"
-            ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? t("You") : item.message.senderName ?? chat.name} {item.message.text}</span></div>
+            ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? t("You") : item.message.senderName ?? chat.name} {t(item.message.text)}</span></div>
             : <MessageRow
               message={item.message} me={user.id} myName={user.name} faces={!isSaved} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
               starts={item.starts} ends={item.ends}
@@ -1005,7 +1005,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? t("Loading older messages…") : t("Load older messages")}</button>}
       {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? t("Send yourself notes, links and files.") : isGroup ? `${t("Group")} · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? t("member") : t("members")}` : t("You’re connected on INChat")}</span>{!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}</div>}
       {rows}
-      {chat.sealed?.on && !sealedFrom && chat.sealed.after > 0 && <SealLine />}
+      {sealedAfter > 0 && !sealedFrom && <SealLine />}
       {isTyping && <div className="message-row theirs typing-row">
         <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />
         <div className="typing-bubble" role="status" aria-label={t("{name} is typing", { name: chat.name })}>
@@ -1119,7 +1119,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       });
     }} />}
     {codeOf && (chat.group && codeOf === chat.id ? <GroupCodes chat={chat} me={user} onClose={() => setCodeOf("")} />
-      : <SecurityCode userId={codeOf} name={chat.group?.members.find((member) => member.id === codeOf)?.name ?? chat.name} me={user} onClose={() => setCodeOf("")} />)}
+      : <SecurityCode userId={codeOf} name={chat.group?.members.find((member) => member.id === codeOf)?.name ?? chat.name} me={user} chat={chat.group ? undefined : chat} onClose={() => setCodeOf("")} />)}
     {confirming === "leave" && <ConfirmSheet title={t("Leave group")} message={t("Leave “{name}”? It disappears from your chats.", { name: chat.name })} action={t("Leave group")} onClose={() => setConfirming("")} onConfirm={() => {
       void runAction(async () => {
         await api.deleteChat(user.id, chat.id);
