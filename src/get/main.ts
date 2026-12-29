@@ -161,8 +161,12 @@ find("install").onclick = async () => {
   }
   const asked = offer;
   offer = null;
-  await asked.prompt();
-  if ((await asked.userChoice).outcome === "accepted") web ||= "installing"; else declined = true;
+  try {
+    await asked.prompt();
+    if ((await asked.userChoice).outcome === "accepted") web ||= "installing"; else declined = true;
+  } catch {
+    // The browser would not show it after all: the page goes on to the other way.
+  }
   install();
 };
 find("file").onclick = find("apk").onclick = () => {
@@ -170,6 +174,7 @@ find("file").onclick = find("apk").onclick = () => {
   install();
 };
 find("open").onclick = () => { if (android) setTimeout(() => window.close(), 1200); };
+
 // The questions stay the browser's own <details>, for keyboards and screen readers. Here they open and close without a
 // jump: the answer fades and what stands below glides to its place. Only transform and opacity move.
 document.querySelectorAll("details").forEach((box) => {
