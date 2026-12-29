@@ -16,6 +16,8 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
     persistSession: true,
   },
 });
+// Lets code that must not fetch the library itself (switching accounts) reach the running one.
+(globalThis as { inchatSupabase?: typeof supabase }).inchatSupabase = supabase;
 
 /** Signs in a second time beside the session of this page, so that `use` can show the server who is asking. */
 export async function proveIt(email: string, password: string, use: (proof: string) => Promise<void>) {

@@ -53,7 +53,10 @@ function putActive(keep: NonNullable<SavedAccount["keep"]>) {
   if (keep.device) localStorage.setItem(deviceName, keep.device);
 }
 async function quietSupabase() {
-  try { (await import("./supabase")).supabase.auth.stopAutoRefresh(); } catch { /* not loaded */ }
+  // Only a sign-in library that is already running has to stop. Fetching it just for this held up the switch while it
+  // came over the network, since the library is loaded only when it is needed.
+  const running = (globalThis as { inchatSupabase?: { auth: { stopAutoRefresh: () => Promise<void> } } }).inchatSupabase;
+  try { await running?.auth.stopAutoRefresh(); } catch { /* it stops with the page anyway */ }
 }
 
 /** Called after every sign-in: this account joins the list, or its name and photo are brought up to date. */
