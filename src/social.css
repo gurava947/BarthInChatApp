@@ -424,10 +424,11 @@ button.so-save-row { cursor: pointer; }
 .app-shell.app-shell.is-chats-page .chat-sidebar, .app-shell.app-shell.is-chats-page .tg-chat-content { background: var(--app-bg); }
 .app-shell.app-shell.is-chats-page .tg-chat-row:hover .tg-chat-content { background: var(--green-faint); }
 .app-shell.app-shell.is-chats-page .search-box { background: var(--field); }
-.tg-sidebar .tg-head { padding-right: 8px; padding-left: 16px; gap: 2px; }
+/* Sides of the list: the logo, the search bar, headings, photos and the header's last icon all start 16px from the edge. */
+.tg-sidebar .tg-head { padding-right: 6px; padding-left: 16px; gap: 2px; }
 .tg-sidebar .tg-head .icon-button:first-child { margin-left: -10px; }
 .tg-sidebar .tg-head h1 { min-width: 0; overflow: hidden; font-size: 21px; text-overflow: ellipsis; white-space: nowrap; }
-.so-notes { display: flex; flex: 0 0 auto; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 30px 8px 6px; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-left: 8px; }
+.so-notes { display: flex; flex: 0 0 auto; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 30px 4px 6px; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-left: 4px; }
 .so-note { position: relative; display: grid; width: 92px; flex: 0 0 auto; justify-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; scroll-snap-align: start; }
 .so-note small { max-width: 88px; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 /* The space above and below the words is a clear border: two lines are cut at the padding edge, so padding would show the third. */
@@ -438,8 +439,9 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
 .app-shell .so-chat-head button { color: var(--muted); }
 .so-accounts { flex: 0 0 auto; margin-top: 10px; container: suggestions / inline-size; }
 .so-accounts .so-section-head { padding-right: 10px; padding-left: 10px; }
-.so-accounts .so-section-head button, .app-shell .so-chat-head button { flex: 0 0 auto; white-space: nowrap; }
+.so-accounts .so-section-head button, .app-shell .so-chat-head button { flex: 0 0 auto; margin-right: -4px; white-space: nowrap; }
 .so-accounts .so-row { padding-right: 10px; padding-left: 10px; gap: 10px; }
+.so-accounts .so-row > .so-icon { margin-right: -12px; }
 /* A narrow list puts the button under the name, so the name is not squeezed out. */
 @container suggestions (max-width: 370px) {
   .so-accounts .so-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "face name hide" "face join hide"; row-gap: 4px; }

@@ -14,14 +14,13 @@
 :is(.so-bar, .so-tabs, .side-top, .chat-top)::before, .so-nav::after { content: ""; position: absolute; z-index: -1; inset: 0; width: auto; height: auto; border-radius: inherit; background: var(--bar-bg); -webkit-backdrop-filter: var(--bar-fx); backdrop-filter: var(--bar-fx); box-shadow: var(--bar-edge); transform: none; pointer-events: none; }
 /* The heights of the floating bars (utils/useBars.ts). They do not pass to every element inside: a new height would
    then restyle every message. Only the elements that use them take them from their parent. */
-@property --side-top { syntax: "<length>"; inherits: false; initial-value: 108px; }
 @property --chat-top { syntax: "<length>"; inherits: false; initial-value: 60px; }
 @property --chat-bottom { syntax: "<length>"; inherits: false; initial-value: 66px; }
-.chat-list { --side-top: inherit; }
 :is(.chat-body, .message-area, .jump-end, .drag-dock, .drag-bin) { --chat-top: inherit; --chat-bottom: inherit; }
-.app-shell .side-top { position: absolute; z-index: 8; top: 0; right: 0; left: 0; }
+/* The header of the chat list takes its own room above the list: the notes and rows never pass behind it. */
+.app-shell .side-top { position: relative; z-index: 8; flex: 0 0 auto; }
 .app-shell .side-top .tg-head { min-height: 56px; }
-.app-shell.app-shell.is-chats-page .chat-list { padding-top: calc(var(--side-top, 108px) + 4px); scroll-padding-top: var(--side-top, 108px); }
+.app-shell.app-shell.is-chats-page .chat-list { padding-top: 4px; }
 .app-shell .chat-top { position: absolute; z-index: 8; top: 0; right: 0; left: 0; }
 .app-shell .chat-top > :is(.conversation-head, .chat-search-bar, .pinned-bar, .search-result-list) { background: none; border-bottom: 1px solid var(--hair); }
 .app-shell .chat-top > .search-result-list { background: var(--pop-bg); }
@@ -93,6 +92,11 @@ html:is([data-surface="glass"], [data-surface="liquid"]) .app-shell:not(.is-reel
   radial-gradient(64% 46% at 92% 98%, color-mix(in srgb, var(--badge) calc(var(--tint, 24%) * .8), transparent), transparent 74%),
   radial-gradient(60% 46% at 2% 88%, color-mix(in srgb, #8f7bff var(--tint, 24%), transparent), transparent 72%), var(--app-bg); }
 html.theme-dark:is([data-surface="glass"], [data-surface="liquid"]) .app-shell { --tint: 20%; }
+/* Messages leaves out the first patch of colour: it sat behind the logo and ran onto the search bar as a stray glow. */
+html:is([data-surface="glass"], [data-surface="liquid"]) .app-shell.is-chats-page::before { background:
+  radial-gradient(54% 40% at 100% 24%, color-mix(in srgb, #5f9dff var(--tint, 24%), transparent), transparent 72%),
+  radial-gradient(64% 46% at 92% 98%, color-mix(in srgb, var(--badge) calc(var(--tint, 24%) * .8), transparent), transparent 74%),
+  radial-gradient(60% 46% at 2% 88%, color-mix(in srgb, #8f7bff var(--tint, 24%), transparent), transparent 72%), var(--app-bg); }
 html:is([data-surface="glass"], [data-surface="liquid"]) .app-shell:not(.is-reels-page) :is(.main-content, .so-page, .page-section, .chat-sidebar, .chat-workspace, .conversation-panel, .settings-screen) { background: none; }
 html:is([data-surface="glass"], [data-surface="liquid"]) .app-shell.app-shell.is-chats-page .tg-chat-row:not(.selected, .is-checked) .tg-chat-content { background: none; }
 html[data-glass~="box"] .app-shell.app-shell .composer-wrap { padding-bottom: calc(10px + env(safe-area-inset-bottom)); background: none; box-shadow: none; }

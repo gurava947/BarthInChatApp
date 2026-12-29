@@ -25,7 +25,6 @@ import { animateRemoval } from "../../utils/animateRemoval";
 import { shortText } from "../../utils/shortText";
 import { useStable } from "../../utils/useStable";
 import { useLayer } from "../../utils/layers";
-import { useBars } from "../../utils/useBars";
 import { Glyph } from "../Social/Glyph";
 import { AccountsToFollow, NotesRow } from "../Social/Notes";
 import { useSocial } from "../Social/context";
@@ -435,7 +434,6 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".search-box")) document.activeElement.blur();
   };
   // Escape and Back close these one at a time, before they leave the list. A hidden list (a chat is open on a phone) is left alone.
-  useBars(sideRef, { "--side-top": ".side-top" });
   useLayer(() => setShowArchived(false), viewingArchive && !covered);
   useLayer(closeSearch, searching && !covered);
   useLayer(() => setChecked([]), checked.length > 0 && !covered);
