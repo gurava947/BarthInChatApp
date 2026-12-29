@@ -2176,7 +2176,7 @@ function App() {
     <main className="loading-error-main">
       <section className="loading-error-card" role="alert">
         <strong>{t("Could not load your account")}</strong>
-        <p>{serverError || t("Your chats could not be loaded. Try again.")}</p>
+        <p>{serverError ? t(serverError) : t("Your chats could not be loaded. Try again.")}</p>
         <div className="loading-error-actions">
           <button className="primary-button" type="button" onClick={() => void retryInitialLoad()}>{t("Retry connection")}</button>
           <button className="text-button" type="button" onClick={signOut}>{t("Sign out")}</button>
@@ -2237,7 +2237,7 @@ function App() {
   const [sharedBefore, sharedAfter = ""] = t("{name} is sharing live location with you").split("{name}");
   const [untilBefore, untilAfter = ""] = t("until {time}").split("{time}");
   return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
-    {serverError && <div className="connection-banner" role="alert">{shortText(serverError)}</div>}
+    {serverError && <div className="connection-banner" role="alert">{shortText(t(serverError))}</div>}
     <ApprovalDesk />
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
     {undoToasts.map((toast, index) => <div className="undo-delete-bar is-floating" role="status" key={toast.key} style={{ "--undo-at": undoToasts.length - 1 - index } as CSSProperties}><span>{toast.label}</span><button type="button" onClick={toast.undo}>{t("Undo")} <small>{t("{count}s", { count: toast.left })}</small></button></div>)}

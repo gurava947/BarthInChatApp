@@ -178,7 +178,8 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
   const heading = { "sign-in": "Welcome to INChat", "sign-up": "Create your account", forgot: "Forgot your password?", phone: "Sign in with your phone", sms: "Enter the code", sent: "Check your email", recovery: "Choose a new password", code: useBackup ? "Enter a backup code" : "Enter your code" }[shown];
   const lead = { "sign-in": "", "sign-up": "", forgot: "We will email you a link to choose a new one.", phone: "", sms: "", sent: "", recovery: "Use at least 12 letters or numbers.", code: useBackup ? "Each of the codes you saved works once." : "Open your authenticator app and type the six digits." }[shown];
   const action = { "sign-in": phoneForm ? "Send code" : "Sign in", "sign-up": phoneForm ? "Send code" : "Create account", forgot: "Send the link", phone: "", sms: "Verify", sent: "", recovery: "Save new password", code: "Verify" }[shown];
-  const message = problem || (shown === "sign-in" ? error : "");
+  // What came back in the address bar was read before the Telugu words arrived, so it is said here.
+  const message = problem || (shown === "sign-in" ? t(error) : "");
   const [linkBefore, linkAfter = ""] = t("We sent a link to {email}.").split("{email}");
   const told = <>
     {message && <div className="login-error" role="alert">{message}</div>}
@@ -207,7 +208,7 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
         </>}
         {shown === "sign-up" && <Field label={t("Your name")} value={name} autoComplete="name" maxLength={60} problem={checked && !name.trim() ? t("Enter your name.") : ""} onChange={(event) => setName(event.target.value)} />}
         {phoneForm && <div className="login-phone">
-          <select aria-label={t("Country code")} value={dial} onChange={(event) => setDial(event.target.value)}>{dialCodes.map((item) => <option key={item.code} value={item.code}>{`+${item.code} ${item.name}`}</option>)}</select>
+          <select aria-label={t("Country code")} value={dial} onChange={(event) => setDial(event.target.value)}>{dialCodes.map((item) => <option key={item.code} value={item.code}>{`+${item.code} ${t(item.name)}`}</option>)}</select>
           <Field label={t("Phone number")} type="tel" inputMode="tel" autoComplete="tel-national" value={number} problem={numberProblem} onChange={(event) => setNumber(event.target.value)} />
         </div>}
         {!phoneForm && (shown === "sign-in" || shown === "sign-up" || shown === "forgot") && <Field label={t("Email")} type="email" inputMode="email" autoCapitalize="none" spellCheck={false} autoComplete={shown === "sign-up" ? "email" : "username"} value={email} problem={emailProblem} onChange={(event) => setEmail(event.target.value)} />}

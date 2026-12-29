@@ -80,27 +80,27 @@ export const addressOf = (email: string) => isPhoneAccount(email) ? showPhone(em
 export const isUnconfirmed = (cause: unknown) => typeof cause === "object" && cause !== null && ((cause as { code?: string }).code === "email_not_confirmed" || /email not confirmed/i.test(String((cause as { message?: string }).message)));
 
 /** What to tell the person about a failed sign-in. */
-export function signInProblem(cause: unknown, otherwise = "That did not work. Try again.") {
+export function signInProblem(cause: unknown, otherwise = t("That did not work. Try again.")) {
   if (typeof cause !== "object" || cause === null) return otherwise;
   const { code = "", message = "", name = "" } = cause as { code?: string; message?: string; name?: string };
-  if (sentences[code]) return sentences[code];
+  if (sentences[code]) return t(sentences[code]);
   // Supabase answers a text it could not send with a 500, which the client library reports as a lost connection.
-  if (/error sending .{0,30}(otp|sms)|unable to get sms provider/i.test(message)) return sentences.sms_send_failed;
-  if (/database error (saving|granting|checking)|unexpected_failure|violates not-null|23502/i.test(message + " " + code)) return "Your account could not be made right now. Try again in a few minutes.";
-  if (name === "AuthRetryableFetchError" || /failed to fetch|network ?error|load failed/i.test(message)) return "No internet connection. Check it and try again.";
-  if (/invalid login credentials/i.test(message)) return sentences.invalid_credentials;
-  if (/email not confirmed/i.test(message)) return sentences.email_not_confirmed;
-  if (/already registered/i.test(message)) return sentences.user_already_exists;
-  if (/unsupported phone provider|phone (provider|logins?|sign-?ins?|sign-?ups?)\b.{0,20}(not enabled|disabled)/i.test(message)) return sentences.phone_provider_disabled;
-  if (/signups? not allowed for otp/i.test(message)) return sentences.otp_disabled;
-  if (/rate limit|too many/i.test(message)) return sentences.over_request_rate_limit;
+  if (/error sending .{0,30}(otp|sms)|unable to get sms provider/i.test(message)) return t(sentences.sms_send_failed);
+  if (/database error (saving|granting|checking)|unexpected_failure|violates not-null|23502/i.test(message + " " + code)) return t("Your account could not be made right now. Try again in a few minutes.");
+  if (name === "AuthRetryableFetchError" || /failed to fetch|network ?error|load failed/i.test(message)) return t("No internet connection. Check it and try again.");
+  if (/invalid login credentials/i.test(message)) return t(sentences.invalid_credentials);
+  if (/email not confirmed/i.test(message)) return t(sentences.email_not_confirmed);
+  if (/already registered/i.test(message)) return t(sentences.user_already_exists);
+  if (/unsupported phone provider|phone (provider|logins?|sign-?ins?|sign-?ups?)\b.{0,20}(not enabled|disabled)/i.test(message)) return t(sentences.phone_provider_disabled);
+  if (/signups? not allowed for otp/i.test(message)) return t(sentences.otp_disabled);
+  if (/rate limit|too many/i.test(message)) return t(sentences.over_request_rate_limit);
   return message || otherwise;
 }
 
 /** What to tell the person when the six-digit code they typed is refused. */
 export function codeProblem(cause: unknown) {
   const { code = "", message = "" } = (typeof cause === "object" && cause !== null ? cause : {}) as { code?: string; message?: string };
-  if (code === "otp_expired" || /token has expired or is invalid|invalid (token|otp)|expired/i.test(message)) return "That code is not right, or it has expired. Check it, or ask for a new one.";
+  if (code === "otp_expired" || /token has expired or is invalid|invalid (token|otp)|expired/i.test(message)) return t("That code is not right, or it has expired. Check it, or ask for a new one.");
   return signInProblem(cause);
 }
 
@@ -127,11 +127,11 @@ export async function sendPhoneCode(phone: string, create: boolean, name: string
   const on = await askSwitchedOn();
   if (on && on.phone === false) {
     switchedOn = null;
-    throw new Error(sentences.phone_provider_disabled);
+    throw new Error(t(sentences.phone_provider_disabled));
   }
   const { supabase } = await import("./supabase");
   const { error } = await supabase.auth.signInWithOtp({ phone, options: { shouldCreateUser: create, data: create && name ? { name } : undefined } });
-  if (error) throw new Error((error as { code?: string }).code === "validation_failed" ? "That phone number does not look right." : signInProblem(error));
+  if (error) throw new Error((error as { code?: string }).code === "validation_failed" ? t("That phone number does not look right.") : signInProblem(error));
 }
 
 /** Checks the six digits that came by text. The person is signed in when they are right. */
@@ -139,7 +139,7 @@ export async function verifyPhoneCode(phone: string, token: string) {
   const { supabase } = await import("./supabase");
   const { data, error } = await supabase.auth.verifyOtp({ phone, token, type: "sms" });
   if (error) throw new Error(codeProblem(error));
-  if (!data.session || !data.user) throw new Error("You could not be signed in. Try again.");
+  if (!data.session || !data.user) throw new Error(t("You could not be signed in. Try again."));
   return data.user;
 }
 
@@ -148,7 +148,7 @@ export async function signInWith(provider: Provider, returnTo = window.location.
   const on = await askSwitchedOn();
   if (on && !on[provider]) {
     switchedOn = null;
-    throw new Error(`${nameOf(provider)} sign-in is not ready yet. Use your email for now.`);
+    throw new Error(t("{provider} sign-in is not ready yet. Use your email for now.", { provider: nameOf(provider) }));
   }
   const { supabase } = await import("./supabase");
   const { error } = await supabase.auth.signInWithOAuth({ provider, options: {

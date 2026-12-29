@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { t } from "../i18n";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
@@ -20,6 +21,6 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
 export async function proveIt(email: string, password: string, use: (proof: string) => Promise<void>) {
   const check = createClient(supabaseUrl!, supabasePublishableKey!, { auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false, storageKey: "inchat-password-check" } });
   const { data, error } = await check.auth.signInWithPassword({ email, password });
-  if (error) throw /invalid|credential/i.test(error.message) ? new Error("That password is not right.") : error;
+  if (error) throw /invalid|credential/i.test(error.message) ? new Error(t("That password is not right.")) : error;
   try { await use(data.session.access_token); } finally { await check.auth.signOut({ scope: "local" }).catch(() => undefined); }
 }

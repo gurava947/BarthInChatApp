@@ -1,10 +1,11 @@
 // Choosing a new password. Everyone else who is signed in to the account has to sign in again.
 import { api, ApiError } from "./api";
+import { t } from "../i18n";
 import { signInProblem } from "./auth";
 
 /** Saves the new password. `now` is the old one, where it has to be shown first. False when the other devices could not be signed out. */
 export async function saveNewPassword(password: string, now?: { email: string; password: string }) {
-  if (password.length < 12) throw new Error("Use a password with at least 12 characters.");
+  if (password.length < 12) throw new Error(t("Use a password with at least 12 characters."));
   const { supabase, proveIt } = await import("./supabase");
   if (now) await proveIt(now.email, now.password, async () => undefined).catch((cause) => { throw new Error(signInProblem(cause)); });
   const { error } = await supabase.auth.updateUser({ password });

@@ -1,6 +1,7 @@
 // More than one account on one device. Only one is signed in on the page at a time; the others wait with their
 // own sign-in kept on this device, and switching swaps them and reloads the page so nothing of one stays for the other.
 import { useSyncExternalStore } from "react";
+import { t } from "../i18n";
 
 export const maxAccounts = 3;
 const listKey = "inchat-accounts";
@@ -66,7 +67,7 @@ export function rememberAccount(person: { id: string; name: string; username?: s
 /** The other account's sign-in comes back and this one waits. */
 export async function switchAccount(currentId: string, targetId: string) {
   const target = accounts.find((item) => item.id === targetId);
-  if (!target?.keep || targetId === currentId) throw new Error("Sign in to that account again.");
+  if (!target?.keep || targetId === currentId) throw new Error(t("Sign in to that account again."));
   await quietSupabase();
   const keep = takeActive(true);
   write(accounts.map((item) => item.id === currentId ? { ...item, keep } : item.id === targetId ? { ...item, keep: undefined } : item));
@@ -76,7 +77,7 @@ export async function switchAccount(currentId: string, targetId: string) {
 
 /** Keeps this account waiting and opens the sign-in page for another one. */
 export async function addAccount(currentId: string) {
-  if (accounts.length >= maxAccounts) throw new Error(`Up to ${maxAccounts} accounts fit on one device.`);
+  if (accounts.length >= maxAccounts) throw new Error(t("Up to {count} accounts fit on one device.", { count: maxAccounts }));
   await quietSupabase();
   const keep = takeActive(true);
   write(accounts.map((item) => item.id === currentId ? { ...item, keep } : item));
