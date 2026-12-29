@@ -12,6 +12,7 @@ import { usePostSheets } from "../Social/PostSheets";
 import { useFeedMuted } from "../Social/PostCard";
 import type { FeedPost } from "../../types";
 import { useExtras } from "../../services/extras";
+import { watched } from "../../services/watched";
 import { buzz, usePrefs } from "../../utils/prefs";
 
 /** Where the person was, so coming back from a profile or another tab continues there. */
@@ -44,7 +45,7 @@ function ReelTime({ video }: { video: RefObject<HTMLVideoElement | null> }) {
 
 const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, loopReels, onEnded }: { post: FeedPost; isActive: boolean; /** The one before or after: its video is made ready. */ near: boolean; autoplayReels: boolean; loopReels: boolean; onEnded: () => void }) {
   const { reelsAutoScroll } = usePrefs();
-  const { react, notify, openProfile, followState } = useSocialCore();
+  const { user, react, notify, openProfile, followState } = useSocialCore();
   const sheets = usePostSheets();
   const videoRef = useRef<HTMLVideoElement>(null);
   const pointerStart = useRef<{ x: number; y: number; at: number } | null>(null);
@@ -83,6 +84,12 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
       .catch((cause: unknown) => { if (isCovered()) throw cause; video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
       .catch(() => { setIsPlaying(false); if (video.isConnected && !isCovered()) setPlaybackMessage(t("Tap to start this reel.")); });
   }, [autoplayReels, isActive, post.media?.url]);
+  // A reel that played for two seconds is in the history.
+  useEffect(() => {
+    if (!isActive || !isPlaying) return;
+    const timer = window.setTimeout(() => watched(user.id, post.id), 2000);
+    return () => window.clearTimeout(timer);
+  }, [isActive, isPlaying, user.id, post.id]);
   // Another app or tab in front: the reel waits, sound too, and goes on when INChat is back.
   useEffect(() => {
     const video = videoRef.current;
@@ -301,7 +308,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
 });
 
 export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: string | null; onBack?: () => void }) {
-  const { user, feed, feedEnd, followState, autoplay, loopReels, openCreate, loadOlderPosts } = useSocial();
+  const { user, feed, feedEnd, followState, autoplay, loopReels, openCreate, openPage, loadOlderPosts } = useSocial();
   const extras = useExtras();
   const [tab, setTab] = useState<"all" | "friends">("all");
   const feedRef = useRef<HTMLDivElement>(null);
@@ -355,6 +362,7 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
           <button type="button" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>{t("Reels")}</button>
           <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>{t("Friends")}</button>
         </div>
+        {!onBack && <button type="button" className="so-icon is-end" aria-label={t("History")} title={t("History")} onClick={() => openPage("History")}><Glyph name="clock" size={25} /></button>}
       </header>
       {reels.length > 0
         ? <div className="reel-viewer-feed" key={tab} ref={feedRef} tabIndex={0} aria-label={t("Scroll through reels")} onKeyDown={(event) => {

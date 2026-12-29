@@ -189,6 +189,11 @@ span.so-media.skeleton-block { display: block; height: 340px; }
 
 /* ---------- Grids ---------- */
 .so-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.so-cell { position: relative; min-width: 0; }
+.so-cell > .so-tile { width: 100%; }
+.so-cell-remove { position: absolute; top: 0; left: 0; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 0; background: none; color: #fff; cursor: pointer; }
+.so-cell-remove::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: rgba(0, 0, 0, .55); }
+.so-cell-remove > * { position: relative; }
 .so-tile { position: relative; display: block; aspect-ratio: 3 / 4; overflow: hidden; padding: 0; border: 0; background: var(--green-faint); color: #fff; cursor: pointer; }
 .so-tile > :is(img, video, canvas) { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .so-tile > video { background: #000; }
@@ -241,6 +246,7 @@ button.so-setting { cursor: pointer; }
 .so-reel-head { position: absolute; z-index: 5; top: 0; right: 0; left: 0; display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 4px 52px; color: #fff; pointer-events: none; text-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
 .so-reel-head button { pointer-events: auto; }
 .so-reel-head .so-icon { position: absolute; left: 6px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
+.so-reel-head .so-icon.is-end { right: 6px; left: auto; }
 .so-reel-head > div { display: flex; gap: 4px; }
 .so-reel-head [role="tab"] { min-height: 44px; padding: 0 9px; border: 0; background: transparent; color: rgba(255, 255, 255, .62); font-size: 17px; font-weight: 700; text-shadow: inherit; cursor: pointer; }
 .so-reel-head [role="tab"][aria-selected="true"] { color: #fff; }

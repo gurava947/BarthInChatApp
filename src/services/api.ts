@@ -7,6 +7,7 @@ import { isTemporary, putParts, type PartLink, type PartsAgain } from "./multipa
 import { keepOlder, keepSame } from "../utils/keepSame";
 import { withoutGone } from "../utils/gone";
 import { withOlderPosts } from "../utils/olderPosts";
+import type { HistoryKind } from "../utils/history";
 import type { Presence } from "../utils/presence";
 import { knowMedia } from "../utils/speed";
 import { knowsSealed, listName, loadSealing, sealingNow, type Sealing } from "./sealing";
@@ -811,6 +812,13 @@ export const api = {
     const result = await request<{ posts: FeedPost[]; next: FeedPlace | null }>(`/feed?${new URLSearchParams({ userId, ...ask, ...(authorId ? { authorId } : {}) })}`);
     return { ...result, posts: result.posts.map(normalizePost) };
   },
+  /** One part of the History page. `next`: where its next page starts. */
+  history: async (userId: string, list: HistoryKind, from = 0) => {
+    const result = await request<{ posts: FeedPost[]; next: number | null }>(`/history?${new URLSearchParams({ userId, list, from: String(from) })}`);
+    return { ...result, posts: result.posts.map(normalizePost) };
+  },
+  keepWatched: (userId: string, postIds: string[]) => request<{ saved: boolean }>("/history", { method: "POST", body: JSON.stringify({ userId, postIds }) }),
+  clearHistory: (userId: string, postId = "") => request<{ cleared: boolean }>(`/history?${new URLSearchParams({ userId, ...(postId && { postId }) })}`, { method: "DELETE" }),
   updateFeedPost: (postId: string, userId: string, caption: string) => request<{ updated: boolean; caption: string }>(`/feed/${encodeURIComponent(postId)}`, {
     method: "PATCH",
     body: JSON.stringify({ userId, caption }),

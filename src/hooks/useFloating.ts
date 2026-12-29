@@ -11,7 +11,10 @@ function savedSpot(storageKey: string): Spot | null {
     return spot && [spot.x, spot.y, spot.width].every(Number.isFinite) ? spot : null;
   } catch { return null; }
 }
-const room = (): Room => ({ width: window.innerWidth, height: window.innerHeight, margin: 10 });
+/** The strip at the top of the app (CallOverlay.tsx) stays free. Measured when the window opens, not at every step of a finger. */
+let strip = 0;
+const measureStrip = () => { strip = document.getElementById("call-strip")?.offsetHeight ?? 0; };
+const room = (): Room => ({ width: window.innerWidth, height: window.innerHeight, margin: 10, top: strip });
 
 type Point = { x: number; y: number };
 type Grip = { kind: "move" | "size" | "pinch"; from: Spot; start: Point & { apart: number }; moved: boolean };
@@ -31,7 +34,7 @@ export function useFloating(active: boolean, { name, ratio, fromWhole = false, .
   const size = useRef<Size>({ ratio, ...limits });
   size.current = { ratio, least: limits.least, most: limits.most };
   /** Where it rests, as React knows it. */
-  const [rest, setRest] = useState<Spot>(() => savedSpot(storageKey) ?? { x: 100_000, y: 108, width: limits.start });
+  const [rest, setRest] = useState<Spot>(() => savedSpot(storageKey) ?? { x: 100_000, y: 124, width: limits.start });
   const [moving, setMoving] = useState(false);
   /** Where it is on the screen right now, and the width it is laid out at. */
   const now = useRef(rest);
@@ -98,6 +101,7 @@ export function useFloating(active: boolean, { name, ratio, fromWhole = false, .
       if (before && moves) box.current?.animate?.([{ transformOrigin: "0 0", transform: `translate3d(${x}px, ${y}px, 0) scale(${width / window.innerWidth})` }, { transformOrigin: "0 0", transform: "none" }], { duration: 280, easing: "cubic-bezier(.2, .8, .2, 1)" });
       return;
     }
+    measureStrip();
     const target = restingPlace(rest, { x: 0, y: 0 }, room(), size.current);
     if (moves) {
       laidOut.current = target.width;
@@ -105,7 +109,7 @@ export function useFloating(active: boolean, { name, ratio, fromWhole = false, .
       draw();
       glideTo(target, { x: 0, y: 0 });
     } else settle(target);
-    const refit = () => settle(restingPlace(now.current, { x: 0, y: 0 }, room(), size.current));
+    const refit = () => { measureStrip(); settle(restingPlace(now.current, { x: 0, y: 0 }, room(), size.current)); };
     window.addEventListener("resize", refit);
     return () => { window.removeEventListener("resize", refit); stop(); fingers.current.clear(); grip.current = null; setMoving(false); };
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps

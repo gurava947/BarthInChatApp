@@ -4,6 +4,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { firstRung, ladder, nextPlace, savingRung, soundOnly, type Place, type Reading } from "../src/services/callLadder.ts";
 import { readContacts } from "../src/utils/contactList.ts";
+import { historyOf, type HistoryKind } from "../src/utils/history.ts";
+import type { FeedPost } from "../src/types/index.ts";
 import { fit, pictureLimits, pinched, restingPlace, springStep, wholeScreen, widest } from "../src/utils/floating.ts";
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
 import { withOlderPosts } from "../src/utils/olderPosts.ts";
@@ -188,6 +190,27 @@ test("a video call made small shrinks from the whole screen into a small upright
     assert.deepEqual([from.x, from.width], [0, width]);
     assert.ok(Math.abs(from.y + from.width * size.ratio / 2 - height / 2) < 1e-9);
   }
+});
+test("the small call window stays below the strip at the top", () => {
+  const room = { width: 392, height: 850, margin: 10, top: 44 };
+  const size = { ratio: 16 / 9, least: 92, most: 294 };
+  assert.equal(fit({ x: 300, y: -200, width: 125 }, room, size).y, 54);
+  assert.ok(fit({ x: 0, y: 0, width: 900 }, { ...room, height: 400 }, size).width * size.ratio <= 400 - 44 - 20 + 0.01, "and fits in what is left");
+});
+test("the history page shows what this phone knows at once, and the server's list with it", () => {
+  const film = (id: string, more: Partial<FeedPost> = {}, height = 640): FeedPost => ({ id, authorId: "a", authorName: "A", kind: "reel", media: { id: `m${id}`, name: "v.mp4", url: `/v/${id}`, mimeType: "video/mp4", size: 1, width: height * 9 / 16, height } as FeedPost["media"], caption: id, createdAt: `2026-12-0${id}`, likeCount: 0, commentCount: 0, repostCount: 0, liked: false, saved: false, reposted: false, ...more });
+  const feed = [film("5", { saved: true }), film("4", { likeCount: 2, liked: true }), film("3", { likeCount: 9 }, 1920), film("2"), film("1", { saved: true, media: null, kind: "post" })];
+  const lists = { interested: ["2", "4"], notInterested: ["3"] };
+  const shown = (kind: HistoryKind, ids: string[] = [], seen: string[] = []) => historyOf(kind, ids, feed, lists, seen).map((post) => post.id);
+  assert.deepEqual(shown("saved"), ["5", "1"]);
+  assert.deepEqual(shown("saved", ["1", "4", "5"]), ["1", "5"], "in the order they were saved; one that is saved no more has gone at once");
+  assert.deepEqual(shown("saved", ["1"]), ["5", "1"], "one that was saved a moment ago comes first");
+  assert.deepEqual(shown("liked"), ["4"]);
+  assert.deepEqual(shown("top"), ["3", "4"]);
+  assert.deepEqual(shown("hd", ["2"]), ["3", "2"], "the server may know of a sharp video what this phone does not");
+  assert.deepEqual(shown("interested"), ["4", "2"], "the latest choice first");
+  assert.deepEqual(shown("notInterested"), ["3"]);
+  assert.deepEqual(shown("watched", ["2", "3"], ["3", "5"]), ["3", "5", "2"], "what was watched just now, then the rest, each once");
 });
 test("the menu of a message stands on its side and whole between the bars", () => {
   const room = { left: 8, top: 68, right: 385, bottom: 640 };

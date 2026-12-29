@@ -242,6 +242,13 @@ database.exec(`
     created_at TEXT NOT NULL,
     PRIMARY KEY (post_id, user_id)
   );
+  CREATE TABLE IF NOT EXISTS watched_posts (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, post_id)
+  );
+  CREATE INDEX IF NOT EXISTS watched_posts_time_idx ON watched_posts(user_id, created_at DESC);
   CREATE TABLE IF NOT EXISTS follows (
     follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     followee_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -2396,23 +2403,81 @@ app.get("/api/feed", (request, response) => {
   const rows = postId ? database.prepare(`${feedSelect} WHERE posts.id = ?`).all(userId, userId, userId, postId) : database.prepare(`${feedSelect} WHERE (posts.created_at < ? OR (posts.created_at = ? AND posts.id < ?))${authorId ? " AND posts.author_id = ?" : ""} ORDER BY posts.created_at DESC, posts.id DESC LIMIT ${size + 1}`)
     .all(userId, userId, userId, before, before, beforeId, ...(authorId ? [authorId] : []));
   const page = rows.slice(0, size);
+  const last = page.at(-1);
+  // Where to go on, also when every post of this page is one this person may not see.
+  response.json({ posts: postsFor(userId, page), next: rows.length > size ? { before: last.createdAt, beforeId: last.id } : null });
+});
+/** Rows of `feedSelect` as the app reads them, without those this person may not see. */
+function postsFor(userId, rows) {
   const allowed = new Map();
   const maySee = (id) => { if (!allowed.has(id)) allowed.set(id, canSeePosts(id, userId)); return allowed.get(id); };
-  const shown = page.filter((post) => maySee(post.authorId));
+  const shown = rows.filter((post) => maySee(post.authorId));
   const galleryRows = rowsFor(galleryQuery, shown.map((post) => post.id));
   const ids = [...new Set([...shown, ...galleryRows].map((row) => row.mediaId).filter(Boolean))];
   prepared = { media: new Map(rowsFor(mediaSql, ids).map((row) => [row.id, row])) };
   try {
     const galleries = galleriesOf(galleryRows);
-    const last = page.at(-1);
-    response.json({
-      posts: shown.map((post) => publicPost(post, userId, galleries, post.authorId === userId ? "self" : isConnected(post.authorId, userId) ? "connected" : "available")),
-      // Where to go on, also when every post of this page is one this person may not see.
-      next: rows.length > size ? { before: last.createdAt, beforeId: last.id } : null,
-    });
+    return shown.map((post) => publicPost(post, userId, galleries, post.authorId === userId ? "self" : isConnected(post.authorId, userId) ? "connected" : "available"));
   } finally {
     prepared = null;
   }
+}
+
+// The History page (src/components/Pages/HistoryPage.tsx). Each list is what follows `feedSelect`; "mine" takes the account's id.
+const filmsOnly = "JOIN media_files AS film ON film.id = posts.media_id AND film.mime_type LIKE 'video/%'";
+const mine = (table) => `JOIN ${table} AS kept ON kept.post_id = posts.id AND kept.user_id = ?`;
+const hearts = "(SELECT COUNT(*) FROM post_likes WHERE post_id = posts.id)";
+const historyLists = {
+  watched: { tail: `${mine("watched_posts")} ORDER BY kept.created_at DESC, posts.id DESC`, own: true },
+  saved: { tail: `${mine("saved_posts")} ORDER BY kept.created_at DESC, posts.id DESC`, own: true },
+  liked: { tail: `${filmsOnly} ${mine("post_likes")} ORDER BY kept.created_at DESC, posts.id DESC`, own: true },
+  top: { tail: `${filmsOnly} WHERE ${hearts} > 0 ORDER BY ${hearts} DESC, posts.created_at DESC, posts.id DESC` },
+  // A 720p copy is only made of a video that has more lines than that, so it speaks for older uploads whose size was not kept.
+  hd: { tail: `${filmsOnly} WHERE (film.width >= 720 AND film.height >= 720) OR EXISTS (SELECT 1 FROM media_sizes WHERE media_sizes.media_id = film.id AND media_sizes.height = 720) ORDER BY posts.created_at DESC, posts.id DESC` },
+};
+const historyPage = 60;
+app.get("/api/history", (request, response) => {
+  const userId = typeof request.query.userId === "string" ? request.query.userId : "";
+  const { list } = request.query;
+  const from = Math.max(0, Math.trunc(Number(request.query.from)) || 0);
+  if (!isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
+  let rows;
+  if (list === "interested" || list === "notInterested") {
+    // Kept with the account's other lists, the latest at the end.
+    const ids = features.extrasOf(userId)[list].toReversed().slice(from, from + historyPage + 1);
+    const byId = new Map(ids.length ? database.prepare(`${feedSelect} WHERE posts.id IN (${ids.map(() => "?").join(", ")})`).all(userId, userId, userId, ...ids).map((post) => [post.id, post]) : []);
+    rows = ids.map((id) => byId.get(id) ?? null);
+  } else {
+    const wanted = Object.hasOwn(historyLists, String(list)) ? historyLists[list] : null;
+    if (!wanted) return response.status(400).json({ error: "This list is not known." });
+    rows = database.prepare(`${feedSelect} ${wanted.tail} LIMIT ${historyPage + 1} OFFSET ?`).all(userId, userId, userId, ...(wanted.own ? [userId] : []), from);
+  }
+  response.json({ posts: postsFor(userId, rows.slice(0, historyPage).filter(Boolean)), next: rows.length > historyPage ? from + historyPage : null });
+});
+/** Videos this person has just watched; the app sends a few at a time. */
+app.post("/api/history", (request, response) => {
+  const { userId } = request.body;
+  const postIds = [...new Set(Array.isArray(request.body.postIds) ? request.body.postIds.filter((id) => typeof id === "string" && id.length < 80) : [])].slice(0, 50);
+  if (!isValidUser(userId) || !postIds.length) return response.status(400).json({ error: "A valid account and posts are required." });
+  const known = new Set(rowsFor("SELECT id FROM posts WHERE id IN (?)", postIds).map(({ id }) => id));
+  const now = Date.now();
+  const keep = database.prepare(`
+    INSERT INTO watched_posts (user_id, post_id, created_at) VALUES (?, ?, ?)
+    ON CONFLICT(user_id, post_id) DO UPDATE SET created_at = excluded.created_at
+  `);
+  // One millisecond apart, in the order they were watched.
+  postIds.filter((id) => known.has(id)).forEach((id, at) => keep.run(userId, id, new Date(now + at).toISOString()));
+  // The last 2,000 are kept.
+  database.prepare("DELETE FROM watched_posts WHERE user_id = ? AND created_at < (SELECT created_at FROM watched_posts WHERE user_id = ? ORDER BY created_at DESC LIMIT 1 OFFSET 1999)").run(userId, userId);
+  response.json({ saved: true });
+});
+/** Clears what was watched, or takes one post out of it. */
+app.delete("/api/history", (request, response) => {
+  const { userId, postId } = request.query;
+  if (typeof userId !== "string" || !isValidUser(userId)) return response.status(400).json({ error: "A valid account is required." });
+  if (typeof postId === "string" && postId) database.prepare("DELETE FROM watched_posts WHERE user_id = ? AND post_id = ?").run(userId, postId);
+  else database.prepare("DELETE FROM watched_posts WHERE user_id = ?").run(userId);
+  response.json({ cleared: true });
 });
 
 /** The people named with @username in a text, who may see the post and are not its writer. */

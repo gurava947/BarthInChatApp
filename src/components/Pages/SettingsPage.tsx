@@ -484,8 +484,9 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   // The two things under the list are searched like the rows in it.
   const says = (...words: string[]) => words.join(" ").toLowerCase().includes(needle);
   const signOutRow = says("Sign out", "You can sign in again at any time", t("Sign out"), t("You can sign in again at any time"), "log out logout");
+  const historyRow = !isSupabaseChatMode && says("History", "Watched, saved, liked and HD videos", t("History"), t("Watched, saved, liked and HD videos"), "watch interested reels");
   const buildRow = says("INChat", "Messages, stories and reels", t("Messages, stories and reels"), "Version", t("Version {version}", { version: import.meta.env.VITE_APP_VERSION }));
-  const { username: handle } = useSocial();
+  const { username: handle, openPage } = useSocial();
   const [goesBefore, goesAfter] = t("Everything in {address} goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files.").split("{address}");
 
   return <section ref={pageRef} className={`page-section settings-page tg-settings${wide ? " is-wide" : ""}`}>
@@ -504,13 +505,16 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         <strong className="settings-hero-name" title={user.name}>{user.name}</strong>
         <span className="settings-hero-meta"><small title={addressOf(user.email)}>{addressOf(user.email)}</small><small>@{handle}</small></span>
       </div>}
-      {(listed.length > 0 || !(signOutRow || buildRow)) && <div className="settings-group surface-card">
+      {(listed.length > 0 || !(signOutRow || buildRow || historyRow)) && <div className="settings-group surface-card">
         {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} aria-current={wide && (section === item.id || current?.parent === item.id) ? "true" : undefined} onClick={() => { setCameFrom(null); setSection(item.id); }}>
           <span className="setting-icon is-tinted" style={{ background: item.color }}><Icon name={item.icon} size={18} /></span>
           <span className="setting-copy"><strong>{t(item.title)}</strong><small>{t(item.description)}</small></span>
           <Icon name="chevron" size={18} className="setting-chevron" />
         </button>)}
         {!listed.length && <p className="tg-empty">{t("No setting matches that.")}</p>}
+      </div>}
+      {historyRow && <div className="settings-group surface-card">
+        <SettingRow icon="history" title={t("History")} description={t("Watched, saved, liked and HD videos")} onClick={() => openPage("History")} />
       </div>}
       {!needle && !isSupabaseChatMode && <AccountsGroup user={user} avatarUrl={avatarUrl} />}
       {(signOutRow || buildRow) && <div className="settings-group surface-card">

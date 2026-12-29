@@ -27,6 +27,7 @@ const ReelsPage = lazy(() => import("./components/Pages/ReelsPage").then((module
 const SettingsPage = lazy(() => import("./components/Pages/SettingsPage").then((module) => ({ default: module.SettingsPage })));
 const NotificationsPage = lazy(() => import("./components/Pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })));
 const PostsPage = lazy(() => import("./components/Pages/PostsPage").then((module) => ({ default: module.PostsPage })));
+const HistoryPage = lazy(() => import("./components/Pages/HistoryPage").then((module) => ({ default: module.HistoryPage })));
 const CreatePage = lazy(() => import("./components/Pages/CreatePage").then((module) => ({ default: module.CreatePage })));
 const CallOverlay = part(() => import("./components/Pages/CallOverlay").then((module) => module.CallOverlay));
 const LinkSheet = part(() => import("./components/Pages/Devices").then((module) => module.LinkSheet));
@@ -1074,7 +1075,7 @@ function App() {
     return () => window.removeEventListener("popstate", onBack);
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const openSearchResults = (query: string) => { openPage("Explore"); setExploreQuery(query); };
-  const openPosts = (title: string, ids: string[], startId?: string, saved?: boolean) => pushPage({ page: "Posts", posts: { title, ids, startId, saved } });
+  const openPosts = (title: string, ids: string[], startId?: string) => pushPage({ page: "Posts", posts: { title, ids, startId } });
   const openReel = (id: string) => pushPage({ page: "Reels", reelId: id });
   const openChat = (id: string) => {
     if (!data?.chats.some((chat) => chat.id === id)) { notify(t("Follow each other to start a chat.")); return; }
@@ -1867,6 +1868,17 @@ function App() {
     if (posts.length) setData((current) => current && withoutGone({ ...current, feed: addPosts(current.feed, posts) }));
     return posts.length > 0;
   };
+  const loadHistory: Social["loadHistory"] = async (list, from) => {
+    if (!user) return { ids: [], next: null };
+    const { posts, next } = await api.history(user.id, list, from);
+    setData((current) => current && withoutGone({ ...current, feed: addPosts(current.feed, posts) }));
+    return { ids: posts.map((post) => post.id), next };
+  };
+  const clearHistory = async (postId = "") => {
+    if (!user || (!postId && !(await confirmDelete(t("Everything you watched goes from your history. Saved and liked videos stay."), t("Clear watch history?"), t("Clear"))))) return false;
+    await api.clearHistory(user.id, postId);
+    return true;
+  };
 
   const shareFeedPost = async (postId: string, contactId: string) => {
     if (!user) throw new Error(t("Sign in before sharing a post."));
@@ -2281,7 +2293,7 @@ function App() {
     connect: sendConnectionRequest,
     answerRequest: (id, accept) => accept ? acceptConnectionRequest(id, false) : declineConnectionRequest(id),
     openPage, openProfile, openPosts, openReel, openChat, openSearch: openSearchResults,
-    feedEnd: data.feedNext?.before ?? "", loadOlderPosts, loadPost,
+    feedEnd: data.feedNext?.before ?? "", loadOlderPosts, loadPost, loadHistory, clearHistory,
     openCreate: (mode, options) => { if (isSupabaseChatMode) notify(t("Sharing posts is not available in hosted Supabase chat.")); else setCreating({ mode, options }); },
     openStory: setStoryAuthor,
     react: feedAction, comment: addFeedComment, deleteComment: deleteFeedComment, loadComments: loadFeedComments, sharePost: shareFeedPost, updatePost: updateFeedPost, deletePost: deleteFeedPost,
@@ -2327,6 +2339,7 @@ function App() {
       {page === "Home" && <HomePage hasNews={hasNews || data.incomingRequests.some((request) => request.createdAt > (localStorage.getItem(seenKey(user.id)) ?? ""))} />}
       {page === "Notifications" && <NotificationsPage load={openNotifications} onBack={goBack} deviceAlerts={notificationsOn} onToggleDeviceAlerts={() => void toggleNotifications()} />}
       {page === "Posts" && postsView && <PostsPage view={postsView} onBack={goBack} />}
+      {page === "History" && <HistoryPage onBack={goBack} />}
       {page === "Chats" && (showNewMessage
         ? <NewMessageModal search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onOpenProfile={openProfile} />
         : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={closeChat} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessages={deleteMessages} onDeleteCall={dropCall} onPatchMessage={patchMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not vote in this poll.")))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not update your event response.")))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}

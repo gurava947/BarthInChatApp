@@ -34,14 +34,16 @@ const PostTile = memo(function PostTile({ post, onOpen }: { post: FeedPost; onOp
 });
 
 const tilesAtOnce = 24;
-/** A grid of posts. A screenful is drawn at first and more on the way down; `paused` while the grid is out of sight. */
-export function PostGrid({ posts, onOpen, label, paused = false }: { posts: FeedPost[]; onOpen: (post: FeedPost) => void; label?: string; paused?: boolean }) {
+/** A grid of posts. A screenful is drawn at first and more on the way down; `paused` while the grid is out of sight. With `onRemove` each has a small cross. */
+export function PostGrid({ posts, onOpen, label, paused = false, onRemove }: { posts: FeedPost[]; onOpen: (post: FeedPost) => void; label?: string; paused?: boolean; onRemove?: (post: FeedPost) => void }) {
   const [drawn, setDrawn] = useState(tilesAtOnce);
   const run = useRef(onOpen);
   run.current = onOpen;
   const open = useCallback((post: FeedPost) => run.current(post), []);
   return <>
-    <div className="so-grid" aria-label={label}>{posts.slice(0, drawn).map((post) => <PostTile key={post.id} post={post} onOpen={open} />)}</div>
+    <div className="so-grid" aria-label={label}>{posts.slice(0, drawn).map((post) => onRemove
+      ? <div className="so-cell" key={post.id}><PostTile post={post} onOpen={open} /><button type="button" className="so-cell-remove" aria-label={t("Remove from this list")} onClick={() => onRemove(post)}><Glyph name="close" size={13} /></button></div>
+      : <PostTile key={post.id} post={post} onOpen={open} />)}</div>
     {!paused && drawn < posts.length && <MoreBelow onNear={() => setDrawn((count) => count + tilesAtOnce)} />}
   </>;
 }
@@ -50,7 +52,7 @@ export function PostGrid({ posts, onOpen, label, paused = false }: { posts: Feed
 let resumeQuery = "";
 
 export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
-  const { user, feed, openPosts, openProfile, openReel, refresh } = useSocial();
+  const { user, feed, openPage, openPosts, openProfile, openReel, refresh } = useSocial();
   const extras = useExtras();
   const [query, setQuery] = useState(initialQuery || resumeQuery);
   const [searching, setSearching] = useState(Boolean(query));
@@ -105,7 +107,7 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
         {!query && <button type="button" aria-label={t("Scan a profile code")} onClick={() => setScanning(true)}><Icon name="scan" size={20} /></button>}
         {query && <button type="button" aria-label={t("Clear search")} onClick={() => { setQuery(""); input.current?.focus(); }}><Glyph name="close" size={15} /></button>}
       </form>
-      {!searching && <button type="button" className="so-icon" aria-label={t("Saved posts")} onClick={() => openPosts("Saved", [], undefined, true)}><Glyph name="save" /></button>}
+      {!searching && <button type="button" className="so-icon" aria-label={t("History")} title={t("History")} onClick={() => openPage("History")}><Glyph name="clock" /></button>}
     </header>
     {!searching && <>
       <PullToRefresh onRefresh={refresh} />

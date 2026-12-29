@@ -8,6 +8,7 @@ import { markInterest, usePostSheets } from "./PostSheets";
 import type { FeedPost } from "../../types";
 import { mayMove, usePrefs } from "../../utils/prefs";
 import { useVideoSource } from "../../hooks/useVideoSource";
+import { watched } from "../../services/watched";
 import { Caption } from "./Caption";
 import { Gallery } from "./Gallery";
 import { photoCopy, stillOf } from "../../utils/speed";
@@ -51,7 +52,8 @@ export function useFeedMuted(): [boolean, (muted: boolean) => void] {
   return [muted, (next) => { feedMuted = next; muteListeners.forEach((listener) => listener(next)); }];
 }
 
-function FeedVideo({ url, label }: { url: string; label: string }) {
+/** `onWatched`: it played for a few seconds. */
+function FeedVideo({ url, label, onWatched }: { url: string; label: string; onWatched: () => void }) {
   const { autoplay: allowed } = useSocialCore();
   // Where videos may not start by themselves (Power saving), they wait for a tap like with Reels autoplay off.
   usePrefs();
@@ -60,6 +62,8 @@ function FeedVideo({ url, label }: { url: string; label: string }) {
   const [muted, setMuted] = useFeedMuted();
   const [close, setClose] = useState(false);
   const source = useVideoSource(ref, url, close);
+  const watching = useRef(0);
+  useEffect(() => () => window.clearTimeout(watching.current), []);
   // A video far down the page loads nothing; one screen away it gets ready.
   useEffect(() => {
     const video = ref.current;
@@ -77,7 +81,7 @@ function FeedVideo({ url, label }: { url: string; label: string }) {
     return () => { observer.disconnect(); leavesNow(video); };
   }, [autoplay, url, close]);
   return <>
-    <video ref={ref} src={close ? source.src : undefined} poster={stillOf(url)} muted={muted} loop playsInline preload="metadata" aria-label={label} onLoadedMetadata={source.onReady} onWaiting={source.onWaiting} onPlaying={source.onPlaying} />
+    <video ref={ref} src={close ? source.src : undefined} poster={stillOf(url)} muted={muted} loop playsInline preload="metadata" aria-label={label} onLoadedMetadata={source.onReady} onWaiting={source.onWaiting} onPlaying={() => { source.onPlaying(); window.clearTimeout(watching.current); watching.current = window.setTimeout(onWatched, 3000); }} onPause={() => window.clearTimeout(watching.current)} />
     <button type="button" className="so-sound" aria-label={muted ? t("Turn sound on") : t("Turn sound off")} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={14} /></button>
   </>;
 }
@@ -107,7 +111,7 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
     </header>
     <div className={`so-media${post.media ? "" : " is-text"}`} {...taps}>
       {post.gallery ? <Gallery files={post.gallery} label={post.caption || t("{authorName}'s post", { authorName: post.authorName })} /> : post.media?.mimeType.startsWith("image/") && <img src={photoCopy(post.media.url, 420)} width={post.media.width} height={post.media.height} alt={post.caption || t("{authorName}'s post", { authorName: post.authorName })} loading="lazy" decoding="async" draggable={false} />}
-      {post.media && isVideo && <FeedVideo url={post.media.url} label={t(post.kind === "reel" ? "{authorName}'s reel" : "{authorName}'s post", { authorName: post.authorName })} />}
+      {post.media && isVideo && <FeedVideo url={post.media.url} onWatched={() => watched(user.id, post.id)} label={t(post.kind === "reel" ? "{authorName}'s reel" : "{authorName}'s post", { authorName: post.authorName })} />}
       {!post.media && <p><Caption text={post.caption} /></p>}
       {heart > 0 && <span className="so-heart" key={heart} aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}
     </div>

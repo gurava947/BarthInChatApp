@@ -2,6 +2,16 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.28.0 (2026-12-30)
+
+A History page, a simpler small call, and calls that do not slow the app down.
+
+- History, from the clock in Reels and in Search and from Settings: Watched, Saved items (with their collections), Liked, Most liked, HD, Interested and Not interested. What was watched is kept with the account (the last 2,000) and seen by nobody else; one or all of it can be taken out. It takes the place of the page of saved posts.
+- The call screen has one button that makes it small. A small video call shows the picture and nothing else until it is tapped, and stays below the green strip. The words "Playing in picture-in-picture", back to front, are gone.
+- A voice call made small is a thin strip at the top with the name, the time, the microphone and the red button. There is no card to drag any more.
+- During a call the glass turns solid and the wallpaper stands still. In a recording from a phone the blur kept the screen at about 60 frames a second; without it there were 85.
+- "Interested" and "Not interested" go on working after 500 choices: the oldest make room.
+
 ## 1.27.0 (2026-12-30)
 
 Calls that stay connected, sound better, and can be made small.

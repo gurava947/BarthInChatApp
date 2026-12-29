@@ -1,11 +1,12 @@
 // The arithmetic of the small call window, on its own so that it can be tested.
 export type Spot = { x: number; y: number; width: number };
-export type Room = { width: number; height: number; margin: number };
+/** `top`: what stands at the top of the screen and must not be covered. */
+export type Room = { width: number; height: number; margin: number; top?: number };
 export type Size = { ratio: number; least: number; most: number };
 
 export const within = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
 /** The widest the window may be: up to the edges of the screen, whichever way it runs out first. */
-export const widest = (room: Room, size: Size) => Math.max(size.least, Math.min(size.most, room.width - room.margin * 2, (room.height - room.margin * 2) / size.ratio));
+export const widest = (room: Room, size: Size) => Math.max(size.least, Math.min(size.most, room.width - room.margin * 2, (room.height - (room.top ?? 0) - room.margin * 2) / size.ratio));
 
 /** How wide the window of a video call is at first, and between which widths two fingers can take it. */
 export function pictureLimits(screenWidth: number) {
@@ -21,7 +22,7 @@ export function fit(spot: Spot, room: Room, size: Size): Spot {
   return {
     width,
     x: within(spot.x, room.margin, room.width - width - room.margin),
-    y: within(spot.y, room.margin, room.height - width * size.ratio - room.margin),
+    y: within(spot.y, (room.top ?? 0) + room.margin, room.height - width * size.ratio - room.margin),
   };
 }
 

@@ -290,6 +290,18 @@ export const strongContrast = () => current.highContrast || wantsContrast.matche
 wantsContrast.addEventListener?.("change", () => applyPrefs());
 
 const root = document.documentElement;
+let calling = false;
+/**
+ * During a call everything is solid and the wallpaper stands still, on every phone. The camera and the other person's picture
+ * need that time, and behind a moving picture a blur is worked out again for every frame: on one phone a call drew about 60
+ * frames a second with it, and 85 without.
+ */
+export function setCalling(on: boolean) {
+  if (calling === on) return;
+  calling = on;
+  root.classList.toggle("in-call", on);
+  applyPrefs();
+}
 export function applyPrefs() {
   dressApp(tryingOn ?? current.colorTheme, strongContrast());
   root.classList.toggle("more-contrast", strongContrast());
@@ -297,7 +309,7 @@ export function applyPrefs() {
   root.classList.toggle("no-animations", !current.animations || saving);
   for (const part of movingParts) root.classList.toggle(`still-${part}`, saving || current.stillParts.includes(part));
   // A phone that cannot keep up gets a thinner glass that does not bend.
-  const surface = saving || strongContrast() || current.stillParts.includes("glass") ? "normal" : (isSlow() || current.stillParts.includes("liquid")) && current.surface === "liquid" ? "glass" : current.surface;
+  const surface = saving || calling || strongContrast() || current.stillParts.includes("glass") ? "normal" : (isSlow() || current.stillParts.includes("liquid")) && current.surface === "liquid" ? "glass" : current.surface;
   root.style.setProperty("--wallpaper-dim", String(Math.min(0.8, Math.max(0, current.wallpaperDim))));
   root.dataset.wallpaper = current.wallpaper;
   root.dataset.surface = surface;

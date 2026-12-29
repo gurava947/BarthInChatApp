@@ -11,6 +11,7 @@ import type { Chat, ConnectionRequest, DirectoryUser, FeedComment, FeedPost, Fol
 import { initials } from "../../utils/initials";
 import { dateText } from "../../utils/listTime";
 import { getPrefs } from "../../utils/prefs";
+import type { HistoryKind } from "../../utils/history";
 
 export type FollowState = "self" | "following" | "requested" | "incoming" | "none";
 export type CreateMode = "post" | "story" | "reel" | "templates";
@@ -38,7 +39,7 @@ export type Social = {
   answerRequest: (id: number, accept: boolean) => Promise<void>;
   openPage: (page: Page) => void;
   openProfile: (id: string) => void;
-  openPosts: (title: string, ids: string[], startId?: string, saved?: boolean) => void;
+  openPosts: (title: string, ids: string[], startId?: string) => void;
   openReel: (id: string) => void;
   /** Opens Explore with these words, such as a #tag. */
   openSearch: (words: string) => void;
@@ -46,6 +47,10 @@ export type Social = {
   feedEnd: string;
   loadOlderPosts: (authorId?: string) => Promise<boolean>;
   loadPost: (postId: string) => Promise<boolean>;
+  /** A page of one part of the history; its posts are in `feed` afterwards. */
+  loadHistory: (list: HistoryKind, from: number) => Promise<{ ids: string[]; next: number | null }>;
+  /** What was watched: one post, or all of it once that is confirmed. False when it was not. */
+  clearHistory: (postId?: string) => Promise<boolean>;
   openChat: (id: string) => void;
   openCreate: (mode: CreateMode, options?: { seconds?: number; audioUrl?: string; audioName?: string }) => void;
   openStory: (authorId: string) => void;

@@ -1,4 +1,4 @@
-export type Page = "Home" | "Posts" | "Notifications" | "Chats" | "Contacts" | "Reels" | "Calls" | "Settings" | "Profile" | "Explore";
+export type Page = "Home" | "Posts" | "Notifications" | "Chats" | "Contacts" | "Reels" | "Calls" | "Settings" | "Profile" | "Explore" | "History";
 
 type ChatThemeTile = 1 | 2 | 3 | 4;
 type BubbleThemeCategory = "featured" | "nature" | "live" | "minimal" | "doodle";

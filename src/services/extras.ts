@@ -36,7 +36,9 @@ export async function saveExtras(userId: string, update: Partial<AccountExtras>)
 export const toggleInList = (userId: string, key: Exclude<keyof AccountExtras, "collections">, value: string, on?: boolean) => {
   const list = current[key];
   const add = on ?? !list.includes(value);
-  return saveExtras(userId, { [key]: add ? [...new Set([...list, value])] : list.filter((item) => item !== value) });
+  const next = add ? [...list.filter((item) => item !== value), value] : list.filter((item) => item !== value);
+  // The server keeps 500 in a list. What was marked long ago makes room, or nothing more could be marked.
+  return saveExtras(userId, { [key]: key === "interested" || key === "notInterested" ? next.slice(-500) : next });
 };
 
 export const getExtras = () => current;
