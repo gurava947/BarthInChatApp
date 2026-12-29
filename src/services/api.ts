@@ -1,4 +1,5 @@
 import type { DeleteAnimation } from "../utils/prefs";
+import type { GroupRules } from "../utils/groupRights";
 import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
 import { t } from "../i18n";
 import { keepAnswer, keptAnswer } from "./keptChats";
@@ -788,6 +789,9 @@ export const api = {
   renameGroup: (userId: string, groupId: string, name: string) => request<{ name: string }>(`/groups/${encodeURIComponent(groupId)}`, { method: "PATCH", body: JSON.stringify({ userId, name }) }),
   addToGroup: (userId: string, groupId: string, memberIds: string[]) => request<{ added: string[] }>(`/groups/${encodeURIComponent(groupId)}/members`, { method: "POST", body: JSON.stringify({ userId, memberIds }) }),
   removeFromGroup: (userId: string, groupId: string, memberId: string) => request<{ removed: string }>(`/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  setAdmin: (userId: string, groupId: string, memberId: string, rights: string[]) => request<{ rights: string[] }>(`/groups/${encodeURIComponent(groupId)}/admins/${encodeURIComponent(memberId)}`, { method: "PUT", body: JSON.stringify({ userId, rights }) }),
+  dropAdmin: (userId: string, groupId: string, memberId: string) => request<{ rights: null }>(`/groups/${encodeURIComponent(groupId)}/admins/${encodeURIComponent(memberId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  setGroupRules: (userId: string, groupId: string, rules: Partial<GroupRules>) => request<{ rules: GroupRules }>(`/groups/${encodeURIComponent(groupId)}/rules`, { method: "PUT", body: JSON.stringify({ userId, ...rules }) }),
   presence: (userId: string) => request<{ people: Presence[] }>(`/presence?userId=${encodeURIComponent(userId)}`),
   /** Messages and calls. `everyone`: from both sides of a chat of two, and `effect` is the animation the other side sees. */
   clearChatHistory: (userId: string, contactId: string, everyone = false, effect?: DeleteAnimation) => forgotten(request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId, everyone, effect }) }), (sealing) => sealing.forgetChat(contactId)),

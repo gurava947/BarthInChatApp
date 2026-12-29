@@ -169,7 +169,8 @@ export type Chat = {
   bio?: string;
   blocked?: boolean;
   unavailable?: boolean;
-  group?: { kind: "group" | "saved"; ownerId: string; members: { id: string; name: string }[] };
+  group?: { kind: "group" | "saved"; ownerId: string; /** What everyone may do, or only admins. */ rules?: { write: "everyone" | "admins"; media: "everyone" | "admins"; add: "everyone" | "admins" };
+    members: { id: string; name: string; /** What an admin may do (utils/groupRights.ts); nothing here for a member. */ admin?: string[] }[] };
   /** Encrypted from the message after `after` on; `ready`: everyone in it can be written to that way. */
   sealed?: { on: boolean; after: number; ready: boolean; /** When it turned encrypted, as the server noted it. */ since?: string;
     /** Somebody turned it off. */ off?: boolean; /** See e2ee/marks.ts. */ marks?: number[];

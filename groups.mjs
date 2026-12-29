@@ -4,6 +4,11 @@
 import { randomUUID } from "node:crypto";
 
 export const groupEmailDomain = "@groups.invalid";
+/** What an admin of a group can be allowed to do. The owner may do all of it, and alone makes admins. */
+const rightNames = ["info", "add", "remove", "delete", "rules"];
+/** Who may write, send photos and files, and add people: everyone in the group, or its admins only. */
+const usualRules = { write: "everyone", media: "everyone", add: "admins" };
+const parse = (json, fallback) => { try { return JSON.parse(json) ?? fallback; } catch { return fallback; } };
 const reportReasons = ["I don't like it", "Child abuse", "Violence", "Illegal goods and services", "Illegal adult content", "Personal data", "Scam or fraud", "Copyright", "Spam", "Other"];
 
 export function createGroups({ database }) {
@@ -43,9 +48,14 @@ export function createGroups({ database }) {
     CREATE INDEX IF NOT EXISTS messages_recipient_idx ON messages(recipient_id, id);
   `);
 
-  const groupRow = database.prepare("SELECT id, owner_id AS ownerId, kind FROM chat_groups WHERE id = ?");
-  const memberRow = database.prepare("SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?");
-  const memberRows = database.prepare("SELECT users.id, users.name FROM group_members JOIN users ON users.id = group_members.user_id WHERE group_id = ? ORDER BY users.name COLLATE NOCASE");
+  // `rights`: null for a member, and for an admin the list of what they may do.
+  for (const [table, column] of [["group_members", "rights_json"], ["chat_groups", "rules_json"]]) {
+    if (!database.prepare(`PRAGMA table_info(${table})`).all().some((one) => one.name === column)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+  }
+
+  const groupRow = database.prepare("SELECT id, owner_id AS ownerId, kind, rules_json AS rules FROM chat_groups WHERE id = ?");
+  const memberRow = database.prepare("SELECT rights_json AS rights FROM group_members WHERE group_id = ? AND user_id = ?");
+  const memberRows = database.prepare("SELECT users.id, users.name, group_members.rights_json AS rights FROM group_members JOIN users ON users.id = group_members.user_id WHERE group_id = ? ORDER BY users.name COLLATE NOCASE");
   const blockRow = database.prepare("SELECT 1 FROM blocks WHERE user_id = ? AND blocked_id = ?");
   const connectionRow = database.prepare("SELECT 1 FROM connections WHERE user_a_id = ? AND user_b_id = ?");
 
@@ -53,14 +63,14 @@ export function createGroups({ database }) {
   let box = null;
   /** What the box holds, as a plan for readRound (server/reads.mjs), so a page can ask for it together with the rest. */
   const boxQueries = (userId) => ({
-    groupMembers: [["SELECT group_members.group_id AS groupId, users.id, users.name FROM group_members JOIN users ON users.id = group_members.user_id WHERE group_members.group_id IN (SELECT group_id FROM group_members WHERE user_id = ?) ORDER BY users.name COLLATE NOCASE", [userId]]],
-    groupRows: [["SELECT chat_groups.id, chat_groups.owner_id AS ownerId, chat_groups.kind FROM chat_groups JOIN group_members ON group_members.group_id = chat_groups.id WHERE group_members.user_id = ?", [userId]]],
+    groupMembers: [["SELECT group_members.group_id AS groupId, users.id, users.name, group_members.rights_json AS rights FROM group_members JOIN users ON users.id = group_members.user_id WHERE group_members.group_id IN (SELECT group_id FROM group_members WHERE user_id = ?) ORDER BY users.name COLLATE NOCASE", [userId]]],
+    groupRows: [["SELECT chat_groups.id, chat_groups.owner_id AS ownerId, chat_groups.kind, chat_groups.rules_json AS rules FROM chat_groups JOIN group_members ON group_members.group_id = chat_groups.id WHERE group_members.user_id = ?", [userId]]],
     groupBlocks: [["SELECT user_id AS userId, blocked_id AS blockedId FROM blocks WHERE user_id = ? OR blocked_id = ?", [userId, userId]]],
   });
   /** rows: the answers to boxQueries. */
   const openBox = (rows) => {
     const members = new Map();
-    for (const row of rows.groupMembers) members.set(row.groupId, [...(members.get(row.groupId) ?? []), { id: row.id, name: row.name }]);
+    for (const row of rows.groupMembers) members.set(row.groupId, [...(members.get(row.groupId) ?? []), { id: row.id, name: row.name, rights: row.rights }]);
     box = {
       members,
       groups: new Map(rows.groupRows.map((row) => [row.id, row])),
@@ -78,6 +88,24 @@ export function createGroups({ database }) {
     return Boolean(connectionRow.get(...[first, second].sort()));
   };
   const canTalk = (first, second) => isLinked(first, second) && !hasBlocked(first, second) && !hasBlocked(second, first);
+  const rulesOf = (group) => ({ ...usualRules, ...parse(group.rules, {}) });
+  /** Whether this person may do this in this group. */
+  const may = (userId, groupId, right) => {
+    const group = groupOf(groupId);
+    if (group?.kind !== "group") return false;
+    if (group.ownerId === userId) return true;
+    const member = memberRow.get(groupId, userId);
+    return Boolean(member) && (parse(member.rights, []).includes(right) || right === "add" && rulesOf(group).add === "everyone");
+  };
+  /** Why this person may not send this to this chat, or null. Outside groups everything goes as the connection says. */
+  const refusal = (userId, chatId, withFiles = false) => {
+    const group = typeof userId === "string" && typeof chatId === "string" ? groupOf(chatId) : null;
+    if (group?.kind !== "group") return null;
+    const { write, media } = rulesOf(group);
+    if (write === "everyone" && (media === "everyone" || !withFiles)) return null;
+    if (group.ownerId === userId || memberRow.get(chatId, userId)?.rights) return null;
+    return write === "admins" ? { error: "Only admins write in this group.", code: "admins_only" } : { error: "Only admins send photos and files in this group.", code: "admins_only_files" };
+  };
   const audience = (id) => groupOf(id) ? memberRows.all(id).map((member) => member.id) : [id];
 
   const chatsQuery = (userId) => [`
@@ -98,7 +126,10 @@ export function createGroups({ database }) {
       online: false,
       presenceHidden: true,
       peerLastReadMessageId: 0,
-      group: { kind: group.kind, ownerId: group.ownerId, members: box ? box.members.get(chat.id) ?? [] : memberRows.all(chat.id) },
+      group: {
+        kind: group.kind, ownerId: group.ownerId, ...(group.kind === "group" && { rules: rulesOf(group) }),
+        members: (box ? box.members.get(chat.id) ?? [] : memberRows.all(chat.id)).map(({ id, name, rights }) => ({ id, name, ...(rights ? { admin: parse(rights, []) } : {}) })),
+      },
     };
   };
 
@@ -114,9 +145,12 @@ export function createGroups({ database }) {
   const leave = (groupId, userId) => {
     const group = groupOf(groupId);
     database.prepare("DELETE FROM group_members WHERE group_id = ? AND user_id = ?").run(groupId, userId);
-    const next = memberRows.all(groupId)[0];
+    // An admin follows an owner who leaves; without one, the first by name.
+    const left = memberRows.all(groupId);
+    const next = left.find((member) => member.rights) ?? left[0];
     if (!next) database.prepare("DELETE FROM users WHERE id = ?").run(groupId);
     else if (group?.ownerId === userId) database.prepare("UPDATE chat_groups SET owner_id = ? WHERE id = ?").run(next.id, groupId);
+    if (next && group?.ownerId === userId) database.prepare("UPDATE group_members SET rights_json = NULL WHERE group_id = ? AND user_id = ?").run(groupId, next.id);
   };
 
   const register = ({ app, authEnabled, emitUserChange, hideConversation, allows }) => {
@@ -131,16 +165,16 @@ export function createGroups({ database }) {
     const linkGroups = (link) => {
       let ids = [];
       try { ids = JSON.parse(link.groupIds); } catch { /* none */ }
-      return ids.filter((id) => groupOf(id)?.kind === "group" && isMember(id, link.ownerId));
+      return ids.filter((id) => isMember(id, link.ownerId) && may(link.ownerId, id, "add"));
     };
     app.post("/api/folder-links", (request, response) => {
       const userId = actor(request);
       if (!known(userId)) return response.status(400).json({ error: "A valid account is required." });
       const name = typeof request.body.name === "string" ? request.body.name.trim().slice(0, 40) : "";
       const ids = Array.isArray(request.body.groupIds) ? [...new Set(request.body.groupIds.filter((id) => typeof id === "string"))].slice(0, 100) : [];
-      const groupIds = ids.filter((id) => groupOf(id)?.kind === "group" && isMember(id, userId));
+      const groupIds = ids.filter((id) => may(userId, id, "add"));
       if (!name) return response.status(400).json({ error: "Give the folder a name first." });
-      if (!groupIds.length) return response.status(400).json({ error: "Put at least one group in this folder to share it. Single chats are not shared." });
+      if (!groupIds.length) return response.status(400).json({ error: "Put at least one group in this folder where you may add people. Single chats are not shared." });
       if (database.prepare("SELECT COUNT(*) AS count FROM folder_links WHERE owner_id = ?").get(userId).count >= 20) return response.status(429).json({ error: "You have 20 folder links. Delete one first." });
       const code = randomUUID().replaceAll("-", "").slice(0, 16);
       const icon = typeof request.body.icon === "string" ? request.body.icon.slice(0, 20) : "";
@@ -212,19 +246,19 @@ export function createGroups({ database }) {
       response.status(201).json({ id });
     });
 
-    // ---------- Changing a group: its name and its people, by its owner ----------
+    // ---------- Changing a group: by its owner, and by the admins that were given the right ----------
     const mostMembers = 200;
-    /** The group of this request when the account owns it; otherwise the answer has been sent. */
-    const ownGroup = (request, response) => {
+    /** The group of this request when the account may do this in it; otherwise the answer has been sent. "own": its owner alone. */
+    const groupFor = (request, response, right) => {
       const userId = actor(request);
       const group = groupOf(request.params.groupId);
       if (group?.kind !== "group" || !isMember(group.id, userId)) return void response.status(404).json({ error: "This group is not available." });
-      if (group.ownerId !== userId) return void response.status(403).json({ error: "Only the owner of the group can change it." });
-      return { id: group.id, userId };
+      if (right === "own" ? group.ownerId !== userId : !may(userId, group.id, right)) return void response.status(403).json({ error: "Only the owner of the group can change it." });
+      return { id: group.id, userId, ownerId: group.ownerId, rules: rulesOf(group) };
     };
     const membersOf = (id) => memberRows.all(id).map((member) => member.id);
     app.patch("/api/groups/:groupId", (request, response) => {
-      const group = ownGroup(request, response);
+      const group = groupFor(request, response, "info");
       if (!group) return;
       const name = typeof request.body.name === "string" ? request.body.name.trim() : "";
       if (!name || name.length > 60) return response.status(400).json({ error: "Enter a group name of 1–60 characters." });
@@ -232,8 +266,39 @@ export function createGroups({ database }) {
       emitUserChange(membersOf(group.id), "connection");
       response.json({ name });
     });
+    // A person becomes an admin, or gets other rights.
+    app.put("/api/groups/:groupId/admins/:memberId", (request, response) => {
+      const group = groupFor(request, response, "own");
+      if (!group) return;
+      const { memberId } = request.params;
+      if (memberId === group.userId) return response.status(400).json({ error: "The owner has every right already." });
+      if (!isMember(group.id, memberId)) return response.status(404).json({ error: "This person is not in the group." });
+      const rights = rightNames.filter((right) => Array.isArray(request.body.rights) && request.body.rights.includes(right));
+      database.prepare("UPDATE group_members SET rights_json = ? WHERE group_id = ? AND user_id = ?").run(JSON.stringify(rights), group.id, memberId);
+      emitUserChange(membersOf(group.id), "connection");
+      response.json({ rights });
+    });
+    app.delete("/api/groups/:groupId/admins/:memberId", (request, response) => {
+      const group = groupFor(request, response, "own");
+      if (!group) return;
+      database.prepare("UPDATE group_members SET rights_json = NULL WHERE group_id = ? AND user_id = ?").run(group.id, request.params.memberId);
+      emitUserChange(membersOf(group.id), "connection");
+      response.json({ rights: null });
+    });
+    app.put("/api/groups/:groupId/rules", (request, response) => {
+      const group = groupFor(request, response, "rules");
+      if (!group) return;
+      const rules = { ...group.rules };
+      for (const name of Object.keys(usualRules)) if (request.body[name] !== undefined) {
+        if (!["everyone", "admins"].includes(request.body[name])) return response.status(400).json({ error: "Choose everyone or admins." });
+        rules[name] = request.body[name];
+      }
+      database.prepare("UPDATE chat_groups SET rules_json = ? WHERE id = ?").run(JSON.stringify(rules), group.id);
+      emitUserChange(membersOf(group.id), "connection");
+      response.json({ rules });
+    });
     app.post("/api/groups/:groupId/members", (request, response) => {
-      const group = ownGroup(request, response);
+      const group = groupFor(request, response, "add");
       if (!group) return;
       const already = membersOf(group.id);
       const wanted = [...new Set(Array.isArray(request.body.memberIds) ? request.body.memberIds : [])].filter((id) => !already.includes(id));
@@ -252,11 +317,13 @@ export function createGroups({ database }) {
       response.json({ added: wanted });
     });
     app.delete("/api/groups/:groupId/members/:memberId", (request, response) => {
-      const group = ownGroup(request, response);
+      const group = groupFor(request, response, "remove");
       if (!group) return;
       const { memberId } = request.params;
       if (memberId === group.userId) return response.status(400).json({ error: "Leave the group to take yourself out." });
-      if (!isMember(group.id, memberId)) return response.status(404).json({ error: "This person is not in the group." });
+      const member = memberRow.get(group.id, memberId);
+      if (!member) return response.status(404).json({ error: "This person is not in the group." });
+      if (group.userId !== group.ownerId && (memberId === group.ownerId || member.rights)) return response.status(403).json({ error: "Only the owner takes an admin out of the group." });
       const before = membersOf(group.id);
       leave(group.id, memberId);
       emitUserChange(before, "connection");
@@ -294,5 +361,5 @@ export function createGroups({ database }) {
     });
   };
 
-  return { register, boxQueries, openBox, closeBox, groupOf, isMember, isLinked, canTalk, hasBlocked, audience, chatsQuery, chatsOf, decorateChat, leave, removeOrphans };
+  return { register, boxQueries, openBox, closeBox, groupOf, isMember, isLinked, canTalk, may, refusal, hasBlocked, audience, chatsQuery, chatsOf, decorateChat, leave, removeOrphans };
 }

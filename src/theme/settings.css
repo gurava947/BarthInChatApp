@@ -141,4 +141,7 @@
 .folder-link-actions .is-danger { color: var(--danger, #d14343); }
 .folder-link-make { gap: 10px; }
 .folder-invite-head { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
+.group-sheet .group-role { margin-left: auto; padding: 3px 10px; flex: 0 0 auto; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 650; }
+.group-sheet .tg-row > .setting-chevron { flex: 0 0 auto; color: var(--muted); }
+.group-sheet .tg-row > span:not([class]) { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .folder-invite .tg-row small { color: var(--muted); }

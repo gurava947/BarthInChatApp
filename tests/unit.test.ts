@@ -18,6 +18,7 @@ import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
 import { buildTimeline, firstSealed, indexAt } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
+import { mayIn, mayWrite, maySendFiles } from "../src/utils/groupRights.ts";
 import { isOn, joinMarks, marksIn, sealedAt } from "../src/e2ee/marks.ts";
 import { bigEmoji, moveOf } from "../src/utils/bigEmoji.ts";
 import { brightnessOf, pickWall } from "../src/utils/pickWall.ts";
@@ -465,4 +466,15 @@ test("a chat stops being encrypted only where somebody in it said so", () => {
   assert.deepEqual([joinMarks([Infinity], [], no), joinMarks([Infinity], [7, 12], no), joinMarks([Infinity], [7, 12], yes)], [[], [7], [7, 12]], "known to be encrypted, not since when");
   assert.deepEqual([[7], [7, 12], [7, 12, 20]].map(isOn), [true, false, true]);
   assert.deepEqual([5, 7, 8, 12, 13, 20, 21].map((id) => sealedAt([7, 12, 20], id)), [false, false, true, true, false, false, true]);
+});
+
+test("what a person may do in a group, as the screen shows it", () => {
+  const group = { kind: "group" as const, ownerId: "o", rules: { write: "admins", media: "everyone", add: "everyone" } as const, members: [{ id: "o", name: "O" }, { id: "a", name: "A", admin: ["info"] }, { id: "m", name: "M" }] };
+  assert.deepEqual(["o", "a", "m"].map((id) => mayWrite(group, id)), [true, true, false]);
+  assert.deepEqual(["o", "a", "m"].map((id) => maySendFiles(group, id)), [true, true, false], "who may not write sends no photos either");
+  assert.deepEqual(["o", "a", "m"].map((id) => maySendFiles({ ...group, rules: { write: "everyone", media: "admins", add: "admins" } }, id)), [true, true, false]);
+  assert.deepEqual(["o", "a", "m", "x"].map((id) => mayIn(group, id, "add")), [true, true, true, false]);
+  assert.deepEqual(["o", "a", "m"].map((id) => mayIn(group, id, "info")), [true, true, false]);
+  assert.deepEqual(["o", "a"].map((id) => mayIn(group, id, "delete")), [true, false]);
+  assert.ok(mayWrite(undefined, "m") && maySendFiles({ kind: "saved", ownerId: "m", members: [] }, "m"), "outside groups nothing is held back");
 });

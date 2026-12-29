@@ -16,7 +16,7 @@ const tiles = [
 ] as const;
 
 /** Takes the keyboard's place under the writing box, so the chat stays in view. */
-export function AttachTray({ onChoose, onFiles }: { onChoose: (choice: AttachChoice) => void; onFiles: (files: File[], asDocument: boolean) => void }) {
+export function AttachTray({ files, onChoose, onFiles }: { /** Photos and files may go here. */ files: boolean; onChoose: (choice: AttachChoice) => void; onFiles: (files: File[], asDocument: boolean) => void }) {
   const gallery = useRef<HTMLInputElement>(null);
   const papers = useRef<HTMLInputElement>(null);
   const sounds = useRef<HTMLInputElement>(null);
@@ -26,7 +26,7 @@ export function AttachTray({ onChoose, onFiles }: { onChoose: (choice: AttachCho
     if (files.length) onFiles(files, asDocument);
   };
   return <div className="chat-tray attach-tray" role="group" aria-label={t("Attach")}>
-    {tiles.map(([id, name, icon, colour], index) => <button type="button" key={id} style={{ "--tile": colour, animationDelay: `${index * 22}ms` } as React.CSSProperties} onClick={() => {
+    {tiles.filter(([id]) => files || !["gallery", "camera", "document", "audio"].includes(id)).map(([id, name, icon, colour], index) => <button type="button" key={id} style={{ "--tile": colour, animationDelay: `${index * 22}ms` } as React.CSSProperties} onClick={() => {
       if (id === "gallery") gallery.current?.click();
       else if (id === "document") papers.current?.click();
       else if (id === "audio") sounds.current?.click();

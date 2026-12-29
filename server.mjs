@@ -688,6 +688,19 @@ app.use("/api", (request, response, next) => {
   }
   next();
 });
+// Where only the admins of a group write, or send photos and files, that holds for every way into it.
+app.use("/api", (request, response, next) => {
+  const { path, body, method } = request;
+  const [, id, action] = /^\/messages\/(\d+)(\/forward|\/sealed)?$/.exec(path) ?? [];
+  const isNew = method === "POST" && (["/messages", "/location-shares", "/scheduled"].includes(path) || action === "/forward");
+  if (!isNew && !(id && (method === "PATCH" || method === "PUT"))) return next();
+  const userId = request.authenticatedLocalUserId ?? body?.userId ?? body?.senderId ?? "";
+  const row = id ? database.prepare("SELECT recipient_id AS recipientId, metadata_json AS payloadJson FROM messages WHERE id = ?").get(Number(id)) : null;
+  const files = id ? parseJson(row?.payloadJson, {}).mediaIds : body?.mediaIds ?? body?.payload?.mediaIds;
+  const refused = groups.refusal(userId, isNew ? body?.recipientId : row?.recipientId, isNew && (body?.kind === "media" || files?.length > 0));
+  if (refused) return response.status(403).json(refused);
+  next();
+});
 const { findMessage } = features.register({ app, authEnabled: Boolean(supabaseAuth), isConnected: (a, b) => isConnected(a, b), emitUserChange: (...args) => emitUserChange(...args), audienceOf });
 e2ee.register({
   app,
@@ -735,7 +748,7 @@ const scheduled = createScheduled({
   database,
   isValidUser: (id) => isValidUser(id),
   isGroup: (id) => Boolean(groups.groupOf(id)),
-  isConnected: (a, b) => isConnected(a, b),
+  isConnected: (a, b) => isConnected(a, b) && !groups.refusal(a, b),
   emitUserChange: (...args) => emitUserChange(...args),
   deliver: (message) => sentAlready(message.senderId, message.clientId) ?? saveMessage({ kind: "text", payload: {}, ...message }),
   isSealed: e2ee.isSealed,
@@ -3250,6 +3263,8 @@ app.post("/api/push/reply", (request, response) => {
   if (!body || body.length > 2000 || typeof id !== "string" || !/^[\w-]{8,60}$/.test(id)) return response.status(400).json({ error: "Text messages must contain 1–2,000 characters." });
   // Only a device of the person can seal it.
   if (e2ee.isSealed(who.userId, who.chatId)) return response.status(409).json({ error: "This chat is encrypted. Answer it in INChat.", code: "sealed" });
+  const refused = groups.refusal(who.userId, who.chatId);
+  if (refused) return response.status(403).json(refused);
   if (!sentAlready(who.userId, id)) saveMessage({ senderId: who.userId, recipientId: who.chatId, kind: "text", body, payload: {}, clientId: id });
   response.status(201).json({ sent: true });
 });

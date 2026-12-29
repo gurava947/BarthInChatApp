@@ -2,6 +2,17 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.33.0 (2026-12-30)
+
+Admins in groups, with the rights the owner chooses for each.
+
+- The owner of a group makes any number of people admins: Group info, tap the person, Admin. Each admin has rights of their own: change the name, add people, remove people, delete messages of others, change what members may do. An admin makes no admins and does not take out the owner or another admin.
+- What members may do: write messages, send photos and files, add people, each for everyone or for admins only. Where only admins write, the writing box says so; where only they send files, the camera, the microphone, stickers and the file part of the attach tray are not offered to the others.
+- The server holds to it for every way in: messages, forwards, live places, scheduled messages, answers from a notification and edits.
+- When the owner leaves, an admin becomes the owner. Before, it was the first person by name.
+- A folder link brings people only into groups where the one who made the link may add people. Before, any member could let people in that way.
+- There are no group calls.
+
 ## 1.32.0 (2026-12-30)
 
 Encryption for each chat, off and on.

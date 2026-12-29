@@ -5,7 +5,6 @@ import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { useLayer } from "../../utils/layers";
 import { follow, isFlick, paceOf } from "../../utils/fling";
-import { initials } from "../../utils/initials";
 import { getPrefs } from "../../utils/prefs";
 import type { Chat, IconName } from "../../types";
 
@@ -127,63 +126,6 @@ export function ReportSheet({ name, onReport, onClose }: { name: string; onRepor
         </div>
         <p className="tg-hint">{t("Only the people who run INChat see your report.")}</p>
       </>}
-  </Sheet>;
-}
-
-/** Who is in a group. Its owner also renames it here, adds people and takes them out. */
-export function GroupSheet({ chat, me, contacts, onRename, onAdd, onRemove, onClose }: {
-  chat: Chat;
-  me: string;
-  contacts: Chat[];
-  onRename: (name: string) => Promise<unknown>;
-  onAdd: (memberIds: string[]) => Promise<unknown>;
-  onRemove: (memberId: string) => Promise<unknown>;
-  onClose: () => void;
-}) {
-  const [name, setName] = useState(chat.name);
-  const [adding, setAdding] = useState(false);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const members = chat.group?.members ?? [];
-  const mine = chat.group?.ownerId === me;
-  const others = contacts.filter((contact) => !contact.group && !contact.blocked && !contact.unavailable && !members.some((member) => member.id === contact.id));
-  const run = async (action: () => Promise<unknown>) => {
-    setBusy(true);
-    try { await action(); } finally { setBusy(false); }
-  };
-  if (adding) return <Sheet title={t("Add people")} onClose={() => setAdding(false)}>
-    {others.map((contact) => <label className="tg-row" key={contact.id}>
-      <MiniFace id={contact.id} initials={contact.initials} className="tg-mini-avatar" />
-      <span>{contact.name}</span>
-      <input type="checkbox" checked={picked.includes(contact.id)} onChange={() => setPicked((current) => current.includes(contact.id) ? current.filter((id) => id !== contact.id) : [...current, contact.id])} />
-    </label>)}
-    {!others.length && <p className="tg-sheet-text">{t("Everyone you are connected with is already here.")}</p>}
-    <p className="tg-hint">{t("They see only what is written after they join.")}</p>
-    <div className="tg-sheet-actions">
-      <button type="button" onClick={() => setAdding(false)}>{t("Cancel")}</button>
-      <button type="button" className="is-primary" disabled={!picked.length || busy} onClick={() => void run(async () => { await onAdd(picked); setPicked([]); setAdding(false); })}>{t("Add")}</button>
-    </div>
-  </Sheet>;
-  return <Sheet title={t("Group info")} onClose={onClose}>
-    {mine
-      ? <>
-        <input className="tg-field" value={name} maxLength={60} aria-label={t("Group name")} onChange={(event) => setName(event.target.value)} />
-        {name.trim() !== chat.name && <div className="tg-sheet-actions">
-          <button type="button" onClick={() => setName(chat.name)}>{t("Cancel")}</button>
-          <button type="button" className="is-primary" disabled={!name.trim() || busy} onClick={() => void run(() => onRename(name.trim()))}>{t("Save name")}</button>
-        </div>}
-        <button type="button" className="tg-row" onClick={() => setAdding(true)}><Icon name="contact" size={18} /><span>{t("Add people")}</span></button>
-      </>
-      : <p className="tg-sheet-text">{chat.name}</p>}
-    {members.map((member) => <div className="tg-row" key={member.id}>
-      <MiniFace id={member.id} initials={initials(member.name)} className="tg-mini-avatar" />
-      <span>{member.name}</span>
-      {member.id === chat.group?.ownerId
-        ? <small>{t("Owner")}</small>
-        : mine && <button type="button" className="icon-button" aria-label={t("Remove {name}", { name: member.name })} disabled={busy} onClick={() => setRemoving(member)}><Icon name="close" size={16} /></button>}
-    </div>)}
-    {removing && <ConfirmSheet title={t("Remove from group")} message={t("Remove {name} from “{name2}”?", { name: removing.name, name2: chat.name })} action={t("Remove")} onClose={() => setRemoving(null)} onConfirm={() => void run(() => onRemove(removing.id))} />}
   </Sheet>;
 }
 

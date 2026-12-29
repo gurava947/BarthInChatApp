@@ -65,7 +65,9 @@ export function createDeleting({ database, groups, emitUserChange, emitToChat, c
 
   function register({ app, actor }) {
     // One's own message goes from every side. In a chat of two, `everyone` takes the other person's message from both as well.
-    const mayDelete = (message, userId, everyone) => message.senderId === userId || everyone && message.recipientId === userId && groups.isLinked(userId, message.senderId);
+    // In a group the owner, and the admins with that right, take away what others wrote.
+    const mayDelete = (message, userId, everyone) => message.senderId === userId
+      || everyone && (message.recipientId === userId ? groups.isLinked(userId, message.senderId) : groups.may(userId, message.recipientId, "delete"));
     app.delete("/api/messages/:messageId", (request, response) => {
       const userId = actor(request);
       const messageId = Number(request.params.messageId);

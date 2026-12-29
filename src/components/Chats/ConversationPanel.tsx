@@ -34,7 +34,8 @@ import { useMessageDrag } from "./useMessageDrag";
 import { sendFiles, sendText } from "../../utils/outbox";
 import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
-import { ConfirmSheet, DeleteCallSheet, GroupSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
+import { ConfirmSheet, DeleteCallSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
+import { mayIn, maySendFiles, mayWrite } from "../../utils/groupRights";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
 import { SealedLabel, SealedLock, SealedNotice, SealLine } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
@@ -53,6 +54,7 @@ const EventSheet = part(() => import("./share/ShareSheets").then((file) => file.
 const LocationSheet = part(() => import("./share/ShareSheets").then((file) => file.LocationSheet));
 const PollSheet = part(() => import("./share/ShareSheets").then((file) => file.PollSheet));
 const ChatThemePicker = part(() => import("./ChatThemePicker").then((file) => file.ChatThemePicker));
+const GroupSheet = part(() => import("./GroupSheet").then((file) => file.GroupSheet));
 const GroupCodes = part(() => import("./SealedSheets").then((file) => file.GroupCodes));
 const SecurityCode = part(() => import("./SealedSheets").then((file) => file.SecurityCode));
 const EmojiPanel = part(() => import("./EmojiPanel").then((file) => file.EmojiPanel));
@@ -341,7 +343,10 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     sendFiles(chat.id, files, caption, replyingTo ? quoteOf(replyingTo) : undefined, transcript);
     setReplyingTo(null);
   };
-  const canShareFiles = !isSupabaseChatMode && !chat.blocked && !chat.unavailable;
+  /** In a group its owner may keep writing, or photos and files, to the admins. */
+  const silent = !mayWrite(chat.group, user.id);
+  const canSendFiles = maySendFiles(chat.group, user.id);
+  const canShareFiles = !isSupabaseChatMode && !chat.blocked && !chat.unavailable && canSendFiles;
   const review = (chosen: File[], asDocument = false) => {
     if (!canShareFiles || !chosen.length) return;
     // A blocked kind of file is said so at once, not after it has been "sent".
@@ -562,9 +567,11 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   // Settings → Chat settings decides whether to ask, what Delete does, and the Undo time.
   /** A chat of two people, where a delete can take a message off both sides whoever wrote it. */
   const pair = !chat.group;
+  /** Where a delete can reach everyone, whoever wrote the message: there, and as an admin of a group with that right. */
+  const reachesAll = pair || mayIn(chat.group, user.id, "delete");
   const requestDelete = (targets: Message[]) => {
     const prefs = getPrefs();
-    if (prefs.deleteConfirm || (prefs.deleteDefault === "ask" && (pair || targets.some((message) => message.author === "me")) && !isSaved && !isSupabaseChatMode)) {
+    if (prefs.deleteConfirm || (prefs.deleteDefault === "ask" && (reachesAll || targets.some((message) => message.author === "me")) && !isSaved && !isSupabaseChatMode)) {
       setDeleteTargets(targets);
       return;
     }
@@ -583,7 +590,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       return;
     }
     // The animation was the whole of it: the server is told behind the scenes.
-    const everyone = targets.filter((message) => message.author === "me" ? forEveryone || isSaved || isSupabaseChatMode : forEveryone && pair).map((message) => message.id);
+    const everyone = targets.filter((message) => message.author === "me" ? forEveryone || isSaved || isSupabaseChatMode : forEveryone && reachesAll).map((message) => message.id);
     onDeleteMessages(everyone, isSupabaseChatMode ? [] : ids.filter((id) => !everyone.includes(id)));
     setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
   };
@@ -1039,6 +1046,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         ? <div className="composer composer-blocked">{chat.blocked
           ? <button type="button" onClick={() => void runAction(() => api.setBlocked(user.id, chat.id, false))}>{t("Unblock")}{" "}{chat.name}</button>
           : <span>{t("You can’t send messages to this person.")}</span>}</div>
+        : silent && !editing ? <div className="composer composer-blocked"><span>{t("Only admins write in this group.")}</span></div>
         : <form className={`composer${isRecordingVoice ? " is-recording" : ""}`} onSubmit={submitMessage}>
           {isRecordingVoice && <VoiceRecorder key={chat.id} hold={voiceHold.current} onSend={(file, transcript) => send([file], "", transcript)} onClose={() => setIsRecordingVoice(false)} onError={setVoiceError} />}
           <button ref={emojiButtonRef} type="button" className="composer-tool emoji-tool" aria-label={t("Choose an emoji")} aria-haspopup="true" aria-expanded={emojiOpen} onClick={() => {
@@ -1065,9 +1073,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             followLatestMessage.current ||= !farFromEnd;
             setToolsOpen(!toolsOpen);
           }}><Icon name="attach" /></button>}
-          {!isSupabaseChatMode && !editing && !draft && <button type="button" className="composer-tool camera-tool" aria-label={t("Open camera")} onClick={() => { setToolsOpen(false); setEmojiOpen(false); setSharing("camera"); }}><Icon name="camera" /></button>}
+          {canSendFiles && !isSupabaseChatMode && !editing && !draft && <button type="button" className="composer-tool camera-tool" aria-label={t("Open camera")} onClick={() => { setToolsOpen(false); setEmojiOpen(false); setSharing("camera"); }}><Icon name="camera" /></button>}
           {canSchedule && <button type="button" className="composer-tool schedule-tool" aria-label={t("Schedule message")} onClick={askWhen}><Icon name="timer" /></button>}
-          {written.trim() || editing || isSupabaseChatMode
+          {written.trim() || editing || isSupabaseChatMode || !canSendFiles
             ? <button key="send" type="submit" className="send-button composer-swap" title={canSchedule ? t("Hold to schedule") : undefined} onContextMenu={(event) => { event.preventDefault(); if (!sendHold.current.held) { window.clearTimeout(sendHold.current.timer); sendHold.current.held = true; askWhen(); } }} onPointerDown={(event) => {
                 window.clearTimeout(sendHold.current.timer);
                 sendHold.current.held = false;
@@ -1083,16 +1091,16 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
                 startVoice({ x: event.clientX, y: event.clientY });
               }} onClick={(event) => { event.preventDefault(); startVoice(null); }}><Icon name="mic" size={19} /></button>}
         </form>}
-      {emojiOpen && !selectedMessages.length && !chat.blocked && !chat.unavailable && !isRecordingVoice && <EmojiPanel
+      {emojiOpen && !silent && !selectedMessages.length && !chat.blocked && !chat.unavailable && !isRecordingVoice && <EmojiPanel
         onPick={(emoji) => updateDraft(`${written}${emoji}`)}
         onBackspace={() => updateDraft(written.replace(lastGrapheme, ""))}
         gifs={recentGifs}
-        onSticker={isSupabaseChatMode ? undefined : (file) => { setEmojiOpen(false); send([file]); }}
+        onSticker={isSupabaseChatMode || !canSendFiles ? undefined : (file) => { setEmojiOpen(false); send([file]); }}
       />}
-      {toolsOpen && !selectedMessages.length && canShareFiles && !isRecordingVoice && <AttachTray onFiles={review} onChoose={(choice) => { setToolsOpen(false); setSharing(choice); }} />}
+      {toolsOpen && !silent && !selectedMessages.length && !isSupabaseChatMode && !isRecordingVoice && <AttachTray files={canShareFiles} onFiles={review} onChoose={(choice) => { setToolsOpen(false); setSharing(choice); }} />}
     </div>
     {forwarding && <Sheet title={forwarding.length > 1 ? t("Forward {length} messages to…", { length: forwarding.length }) : t("Forward to…")} onClose={() => setForwarding(null)} className="forward-sheet">
-      {chats.filter((target) => !target.blocked && !target.unavailable).map((target) => <button type="button" className="tg-row forward-target" key={target.id} onClick={() => {
+      {chats.filter((target) => !target.blocked && !target.unavailable && mayWrite(target.group, user.id)).map((target) => <button type="button" className="tg-row forward-target" key={target.id} onClick={() => {
         forwardTo(forwarding, target);
       }}><MiniFace id={target.id} initials={target.initials} className="tg-mini-avatar" /><span>{target.name}</span></button>)}
     </Sheet>}
@@ -1101,7 +1109,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       title={deleteTargets.length > 1 ? t("Delete {length} messages", { length: deleteTargets.length }) : t("Delete message")}
       message={deleteTargets.length > 1 ? t("Delete the selected messages?") : t("Delete this message?")}
       action={t("Delete")}
-      option={!isSaved && !isSupabaseChatMode && (pair || deleteTargets.some((message) => message.author === "me")) ? isGroup ? t("Also delete for everyone") : t("Also delete for {name}", { name: chat.name }) : undefined}
+      option={!isSaved && !isSupabaseChatMode && (reachesAll || deleteTargets.some((message) => message.author === "me")) ? isGroup ? t("Also delete for everyone") : t("Also delete for {name}", { name: chat.name }) : undefined}
       optionDefault={getPrefs().deleteDefault === "everyone" || getPrefs().deleteDefault === "ask" && deleteTargets.every((message) => message.author === "me")}
       onClose={() => setDeleteTargets(null)}
       onConfirm={(forEveryone) => void deleteMessages(deleteTargets, forEveryone)}
@@ -1126,10 +1134,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         onBack();
       });
     }} />}
-    {groupOpen && isGroup && <GroupSheet chat={chat} me={user.id} contacts={chats} onClose={() => setGroupOpen(false)}
-      onRename={(name) => runAction(() => api.renameGroup(user.id, chat.id, name))}
-      onAdd={(ids) => runAction(() => api.addToGroup(user.id, chat.id, ids))}
-      onRemove={(id) => runAction(() => api.removeFromGroup(user.id, chat.id, id))} />}
+    {groupOpen && isGroup && <GroupSheet chat={chat} me={user} contacts={chats} run={runAction} onClose={() => setGroupOpen(false)} />}
     {reporting && <ReportSheet name={chat.name} onClose={() => setReporting(false)} onReport={(reason, details) => {
       void runAction(() => api.report(user.id, chat.id, reason, details)).then((sent) => { if (sent) setNotice(t("Report sent. Thank you.")); });
     }} />}
