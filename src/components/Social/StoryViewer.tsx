@@ -123,7 +123,7 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
     const text = reply.trim();
     if (!text) return;
     setReply("");
-    say(text, `Sent to ${story.authorName}.`);
+    say(text, t("Sent to {name}.", { name: story.authorName }));
   };
   const canReply = story.authorId !== user.id && chats.some((chat) => chat.id === story.authorId);
   return <div className="so-story-viewer theme-dark" role="dialog" aria-modal="true" aria-label={t("{authorName}'s story", { authorName: story.authorName })}>
@@ -151,7 +151,7 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
       <input value={reply} maxLength={1000} placeholder={t("Reply to {name}…", { name: story.authorName.split(" ")[0] })} aria-label={t("Reply to this story")} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)} onChange={(event) => setReply(event.target.value)} />
       {reply.trim()
         ? <button type="submit" className="so-icon" aria-label={t("Send reply")}><Glyph name="send" /></button>
-        : <button type="button" className="so-icon" aria-label={t("Send a heart")} onClick={() => say("❤️", "❤️ sent.")}><Glyph name="heart" /></button>}
+        : <button type="button" className="so-icon" aria-label={t("Send a heart")} onClick={() => say("❤️", t("❤️ sent."))}><Glyph name="heart" /></button>}
     </form>}
   </div>;
 }

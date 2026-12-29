@@ -1,5 +1,6 @@
 // A list of chosen posts, opened from a profile grid, the search grid, a link or the saved list.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { t } from "../../i18n";
 import { Glyph } from "../Social/Glyph";
 import { PostCard } from "../Social/PostCard";
 import { MoreBelow } from "../Social/MoreBelow";
@@ -40,19 +41,19 @@ export function PostsPage({ view, onBack }: { view: PostsView; onBack: () => voi
     if (!view.startId) return;
     list.current?.querySelector(`[data-post-id="${CSS.escape(view.startId)}"]`)?.scrollIntoView({ block: "start" });
   }, [view.startId]);
-  return <section className="so-page so-posts" aria-label={view.title}>
+  return <section className="so-page so-posts" aria-label={t(view.title)}>
     <header className="so-bar">
-      <button type="button" className="so-icon" aria-label="Back" onClick={onBack}><Glyph name="back" /></button>
-      <h1>{view.title}</h1>
+      <button type="button" className="so-icon" aria-label={t("Back")} onClick={onBack}><Glyph name="back" /></button>
+      <h1>{t(view.title)}</h1>
       <span className="so-icon" aria-hidden="true" />
     </header>
-    {view.saved && <div className="so-chips post-filter-chips" role="tablist" aria-label="Saved collections">
-      {[["saved", "All saved"], ...extras.collections.map((item) => [item.id, item.name])].map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={filter === id} onClick={() => { setFilter(id); setDrawn(cardsAtOnce); }}>{label}</button>)}
+    {view.saved && <div className="so-chips post-filter-chips" role="tablist" aria-label={t("Saved collections")}>
+      {[["saved", t("All saved")], ...extras.collections.map((item) => [item.id, item.name])].map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={filter === id} onClick={() => { setFilter(id); setDrawn(cardsAtOnce); }}>{label}</button>)}
     </div>}
     <div className="so-feed" ref={list}>
       {posts.slice(0, drawn).map((post) => <PostCard key={post.id} post={post} />)}
       {drawn < posts.length && <MoreBelow onNear={() => setDrawn((count) => count + cardsAtOnce)} />}
-      {!posts.length && !looking && <div className="so-empty"><span><Glyph name={view.saved ? "save" : "gallery"} size={34} /></span><strong>{view.saved ? "Nothing saved yet" : "This post is not available"}</strong><p>{view.saved ? "Tap the bookmark on a post to keep it here." : "It may have been deleted, or you may not be able to see it."}</p></div>}
+      {!posts.length && !looking && <div className="so-empty"><span><Glyph name={view.saved ? "save" : "gallery"} size={34} /></span><strong>{view.saved ? t("Nothing saved yet") : t("This post is not available")}</strong><p>{view.saved ? t("Tap the bookmark on a post to keep it here.") : t("It may have been deleted, or you may not be able to see it.")}</p></div>}
     </div>
   </section>;
 }

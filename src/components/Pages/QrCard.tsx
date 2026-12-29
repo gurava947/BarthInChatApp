@@ -1,5 +1,6 @@
 // My QR code: opens my profile. The page takes a colour from a palette of 42, emoji fly behind it (up to six, chosen from a grid or by search), and it can be scanned, shared or saved as a picture.
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { t } from "../../i18n";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import { Icon } from "../Icon";
@@ -97,65 +98,65 @@ export function MyQrCode({ onClose }: { onClose: () => void }) {
   }, [look, scanning]);
   const save = async () => {
     const blob = await picture(link, user.name, username, look);
-    if (!blob) return say("The picture could not be made.");
+    if (!blob) return say(t("The picture could not be made."));
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = `inchat-${username}.png`;
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    say("Saved. The QR picture is in your downloads.");
+    say(t("Saved. The QR picture is in your downloads."));
   };
   const share = async () => {
     try {
       const blob = await picture(link, user.name, username, look);
       const file = blob && new File([blob], `inchat-${username}.png`, { type: "image/png" });
-      if (file && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: `${user.name} on INChat`, text: link }); say("Shared."); }
-      else if (navigator.share) { await navigator.share({ title: `${user.name} on INChat`, url: link }); say("Shared."); }
-      else { await navigator.clipboard.writeText(link); say("Profile link copied."); }
+      if (file && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: t("{name} on INChat", { name: user.name }), text: link }); say(t("Shared.")); }
+      else if (navigator.share) { await navigator.share({ title: t("{name} on INChat", { name: user.name }), url: link }); say(t("Shared.")); }
+      else { await navigator.clipboard.writeText(link); say(t("Profile link copied.")); }
     } catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === "AbortError")) say("Sharing did not work here. Use Save instead.");
+      if (!(cause instanceof DOMException && cause.name === "AbortError")) say(t("Sharing did not work here. Use Save instead."));
     }
   };
   const flip = (emoji: string) => {
     if (qrEmojis.includes(emoji)) return setPrefs({ qrEmojis: qrEmojis.filter((item) => item !== emoji) });
-    if (qrEmojis.length >= maxFlying) return say(`Up to ${maxFlying} emoji. Remove one first.`);
+    if (qrEmojis.length >= maxFlying) return say(t("Up to {max} emoji. Remove one first.", { max: maxFlying }));
     setPrefs({ qrEmojis: [...qrEmojis, emoji] });
   };
   const needle = words.trim().toLowerCase();
   const found = needle ? [...new Set(categories.flatMap((group) => group.emojis).filter(([emoji, keys]) => keys.includes(needle) || emoji === needle).map(([emoji]) => emoji))].slice(0, 60) : presets;
   const toggle = (next: "colour" | "emoji") => setPanel(panel === next ? "" : next);
   if (scanning) return <ScanPerson onOpen={(id) => { onClose(); openProfile(id); }} onClose={() => setScanning(false)} />;
-  return <Sheet title="My QR code" onClose={onClose} className="qr-sheet">
+  return <Sheet title={t("My QR code")} onClose={onClose} className="qr-sheet">
     <div className="qr-page" ref={page}>
       {qrEmojis.length > 0 && mayMove("stickers") && mayMove("particles") && <div className="qr-rain" key={qrEmojis.join("")} aria-hidden="true">{Array.from({ length: 18 }, (_, index) => <i key={index} style={{ left: `${(index * 37 + 5) % 96}%`, animationDelay: `${-(index * 0.93) % 6.5}s`, animationDuration: `${5 + index % 4}s`, fontSize: flyingSizes[index % 3] }}>{qrEmojis[index % qrEmojis.length]}</i>)}</div>}
       <div className="qr-stage" style={{ "--qr-from": look.from, "--qr-to": look.to } as CSSProperties}>
-        <GradientQr value={link} label={`QR code that opens @${username}`} name={user.name} />
-        <div className="qr-caption"><strong>{user.name}</strong><span>Scan to open <b>@{username}</b></span></div>
+        <GradientQr value={link} label={t("QR code that opens @{username}", { username })} name={user.name} />
+        <div className="qr-caption"><strong>{user.name}</strong><span>{t("Scan to open")} <b>@{username}</b></span></div>
       </div>
-      {panel === "colour" && <div className="qr-panel" role="group" aria-label="Page colour">
-        <div className="qr-colors">{qrColors.map((item, index) => <button type="button" key={item.page} aria-label={`Colour ${index + 1}`} aria-pressed={index === qrColor} style={{ background: item.page }} onClick={() => setPrefs({ qrColor: index })} />)}</div>
+      {panel === "colour" && <div className="qr-panel" role="group" aria-label={t("Page colour")}>
+        <div className="qr-colors">{qrColors.map((item, index) => <button type="button" key={item.page} aria-label={t("Colour {number}", { number: index + 1 })} aria-pressed={index === qrColor} style={{ background: item.page }} onClick={() => setPrefs({ qrColor: index })} />)}</div>
       </div>}
-      {panel === "emoji" && <div className="qr-panel" role="group" aria-label="Flying emoji">
-        <label className="qr-search"><Icon name="search" size={18} /><input type="search" value={words} placeholder="Search emoji" aria-label="Search emoji" onChange={(event) => setWords(event.target.value)} /></label>
-        <div className="qr-emojis" role="group" aria-label={needle ? "Emoji found" : "Emoji to choose"}>
+      {panel === "emoji" && <div className="qr-panel" role="group" aria-label={t("Flying emoji")}>
+        <label className="qr-search"><Icon name="search" size={18} /><input type="search" value={words} placeholder={t("Search emoji")} aria-label={t("Search emoji")} onChange={(event) => setWords(event.target.value)} /></label>
+        <div className="qr-emojis" role="group" aria-label={needle ? t("Emoji found") : t("Emoji to choose")}>
           {found.map((emoji) => <button type="button" key={emoji} aria-label={emoji} aria-pressed={qrEmojis.includes(emoji)} onClick={() => flip(emoji)}>{emoji}</button>)}
-          {!found.length && <p className="qr-none">No emoji matches that.</p>}
+          {!found.length && <p className="qr-none">{t("No emoji matches that.")}</p>}
         </div>
-        <div className="qr-chips" role="list" aria-label={`Chosen emoji, ${qrEmojis.length} of ${maxFlying}`}>
-          {qrEmojis.map((emoji) => <button type="button" role="listitem" key={emoji} aria-label={`Remove ${emoji}`} onClick={() => flip(emoji)}>{emoji}<Icon name="close" size={12} /></button>)}
-          <small>{qrEmojis.length ? `${qrEmojis.length} of ${maxFlying}` : `Pick up to ${maxFlying}`}</small>
-          {qrEmojis.length > 0 && <button type="button" className="qr-clear" onClick={() => setPrefs({ qrEmojis: [] })}>Clear</button>}
+        <div className="qr-chips" role="list" aria-label={t("Chosen emoji, {count} of {max}", { count: qrEmojis.length, max: maxFlying })}>
+          {qrEmojis.map((emoji) => <button type="button" role="listitem" key={emoji} aria-label={t("Remove {emoji}", { emoji })} onClick={() => flip(emoji)}>{emoji}<Icon name="close" size={12} /></button>)}
+          <small>{qrEmojis.length ? t("{count} of {max}", { count: qrEmojis.length, max: maxFlying }) : t("Pick up to {max}", { max: maxFlying })}</small>
+          {qrEmojis.length > 0 && <button type="button" className="qr-clear" onClick={() => setPrefs({ qrEmojis: [] })}>{t("Clear")}</button>}
         </div>
       </div>}
-      <div className="qr-modes" role="group" aria-label="Look of the page">
-        <button type="button" aria-expanded={panel === "colour"} onClick={() => toggle("colour")}><Icon name="palette" size={19} />Colour</button>
-        <button type="button" aria-expanded={panel === "emoji"} onClick={() => toggle("emoji")}><Icon name="smile" size={19} />Emoji</button>
+      <div className="qr-modes" role="group" aria-label={t("Look of the page")}>
+        <button type="button" aria-expanded={panel === "colour"} onClick={() => toggle("colour")}><Icon name="palette" size={19} />{t("Colour")}</button>
+        <button type="button" aria-expanded={panel === "emoji"} onClick={() => toggle("emoji")}><Icon name="smile" size={19} />{t("Emoji")}</button>
       </div>
       <div className="qr-actions">
-        <button type="button" onClick={() => setScanning(true)}><Icon name="scan" size={22} />Scan</button>
-        <button type="button" onClick={() => void share()}><Icon name="share" size={22} />Share</button>
-        <button type="button" onClick={() => void save()}><Icon name="download" size={22} />Save</button>
+        <button type="button" onClick={() => setScanning(true)}><Icon name="scan" size={22} />{t("Scan")}</button>
+        <button type="button" onClick={() => void share()}><Icon name="share" size={22} />{t("Share")}</button>
+        <button type="button" onClick={() => void save()}><Icon name="download" size={22} />{t("Save")}</button>
       </div>
     </div>
     {toast && createPortal(<div className="toast qr-toast" role="status"><span className="toast-check"><Icon name="check" size={15} /></span>{toast}</div>, document.querySelector(".app-shell") ?? document.body)}

@@ -20,28 +20,29 @@ export function ConnectButton({ person }: { person: DirectoryUser }) {
   const request = requests.find((item) => item.senderId === person.id);
   const step = person.status === "connected" ? "message" : person.status === "outgoing" ? "requested" : request ? "accept" : "connect";
   const label = { message: "Message", requested: "Requested", accept: "Accept", connect: "Connect" }[step];
+  const spoken = { message: "Message {name}", requested: "Requested {name}", accept: "Accept {name}", connect: "Connect {name}" }[step];
   const go = async () => {
     if (step === "message") { openChat(person.id); return; }
     if (busy || step === "requested") return;
     setBusy(true);
     try { await (step === "accept" ? answerRequest(request!.id, true) : connect(person.id)); } finally { setBusy(false); }
   };
-  return <button type="button" className="connect-button" data-step={step} aria-busy={busy} disabled={step === "requested"} aria-label={`${label} ${person.name}`} onClick={() => void go()}>
-    <span key={busy && step === "accept" ? "busy" : step}>{busy && step === "accept" ? <i className="spin" /> : <>{step === "requested" && <Icon name="check" size={16} />}{label}</>}</span>
+  return <button type="button" className="connect-button" data-step={step} aria-busy={busy} disabled={step === "requested"} aria-label={t(spoken, { name: person.name })} onClick={() => void go()}>
+    <span key={busy && step === "accept" ? "busy" : step}>{busy && step === "accept" ? <i className="spin" /> : <>{step === "requested" && <Icon name="check" size={16} />}{t(label)}</>}</span>
   </button>;
 }
 
 export function PersonCard({ person, onOpen }: { person: DirectoryUser; onOpen: (id: string) => void }) {
   const { requests, answerRequest } = useSocial();
   const request = person.status === "incoming" ? requests.find((item) => item.senderId === person.id) : undefined;
-  const note = request ? "Wants to connect" : person.status !== "connected" && person.contact ? t(person.contact === "mine" ? "In your contacts" : "Has you in their contacts") : person.mutual ? `${person.mutual} friend${person.mutual === 1 ? "" : "s"} in common` : "";
+  const note = request ? t("Wants to connect") : person.status !== "connected" && person.contact ? t(person.contact === "mine" ? "In your contacts" : "Has you in their contacts") : person.mutual ? t(person.mutual === 1 ? "{count} friend in common" : "{count} friends in common", { count: person.mutual }) : "";
   return <article className="person-card">
-    <button type="button" className="person-open" aria-label={`Open ${person.name}'s profile`} onClick={() => onOpen(person.id)}>
+    <button type="button" className="person-open" aria-label={t("Open {name}'s profile", { name: person.name })} onClick={() => onOpen(person.id)}>
       <span className={`person-face${person.online ? " is-online" : ""}`}><Face id={person.id} name={person.name} size={54} /></span>
-      <span className="person-text"><strong>{person.name}</strong><small>{handle(person)}</small>{(note || person.online) && <em>{[person.online && "Online", note].filter(Boolean).join(" · ")}</em>}</span>
+      <span className="person-text"><strong>{person.name}</strong><small>{handle(person)}</small>{(note || person.online) && <em>{[person.online && t("Online"), note].filter(Boolean).join(" · ")}</em>}</span>
     </button>
     <ConnectButton person={person} />
-    {request && <button type="button" className="icon-button" aria-label={`Decline ${person.name}`} onClick={() => void answerRequest(request.id, false)}><Icon name="close" size={20} /></button>}
+    {request && <button type="button" className="icon-button" aria-label={t("Decline {name}", { name: person.name })} onClick={() => void answerRequest(request.id, false)}><Icon name="close" size={20} /></button>}
   </article>;
 }
 
@@ -81,11 +82,11 @@ export const PeopleSkeleton = () => <div aria-hidden="true">{[0, 1, 2].map((row)
 /** Scanning the code on someone's profile opens that profile. */
 export function ScanPerson({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
   const { people, user } = useSocial();
-  return <Scanner title="Scan a profile code" hint="Point the camera at someone’s INChat code. It is in their Settings." onClose={onClose} onFound={(text) => {
+  return <Scanner title={t("Scan a profile code")} hint={t("Point the camera at someone’s INChat code. It is in their Settings.")} onClose={onClose} onFound={(text) => {
     const name = usernameIn(text);
     const person = name ? [...people.values()].find((item) => handle(item).replace(/^@/, "").toLowerCase() === name) : undefined;
-    if (name && handle(user).replace(/^@/, "").toLowerCase() === name) return "That is your own code.";
-    if (!person) return name ? `There is no account called @${name}.` : "That is not an INChat profile code.";
+    if (name && handle(user).replace(/^@/, "").toLowerCase() === name) return t("That is your own code.");
+    if (!person) return name ? t("There is no account called @{name}.", { name }) : t("That is not an INChat profile code.");
     onClose();
     onOpen(person.id);
   }} />;

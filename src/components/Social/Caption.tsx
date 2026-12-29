@@ -1,5 +1,6 @@
 // Words of a post or comment, with every @username and #tag in it to tap.
 import { Fragment } from "react";
+import { t } from "../../i18n";
 import { idOfUsername } from "../../utils/faces";
 import { useSocialCore } from "./context";
 
@@ -15,7 +16,7 @@ export function Caption({ text, onLeave }: { text: string; /** Before another pa
     const open = () => {
       if (word[0] === "#") { onLeave?.(); openSearch(word); return; }
       const id = idOfUsername(word.slice(1));
-      if (!id) return notify("This person was not found.");
+      if (!id) return notify(t("This person was not found."));
       onLeave?.();
       openProfile(id);
     };
@@ -31,7 +32,7 @@ export function MentionHints({ text, onPick }: { text: string; onPick: (text: st
   if (typed === undefined) return null;
   const found = [...people.values()].filter((person) => person.username && person.id !== user.id && (person.username.startsWith(typed) || person.name.toLocaleLowerCase().startsWith(typed))).slice(0, 6);
   if (!found.length) return null;
-  return <div className="so-chips so-mentions" role="group" aria-label="People to mention">
+  return <div className="so-chips so-mentions" role="group" aria-label={t("People to mention")}>
     {found.map((person) => <button type="button" key={person.id} onPointerDown={(event) => event.preventDefault()} onClick={() => onPick(`${text.slice(0, text.length - typed.length)}${person.username} `)}>@{person.username}</button>)}
   </div>;
 }

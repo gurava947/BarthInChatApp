@@ -1,5 +1,6 @@
 // Settings › My account › Profile look: the profile's background colour, reply icon, birthday and phone number.
 import { useState } from "react";
+import { t } from "../../i18n";
 import type { FormEvent } from "react";
 import { Icon } from "../Icon";
 import { api } from "../../services/api";
@@ -38,35 +39,35 @@ export function ProfileLookCard({ user, avatarUrl = "", onSaved, onUser }: { use
     setStatus("");
     const birthday = date ? hideYear ? `--${date.slice(5)}` : date : "";
     void api.saveProfile(user.id, { coverColor: writeCover(cover, coverIcons), replyIcon: icon, birthday, phone: phone.trim() })
-      .then(() => { setStatus("Saved. Birthday and phone follow your privacy rules."); onUser?.({ ...user, coverColor: writeCover(cover, coverIcons), replyIcon: icon }); onSaved(); })
-      .catch((cause: unknown) => setStatus(cause instanceof Error ? cause.message : "That could not be saved."))
+      .then(() => { setStatus(t("Saved. Birthday and phone follow your privacy rules.")); onUser?.({ ...user, coverColor: writeCover(cover, coverIcons), replyIcon: icon }); onSaved(); })
+      .catch((cause: unknown) => setStatus(cause instanceof Error ? cause.message : t("That could not be saved.")))
       .finally(() => setBusy(false));
   };
   return <section className="account-card profile-look">
-    <header><Icon name="contrast" /><div><h2>Profile look</h2><p>Background colour, reply icon, birthday and phone number.</p></div></header>
+    <header><Icon name="contrast" /><div><h2>{t("Profile look")}</h2><p>{t("Background colour, reply icon, birthday and phone number.")}</p></div></header>
     <form className="account-stack-form" onSubmit={save}>
       <div className={`look-preview${cover ? " has-cover" : ""}`} style={{ background: cover ? lookPaint(cover) : undefined }}><span className="look-name">{user.name}</span>{icon && <i aria-hidden="true">{icon}</i>}</div>
-      <span className="account-field-top"><span>Profile background</span></span>
-      <div className="accent-row" role="group" aria-label="Profile background colour">
-        <button type="button" className="is-none" aria-label="No background colour" aria-pressed={!cover} onClick={() => setCover("")}><Icon name="close" size={14} /></button>
-        {coverColors.map((color, index) => <button type="button" key={color} aria-label={`Background colour ${index + 1}`} aria-pressed={cover === color} style={{ background: color }} onClick={() => setCover(color)} />)}
+      <span className="account-field-top"><span>{t("Profile background")}</span></span>
+      <div className="accent-row" role="group" aria-label={t("Profile background colour")}>
+        <button type="button" className="is-none" aria-label={t("No background colour")} aria-pressed={!cover} onClick={() => setCover("")}><Icon name="close" size={14} /></button>
+        {coverColors.map((color, index) => <button type="button" key={color} aria-label={t("Background colour {number}", { number: index + 1 })} aria-pressed={cover === color} style={{ background: color }} onClick={() => setCover(color)} />)}
       </div>
-      <button type="button" className="colours-open" onClick={() => setColours(true)}><Icon name="palette" size={17} />All colours and icons</button>
-      <span className="account-field-top"><span>Reply icon</span><small>Behind quotes of your messages</small></span>
-      <div className="quick-reactions" role="group" aria-label="Reply icon">
-        {["", ...replyIcons].map((choice) => <button type="button" key={choice || "none"} aria-label={choice ? `Reply icon ${choice}` : "No reply icon"} aria-pressed={icon === choice} onClick={() => setIcon(choice)}>{choice || "Off"}</button>)}
+      <button type="button" className="colours-open" onClick={() => setColours(true)}><Icon name="palette" size={17} />{t("All colours and icons")}</button>
+      <span className="account-field-top"><span>{t("Reply icon")}</span><small>{t("Behind quotes of your messages")}</small></span>
+      <div className="quick-reactions" role="group" aria-label={t("Reply icon")}>
+        {["", ...replyIcons].map((choice) => <button type="button" key={choice || "none"} aria-label={choice ? t("Reply icon {icon}", { icon: choice }) : t("No reply icon")} aria-pressed={icon === choice} onClick={() => setIcon(choice)}>{choice || t("Off")}</button>)}
       </div>
       <label className="account-field">
-        <span className="account-field-top"><span>Birthday</span></span>
-        <span className="account-input-wrap"><input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setDate(event.target.value)} aria-label="Birthday" /></span>
+        <span className="account-field-top"><span>{t("Birthday")}</span></span>
+        <span className="account-input-wrap"><input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setDate(event.target.value)} aria-label={t("Birthday")} /></span>
       </label>
-      <label className="look-check"><input type="checkbox" checked={hideYear} onChange={(event) => setHideYear(event.target.checked)} /> Show only the day and month</label>
+      <label className="look-check"><input type="checkbox" checked={hideYear} onChange={(event) => setHideYear(event.target.checked)} /> {t("Show only the day and month")}</label>
       <label className="account-field">
-        <span className="account-field-top"><span>Phone number</span></span>
-        <span className="account-input-wrap"><input type="tel" value={phone} maxLength={24} autoComplete="tel" placeholder="+91 98765 43210" onChange={(event) => setPhone(event.target.value)} aria-label="Phone number" /></span>
-        <small className="account-hint">Who sees them: Settings › Privacy and security › Birthday, Phone number.</small>
+        <span className="account-field-top"><span>{t("Phone number")}</span></span>
+        <span className="account-input-wrap"><input type="tel" value={phone} maxLength={24} autoComplete="tel" placeholder="+91 98765 43210" onChange={(event) => setPhone(event.target.value)} aria-label={t("Phone number")} /></span>
+        <small className="account-hint">{t("Who sees them: Settings › Privacy and security › Birthday, Phone number.")}</small>
       </label>
-      <button className="account-save is-wide" type="submit" disabled={busy}>Save profile look</button>
+      <button className="account-save is-wide" type="submit" disabled={busy}>{t("Save profile look")}</button>
       {status && <p className="settings-hint" role="status">{status}</p>}
     </form>
     {colours && <ColoursSheet user={{ ...user, coverColor: writeCover(cover, coverIcons), replyIcon: icon }} avatarUrl={avatarUrl} start="profile" onClose={() => setColours(false)} onSaved={(chosen) => { const next = readCover(chosen.coverColor); setCover(next.colour); setCoverIcons(next.icons); setIcon(chosen.replyIcon); onSaved(); }} onUser={onUser} />}

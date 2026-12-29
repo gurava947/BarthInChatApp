@@ -1,5 +1,6 @@
 // Pull down at the top of a page to reload it, with a spinner that follows the finger.
 import { useEffect, useRef, useState } from "react";
+import { t } from "../../i18n";
 import { buzz } from "../../utils/prefs";
 
 const threshold = 64;
@@ -65,5 +66,5 @@ export function PullToRefresh({ onRefresh }: { onRefresh: () => Promise<void> })
       page.removeEventListener("touchcancel", onEnd);
     };
   }, []);
-  return <div ref={ref} className={`so-pull${busy ? " is-busy" : ""}`} role={busy ? "status" : undefined} aria-label={busy ? "Refreshing" : undefined}><i /></div>;
+  return <div ref={ref} className={`so-pull${busy ? " is-busy" : ""}`} role={busy ? "status" : undefined} aria-label={busy ? t("Refreshing") : undefined}><i /></div>;
 }

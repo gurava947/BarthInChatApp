@@ -118,7 +118,7 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
       <button type="button" aria-label={t("Share {kind} by {authorName}", { kind: t(post.kind), authorName: post.authorName })} onClick={() => sheets.share(post)}><Glyph name="send" /></button>
       <button type="button" className="so-action-save" aria-label={post.saved ? t("Unsave post") : t("Save post")} aria-pressed={post.saved} onClick={() => { toggle("save", !post.saved); if (!post.saved) sheets.save(post); }}><Glyph name="save" filled={post.saved} /></button>
     </div>
-    {post.media && post.caption && <p className={`so-caption${expanded ? " is-open" : ""}`}><span><button type="button" onClick={() => openProfile(post.authorId)}>{post.authorName}</button> <Caption text={post.caption} /></span>{long && !expanded && <button type="button" className="so-caption-more" onClick={() => setExpanded(true)}>more</button>}</p>}
+    {post.media && post.caption && <p className={`so-caption${expanded ? " is-open" : ""}`}><span><button type="button" onClick={() => openProfile(post.authorId)}>{post.authorName}</button> <Caption text={post.caption} /></span>{long && !expanded && <button type="button" className="so-caption-more" onClick={() => setExpanded(true)}>{t("more")}</button>}</p>}
     {post.commentCount > 0 && <button type="button" className="so-view-comments" onClick={() => sheets.comments(post)}>{post.commentCount === 1 ? t("View 1 comment") : t("View all {commentCount} comments", { commentCount: post.commentCount })}</button>}
     <small className="so-date">{postDate(post.createdAt)}</small>
     {askInterest && <div className="so-interest" role="group" aria-label={t("Are you interested in this post?")}>

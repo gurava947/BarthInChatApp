@@ -1,5 +1,6 @@
 // Everything the feed-style pages share: who is signed in, the people they can see, and what they can do.
 import { createContext, createElement, useContext, useRef, type ReactNode } from "react";
+import { t } from "../../i18n";
 import { useFace } from "../../utils/faces";
 import { toneOf } from "../../utils/tone";
 import { shortText } from "../../utils/shortText";
@@ -100,17 +101,17 @@ export function SocialProvider({ value, children }: { value: Social; children: R
 
 export function useSocialCore(): SocialCore {
   const social = useContext(CoreContext);
-  if (!social) throw new Error("This page must be opened inside INChat.");
+  if (!social) throw new Error(t("This page must be opened inside INChat."));
   return social;
 }
 
 export function useSocial(): Social {
   const social = useContext(SocialContext);
-  if (!social) throw new Error("This page must be opened inside INChat.");
+  if (!social) throw new Error(t("This page must be opened inside INChat."));
   return social;
 }
 
-export const errorText = (cause: unknown, fallback = "Something went wrong. Try again.") => shortText(cause instanceof Error ? cause.message : fallback);
+export const errorText = (cause: unknown, fallback = t("Something went wrong. Try again.")) => shortText(cause instanceof Error ? cause.message : fallback);
 
 export function initialsOf(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
@@ -123,17 +124,17 @@ export function compact(count: number) {
 /** "now", "5m", "3h", "2d", "6w": how long ago something happened. */
 export function ago(value: string) {
   const seconds = Math.max(0, (Date.now() - Date.parse(value)) / 1000);
-  if (seconds < 60) return "now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
-  if (seconds < 604_800) return `${Math.floor(seconds / 86_400)}d`;
-  return `${Math.floor(seconds / 604_800)}w`;
+  if (seconds < 60) return t("now");
+  if (seconds < 3600) return t("{count}m", { count: Math.floor(seconds / 60) });
+  if (seconds < 86_400) return t("{count}h", { count: Math.floor(seconds / 3600) });
+  if (seconds < 604_800) return t("{count}d", { count: Math.floor(seconds / 86_400) });
+  return t("{count}w", { count: Math.floor(seconds / 604_800) });
 }
 
 export function postDate(value: string) {
   if (Date.now() - Date.parse(value) < 604_800_000) {
     const text = ago(value);
-    return text === "now" ? "Just now" : `${text} ago`;
+    return text === t("now") ? t("Just now") : t("{time} ago", { time: text });
   }
   return new Date(value).toLocaleDateString([], { day: "numeric", month: "long" });
 }
@@ -148,7 +149,7 @@ export function Face({ id, name, size = 40 }: { id: string; name: string; size?:
 
 export function FaceButton({ id, name, size = 40, onClick }: { id: string; name: string; size?: number; onClick?: () => void }) {
   const { openProfile } = useSocialCore();
-  return <button type="button" className="so-face-button" aria-label={`Open ${name}'s profile`} onClick={onClick ?? (() => openProfile(id))}><Face id={id} name={name} size={size} /></button>;
+  return <button type="button" className="so-face-button" aria-label={t("Open {name}'s profile", { name })} onClick={onClick ?? (() => openProfile(id))}><Face id={id} name={name} size={size} /></button>;
 }
 
 export function FollowButton({ id, name, className = "" }: { id: string; name: string; className?: string }) {
@@ -157,7 +158,8 @@ export function FollowButton({ id, name, className = "" }: { id: string; name: s
   if (state === "self") return null;
   const request = requests.find((item) => item.senderId === id);
   const label = state === "following" ? "Following" : state === "requested" ? "Requested" : state === "incoming" ? "Confirm" : "Follow";
+  const spoken = state === "following" ? "Unfollow {name}" : state === "requested" ? "Requested {name}" : state === "incoming" ? "Confirm {name}" : "Follow {name}";
   return <button type="button" className={`so-follow${state === "following" || state === "requested" ? " is-quiet" : ""} ${className}`} disabled={state === "requested"}
-    aria-label={`${label === "Following" ? "Unfollow" : label} ${name}`}
-    onClick={(event) => { event.stopPropagation(); void (state === "incoming" && request ? answerRequest(request.id, true) : toggleFollow(id)); }}>{label}</button>;
+    aria-label={t(spoken, { name })}
+    onClick={(event) => { event.stopPropagation(); void (state === "incoming" && request ? answerRequest(request.id, true) : toggleFollow(id)); }}>{t(label)}</button>;
 }

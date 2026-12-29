@@ -17,7 +17,7 @@ type Open = (post: FeedPost) => void;
 const SheetContext = createContext<Record<Kind, Open> | null>(null);
 export function usePostSheets() {
   const sheets = useContext(SheetContext);
-  if (!sheets) throw new Error("Post sheets are not available here.");
+  if (!sheets) throw new Error(t("Post sheets are not available here."));
   return sheets;
 }
 
@@ -26,7 +26,7 @@ const reportReasons = ["Spam", "Violence", "Scam or fraud", "Illegal adult conte
 export const postLink = (id: string) => `${window.location.origin}/?post=${encodeURIComponent(id)}`;
 
 export function copyText(text: string, notify: (message: string) => void, done = "Link copied.") {
-  void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("Copy is not available."))).then(() => notify(done), () => notify(text));
+  void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("Copy is not available."))).then(() => notify(t(done)), () => notify(text));
 }
 
 export function PostSheets({ children }: { children: ReactNode }) {
@@ -148,18 +148,18 @@ function ShareSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) 
   // The sheet closes at the tap and the post goes out behind it, to every chosen chat at the same time.
   const send = () => {
     const ids = [...picked];
-    const nameOf = (id: string) => chats.find((chat) => chat.id === id)?.name ?? "chat";
+    const nameOf = (id: string) => chats.find((chat) => chat.id === id)?.name ?? t("chat");
     playSound("send");
-    notify(ids.length === 1 ? `Sent to ${nameOf(ids[0])}.` : t("Sent to {length} chats.", { length: ids.length }));
+    notify(ids.length === 1 ? t("Sent to {name}.", { name: nameOf(ids[0]) }) : t("Sent to {length} chats.", { length: ids.length }));
     onClose();
     void Promise.allSettled(ids.map((id) => sharePost(post.id, id))).then((results) => {
       const missed = ids.filter((_, index) => results[index].status === "rejected");
-      if (missed.length) notify(missed.length === 1 ? `Could not send to ${nameOf(missed[0])}.` : t("Could not send to {length} chats.", { length: missed.length }));
+      if (missed.length) notify(missed.length === 1 ? t("Could not send to {name}.", { name: nameOf(missed[0]) }) : t("Could not send to {length} chats.", { length: missed.length }));
     });
   };
   const link = postLink(post.id);
   const copy = () => copyText(link, notify);
-  const native = () => { if (navigator.share) void navigator.share({ title: "INChat", text: post.caption || `${post.authorName} on INChat`, url: link }).catch(() => undefined); else copy(); };
+  const native = () => { if (navigator.share) void navigator.share({ title: "INChat", text: post.caption || t("{name} on INChat", { name: post.authorName }), url: link }).catch(() => undefined); else copy(); };
   return <Sheet title={t("Share")} onClose={onClose} className="so-sheet so-share">
     <label className="so-field"><Glyph name="search" size={18} /><input value={query} placeholder={t("Search")} aria-label={t("Search chats to share with")} onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="so-share-grid">
@@ -206,7 +206,7 @@ function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
     try {
       const id = `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       await saveExtras(user.id, { collections: [...extras.collections, { id, name: name.trim(), postIds: [post.id] }] });
-      notify(`Saved to ${name.trim()}`);
+      notify(t("Saved to {name}", { name: name.trim() }));
       onClose();
     } catch (cause) {
       fail(cause);
@@ -251,19 +251,19 @@ function MoreSheet({ post, onClose, onVisit, onEdit }: { post: FeedPost; onClose
   };
   const run = (action: "save" | "repost", active: boolean) => { onClose(); void react(post.id, action, active).catch((cause: unknown) => notify(errorText(cause))); };
   return <Sheet title={reporting ? t("Why are you reporting this {what}?", { what: t(what) }) : post.kind === "reel" ? t("Reel options") : t("Post options")} onClose={onClose} className="so-sheet so-more">
-    {reporting ? reportReasons.map((reason) => <button type="button" className="tg-row" key={reason} onClick={() => report(reason)}><span>{reason}</span></button>) : <>
+    {reporting ? reportReasons.map((reason) => <button type="button" className="tg-row" key={reason} onClick={() => report(reason)}><span>{t(reason)}</span></button>) : <>
       <div className="so-more-top">
         <button type="button" onClick={() => run("save", !post.saved)}><span><Glyph name="save" filled={post.saved} /></span>{post.saved ? t("Unsave") : t("Save")}</button>
         <button type="button" onClick={() => run("repost", !post.reposted)}><span><Glyph name="repost" /></span>{post.reposted ? t("Undo repost") : t("Repost")}</button>
         <button type="button" onClick={() => { copyText(postLink(post.id), notify); onClose(); }}><span><Glyph name="link" /></span>{t("Copy link")}</button>
       </div>
-      {mine && row("edit", "Edit caption", onEdit)}
-      {!mine && row("heart", "Interested", () => { onClose(); void markInterest(user.id, post.id, true, notify); }, extras.interested.includes(post.id) ? { note: "✓" } : {})}
-      {!mine && row("eyeOff", "Not interested", () => { onClose(); void markInterest(user.id, post.id, false, notify); })}
-      {post.kind === "reel" && row("down", "Auto scroll", () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }), { on: prefs.reelsAutoScroll, note: prefs.reelsAutoScroll ? "On" : "Off" })}
-      {row("person", mine ? "Your profile" : "About this account", () => onVisit(post.authorId))}
-      {!mine && row("report", "Report", () => setReporting(true), { danger: true })}
-      {mine && row("trash", "Delete", () => { onClose(); void deletePost(post.id); }, { danger: true })}
+      {mine && row("edit", t("Edit caption"), onEdit)}
+      {!mine && row("heart", t("Interested"), () => { onClose(); void markInterest(user.id, post.id, true, notify); }, extras.interested.includes(post.id) ? { note: "✓" } : {})}
+      {!mine && row("eyeOff", t("Not interested"), () => { onClose(); void markInterest(user.id, post.id, false, notify); })}
+      {post.kind === "reel" && row("down", t("Auto scroll"), () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }), { on: prefs.reelsAutoScroll, note: prefs.reelsAutoScroll ? t("On") : t("Off") })}
+      {row("person", mine ? t("Your profile") : t("About this account"), () => onVisit(post.authorId))}
+      {!mine && row("report", t("Report"), () => setReporting(true), { danger: true })}
+      {mine && row("trash", t("Delete"), () => { onClose(); void deletePost(post.id); }, { danger: true })}
     </>}
   </Sheet>;
 }

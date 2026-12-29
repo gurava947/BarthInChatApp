@@ -1,4 +1,5 @@
 import { Avatar } from "./Avatar";
+import { t } from "../../i18n";
 import { useFace } from "../../utils/faces";
 
 type ProfileAvatarButtonProps = {
@@ -17,8 +18,8 @@ export function ProfileAvatarButton({ userId, name, initials, online, className 
   return <button
     type="button"
     className={`profile-avatar-link ${className}`.trim()}
-    aria-label={`Open ${name}'s profile`}
-    title={`Open ${name}'s profile`}
+    aria-label={t("Open {name}'s profile", { name })}
+    title={t("Open {name}'s profile", { name })}
     onClick={() => onOpenProfile(userId)}
   >
     <Avatar id={userId} initials={initials} online={online} imageUrl={imageUrl || photo} className={avatarClassName} />
