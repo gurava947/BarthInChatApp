@@ -29,8 +29,8 @@
 .sealed-key, .sealed-key-input { display: block; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--line, rgba(128, 128, 128, .35)); border-radius: 12px; background: transparent; color: inherit; font: 600 15px/1.7 ui-monospace, monospace; word-break: break-word; user-select: all; }
 .sealed-key-input { margin-bottom: 12px; text-transform: uppercase; }
 .sealed-check { display: flex; align-items: center; gap: 8px; margin: 14px 0; font-size: 14px; }
-/* On a phone the name needs the room: the header keeps the lock, and the words stand at the start of the chat. */
-@media (max-width: 760px) {
+/* On a phone or a tablet the name needs the room: the header keeps the lock, and the words stand at the start of the chat. */
+@container (max-width: 1000px) {
   .conversation-actions .sealed-label { min-width: 30px; min-height: 40px; justify-content: center; }
   .conversation-actions .sealed-label > span:last-child { display: none; }
 }
