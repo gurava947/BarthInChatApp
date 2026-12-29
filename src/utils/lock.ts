@@ -1,5 +1,6 @@
 // The passcode on this device. It guards the screen: whoever holds an open phone or computer still cannot see INChat.
 import { useSyncExternalStore } from "react";
+import { t } from "../i18n";
 
 type Saved = {
   salt: string; hash: string; length: number;
@@ -96,7 +97,7 @@ export async function addFinger(name: string) {
     pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" }, timeout: 60_000, attestation: "none",
   } });
-  if (!made || !saved) throw new Error("The fingerprint could not be added.");
+  if (!made || !saved) throw new Error(t("The fingerprint could not be added."));
   save({ ...saved, finger: text((made as PublicKeyCredential).rawId) });
 }
 /** Opens INChat with the fingerprint or face. */

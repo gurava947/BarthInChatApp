@@ -1599,4 +1599,6 @@ export const teMore: Record<string, string> = {
   "Live updates were interrupted. Reconnecting…": "లైవ్ అప్‌డేట్‌లు ఆగాయి. మళ్లీ కనెక్ట్ చేస్తోంది…",
   "You seem to be offline.": "మీరు ఆఫ్‌లైన్‌లో ఉన్నట్టున్నారు.",
   "Live updates are not connected yet.": "లైవ్ అప్‌డేట్‌లు ఇంకా కనెక్ట్ కాలేదు.",
+  // Messages from the services: the app lock.
+  "The fingerprint could not be added.": "వేలిముద్ర జోడించలేకపోయాం.",
 };
