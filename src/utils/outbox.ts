@@ -89,16 +89,19 @@ async function runFiles(clientId: string) {
   const load = loads.get(clientId);
   if (!load || load.running) return;
   load.running = true;
+  let resend = false;
   const go = async () => {
     if (load.restored && !(await stillWaiting(clientId))) return forget(clientId);
-    await uploadFiles(clientId, load);
+    resend = await uploadFiles(clientId, load) === "again";
   };
   // One tab at a time sends the same files.
   try { await (navigator.locks ? navigator.locks.request(`inchat-upload-${clientId}`, go) : go()); }
   finally { load.running = false; }
+  // Only now, with this turn over, is a second one not turned away.
+  if (resend) void runFiles(clientId);
 }
 
-async function uploadFiles(clientId: string, load: Load) {
+async function uploadFiles(clientId: string, load: Load): Promise<"again" | void> {
   const item = items.find((entry) => entry.clientId === clientId);
   if (!item) return;
   const owner = account;
@@ -149,7 +152,7 @@ async function uploadFiles(clientId: string, load: Load) {
       for (const id of load.uploaded) if (id) void api.deleteMedia(id, owner).catch(() => undefined);
       load.uploaded = [];
       patch(clientId, { state: "queued" });
-      window.setTimeout(() => void runFiles(clientId), 0);
+      return "again";
     } else if (later(error)) {
       patch(clientId, { state: "queued" });
       // With what has arrived, so that a reload now does not send it up again.
