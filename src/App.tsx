@@ -2292,7 +2292,7 @@ function App() {
       else if (!blocked) setDraft((current) => current ? `${current} ${shared.text}` : shared.text, chat.id);
       setShared(null);
       openChat(chat.id);
-      if (blocked) notify(`Cannot send this kind of file: ${blocked.name}`);
+      if (blocked) notify(t("Cannot send this kind of file: {name}", { name: blocked.name }));
       else if (files.length) notify(`Sending ${files.length === 1 ? "1 file" : `${files.length} files`} to ${chat.name}.`);
     }} />}
     {confirmation}

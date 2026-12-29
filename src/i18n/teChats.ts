@@ -109,6 +109,7 @@ export const teChats: Record<string, string> = {
   "Sent": "పంపాం",
   "Delivered": "అందింది",
   "Cannot send this kind of file: {name}": "ఈ రకమైన ఫైల్ పంపలేం: {name}",
+  "“{name}” is {size}. Files can be up to {limit} MB.": "“{name}” పరిమాణం {size}. గరిష్ఠంగా {limit} MB ఫైళ్లే పంపవచ్చు.",
   "Try again": "మళ్లీ ప్రయత్నించండి",
   "Message options": "మెసేజ్ ఆప్షన్లు",
   "React": "రియాక్ట్",

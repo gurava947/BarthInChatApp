@@ -100,7 +100,7 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
     return () => { live = false; };
   }, [files, hd, asDocument]);
   const send = async () => {
-    if (busy || tooBig) return;
+    if (busy) return;
     setBusy(true);
     const ready = asDocument ? files : await Promise.all(files.map((item) => readyPhoto(item, hd)));
     onSend(ready, caption.trim(), canOnce && once);
@@ -131,12 +131,12 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
         {files.length < mostFiles && <button type="button" className="add-more" aria-label="Add more" onClick={() => addRef.current?.click()}><Icon name="plus" /></button>}
       </div>}
       {canOnce && once && <p className="once-note" role="status">{files.length > 1 ? "Each photo can be opened one time." : "This photo can be opened one time."} A screenshot can still be taken.</p>}
-      {tooBig && <p className="too-big-note" role="alert">“{tooBig.name}” is {fileSize(tooBig.size)}. Files can be up to {Math.round(limit / 1048576)} MB.</p>}
+      {tooBig && <p className="too-big-note" role="alert">{t("“{name}” is {size}. Files can be up to {limit} MB.", { name: tooBig.name, size: fileSize(tooBig.size), limit: Math.round(limit / 1048576) })}</p>}
       <form className="media-review-send" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         {!round && <textarea rows={1} maxLength={1000} value={caption} placeholder="Add a caption" aria-label="Caption" onChange={(event) => setCaption(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />}
         {canOnce && <button type="button" className="once-toggle" aria-pressed={once} aria-label="View once" title={once ? "Opens one time" : "Stays in the chat"} onClick={() => setOnce(!once)}><span className="once-mark" aria-hidden="true">1</span></button>}
         <span className="media-review-to">{to}</span>
-        <button type="submit" className="send-button" aria-label="Send" disabled={busy || Boolean(tooBig)}>{busy ? <i className="busy-ring" /> : <Icon name="send" size={22} />}</button>
+        <button type="submit" className="send-button" aria-label="Send" disabled={busy}>{busy ? <i className="busy-ring" /> : <Icon name="send" size={22} />}</button>
       </form>
       <input ref={addRef} type="file" multiple hidden accept={asDocument ? undefined : "image/*,video/*"} onChange={(event) => {
         const chosen = Array.from(event.currentTarget.files ?? []);
