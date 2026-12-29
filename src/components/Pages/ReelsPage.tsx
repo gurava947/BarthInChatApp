@@ -81,7 +81,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
       .then(() => { setIsPlaying(true); setPlaybackMessage(""); })
       // Browsers may refuse sound before the first tap: start silently instead.
       .catch((cause: unknown) => { if (isCovered()) throw cause; video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
-      .catch(() => { setIsPlaying(false); if (video.isConnected && !isCovered()) setPlaybackMessage("Tap to start this reel."); });
+      .catch(() => { setIsPlaying(false); if (video.isConnected && !isCovered()) setPlaybackMessage(t("Tap to start this reel.")); });
   }, [autoplayReels, isActive, post.media?.url]);
   // A status, the create page or a call over the reel stops it, sound too; one that was playing goes on afterwards.
   const covered = useCovered();
@@ -223,7 +223,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
     if (video.paused) {
       void video.play()
         .then(() => { setIsPlaying(true); setPlaybackMessage(""); })
-        .catch(() => { setIsPlaying(false); setPlaybackMessage("Tap to start this reel."); });
+        .catch(() => { setIsPlaying(false); setPlaybackMessage(t("Tap to start this reel.")); });
     } else {
       video.pause();
       setIsPlaying(false);
@@ -254,7 +254,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
           onPlaying={source.onPlaying}
           onPlay={() => { setIsPlaying(true); setPlaybackMessage(""); }}
           onPause={() => setIsPlaying(false)}
-          onError={() => setPlaybackMessage("This reel could not be loaded.")}
+          onError={() => setPlaybackMessage(t("This reel could not be loaded."))}
         />}
         {post.media?.mimeType.startsWith("image/") && <img className="reel-viewer-media" src={photoCopy(post.media.url, 420)} alt={post.caption || t("{authorName}'s reel", { authorName: post.authorName })} />}
         {!post.media && <div className="reel-viewer-unavailable">{t("This reel has no media.")}</div>}
