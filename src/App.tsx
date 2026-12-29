@@ -2218,6 +2218,8 @@ function App() {
       call={callSession.activeCall}
       presenceHidden={Boolean(data?.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.presenceHidden)}
       cameraFacing={callSession.cameraFacing}
+      ownPictureStopped={callSession.ownPictureStopped}
+      theirPictureStopped={callSession.theirPictureStopped}
       localStream={callSession.localStream}
       remoteStream={callSession.remoteStream}
       muted={callSession.muted}
@@ -2309,6 +2311,8 @@ function App() {
   const [sharedBefore, sharedAfter = ""] = t("{name} is sharing live location with you").split("{name}");
   const [untilBefore, untilAfter = ""] = t("until {time}").split("{time}");
   return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
+    {/* "Tap to return to the call" stands here while a call is small (CallOverlay.tsx). */}
+    <div id="call-strip" className="call-strip-place" />
     {serverError && <div className="connection-banner" role="alert">{shortText(t(serverError))}</div>}
     <ApprovalDesk />
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}

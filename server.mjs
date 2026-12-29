@@ -21,7 +21,7 @@ import { createDevices } from "./server/devices.mjs";
 import { contentSecurityPolicy } from "./server/csp.mjs";
 import { createE2ee, sealedEvent } from "./server/e2ee.mjs";
 import { createLimits } from "./server/limits.mjs";
-import { awayGraceMs, lookAtCall } from "./server/calls.mjs";
+import { awayGraceMs, lookAtCall, ringingGraceMs } from "./server/calls.mjs";
 import { turnSeconds, turnServers } from "./server/turn.mjs";
 import { createHostedRealtime } from "./server/hosted-realtime.mjs";
 import { createBlobStore, createDiskStore, createS3Store, partSizes } from "./server/media-store.mjs";
@@ -3467,7 +3467,7 @@ function leaveCalls(userId) {
     }
     // Not at once: the call may go on in another tab, or this phone may be back in a moment. A page that is really closed says so (call:end).
     if (call.status !== "ringing" || call.callerId === userId) checkAway(call, onlineChecker());
-    if (!realtime) setTimeout(() => { const later = activeCalls.get(call.id); if (later) checkAway(later, onlineChecker()); }, awayGraceMs + 500).unref();
+    if (!realtime) setTimeout(() => { const later = activeCalls.get(call.id); if (later) checkAway(later, onlineChecker()); }, (call.status === "ringing" ? ringingGraceMs : awayGraceMs) + 500).unref();
   }
 }
 
@@ -3590,14 +3590,17 @@ function registerSocketHandlers(socket, userId) {
       acknowledge?.({ error: "Update INChat to call here.", code: "update_app" });
       return;
     }
-    if (toUserId !== expectedRecipient || (!sealed && !payload?.description && !payload?.candidate)) {
+    // "again": the other phone is asked to look for a new way. "turn": which offer an answer belongs to.
+    const again = payload?.again === true || undefined;
+    const turn = Number.isSafeInteger(payload?.turn) ? payload.turn : undefined;
+    if (toUserId !== expectedRecipient || (!sealed && !payload?.description && !payload?.candidate && !again)) {
       acknowledge?.({ error: "Invalid call signal." });
       return;
     }
     io.to(`user:${toUserId}`).emit("call:signal", {
       callId: call.id,
       fromUserId: userId,
-      ...(sealed ? { sealed } : { description: payload.description, candidate: payload.candidate }),
+      ...(sealed ? { sealed } : { description: payload.description, candidate: payload.candidate, again, turn }),
     });
     acknowledge?.({ delivered: true });
   });

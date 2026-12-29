@@ -18,6 +18,9 @@ export function routesOf(devices: Device[], canChooseOutput: boolean): Routes | 
   return null;
 }
 
+/** Where a call starts: a voice call at the ear, so that the microphone does not hear the other person again, and a video call out loud. */
+export const startsLoud = (kind: "voice" | "video", kept: boolean | null) => kept ?? kind === "video";
+
 const key = "inchat-loudspeaker";
 /** What was chosen the last time for this kind of call; null when nothing was. */
 export function lastChoice(kind: "voice" | "video"): boolean | null {

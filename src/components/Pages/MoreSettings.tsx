@@ -17,7 +17,7 @@ export function CallSettings({ onDevices }: { onDevices: () => void }) {
   const now = savingCallData();
   return <>
     <Heading>{t("Use less data for calls")}</Heading>
-    <Choices label={t("Use less data")} value={prefs.callData} options={[["never", t("Never")], ["mobile", t("On mobile data")], ["always", t("Always")]]} onChange={(callData) => setPrefs({ callData })} />
+    <Choices label={t("Use less data")} value={prefs.callData} options={[["never", t("Never")], ["cellular", t("On mobile data")], ["always", t("Always")]]} onChange={(callData) => setPrefs({ callData })} />
     <p className="settings-hint" role="status">{now ? t("Calls on this connection now send and ask for less: smaller video at 15 frames a second, about 300 kbit/s, and 24 kbit/s sound.") : t("Calls on this connection use full quality.")}</p>
     <Heading>{t("Ringing")}</Heading>
     <SettingRow icon="devices" title={t("Ring for calls on each device")} description={t("Choose in Devices which phones and computers ring")} onClick={onDevices} />

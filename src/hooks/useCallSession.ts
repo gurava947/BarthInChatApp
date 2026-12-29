@@ -9,26 +9,19 @@ import { afterStartup } from "../services/startup";
 import { getPrefs } from "../utils/prefs";
 import { isSlow } from "../utils/frames";
 import { askForClearSound, lookAfterCall, preferSturdyAudio } from "../services/callQuality";
-import { ladder, mobileRung, savingRung } from "../services/callLadder";
-import { keepChoice, lastChoice, routesOf, type Routes } from "../utils/speaker";
+import { keepPath } from "../services/callPath";
+import { canFilter, openQuietMic, type QuietMic } from "../services/quietMic";
+import { highestRung, savesData } from "../utils/callData";
+import { keepChoice, lastChoice, routesOf, startsLoud, type Routes } from "../utils/speaker";
 
+type NetworkLink = EventTarget & { saveData?: boolean; type?: string; effectiveType?: string };
+const networkLink = () => (navigator as Navigator & { connection?: NetworkLink }).connection;
 /** Settings › Calls › Use less data: always, or on mobile data and slow or data-saving connections. */
-export function savingCallData() {
-  const choice = getPrefs().callData;
-  if (choice !== "mobile") return choice === "always";
-  const link = (navigator as Navigator & { connection?: { saveData?: boolean; type?: string; effectiveType?: string } }).connection;
-  return Boolean(link && (link.saveData || link.type === "cellular" || /(^|-)(2g|3g)$/.test(link.effectiveType ?? "")));
-}
+export const savingCallData = () => savesData(getPrefs().callData, networkLink());
 const lowVideo: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { max: 15 } };
 const lowBits = { video: 300_000, audio: 24_000 };
-/** The best picture and sound this call may use now: full HD only on Wi-Fi (or a cable) and on a phone that keeps up. */
-export function topRung() {
-  if (savingCallData()) return savingRung;
-  const type = (navigator as Navigator & { connection?: { type?: string } }).connection?.type;
-  // Computers do not tell what they are connected to; phones that do not tell might be on mobile data.
-  const wifi = type ? type === "wifi" || type === "ethernet" : !/android|iphone|ipad|mobile/i.test(navigator.userAgent);
-  return wifi && !weakPhone() ? ladder.length - 1 : mobileRung;
-}
+/** The best picture and sound this call may use now. On mobile data too: how good the signal is decides how far it climbs. */
+export const topRung = () => highestRung({ saving: savingCallData(), weak: weakPhone() });
 const weakPhone = () => isSlow() || (navigator.hardwareConcurrency ?? 8) <= 4;
 /** The camera is opened at a size the phone can carry; what is sent from it follows the connection (services/callQuality.ts). */
 function cameraWish(): MediaTrackConstraints {
@@ -56,18 +49,24 @@ const iceServers: RTCIceServer[] = [{ urls: ["stun:stun.l.google.com:19302", "st
 let serverIce = { servers: [] as RTCIceServer[], until: 0 };
 let serverIceRequest: Promise<void> | null = null;
 /** `early`: asked for ahead of any call, which can wait until the screen has its data. */
-function loadServerIce(early = false) {
-  if (early) { void afterStartup().then(() => loadServerIce()); return; }
-  if (serverIce.until - Date.now() > 30 * 60_000) return;
+function loadServerIce(early = false): Promise<void> {
+  if (early) return afterStartup().then(() => loadServerIce());
+  if (serverIce.until - Date.now() > 30 * 60_000) return Promise.resolve();
   serverIceRequest ??= api.turn()
     .then(({ iceServers: servers, ttl }) => { serverIce = { servers, until: Date.now() + (ttl > 0 ? ttl * 1000 : 60 * 60_000) }; })
     .catch(() => { /* the built-in servers stay */ })
     .finally(() => { serverIceRequest = null; });
+  return serverIceRequest;
+}
+/** The relay's password lasts an hour. A long call takes a new one along to its new way, but does not wait long for it. */
+async function freshServers(connection: RTCPeerConnection) {
+  await Promise.race([loadServerIce(), new Promise((resolve) => window.setTimeout(resolve, 1500))]);
+  try { connection.setConfiguration({ ...connection.getConfiguration(), iceServers: iceServersNow() }); } catch { /* the old list stays, or the call is over */ }
 }
 const iceServersNow = () => (serverIce.until > Date.now() ? [...iceServers, ...serverIce.servers] : iceServers);
 
-/** A path that no longer fits (it came late, after the two found a new one) is left out; the call goes on. */
-const addPath = (connection: RTCPeerConnection, candidate: RTCIceCandidateInit) => connection.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => undefined);
+/** False for a path that does not fit: it came late, after the two found a new one, or early, before the offer it belongs to. The call goes on. */
+const addPath = (connection: RTCPeerConnection, candidate: RTCIceCandidateInit) => connection.addIceCandidate(new RTCIceCandidate(candidate)).then(() => true, () => false);
 
 /** Tells this page apart from this account's other devices. */
 const thisDevice = Math.random().toString(36).slice(2);
@@ -89,7 +88,11 @@ type CallSignal = {
   fromUserId: string;
   description?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
-  /** Both of the above, sealed for this person. */
+  /** The other phone has lost the way and asks for a new offer. Only the one who called makes offers, so the two never cross. */
+  again?: boolean;
+  /** Counts the offers. An answer names the one it belongs to, so a late answer to an old offer is not taken for the new one. */
+  turn?: number;
+  /** All of the above, sealed for this person. */
   sealed?: { algorithm: string; ciphertext: string; session_id: string };
 };
 
@@ -139,14 +142,20 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const startingRef = useRef(false);
   const acceptingRef = useRef(false);
   const connectedAtRef = useRef<number | null>(null);
-  const connectionTimerRef = useRef<number | null>(null);
   const [routes, setRoutes] = useState<Routes | null>(null);
   const [loud, setLoud] = useState(true);
   const routingRef = useRef(false);
   /** Stops looking after the quality of the call. */
   const careRef = useRef<(() => void) | null>(null);
-  /** Stops waiting for the internet to come back. */
-  const onlineRef = useRef<(() => void) | null>(null);
+  /** Keeps a way between the two phones (services/callPath.ts). */
+  const pathRef = useRef<ReturnType<typeof keepPath> | null>(null);
+  const turnRef = useRef(0);
+  /** The picture that has stopped for now because the line is too weak: this phone's, the other one's. */
+  const [ownStopped, setOwnStopped] = useState(false);
+  const [theirsStopped, setTheirsStopped] = useState(false);
+  /** The noise filter of this call, once it runs; null while it is not used. */
+  const quietRef = useRef<QuietMic | null>(null);
+  const wantsQuietRef = useRef(true);
 
   const updateCall = useCallback((update: Partial<CallView>) => {
     const current = activeCallRef.current;
@@ -162,12 +171,13 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   }, [onProblem]);
 
   const releaseMedia = useCallback(() => {
-    if (connectionTimerRef.current !== null) window.clearTimeout(connectionTimerRef.current);
-    connectionTimerRef.current = null;
     careRef.current?.();
     careRef.current = null;
-    onlineRef.current?.();
-    onlineRef.current = null;
+    pathRef.current?.stop();
+    pathRef.current = null;
+    turnRef.current = 0;
+    quietRef.current?.stop();
+    quietRef.current = null;
     peerRef.current?.close();
     peerRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -185,7 +195,40 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     setCameraFacing("user");
     setRoutes(null);
     setLoud(true);
+    setOwnStopped(false);
+    setTheirsStopped(false);
     keepPresent(false);
+  }, []);
+
+  /** Sends the microphone without the noise where the filter runs, and the plain one where it does not. */
+  const sendMicrophone = useCallback(async () => {
+    const plain = localStreamRef.current?.getAudioTracks()[0];
+    const sender = peerRef.current?.getSenders().find(({ track }) => track?.kind === "audio");
+    if (!plain || !sender) return;
+    const quiet = quietRef.current;
+    // In the background a phone gives a page little time, too little for the filter to run without gaps.
+    const best = quiet?.running && wantsQuietRef.current && !document.hidden ? quiet.track : plain;
+    if (sender.track !== best) await sender.replaceTrack(best).catch(() => undefined);
+  }, []);
+  /** Puts another microphone into the call. The one that runs is let go only once the new one is being sent. False when the call ended meanwhile. */
+  const takeMicrophone = useCallback(async (track: MediaStreamTrack) => {
+    const peer = peerRef.current;
+    const before = localStreamRef.current?.getAudioTracks()[0];
+    const sender = peer?.getSenders().find((item) => item.track?.kind === "audio");
+    const quiet = quietRef.current;
+    const filtered = Boolean(quiet && sender?.track === quiet.track);
+    track.enabled = before?.enabled ?? true;
+    if ("contentHint" in track) track.contentHint = "speech";
+    try { if (!filtered) await sender?.replaceTrack(track); } catch (error) { track.stop(); throw error; }
+    if (!peer || peerRef.current !== peer) { track.stop(); return false; }
+    quiet?.use(track);
+    // Muted or unmuted while this was going on.
+    track.enabled = before?.enabled ?? true;
+    before?.stop();
+    const next = new MediaStream([track, ...localStreamRef.current?.getVideoTracks() ?? []]);
+    localStreamRef.current = next;
+    setLocalStream(next);
+    return true;
   }, []);
 
   const emitWithAck = useCallback(<T,>(event: string, payload: object) => new Promise<T>((resolve, reject) => {
@@ -217,7 +260,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     });
   }, []);
 
-  const sendSignal = useCallback(async (callId: string, toUserId: string, signal: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => {
+  const sendSignal = useCallback(async (callId: string, toUserId: string, signal: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit; again?: boolean; turn?: number }) => {
     const plain = { ...signal, description: askForLess(signal.description) };
     // It holds the keys of the call, so in an encrypted chat only the other person may read it.
     const sealed = await api.sealSignal(toUserId, callId, plain);
@@ -257,46 +300,48 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       remoteStreamRef.current = streamFromTrack;
       setRemoteStream(streamFromTrack);
     };
-    let restarts = 0;
-    /** Looks for another way to the other person while the call goes on. The one who called asks, so the two never ask at once. */
-    const findNewPath = () => {
-      if (peerRef.current !== connection || connection.connectionState === "connected" || !["stable", "have-local-offer"].includes(connection.signalingState)) return;
-      if (activeCallRef.current?.direction !== "outgoing" || restarts >= 8) return;
-      restarts += 1;
-      // The relay's password lasts an hour: a long call takes a new one with it to the new path.
-      loadServerIce();
-      try { connection.setConfiguration({ ...connection.getConfiguration(), iceServers: iceServersNow() }); } catch { /* the old list stays */ }
-      void connection.createOffer({ iceRestart: true })
-        .then((offer) => connection.setLocalDescription(offer))
-        .then(() => sendSignal(callId, peerId, { description: connection.localDescription?.toJSON() }))
-        .catch(() => undefined)
-        .finally(() => window.setTimeout(findNewPath, 5000));
+    /** Looks for another way to the other person while the call goes on. The one who called makes the offer; the other one asks for it. */
+    const seek = async () => {
+      if (peerRef.current !== connection) return;
+      if (activeCallRef.current?.direction !== "outgoing") {
+        void loadServerIce();
+        await sendSignal(callId, peerId, { again: true });
+        return;
+      }
+      await freshServers(connection);
+      if (peerRef.current !== connection || !["stable", "have-local-offer"].includes(connection.signalingState)) return;
+      const turn = turnRef.current += 1;
+      await connection.setLocalDescription(await connection.createOffer({ iceRestart: true }));
+      await sendSignal(callId, peerId, { description: connection.localDescription?.toJSON(), turn });
     };
+    const path = pathRef.current = keepPath({
+      // A try that fails (no network yet) is followed by the next one.
+      seek: () => seek().catch(() => undefined),
+      talked: () => connectedAtRef.current !== null,
+      giveUp: () => {
+        if (peerRef.current !== connection) return;
+        reportFailure(new Error(t("The call dropped. Check your internet and call again.")));
+        socketRef.current?.emit("call:end", { callId, status: "failed" });
+        releaseMedia();
+        onHistoryChanged();
+      },
+    });
     connection.onconnectionstatechange = () => {
       if (peerRef.current !== connection) return;
       if (connection.connectionState === "connected") {
-        if (connectionTimerRef.current !== null) window.clearTimeout(connectionTimerRef.current);
-        connectionTimerRef.current = null;
-        restarts = 0;
+        path.found();
         connectedAtRef.current ??= Date.now();
-        careRef.current ??= lookAfterCall(connection, topRung);
+        careRef.current ??= lookAfterCall(connection, {
+          top: topRung,
+          voice: activeCallRef.current?.kind !== "video",
+          onOwnPicture: setOwnStopped,
+          onTheirPicture: setTheirsStopped,
+        });
         updateCall({ status: "connected", connectedAt: connectedAtRef.current });
       } else if (connection.connectionState === "disconnected" || connection.connectionState === "failed") {
         if (connectedAtRef.current !== null) updateCall({ status: "connecting" });
         // A short gap (a lift, a change from Wi-Fi to mobile data) mends itself or with a new path; only a long one ends the call.
-        const failed = connection.connectionState === "failed";
-        window.setTimeout(findNewPath, failed ? 0 : 1500);
-        // The same function each time, so a call that drops again and again still waits with one listener.
-        window.addEventListener("online", findNewPath, { once: true });
-        onlineRef.current = () => window.removeEventListener("online", findNewPath);
-        if (connectionTimerRef.current === null) connectionTimerRef.current = window.setTimeout(() => {
-          connectionTimerRef.current = null;
-          if (peerRef.current !== connection || connection.connectionState === "connected") return;
-          reportFailure(new Error(t("The call dropped. Check your internet and call again.")));
-          socketRef.current?.emit("call:end", { callId, status: "failed" });
-          releaseMedia();
-          onHistoryChanged();
-        }, 45_000);
+        path.lost(connection.connectionState === "failed");
       }
     };
     return connection;
@@ -355,7 +400,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         if (!connection) throw new Error(t("The call media connection is not ready."));
         const offer = await connection.createOffer();
         await connection.setLocalDescription(offer);
-        await sendSignal(call.id, call.peerId, { description: connection.localDescription?.toJSON() });
+        pathRef.current?.expect();
+        const turn = turnRef.current += 1;
+        await sendSignal(call.id, call.peerId, { description: connection.localDescription?.toJSON(), turn });
       } catch (error) {
         if (activeCallRef.current?.id !== call.id) return;
         reportFailure(error);
@@ -365,36 +412,48 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       }
     });
 
-    socket.on("call:signal", async (given: CallSignal) => {
+    const signalFailed = (call: CallView, error: unknown) => {
+      // Once the two have talked, a late or crossed message about the path is no reason to hang up.
+      if (activeCallRef.current?.id !== call.id || connectedAtRef.current !== null) return;
+      reportFailure(error);
+      socket.emit("call:end", { callId: call.id, status: "failed" });
+      releaseMedia();
+      onHistoryChanged();
+    };
+    // One after the other, as they came: a path taken up before the offer it belongs to would be lost.
+    let row: Promise<void> = Promise.resolve();
+    socket.on("call:signal", (given: CallSignal) => { row = row.then(() => takeSignal(given)); });
+    const takeSignal = async (given: CallSignal) => {
       const call = activeCallRef.current;
       const connection = peerRef.current;
       if (!call || call.id !== given.callId || !connection) return;
       try {
         const event = { callId: given.callId, ...await api.openSignal(call.peerId, call.id, given) } as CallSignal;
-        if (event.description) {
+        if (event.again && call.direction === "outgoing" && connectedAtRef.current !== null) pathRef.current?.asked();
+        const late = event.description?.type === "answer" && event.turn !== undefined && event.turn !== turnRef.current;
+        if (event.description && !late) {
+          // A new offer in a call that is going on means a new way: it needs a relay password that still works here too.
+          if (event.description.type === "offer" && connection.remoteDescription) await freshServers(connection);
           await connection.setRemoteDescription(new RTCSessionDescription(event.description));
           const waiting = pendingCandidatesRef.current;
           pendingCandidatesRef.current = [];
           for (const candidate of waiting) await addPath(connection, candidate);
           if (event.description.type === "offer") {
-            const answer = await connection.createAnswer();
-            await connection.setLocalDescription(answer);
-            await sendSignal(call.id, call.peerId, { description: connection.localDescription?.toJSON() });
+            await connection.setLocalDescription(await connection.createAnswer());
+            // Not waited for: the paths that come next are taken up meanwhile.
+            void sendSignal(call.id, call.peerId, { description: connection.localDescription?.toJSON(), turn: event.turn }).catch((error: unknown) => signalFailed(call, error));
           }
         }
-        if (event.candidate) {
-          if (connection.remoteDescription) await addPath(connection, event.candidate);
-          else pendingCandidatesRef.current.push(event.candidate);
+        if (event.candidate && !(connection.remoteDescription && await addPath(connection, event.candidate))) {
+          pendingCandidatesRef.current = [...pendingCandidatesRef.current.slice(-30), event.candidate];
         }
       } catch (error) {
-        // Once the two have talked, a late or crossed message about the path is no reason to hang up.
-        if (activeCallRef.current?.id !== call.id || connectedAtRef.current !== null) return;
-        reportFailure(error);
-        socket.emit("call:end", { callId: call.id, status: "failed" });
-        releaseMedia();
-        onHistoryChanged();
+        signalFailed(call, error);
       }
-    });
+    };
+
+    // Live updates are back after a gap: what was said about the new way in between is lost, so it is asked for again.
+    socket.on("connect", () => { if (connectedAtRef.current !== null && peerRef.current?.connectionState !== "connected") pathRef.current?.hurry(); });
 
     // Answered on another of this person's devices: stop ringing here.
     socket.on("call:answered", (event: { callId: string; device?: string }) => {
@@ -571,34 +630,20 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     try {
       // The other way, the call screen moves the sound by itself (CallOverlay, setSinkId).
       if (given.by === "input") {
-        const peer = peerRef.current;
-        const oldTrack = localStreamRef.current?.getAudioTracks()[0];
-        if (!oldTrack) return false;
-        // Android moves the sound with the microphone that is opened. The one that runs is let go only once the new one is
-        // being sent, so a speaker that cannot be opened leaves the call as it was, and still heard.
+        if (!localStreamRef.current?.getAudioTracks().length) return false;
+        // Android moves the sound with the microphone that is opened. A speaker that cannot be opened leaves the call as it was, and still heard.
         const failed = () => { throw new Error(t("The speaker could not be switched.")); };
         const media = await navigator.mediaDevices.getUserMedia({
           audio: { ...audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport), deviceId: { exact: nextLoud ? given.loud : given.normal } },
         }).catch(failed);
-        const track = media.getAudioTracks()[0];
-        if (peerRef.current !== peer) { track.stop(); return false; }
-        track.enabled = oldTrack.enabled;
-        if ("contentHint" in track) track.contentHint = "speech";
-        await peer?.getSenders().find((sender) => sender.track?.kind === "audio")?.replaceTrack(track).catch(() => { track.stop(); failed(); });
-        if (peerRef.current !== peer) { track.stop(); return false; }
-        // Muted or unmuted while this was going on.
-        track.enabled = oldTrack.enabled;
-        oldTrack.stop();
-        const nextStream = new MediaStream([track, ...localStreamRef.current?.getVideoTracks() ?? []]);
-        localStreamRef.current = nextStream;
-        setLocalStream(nextStream);
+        if (!await takeMicrophone(media.getAudioTracks()[0]).catch(failed)) return false;
       }
       setLoud(nextLoud);
       return true;
     } finally {
       routingRef.current = false;
     }
-  }, [audioSettingsSupport, audioTouchUp, noiseSuppression, routes]);
+  }, [audioSettingsSupport, audioTouchUp, noiseSuppression, routes, takeMicrophone]);
   const toggleSpeaker = useCallback(async () => {
     const kind = activeCallRef.current?.kind;
     // A press that switched nothing is not remembered.
@@ -616,13 +661,48 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       const found = routesOf(devices, typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype);
       setRoutes(found);
       const kind = activeCallRef.current?.kind;
-      if (first && found && kind && lastChoice(kind) === false) await routeTo(false, found).catch(() => undefined);
+      if (first && found && kind && !startsLoud(kind, lastChoice(kind))) await routeTo(false, found).catch(() => undefined);
     };
     void look(true);
     const changed = () => void look(false);
     navigator.mediaDevices.addEventListener?.("devicechange", changed);
     return () => { over = true; navigator.mediaDevices.removeEventListener?.("devicechange", changed); };
   }, [microphoneOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The noise filter joins once it is ready; until then, and on a phone that is not fast, the plain microphone is sent.
+  useEffect(() => {
+    const microphone = localStreamRef.current?.getAudioTracks()[0];
+    if (!microphoneOpen || !microphone || !canFilter() || weakPhone()) return;
+    let over = false;
+    const drop = () => {
+      const quiet = quietRef.current;
+      quietRef.current = null;
+      void sendMicrophone().finally(() => quiet?.stop());
+    };
+    void openQuietMic(microphone, () => void sendMicrophone(), drop).then((quiet) => {
+      if (over) { quiet.stop(); return; }
+      const now = localStreamRef.current?.getAudioTracks()[0];
+      if (now && now !== microphone) quiet.use(now);
+      quietRef.current = quiet;
+      void sendMicrophone();
+    }).catch(() => undefined);
+    return () => { over = true; };
+  }, [microphoneOpen, sendMicrophone]);
+  // A headset that is switched off takes its microphone along, and the other person would hear nothing more.
+  const microphone = localStream?.getAudioTracks()[0];
+  const reopenMicrophone = useCallback(async () => {
+    if (!peerRef.current || routingRef.current || localStreamRef.current?.getAudioTracks()[0]?.readyState !== "ended") return;
+    routingRef.current = true;
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({ audio: audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport) });
+      await takeMicrophone(media.getAudioTracks()[0]);
+    } catch { /* tried again when the app is looked at */ } finally { routingRef.current = false; }
+  }, [audioSettingsSupport, audioTouchUp, noiseSuppression, takeMicrophone]);
+  useEffect(() => {
+    if (!microphone) return;
+    const ended = () => void reopenMicrophone();
+    microphone.addEventListener("ended", ended);
+    return () => microphone.removeEventListener("ended", ended);
+  }, [microphone, reopenMicrophone]);
   // Closing the page hangs up at once; anything shorter than that does not end a call (server/calls.mjs).
   const inCall = Boolean(activeCall);
   useEffect(() => {
@@ -634,6 +714,28 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     window.addEventListener("pagehide", leave);
     return () => window.removeEventListener("pagehide", leave);
   }, [inCall]);
+  // From Wi-Fi to mobile data or back, after a gap, and when the app is looked at again: a better or a new way is looked for at once.
+  useEffect(() => {
+    if (!inCall) return;
+    const link = networkLink();
+    let kind = link?.type;
+    const hurry = () => { if (connectedAtRef.current !== null) pathRef.current?.hurry(); };
+    const moved = () => {
+      if (link?.type === kind) return;
+      kind = link?.type;
+      if (kind !== "none") hurry();
+    };
+    const looked = () => {
+      void sendMicrophone();
+      if (document.hidden) return;
+      void reopenMicrophone();
+      if (peerRef.current?.connectionState !== "connected") hurry();
+    };
+    link?.addEventListener?.("change", moved);
+    window.addEventListener("online", hurry);
+    document.addEventListener("visibilitychange", looked);
+    return () => { link?.removeEventListener?.("change", moved); window.removeEventListener("online", hurry); document.removeEventListener("visibilitychange", looked); };
+  }, [inCall, reopenMicrophone, sendMicrophone]);
 
   const toggleNoiseSuppression = useCallback(async () => {
     if (!audioSettingsSupport.noiseSuppression) throw new Error(t("Noise suppression is not supported by this browser."));
@@ -642,7 +744,9 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     const enabled = !noiseSuppression;
     await track.applyConstraints({ noiseSuppression: enabled });
     setNoiseSuppression(enabled);
-  }, [audioSettingsSupport.noiseSuppression, noiseSuppression]);
+    wantsQuietRef.current = enabled;
+    void sendMicrophone();
+  }, [audioSettingsSupport.noiseSuppression, noiseSuppression, sendMicrophone]);
 
   const toggleAudioTouchUp = useCallback(async () => {
     if (!audioSettingsSupport.audioTouchUp) throw new Error(t("Audio touch-up is not supported by this browser."));
@@ -672,6 +776,8 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     toggleCamera,
     toggleCameraFacing,
     loudSpeaker: loud,
+    ownPictureStopped: ownStopped,
+    theirPictureStopped: theirsStopped,
     sinkId: routes?.by === "output" ? (loud ? routes.loud : routes.normal) : "",
     toggleSpeaker,
     toggleNoiseSuppression,

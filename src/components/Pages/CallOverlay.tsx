@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { t } from "../../i18n";
 import { useFloating } from "../../hooks/useFloating";
 import { useFace } from "../../utils/faces";
@@ -12,7 +13,9 @@ import { usePrefs } from "../../utils/prefs";
 import type { ChatTheme } from "../../types";
 import { useLayer } from "../../utils/layers";
 import { ringBack } from "../../utils/callSounds";
+import { pictureLimits } from "../../utils/floating";
 import { initials } from "../../utils/initials";
+import { showCallSwitches, showCallToPhone } from "../../services/callMedia";
 
 type CallOverlayProps = {
   peerOnline: boolean;
@@ -34,6 +37,9 @@ type CallOverlayProps = {
   cameraEnabled: boolean;
   cameraSwitchSupported: boolean;
   cameraFacing: "user" | "environment";
+  /** The line is too weak for a picture: this phone's, or the other one's, has stopped for now. The voice goes on. */
+  ownPictureStopped: boolean;
+  theirPictureStopped: boolean;
   presenceHidden?: boolean;
   noiseSuppression: boolean;
   audioTouchUp: boolean;
@@ -111,6 +117,8 @@ export function CallOverlay({
   cameraEnabled,
   cameraSwitchSupported,
   cameraFacing,
+  ownPictureStopped,
+  theirPictureStopped,
   presenceHidden = false,
   noiseSuppression,
   audioTouchUp,
@@ -145,19 +153,34 @@ export function CallOverlay({
   const ringing = call.status === "incoming" && !opened;
   const small = minimized && call.status !== "incoming";
   const withPicture = call.kind === "video" && Boolean(remoteStream);
+  // A video call made small is an upright window from the first ring on: the other person, or this camera until they are there.
+  const pictured = small && call.kind === "video";
+  const ownInSmall = pictured && !remoteStream && Boolean(localStream) && cameraEnabled;
+  const theirsStopped = withPicture && theirPictureStopped && call.status !== "outgoing";
+  /** The buttons of the small window, after a tap on it. */
+  const [tools, setTools] = useState(false);
   const prefs = usePrefs();
   const themeId = themeIdOf(theme, prefs.colorTheme);
   // Over a moving picture the glass is dark, so that white words can be read on it.
-  const night = darkMode || withPicture;
+  const night = darkMode || withPicture || pictured;
   const skin = useMemo(() => themeVariables(themeById(themeId), night) as CSSProperties, [themeId, night]);
   const ownWall = theme.wallpaper !== "none" || !followsApp(theme);
-  const floating = useFloating(small, withPicture ? 1.36 : 0.5, withPicture ? { start: 160, least: 104, most: 1200 } : { start: 216, least: 176, most: 420 }, () => setMinimized(false));
+  const floating = useFloating(small, call.kind === "video"
+    ? { name: "call-picture", ratio: 16 / 9, ...pictureLimits(window.innerWidth), fromWhole: true }
+    : { name: "call-window", ratio: 0.5, start: 216, least: 176, most: 420 }, () => { if (pictured) setTools((shown) => !shown); else setMinimized(false); });
   const full = !small && !ringing;
+  /** The window that stays over other apps. */
+  const canPopOut = call.kind === "video" && Boolean(document.pictureInPictureEnabled) && Boolean(remoteStream || localStream);
+  const openOut = async () => { await (remoteVideo.current ?? localVideo.current)?.requestPictureInPicture(); };
   const popOut = () => {
-    const video = remoteVideo.current;
-    if (!video) return;
-    void (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture()).catch(() => onError(t("This browser could not open the small window.")));
+    void (document.pictureInPictureElement ? document.exitPictureInPicture() : openOut()).catch(() => onError(t("This browser could not open the small window.")));
   };
+  useEffect(() => {
+    if (!tools) return;
+    const timer = window.setTimeout(() => setTools(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [tools, muted]);
+  useEffect(() => { if (!small) setTools(false); }, [small]);
   // Escape, and so the phone's Back button, makes the call small instead of leaving it.
   useLayer(() => { if (call.status === "incoming") setOpened(false); else setMinimized(true); }, full);
   // The screen stays on during a call.
@@ -170,6 +193,31 @@ export function CallOverlay({
     document.addEventListener("visibilitychange", keep);
     return () => { over = true; document.removeEventListener("visibilitychange", keep); void lock?.release().catch(() => undefined); };
   }, [call.status]);
+  // The phone knows about the call, so it goes on while another app is open.
+  const buttons = useRef({ onFinish, onToggleMicrophone, onToggleCamera, openOut });
+  buttons.current = { onFinish, onToggleMicrophone, onToggleCamera, openOut };
+  const talking = call.status === "connected" || call.status === "connecting";
+  useEffect(() => {
+    if (!talking) return;
+    const keepPlaying = () => { for (const media of [remoteAudio.current, remoteVideo.current, localVideo.current]) if (media?.srcObject && media.paused) void media.play().catch(() => undefined); };
+    const takeBack = showCallToPhone({ name: call.peerName, picture: peerPhoto ?? "" }, {
+      hangUp: () => buttons.current.onFinish(),
+      microphone: () => buttons.current.onToggleMicrophone(),
+      camera: call.kind === "video" ? () => buttons.current.onToggleCamera() : null,
+      keepPlaying,
+      smallWindow: call.kind === "video" ? () => void buttons.current.openOut().catch(() => undefined) : null,
+    });
+    const looked = () => {
+      keepPlaying();
+      // Back in INChat: the window over other apps is not needed any more.
+      if (!document.hidden && document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", looked);
+    const sound = remoteAudio.current;
+    sound?.addEventListener("pause", keepPlaying);
+    return () => { takeBack(); document.removeEventListener("visibilitychange", looked); sound?.removeEventListener("pause", keepPlaying); };
+  }, [talking, call.kind, call.peerName, peerPhoto]);
+  useEffect(() => { if (talking) showCallSwitches(!muted, call.kind === "video" && cameraEnabled); }, [talking, muted, cameraEnabled, call.kind]);
 
   useEffect(() => {
     if (remoteAudio.current && remoteStream) {
@@ -216,13 +264,15 @@ export function CallOverlay({
         : t("Contacting…");
 
   const dialing = call.status === "outgoing" || call.status === "connecting";
-  return <Skin.Provider value={skin}><div ref={floating.box} className={`call-overlay skin${night ? " theme-dark" : ""}${dialing ? " is-dialing" : ""}${call.kind === "video" ? " video-call-overlay" : ""}${small ? ` is-small call-mini-bar${withPicture ? " has-picture" : ""}${floating.moving ? " is-moving" : ""}` : ""}${ringing ? " is-ringing" : ""}`} style={{ ...skin, ...floating.style }} {...floating.drag}>
+  // The strip at the top of the app, over whatever page is open (App.tsx keeps the place for it).
+  const strip = small ? document.getElementById("call-strip") : null;
+  return <Skin.Provider value={skin}>{strip && createPortal(<button className="call-strip" type="button" onClick={() => setMinimized(false)}>{t("Tap to return to the call")}<span aria-hidden="true"> • </span>{status}</button>, strip)}<div ref={floating.box} className={`call-overlay skin${night ? " theme-dark" : ""}${dialing ? " is-dialing" : ""}${call.kind === "video" ? " video-call-overlay" : ""}${small ? ` is-small call-mini-bar${pictured ? " has-picture" : ""}${ownInSmall ? " shows-own" : ""}${tools ? " has-tools" : ""}${floating.moving ? " is-moving" : ""}` : ""}${ringing ? " is-ringing" : ""}`} style={{ ...skin, ...floating.style }} {...floating.drag}>
     <section className={`call-window${call.kind === "video" ? " immersive-video-call" : " immersive-audio-call"}`} role={full ? "dialog" : "group"} aria-modal={full ? true : undefined} aria-label={t(call.kind === "video" ? "video call with {name}" : "voice call with {name}", { name: call.peerName })}>
       {full && <header className="call-topbar">
         <button className="call-top-icon" type="button" aria-label={t("Minimize call")} onClick={() => { if (call.status === "incoming") setOpened(false); else setMinimized(true); }}><Icon name="minimize" size={24} /></button>
         <span className="call-kind-label">{call.kind === "video" ? t("Video call") : t("Audio call")}</span>
         <span className="call-top-end">
-          {withPicture && document.pictureInPictureEnabled && <button className="call-top-icon" type="button" aria-label={t("Show over other apps")} title={t("Show over other apps")} onClick={popOut}><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><rect x="12" y="11.5" width="6.5" height="5.5" rx="1" fill="currentColor" stroke="none" /></svg></button>}
+          {canPopOut && <button className="call-top-icon" type="button" aria-label={t("Show over other apps")} title={t("Show over other apps")} onClick={popOut}><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><rect x="12" y="11.5" width="6.5" height="5.5" rx="1" fill="currentColor" stroke="none" /></svg></button>}
           <button className="call-top-icon" type="button" aria-label={t("Call settings")} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)}><Icon name="moreVertical" size={23} /></button>
         </span>
       </header>}
@@ -233,16 +283,17 @@ export function CallOverlay({
 
       <div onClick={ringing ? () => setOpened(true) : undefined} className={`call-stage${call.kind === "video" ? " video-stage" : " audio-stage"}${remoteStream ? " has-remote-media" : ""}`}>
         {call.kind === "video" && remoteStream
-          ? <video ref={remoteVideo} className="remote-video" autoPlay playsInline aria-label={t("{name} video", { name: call.peerName })} />
+          ? <video ref={remoteVideo} className={`remote-video${theirsStopped ? " is-stopped" : ""}`} autoPlay playsInline aria-label={t("{name} video", { name: call.peerName })} />
           : full && <ChatWall id={ownWall ? theme.wallpaper : prefs.wallpaper} themeId={themeId} night={night} viewerId={viewerId} blur={ownWall ? theme.blur : theme.blur || prefs.wallpaperBlur} motion={theme.motion || !ownWall && prefs.wallpaperMotion} step={Math.floor(elapsed / 6)} />}
-        {!(call.kind === "video" && remoteStream) && <div className="call-peer-placeholder">
+        {(!withPicture || theirsStopped) && !ownInSmall && <div className="call-peer-placeholder">
           <Avatar id={call.peerId} initials={initials(call.peerName)} imageUrl={peerPhoto} className="call-peer-avatar" />
           <strong>{call.peerName}</strong>
           {/* A connected call has its time in the pill above; once is enough. */}
-          {!(full && call.status === "connected") && <small>{status}</small>}
+          {theirsStopped ? <small>{t("Their video is paused. You can still talk.")}</small> : !(full && call.status === "connected") && <small>{status}</small>}
         </div>}
         {call.kind === "video" && localStream && <video ref={localVideo} className={`local-video${cameraFacing === "user" ? " is-mirrored" : ""}`} autoPlay muted playsInline aria-label={t("Your camera preview")} />}
         {full && call.status === "connected" && <div className="call-duration-pill">{formatDuration(elapsed)}</div>}
+        {full && ownPictureStopped && <div className="call-duration-pill is-note" role="status">{t("Weak signal: only your voice is sent for now")}</div>}
       </div>
       <audio ref={remoteAudio} className="call-audio-sink" autoPlay />
 
@@ -250,11 +301,14 @@ export function CallOverlay({
       {localPreviewBlocked && localStream && <button className="enable-call-audio" onClick={enableLocalPreview}>{t("Enable local camera preview")}</button>}
       {full && error && <div className="call-error" role="alert">{error}</div>}
 
-      {small && <>
-        <button className="float-open call-mini-return" type="button" aria-label={t("Return to call")} onClick={() => setMinimized(false)}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></svg></button>
-        {withPicture && <span className="float-time">{status}</span>}
-        <span className="float-corner" aria-hidden="true" {...floating.corner} />
+      {small && !pictured && <button className="float-open call-mini-return" type="button" aria-label={t("Return to call")} onClick={() => setMinimized(false)}><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></svg></button>}
+      {pictured && <>
+        <span className="float-time">{status}</span>
+        <span className="float-veil" aria-hidden="true" />
+        <button className="float-tool is-whole" type="button" aria-label={t("Return to call")} title={t("Return to call")} onClick={() => setMinimized(false)}><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg></button>
+        {canPopOut && <button className="float-tool is-out" type="button" aria-label={t("Show over other apps")} title={t("Show over other apps")} onClick={popOut}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><rect x="12" y="11.5" width="6.5" height="5.5" rx="1" fill="currentColor" stroke="none" /></svg></button>}
       </>}
+      {small && <span className="float-corner" aria-hidden="true" {...floating.corner} />}
       <div className="call-controls">
         {call.status === "incoming" ? <>
           <ControlButton icon={ringMuted ? "volumeOff" : "volumeUp"} label={ringMuted ? t("Ringing is muted") : t("Mute ringing")} active={ringMuted} disabled={ringMuted} onClick={onMuteRing} />

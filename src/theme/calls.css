@@ -17,6 +17,8 @@ html[data-surface="liquid"] .call-overlay.skin { --disc-edge: var(--lift-2), ins
 .call-overlay.skin .call-control.is-danger .call-control-icon { background: #e5383b; color: #fff; }
 .call-overlay.skin .call-duration-pill { top: calc(max(14px, env(safe-area-inset-top)) + 102px); }
 
+.call-overlay.skin .call-duration-pill.is-note { top: calc(max(14px, env(safe-area-inset-top)) + 146px); width: max-content; max-width: calc(100% - 40px); box-sizing: border-box; text-align: center; }
+
 /* The whole screen: the buttons on one glass bar, the person on a glass card. */
 .call-overlay.skin:not(.is-small, .is-ringing) .call-controls { right: auto; left: 50%; width: max-content; max-width: calc(100% - 20px); padding: 13px 14px; border-radius: 999px; background: var(--disc); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); box-shadow: var(--disc-edge); transform: translateX(-50%); }
 .call-overlay.skin:not(.is-small, .is-ringing) .call-control:not(.is-danger, .is-active) .call-control-icon { background: color-mix(in srgb, var(--ink) 9%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
@@ -40,6 +42,37 @@ html[data-surface="liquid"] .call-overlay.skin { --disc-edge: var(--lift-2), ins
 html:not([data-surface="glass"], [data-surface="liquid"]) .call-overlay.skin:is(.is-ringing, .is-small:not(.has-picture)) { background: var(--card); }
 .call-overlay.skin.is-ringing .call-control:last-child .call-control-icon { background: #1f9d55; color: #fff; }
 .call-overlay.skin.is-small:not(.has-picture) .call-stage { background: none; }
+
+/* A video call made small: an upright window with nothing on it until it is tapped, so two fingers have all of it to hold. */
+.call-overlay.skin.is-small.has-picture { border: 1px solid rgba(255, 255, 255, .18); background: #0b0e12; color: #fff; animation: none; }
+.call-overlay.skin.is-small.has-picture .call-stage { place-items: center; background: none; }
+.call-overlay.skin.is-small.shows-own .local-video { inset: 0; display: block; width: 100%; height: 100%; border-radius: inherit; box-shadow: none; pointer-events: none; }
+.call-overlay .remote-video.is-stopped { opacity: 0; }
+.call-overlay.skin.is-small.has-picture .call-peer-placeholder { width: 100%; box-sizing: border-box; padding: 0 10px; display: flex; gap: calc(6px * var(--grow, 1)); text-align: center; }
+.call-overlay.skin.is-small.has-picture .call-peer-placeholder .call-peer-avatar { width: calc(48px * var(--grow, 1)); height: calc(48px * var(--grow, 1)); font-size: calc(16px * var(--grow, 1)); }
+.call-overlay.skin.is-small.has-picture .call-peer-placeholder strong { max-width: 100%; color: #fff; }
+.call-overlay.skin.is-small.has-picture .call-peer-placeholder small { color: rgba(255, 255, 255, .8); }
+.call-overlay .float-veil { position: absolute; z-index: 2; inset: 0; border-radius: inherit; background: rgba(0, 0, 0, .42); }
+.call-overlay .float-tool { position: absolute; z-index: 3; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
+.call-overlay .float-tool.is-whole { top: 50%; left: 50%; width: 56px; height: 56px; translate: -50% -62%; }
+.call-overlay .float-tool.is-out { top: 4px; right: 4px; width: 38px; height: 38px; }
+.call-overlay .float-time { transition: opacity .18s; font-variant-numeric: tabular-nums; }
+.call-overlay.shows-own .float-time { top: 50%; left: 50%; padding: 0; background: none; font-size: calc(13px * var(--grow, 1)); text-shadow: 0 1px 4px rgba(0, 0, 0, .8); white-space: nowrap; translate: -50% -50%; }
+.call-overlay.is-small.has-picture :is(.float-veil, .float-tool, .call-controls, .float-corner) { opacity: 0; pointer-events: none; transition: opacity .18s; }
+.call-overlay.is-small.has-picture:is(.has-tools, :has(:focus-visible)) :is(.float-veil, .float-tool, .call-controls, .float-corner) { opacity: 1; }
+.call-overlay.is-small.has-picture:is(.has-tools, :has(:focus-visible)) :is(.float-tool, .call-controls, .float-corner) { pointer-events: auto; }
+.call-overlay.is-small.has-picture:is(.has-tools, :has(:focus-visible)) .float-time { opacity: 0; }
+/* With a mouse the buttons come when it is over the window. */
+@media (hover: hover) and (pointer: fine) {
+  .call-overlay.is-small.has-picture:hover :is(.float-veil, .float-tool, .call-controls, .float-corner) { opacity: 1; }
+  .call-overlay.is-small.has-picture:hover :is(.float-tool, .call-controls, .float-corner) { pointer-events: auto; }
+  .call-overlay.is-small.has-picture:hover .float-time { opacity: 0; }
+}
+/* A small call leaves this strip at the top of every page; the page moves down by as much. */
+.call-strip-place { flex: 0 0 auto; }
+.app-shell .call-strip { width: 100%; min-height: 34px; margin: 0; padding: max(7px, env(safe-area-inset-top)) 14px 7px; display: block; overflow: hidden; border: 0; border-radius: 0; background: #14783f; color: #fff; font: inherit; font-size: 13.5px; font-weight: 650; line-height: 20px; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; animation: call-strip-in .22s ease-out; }
+.app-shell .call-strip:active { filter: brightness(.92); }
+@keyframes call-strip-in { from { opacity: 0; transform: translateY(-100%); } }
 
 /* Over a moving picture nothing is blurred: a blur there is worked out again for every frame of the video, and the call lags. */
 html .call-overlay.skin.video-call-overlay, html[data-surface] .call-overlay.skin.video-call-overlay { --disc: color-mix(in srgb, var(--card) 88%, transparent); --disc-fx: none; }

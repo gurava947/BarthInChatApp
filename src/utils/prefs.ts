@@ -5,6 +5,7 @@ import { api, isSupabaseChatMode } from "../services/api";
 import { currentThemeId, dressApp, type ThemeId } from "../theme/themes";
 import { paintIcons } from "../theme/icons";
 import { batteryLow } from "./battery";
+import { callDataOf, type CallData } from "./callData";
 import type { FolderKind, folderIcons } from "./folders";
 import { isSlow } from "./frames";
 import { setLiquid } from "./liquid";
@@ -115,8 +116,8 @@ export type Prefs = {
   /** The bottom bar hangs free as a pill. */
   floatBar: boolean;
   iconStyle: "outline" | "bold" | "filled";
-  /** Calls send and ask for less video and sound: never, on mobile data or slow networks, or always. */
-  callData: "never" | "mobile" | "always";
+  /** Calls send and ask for less video and sound: never, on mobile data or slow networks, or always (callData.ts). */
+  callData: CallData;
   /** A message of one to three emoji is shown large. */
   bigEmoji: boolean;
   /** Megabytes of photos and voice messages kept on this device; 0 keeps none. Kept per device. */
@@ -211,7 +212,7 @@ const defaults: Prefs = {
   glassOn: [...glassParts],
   floatBar: false,
   iconStyle: "outline",
-  callData: "mobile",
+  callData: "never",
   bigEmoji: true,
   language: "en",
   voiceText: true,
@@ -249,6 +250,7 @@ function tidy(saved: Record<string, unknown>): Partial<Prefs> {
   delete (next as { qrEmoji?: unknown }).qrEmoji;
   // 1.22.0, which was taken back, called "archive" "store". An action this version does not know would stop the chat list from opening.
   if (next.swipeAction !== undefined && !swipeActions.includes(next.swipeAction)) next.swipeAction = "archive";
+  if (next.callData !== undefined) next.callData = callDataOf(next.callData);
   if (next.reduceMotion) next.animations = false;
   delete next.reduceMotion;
   return next;

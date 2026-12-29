@@ -2,6 +2,18 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.27.0 (2026-12-30)
+
+Calls that stay connected, sound better, and can be made small.
+
+- A video call made small is an upright window from the first ring on. Two fingers make it larger or smaller, one finger moves it, and a tap brings its buttons for three seconds. It shrinks from the whole screen and grows back to it.
+- While a call is small, a green strip at the top of every page says how the call stands. A tap on it goes back to the call.
+- When the network is lost or changes, both phones look for a new way at once and go on for two minutes (it was one phone, for 45 seconds). A call whose first message was lost on the way is tried again after eight seconds.
+- On mobile data a call may go up to 1080p too; how good the signal is decides. "Use less data" was on for everyone on mobile data and held calls at 240p; now it is off until somebody chooses it.
+- On a line too weak for the smallest picture, the picture stops and the voice goes on, and the picture comes back by itself. A relay far away does not hold the quality down any more.
+- Less noise: a second noise filter (RNNoise) works on the phone itself, and voice calls start at the ear, not on the loudspeaker. The "Noise suppression" switch turns both filters off and on.
+- The phone is told about the call, so it goes on while another app is open, and a headset's buttons mute it and hang it up. A headset that is switched off in the middle of a call does not silence it.
+
 ## 1.26.1 (2026-12-29)
 
 - Your own profile has no top bar any more. Create, your username, day and night, and the menu lie on the cover, which reaches the top of the page, as on other people's profiles.

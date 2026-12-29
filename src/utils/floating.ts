@@ -7,6 +7,14 @@ export const within = (value: number, low: number, high: number) => Math.min(Mat
 /** The widest the window may be: up to the edges of the screen, whichever way it runs out first. */
 export const widest = (room: Room, size: Size) => Math.max(size.least, Math.min(size.most, room.width - room.margin * 2, (room.height - room.margin * 2) / size.ratio));
 
+/** How wide the window of a video call is at first, and between which widths two fingers can take it. */
+export function pictureLimits(screenWidth: number) {
+  const start = Math.round(within(screenWidth * 0.32, 104, 168));
+  return { start, least: 92, most: Math.round(within(screenWidth * 0.75, start * 2, 440)) };
+}
+/** Where the window is when it still fills the screen; it shrinks from there. */
+export const wholeScreen = (room: Room, size: Size): Spot => ({ x: 0, y: (room.height - room.width * size.ratio) / 2, width: room.width });
+
 /** The nearest place where the whole window is on the screen. */
 export function fit(spot: Spot, room: Room, size: Size): Spot {
   const width = within(spot.width, size.least, widest(room, size));

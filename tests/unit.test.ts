@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { firstRung, ladder, nextPlace, savingRung, type Place, type Reading } from "../src/services/callLadder.ts";
+import { firstRung, ladder, nextPlace, savingRung, soundOnly, type Place, type Reading } from "../src/services/callLadder.ts";
 import { readContacts } from "../src/utils/contactList.ts";
-import { fit, pinched, restingPlace, springStep, widest } from "../src/utils/floating.ts";
+import { fit, pictureLimits, pinched, restingPlace, springStep, wholeScreen, widest } from "../src/utils/floating.ts";
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
 import { withOlderPosts } from "../src/utils/olderPosts.ts";
 import { dueNow } from "../src/utils/expiry.ts";
@@ -110,21 +110,52 @@ test("a video copy fits the network and the phone", () => {
 const settle = (reading: Reading, place: Place, turns: number, top?: number) => { for (let turn = 0; turn < turns; turn += 1) place = nextPlace(place, reading, top); return place.rung; };
 test("a call steps down at once and up slowly", () => {
   const start = { rung: firstRung, good: 0 };
-  assert.equal(nextPlace(start, { loss: 0.3, rtt: 100 }).rung, 0);
+  assert.equal(nextPlace(start, { loss: 0.3, rtt: 100 }).rung, firstRung - 2);
   assert.equal(nextPlace(start, { loss: 0.1, rtt: 100 }).rung, firstRung - 1);
   assert.equal(nextPlace(start, { loss: 0, rtt: 80, room: 9e6 }).rung, firstRung, "one good look is not enough");
   assert.equal(settle({ loss: 0, rtt: 80, room: 9e6 }, start, 40), ladder.length - 1);
-  assert.equal(settle({ loss: 0, rtt: 80, room: 150_000 }, start, 40), 0, "a 3G line stays on the lowest step");
+  assert.equal(settle({ loss: 0, rtt: 80, room: 150_000 }, start, 40), soundOnly + 1, "a 3G line keeps the smallest picture");
   // Browsers cap their estimate at about what they may send: that must not keep a fast line on a low step.
   let capped: Place = start;
   for (let turn = 0; turn < 40; turn += 1) capped = nextPlace(capped, { loss: 0, rtt: 30, room: ladder[capped.rung].video * 1.04 });
   assert.equal(capped.rung, ladder.length - 1);
   let swings = 0;
-  for (let turn = 0, place: Place = { rung: 3, good: 0 }; turn < 60; turn += 1) { const next = nextPlace(place, { loss: place.rung >= 4 ? 0.12 : 0, rtt: 80, room: 5e6 }); if (next.rung > place.rung) swings += 1; place = next; }
+  for (let turn = 0, place: Place = { rung: 4, good: 0 }; turn < 60; turn += 1) { const next = nextPlace(place, { loss: place.rung >= 5 ? 0.12 : 0, rtt: 80, room: 5e6 }); if (next.rung > place.rung) swings += 1; place = next; }
   assert.ok(swings <= 4, `it tried a step that is too much ${swings} times in two minutes`);
   assert.equal(settle({ loss: 0, rtt: 80, room: 9e6 }, start, 40, savingRung), savingRung, "less data is respected");
   assert.ok(settle({ loss: 0.03, rtt: 200, room: 9e6 }, start, 40) === firstRung, "a middling line holds");
   for (let rung = 1; rung < ladder.length; rung += 1) assert.ok(ladder[rung].video > ladder[rung - 1].video && ladder[rung].audio >= ladder[rung - 1].audio);
+});
+
+test("on a very weak line the picture stops and the voice goes on, and the picture comes back", () => {
+  const weak = { loss: 0.15, rtt: 900, room: 40_000 };
+  let place: Place = { rung: soundOnly + 1, good: 0 };
+  place = nextPlace(place, weak);
+  assert.equal(place.rung, soundOnly + 1, "one bad look does not take the picture away");
+  place = nextPlace(nextPlace(place, weak), weak);
+  assert.equal(place.rung, soundOnly);
+  assert.equal(ladder[soundOnly].video, 0);
+  assert.ok(ladder[soundOnly].audio >= 16_000, "the voice stays clear");
+  assert.equal(settle(weak, place, 60), soundOnly, "it waits for as long as the line is weak");
+  let looks = 0;
+  while (place.rung === soundOnly && looks < 60) { place = nextPlace(place, { loss: 0, rtt: 120, room: 60_000 }); looks += 1; }
+  assert.ok(looks >= 3 && looks <= 15, `the picture came back after ${looks * 2} seconds`);
+  // A phone that is busy, on a line that is fine, does not lose its picture.
+  assert.equal(settle({ loss: 0, rtt: 60, busy: true }, { rung: soundOnly + 1, good: 0 }, 20), soundOnly + 1);
+});
+
+test("a relay far away does not hold the picture down", () => {
+  const start = { rung: firstRung, good: 0 };
+  assert.equal(settle({ loss: 0, rtt: 480, base: 450 }, start, 40), ladder.length - 1, "always this long: the way is long, the line is not full");
+  assert.equal(settle({ loss: 0, rtt: 480 }, start, 40), firstRung);
+  assert.equal(nextPlace(start, { loss: 0, rtt: 1200, base: 450 }).rung, firstRung - 1, "much longer than usual: the line is full");
+});
+
+test("a voice call is measured by what a voice needs", () => {
+  const line = { loss: 0, rtt: 60, room: 300_000 };
+  let place: Place = { rung: firstRung, good: 0 };
+  for (let turn = 0; turn < 40; turn += 1) place = nextPlace(place, line, ladder.length - 1, true);
+  assert.equal(ladder[place.rung].audio, 96_000);
 });
 
 test("the small call window stays on the screen and goes to a side", () => {
@@ -139,6 +170,24 @@ test("the small call window stays on the screen and goes to a side", () => {
   const grown = pinched(from, { x: 175, y: 200, apart: 100 }, { x: 175, y: 200, apart: 200 }, room, size);
   assert.equal(grown.width, 300);
   assert.ok(Math.abs((175 - grown.x) / 300 - 0.5) < 1e-9);
+});
+test("a video call made small shrinks from the whole screen into a small upright window that two fingers can size", () => {
+  for (const [width, height] of [[360, 740], [392, 850], [1280, 720]]) {
+    const room = { width, height, margin: 10 };
+    const limits = pictureLimits(width);
+    const size = { ratio: 16 / 9, ...limits };
+    const small = restingPlace({ x: 100_000, y: 108, width: limits.start }, { x: 0, y: 0 }, room, size);
+    assert.ok(small.width <= width * 0.36 && small.width >= 96, `${width}: starts ${small.width} wide`);
+    assert.equal(small.x + small.width, width - room.margin, "at the right side");
+    const middle = { x: small.x + small.width / 2, y: small.y + 60 };
+    const large = fit(pinched(small, { ...middle, apart: 40 }, { ...middle, apart: 400 }, room, size), room, size);
+    assert.ok(large.width >= Math.min(width * 0.6, limits.start * 2), `${width}: grows to ${large.width}`);
+    assert.ok(large.width * size.ratio <= height - 20 && large.width <= width * 0.8, "some of the chat can still be seen");
+    assert.equal(fit(pinched(large, { ...middle, apart: 400 }, { ...middle, apart: 10 }, room, size), room, size).width, limits.least);
+    const from = wholeScreen(room, size);
+    assert.deepEqual([from.x, from.width], [0, width]);
+    assert.ok(Math.abs(from.y + from.width * size.ratio / 2 - height / 2) < 1e-9);
+  }
 });
 test("the menu of a message stands on its side and whole between the bars", () => {
   const room = { left: 8, top: 68, right: 385, bottom: 640 };

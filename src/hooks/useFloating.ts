@@ -1,13 +1,11 @@
 // A small window that follows one finger anywhere, grows and shrinks between two, and glides to the nearer side when let
 // go. While it moves nothing is laid out and React draws nothing: only a transform changes, once for each frame the screen
 // shows, so it keeps up with 120 and 165 Hz screens.
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import { fit, pinched, restingPlace, springStep, stretched, widest, type Room, type Size, type Spot } from "../utils/floating";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { fit, pinched, restingPlace, springStep, stretched, wholeScreen, widest, type Room, type Size, type Spot } from "../utils/floating";
 import { mayMove } from "../utils/prefs";
 
-const storageKey = "inchat-call-window";
-
-function savedSpot(): Spot | null {
+function savedSpot(storageKey: string): Spot | null {
   try {
     const spot = JSON.parse(localStorage.getItem(storageKey) ?? "null") as Spot | null;
     return spot && [spot.x, spot.y, spot.width].every(Number.isFinite) ? spot : null;
@@ -18,13 +16,22 @@ const room = (): Room => ({ width: window.innerWidth, height: window.innerHeight
 type Point = { x: number; y: number };
 type Grip = { kind: "move" | "size" | "pinch"; from: Spot; start: Point & { apart: number }; moved: boolean };
 
-/** `ratio` is height ÷ width of the window, so it keeps its shape while its size changes. */
-export function useFloating(active: boolean, ratio: number, limits: { start: number; least: number; most: number }, onTap?: () => void) {
+type Shape = {
+  /** Its place and size are remembered under this name. */
+  name: string;
+  /** Height ÷ width of the window, so it keeps its shape while its size changes. */
+  ratio: number;
+  start: number; least: number; most: number;
+  /** It shrinks from the whole screen, and grows back to it. */
+  fromWhole?: boolean;
+};
+export function useFloating(active: boolean, { name, ratio, fromWhole = false, ...limits }: Shape, onTap?: () => void) {
+  const storageKey = `inchat-${name}`;
   const box = useRef<HTMLDivElement>(null);
   const size = useRef<Size>({ ratio, ...limits });
   size.current = { ratio, least: limits.least, most: limits.most };
   /** Where it rests, as React knows it. */
-  const [rest, setRest] = useState<Spot>(() => savedSpot() ?? { x: 100_000, y: 84, width: limits.start });
+  const [rest, setRest] = useState<Spot>(() => savedSpot(storageKey) ?? { x: 100_000, y: 108, width: limits.start });
   const [moving, setMoving] = useState(false);
   /** Where it is on the screen right now, and the width it is laid out at. */
   const now = useRef(rest);
@@ -40,13 +47,20 @@ export function useFloating(active: boolean, ratio: number, limits: { start: num
   };
   const drawSoon = () => { if (!frame.current) frame.current = requestAnimationFrame(() => { frame.current = 0; draw(); }); };
   const stop = () => { cancelAnimationFrame(frame.current); frame.current = 0; };
+  const grow = (width: number) => Math.min(1.7, Math.max(0.85, width / limits.start)).toFixed(3);
   /** The movement is over: the window is laid out at its new size, and the picture in it is sharp again. */
   const settle = (spot: Spot) => {
     stop();
     now.current = spot;
     laidOut.current = spot.width;
     setRest(spot);
-    // React may think nothing changed (the same place as before): the transform is put right here too.
+    // Written here too, all in one go: React may think nothing changed (the same place as before), or draw a frame later,
+    // and for that frame the window would jump back to its old size.
+    if (box.current) {
+      box.current.style.width = `${spot.width}px`;
+      box.current.style.height = `${Math.round(spot.width * ratio)}px`;
+      box.current.style.setProperty("--grow", grow(spot.width));
+    }
     draw();
     try { localStorage.setItem(storageKey, JSON.stringify(spot)); } catch { /* not kept */ }
   };
@@ -73,13 +87,28 @@ export function useFloating(active: boolean, ratio: number, limits: { start: num
     frame.current = requestAnimationFrame(step);
   };
 
-  useEffect(() => {
-    if (!active) return;
+  const wasActive = useRef(false);
+  useLayoutEffect(() => {
+    const before = wasActive.current;
+    wasActive.current = active;
+    const moves = fromWhole && mayMove("interface");
+    if (!active) {
+      // From where it was, the whole call grows back over the screen.
+      const { x, y, width } = now.current;
+      if (before && moves) box.current?.animate?.([{ transformOrigin: "0 0", transform: `translate3d(${x}px, ${y}px, 0) scale(${width / window.innerWidth})` }, { transformOrigin: "0 0", transform: "none" }], { duration: 280, easing: "cubic-bezier(.2, .8, .2, 1)" });
+      return;
+    }
+    const target = restingPlace(rest, { x: 0, y: 0 }, room(), size.current);
+    if (moves) {
+      laidOut.current = target.width;
+      now.current = wholeScreen(room(), size.current);
+      draw();
+      glideTo(target, { x: 0, y: 0 });
+    } else settle(target);
     const refit = () => settle(restingPlace(now.current, { x: 0, y: 0 }, room(), size.current));
-    refit();
     window.addEventListener("resize", refit);
     return () => { window.removeEventListener("resize", refit); stop(); fingers.current.clear(); grip.current = null; setMoving(false); };
-  }, [active, ratio]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const middle = () => {
     const [one, two = one] = [...fingers.current.values()];
@@ -139,7 +168,6 @@ export function useFloating(active: boolean, ratio: number, limits: { start: num
     if (fingers.current.size) { hold("move", held.moved); return; }
     grip.current = null;
     setMoving(false);
-    // A tap opens the whole call again.
     if (!held.moved) { if (event.type === "pointerup" && held.kind === "move") onTap?.(); return; }
     const first = trail.current[0];
     const last = trail.current[trail.current.length - 1];
@@ -153,7 +181,7 @@ export function useFloating(active: boolean, ratio: number, limits: { start: num
   return {
     box,
     moving,
-    style: active ? { left: 0, top: 0, width: spot.width, height: Math.round(spot.width * ratio), transformOrigin: "0 0", transform: `translate3d(${spot.x}px, ${spot.y}px, 0) scale(1)`, "--grow": Math.min(1.7, Math.max(0.85, spot.width / limits.start)).toFixed(3) } as CSSProperties : undefined,
+    style: active ? { left: 0, top: 0, width: spot.width, height: Math.round(spot.width * ratio), transformOrigin: "0 0", transform: `translate3d(${spot.x}px, ${spot.y}px, 0) scale(1)`, "--grow": grow(spot.width) } as CSSProperties : undefined,
     drag: active ? { onPointerDown: start("move"), onPointerMove: move, onPointerUp: end, onPointerCancel: end } : {},
     corner: { onPointerDown: start("size"), onPointerMove: move, onPointerUp: end, onPointerCancel: end },
   };

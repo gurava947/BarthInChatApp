@@ -1,6 +1,9 @@
 // When a call that is going on ends because someone went away. The sound and picture go straight from phone to phone, so a
 // page that misses a few check-ins, or another tab of the same account that closes, must not cut them.
-export const awayGraceMs = 45_000;
+// The two phones look for each other for two minutes after the network went (src/services/callPath.ts); this is no shorter.
+export const awayGraceMs = 120_000;
+/** A caller who is gone while it still rings. */
+export const ringingGraceMs = 45_000;
 
 /**
  * Looks at one call. `away` holds since when each side cannot be seen: { [userId]: time }.
@@ -13,5 +16,6 @@ export function lookAtCall({ callerId, recipientId, status, away }, isOnline, no
     if (!isOnline(id)) next[id] = away?.[id] ?? now;
   }
   const same = JSON.stringify(next) === JSON.stringify(away ?? {});
-  return { away: next, same, over: Object.values(next).some((since) => now - since >= awayGraceMs) };
+  const grace = status === "ringing" ? ringingGraceMs : awayGraceMs;
+  return { away: next, same, over: Object.values(next).some((since) => now - since >= grace) };
 }
