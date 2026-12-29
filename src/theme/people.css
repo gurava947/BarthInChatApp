@@ -18,7 +18,8 @@
 .person-face.is-online::after { content: ""; position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; border: 3px solid var(--app-bg); border-radius: 50%; background: #23c26b; box-sizing: border-box; }
 .person-text { min-width: 0; display: grid; gap: 1px; }
 .person-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.person-text strong { font-size: 16px; font-weight: 650; letter-spacing: -.15px; }
+/* A long name takes a second line, so it is read whole. */
+.person-text strong { font-size: 16px; font-weight: 650; letter-spacing: -.15px; white-space: normal; overflow-wrap: anywhere; }
 .person-text small { color: var(--muted); font-size: 13.5px; }
 .person-text em { color: var(--accent); font-size: 13px; font-style: normal; }
 /* A request has two buttons. On a narrow screen they go under the name, so the name is not squeezed out. */
