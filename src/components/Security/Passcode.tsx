@@ -6,11 +6,13 @@ import { ConfirmSheet } from "../Chats/Dialogs";
 import { Icon } from "../Icon";
 import { fingerReady, triesLeft, tryFinger, tryPasscode, useLock } from "../../utils/lock";
 import { useLayer } from "../../utils/layers";
+import { useShortScreenRules } from "../../utils/shortScreens";
 
 /** Dots and a keypad. `onFull` gets the whole code and answers whether it was accepted. */
 export function PasscodePad({ title, note = "", length, stopped = false, corner, onFull }: {
   title: string; note?: ReactNode; length: number; stopped?: boolean; corner?: ReactNode; onFull: (code: string) => Promise<boolean> | boolean;
 }) {
+  useShortScreenRules();
   const [code, setCode] = useState("");
   const [state, setState] = useState<"" | "busy" | "wrong">("");
   const now = useRef({ code: "", state: "" as "" | "busy" | "wrong" });
@@ -64,6 +66,7 @@ export function PasscodePad({ title, note = "", length, stopped = false, corner,
 /** A passcode page over everything else, for choosing or confirming one. */
 export function PasscodePage({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   useLayer(onClose);
+  useShortScreenRules();
   return createPortal(<div className="lock-screen is-page" role="dialog" aria-modal="true" aria-label="Passcode">
     <button type="button" className="icon-button lock-close" aria-label="Close" onClick={onClose}><Icon name="close" size={24} /></button>
     {children}
@@ -73,6 +76,7 @@ export function PasscodePage({ children, onClose }: { children: ReactNode; onClo
 /** What is shown instead of INChat while it is locked. */
 export function LockScreen({ onForgot }: { onForgot: () => void }) {
   const lock = useLock();
+  useShortScreenRules();
   const [left, setLeft] = useState(0);
   const [asking, setAsking] = useState(false);
   const [finger, setFinger] = useState(false);

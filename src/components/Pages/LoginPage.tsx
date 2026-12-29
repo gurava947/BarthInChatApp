@@ -6,6 +6,7 @@ import { Field, PasswordField } from "../Form/Field";
 import { Icon } from "../Icon";
 import { languages, setLanguage, t } from "../../i18n";
 import { usePrefs } from "../../utils/prefs";
+import { useShortScreenRules } from "../../utils/shortScreens";
 import { dialCodes, internationalNumber, isUnconfirmed, loginProviders, showPhone, showPhoneLogin, signInProblem, type Provider } from "../../services/auth";
 import { isSupabaseChatMode } from "../../services/chatBackend";
 
@@ -46,6 +47,7 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
   darkMode: boolean;
   onToggleTheme: (x: number, y: number) => void;
 }) {
+  useShortScreenRules();
   const { language } = usePrefs();
   const [view, setView] = useState<View>("sign-in");
   const [name, setName] = useState("");
