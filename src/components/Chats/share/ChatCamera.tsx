@@ -4,11 +4,11 @@ import { Icon } from "../../Icon";
 import { useLayer } from "../../../utils/layers";
 import { filtersWork, photoFilters } from "./PhotoEditor";
 import { ShareIcon } from "./ShareIcons";
+import { clock } from "../../../utils/initials";
 
 type Mode = "photo" | "video" | "note";
 const modes = [["photo", "Photo"], ["video", "Video"], ["note", "Round video"]] as const;
 const mostSeconds = { photo: 0, video: 180, note: 60 };
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 /** The camera inside a chat. What you see, with its effect, is what is sent. */
 export function ChatCamera({ onCapture, onGallery, onClose }: { onCapture: (file: File) => void; onGallery: () => void; onClose: () => void }) {

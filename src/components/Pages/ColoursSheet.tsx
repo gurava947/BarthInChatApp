@@ -7,8 +7,8 @@ import { api } from "../../services/api";
 import { getPrefs, nameColors, setPrefs } from "../../utils/prefs";
 import { coverVars, iconList, iconPacks, lookPaint, nameLooks, nameDuo, nameVars, profileColors, readCover, replyIcons, writeCover } from "../../utils/looks";
 import type { User } from "../../types";
+import { initials } from "../../utils/initials";
 
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 
 function Switch({ label, hint, checked, onClick }: { label: string; hint: string; checked: boolean; onClick: () => void }) {
   return <div className="so-setting colours-switch" onClick={onClick}>

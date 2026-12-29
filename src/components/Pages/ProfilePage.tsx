@@ -22,10 +22,7 @@ import { api, ApiError } from "../../services/api";
 import { setPrefs, usePrefs, type SetupTip } from "../../utils/prefs";
 import { t } from "../../i18n";
 import { photoCopy } from "../../utils/speed";
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
-}
+import { initials } from "../../utils/initials";
 
 type ProfileFields = { name: string; username: string; pronouns: string; bio: string; avatarUrl: string };
 type ProfileModal = "edit" | "share" | "discover" | "followers" | "following" | null;

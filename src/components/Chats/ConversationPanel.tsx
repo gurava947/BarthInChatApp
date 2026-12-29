@@ -41,6 +41,7 @@ import { fileLabel, fileSize } from "./share/FileBadge";
 import { api, canSend, isSupabaseChatMode } from "../../services/api";
 import { photoCopy } from "../../utils/speed";
 import type { CallEntry, Chat, ChatTheme, EventDraft, MediaFile, Message, User } from "../../types";
+import { initials } from "../../utils/initials";
 
 const ChatCamera = part(() => import("./share/ChatCamera").then((file) => file.ChatCamera));
 const MediaReview = part(() => import("./share/MediaReview").then((file) => file.MediaReview));
@@ -117,10 +118,6 @@ const dayKey = (value: string) => {
 /** "Active 5 minutes ago", kept true while the chat stays open. */
 function LastSeen({ at }: { at?: string | null }) {
   return <>{formatLastActive(at, useNow())}</>;
-}
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
 export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, showPresenceStatus, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessages, onPatchMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {

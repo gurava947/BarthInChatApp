@@ -16,12 +16,6 @@ export type BubbleThemeOption = {
   theirsText: string;
 };
 
-export type WallpaperThemeOption = {
-  id: ChatWallpaperTheme;
-  label: string;
-  background: string;
-};
-
 export const defaultChatTheme: ChatTheme = { bubble: "featured-1", wallpaper: "none" };
 
 export const bubbleThemeGroups: Array<ThemeGroup<ChatBubbleTheme, Omit<BubbleThemeOption, "id" | "label">>> = [

@@ -5,11 +5,11 @@ import { buzz, getPrefs, usePrefs } from "../../utils/prefs";
 import { loadsByItself } from "../../utils/autoDownload";
 import { useLayer } from "../../utils/layers";
 import { ShareIcon } from "./share/ShareIcons";
+import { clock } from "../../utils/initials";
 
 const maximumSeconds = 300;
 const barCount = 36;
 
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 /** Over the composer while recording: slide up to lock, left to cancel, pause to listen, then send. */
 export function VoiceRecorder({ onSend, onClose, onError, hold }: {

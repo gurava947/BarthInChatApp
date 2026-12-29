@@ -15,6 +15,7 @@ import { clockTime } from "../../utils/listTime";
 import { getPrefs, quickReactions } from "../../utils/prefs";
 import { shortText } from "../../utils/shortText";
 import type { CallEntry, Message } from "../../types";
+import { initials } from "../../utils/initials";
 
 /** What a row can ask the chat to do. The functions keep their identity (see useStable). */
 export type RowActions = {
@@ -49,7 +50,6 @@ const reactionEmojis = quickReactions;
 export const canForward = (message: Message) => (["text", "media", "feed"].includes(message.kind) && !(message.payload?.kind === "media" && message.payload.once))
   || (message.payload?.kind === "location" && !message.payload.liveShareId);
 const messageTimestamp = (value: string) => { const at = Date.parse(value); return Number.isNaN(at) ? "" : clockTime(at, getPrefs().language); };
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 const durationLabel = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 function callOutcome(call: CallEntry) {
