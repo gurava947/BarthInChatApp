@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { t } from "../i18n";
 import { keepPresent, openLive, type LiveConnection } from "../services/live";
 import { api } from "../services/api";
 import { isSupabaseChatMode } from "../services/chatBackend";
@@ -94,12 +95,12 @@ type CallSignal = {
 
 function mediaError(error: unknown) {
   if (error instanceof DOMException && error.name === "NotAllowedError") {
-    return "Allow microphone and camera access in your browser to make this call.";
+    return t("Allow microphone and camera access in your browser to make this call.");
   }
   if (error instanceof DOMException && error.name === "NotFoundError") {
-    return "No microphone or camera was found for this call.";
+    return t("No microphone or camera was found for this call.");
   }
-  return error instanceof Error ? error.message : "Could not start the call.";
+  return error instanceof Error ? error.message : t("Could not start the call.");
 }
 
 function audioTrackConstraints(noiseSuppression: boolean, audioTouchUp: boolean, support: { noiseSuppression: boolean; audioTouchUp: boolean }): MediaTrackConstraints {
@@ -190,7 +191,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const emitWithAck = useCallback(<T,>(event: string, payload: object) => new Promise<T>((resolve, reject) => {
     const socket = socketRef.current;
     if (!socket?.connected) {
-      reject(new Error("The call dropped because the connection was lost."));
+      reject(new Error(t("The call dropped because the connection was lost.")));
       return;
     }
     socket.emit(event, payload, (response: T & { error?: string }) => {
@@ -201,17 +202,17 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
 
   const waitForSocket = useCallback(async () => {
     const socket = socketRef.current;
-    if (!socket) throw new Error("The call service is not ready yet.");
+    if (!socket) throw new Error(t("The call service is not ready yet."));
     if (socket.connected) return;
     await new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => reject(new Error("Could not connect to the call service.")), 15_000);
+      const timeout = window.setTimeout(() => reject(new Error(t("Could not connect to the call service."))), 15_000);
       socket.once("connect", () => {
         window.clearTimeout(timeout);
         resolve();
       });
       socket.once("connect_error", () => {
         window.clearTimeout(timeout);
-        reject(new Error("Could not connect to the call service."));
+        reject(new Error(t("Could not connect to the call service.")));
       });
     });
   }, []);
@@ -223,7 +224,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
     return new Promise<void>((resolve, reject) => {
     const socket = socketRef.current;
     if (!socket?.connected) {
-      reject(new Error("The call dropped because the connection was lost."));
+      reject(new Error(t("The call dropped because the connection was lost.")));
       return;
     }
     socket.emit("call:signal", { callId, toUserId, ...(sealed ? { sealed } : plain) }, (response: { error?: string }) => {
@@ -291,7 +292,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         if (connectionTimerRef.current === null) connectionTimerRef.current = window.setTimeout(() => {
           connectionTimerRef.current = null;
           if (peerRef.current !== connection || connection.connectionState === "connected") return;
-          reportFailure(new Error("The call dropped. Check your internet and call again."));
+          reportFailure(new Error(t("The call dropped. Check your internet and call again.")));
           socketRef.current?.emit("call:end", { callId, status: "failed" });
           releaseMedia();
           onHistoryChanged();
@@ -351,7 +352,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       try {
         updateCall({ status: "connecting" });
         const connection = peerRef.current;
-        if (!connection) throw new Error("The call media connection is not ready.");
+        if (!connection) throw new Error(t("The call media connection is not ready."));
         const offer = await connection.createOffer();
         await connection.setLocalDescription(offer);
         await sendSignal(call.id, call.peerId, { description: connection.localDescription?.toJSON() });
@@ -408,10 +409,10 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       if (call?.id !== event.callId) return;
       releaseMedia();
       // Only the caller was waiting for an answer; to the other side a call that stops has simply ended.
-      if (event.status === "missed" && call.direction === "outgoing") onProblem("No answer. This call was saved as missed.");
-      else if (event.status === "declined") onProblem("Call declined.");
-      else if (event.status === "failed") onProblem("The call could not connect. Check the internet on both phones and try again.");
-      else onProblem("Call ended.");
+      if (event.status === "missed" && call.direction === "outgoing") onProblem(t("No answer. This call was saved as missed."));
+      else if (event.status === "declined") onProblem(t("Call declined."));
+      else if (event.status === "failed") onProblem(t("The call could not connect. Check the internet on both phones and try again."));
+      else onProblem(t("Call ended."));
       onHistoryChanged();
     });
 
@@ -434,7 +435,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   }, []);
 
   const startCall = useCallback(async (recipientId: string, peerName: string, kind: CallKind) => {
-    if (activeCallRef.current || startingRef.current) throw new Error("Finish the current call before starting another.");
+    if (activeCallRef.current || startingRef.current) throw new Error(t("Finish the current call before starting another."));
     startingRef.current = true;
     let callId: string | null = null;
     loadServerIce();
@@ -443,7 +444,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       setCallError("");
       const result = await emitWithAck<{ callId: string; status: "ringing" }>("call:start", { recipientId, kind });
       callId = result.callId;
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone and camera access is unavailable in this browser.");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error(t("Microphone and camera access is unavailable in this browser."));
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport),
         video: kind === "video" && cameraWish(),
@@ -478,13 +479,13 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const acceptCall = useCallback(async () => {
     const call = activeCallRef.current;
     if (!call || call.direction !== "incoming" || acceptingRef.current) {
-      throw new Error("This incoming call is no longer available.");
+      throw new Error(t("This incoming call is no longer available."));
     }
     acceptingRef.current = true;
     setCallError("");
     loadServerIce();
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Microphone and camera access is unavailable in this browser.");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error(t("Microphone and camera access is unavailable in this browser."));
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport),
         video: call.kind === "video" && cameraWish(),
@@ -522,14 +523,14 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   const toggleCameraFacing = useCallback(async () => {
     const stream = localStreamRef.current;
     const oldTrack = stream?.getVideoTracks()[0];
-    if (!stream || !oldTrack) throw new Error("Camera switching is unavailable for this call.");
+    if (!stream || !oldTrack) throw new Error(t("Camera switching is unavailable for this call."));
     if (flippingRef.current) return;
     flippingRef.current = true;
     const oldId = oldTrack.getSettings().deviceId;
     const nextFacing = cameraFacing === "user" ? "environment" : "user";
     try {
       const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === "videoinput");
-      if (cameras.length < 2) throw new Error("This device has only one camera.");
+      if (cameras.length < 2) throw new Error(t("This device has only one camera."));
       const nextCamera = cameras[(cameras.findIndex((camera) => camera.deviceId === oldId) + 1) % cameras.length];
       // Many phones refuse to open a second camera while the first is running.
       oldTrack.stop();
@@ -555,7 +556,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
       const nextStream = new MediaStream([...stream.getAudioTracks(), track]);
       localStreamRef.current = nextStream;
       setLocalStream(nextStream);
-      if (failed) throw new Error("The other camera could not be opened.");
+      if (failed) throw new Error(t("The other camera could not be opened."));
       setCameraFacing(nextFacing);
     } finally {
       flippingRef.current = false;
@@ -564,7 +565,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
 
   /** Sends the sound to the loudspeaker or to the normal one. True once it is done; nothing is done while a switch is going on. */
   const routeTo = useCallback(async (nextLoud: boolean, given: Routes | null = routes) => {
-    if (!given) throw new Error("This browser cannot switch the speaker. Use the volume keys, or connect a headset.");
+    if (!given) throw new Error(t("This browser cannot switch the speaker. Use the volume keys, or connect a headset."));
     if (routingRef.current) return false;
     routingRef.current = true;
     try {
@@ -575,7 +576,7 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
         if (!oldTrack) return false;
         // Android moves the sound with the microphone that is opened. The one that runs is let go only once the new one is
         // being sent, so a speaker that cannot be opened leaves the call as it was, and still heard.
-        const failed = () => { throw new Error("The speaker could not be switched."); };
+        const failed = () => { throw new Error(t("The speaker could not be switched.")); };
         const media = await navigator.mediaDevices.getUserMedia({
           audio: { ...audioTrackConstraints(noiseSuppression, audioTouchUp, audioSettingsSupport), deviceId: { exact: nextLoud ? given.loud : given.normal } },
         }).catch(failed);
@@ -635,18 +636,18 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
   }, [inCall]);
 
   const toggleNoiseSuppression = useCallback(async () => {
-    if (!audioSettingsSupport.noiseSuppression) throw new Error("Noise suppression is not supported by this browser.");
+    if (!audioSettingsSupport.noiseSuppression) throw new Error(t("Noise suppression is not supported by this browser."));
     const track = localStreamRef.current?.getAudioTracks()[0];
-    if (!track) throw new Error("Join a call before changing audio processing.");
+    if (!track) throw new Error(t("Join a call before changing audio processing."));
     const enabled = !noiseSuppression;
     await track.applyConstraints({ noiseSuppression: enabled });
     setNoiseSuppression(enabled);
   }, [audioSettingsSupport.noiseSuppression, noiseSuppression]);
 
   const toggleAudioTouchUp = useCallback(async () => {
-    if (!audioSettingsSupport.audioTouchUp) throw new Error("Audio touch-up is not supported by this browser.");
+    if (!audioSettingsSupport.audioTouchUp) throw new Error(t("Audio touch-up is not supported by this browser."));
     const track = localStreamRef.current?.getAudioTracks()[0];
-    if (!track) throw new Error("Join a call before changing audio processing.");
+    if (!track) throw new Error(t("Join a call before changing audio processing."));
     const enabled = !audioTouchUp;
     await track.applyConstraints({ autoGainControl: enabled });
     setAudioTouchUp(enabled);

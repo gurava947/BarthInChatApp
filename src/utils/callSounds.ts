@@ -1,5 +1,6 @@
 // What a call sounds like before it is answered: the tone the caller hears, and the ringtone of the one who is called.
 import { buzz, playTone } from "./prefs";
+import { t } from "../i18n";
 import { onAndroid, onHomeScreen, pushState } from "./push";
 
 /** The Android app from this version on can ring with the phone's own ringtone while INChat is open (android/, NoticeService). */
@@ -48,7 +49,7 @@ export function ringFor(call: { id: string; name: string; kind: string }) {
     // Out of sight, the notice that was pushed to the phone rings already.
     if (document.hidden && await pushState() === "on") return true;
     if (over) return true;
-    await registration.showNotification(call.name, { body: call.kind === "video" ? "Incoming video call" : "Incoming voice call", tag: `call-${call.id}~open`, icon: "/icon-192.png", badge: "/badge.png", data: { kind: "call", url: `/?call=${call.id}` } });
+    await registration.showNotification(call.name, { body: call.kind === "video" ? t("Incoming video call") : t("Incoming voice call"), tag: `call-${call.id}~open`, icon: "/icon-192.png", badge: "/badge.png", data: { kind: "call", url: `/?call=${call.id}` } });
     return true;
   };
   void phone().catch(() => false).then((rings) => {
