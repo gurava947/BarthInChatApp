@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -40,8 +40,11 @@ export function pick(sizes, asked, originalBytes) {
 }
 
 const run = (command, args, limit = 15 * 60_000) => new Promise((resolve, reject) => {
-  // "nice": the people using INChat come first.
-  const child = spawn("nice", ["-n", "15", command, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+  // "nice": the people using INChat come first. Windows has no nice of its own, and the one Git brings drops the quotes in
+  // the scale filter ("Filter not found"), so there the program starts directly and gets the low priority afterwards.
+  const direct = process.platform === "win32";
+  const child = direct ? spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] }) : spawn("nice", ["-n", "15", command, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+  if (direct && child.pid) try { setPriority(child.pid, 15); } catch { /* a lower priority is a courtesy, not a need */ }
   let out = "";
   let problem = "";
   const timer = setTimeout(() => child.kill("SIGKILL"), limit);
