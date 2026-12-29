@@ -244,7 +244,7 @@ export const teChats: Record<string, string> = {
   "Follow people and accept requests to share posts in a chat.": "పోస్ట్‌లను చాట్‌లో షేర్ చేయడానికి వ్యక్తులను ఫాలో అవ్వండి, రిక్వెస్ట్‌లు అంగీకరించండి.",
   "Send separately": "విడివిడిగా పంపండి",
   "Copy link": "లింక్ కాపీ చేయండి",
-  "Share to…": "ఎక్కడ షేర్ చేయాలి…",
+  "Share to…": "ఎక్కడ షేర్ చేయాలి",
   "Could not update the collection.": "కలెక్షన్ మారలేదు.",
   "Saved to {name}": "{name}లో సేవ్ అయింది",
   "Removed from {name}": "{name} నుంచి తీసేశాం",
