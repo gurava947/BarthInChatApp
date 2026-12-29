@@ -129,11 +129,13 @@ export function openSealing(userId: string, deviceId: string, send: Request) {
   live = openLive(userId);
   live.on("e2ee:sync", syncSoon);
   live.on("connect", syncSoon);
-  // Live updates can be missed. While two devices are being introduced nobody should wait for one.
+  // Live updates can be missed. While two devices are being introduced nobody should wait for one, and for a minute after:
+  // that is when the older device hands over the keys of the chats so far.
   window.addEventListener("online", syncSoon);
+  let introducedAt = 0;
   watching = window.setInterval(() => {
-    const introducing = status.approvals.some((one) => one.phase !== "done" && one.phase !== "cancelled");
-    if (!document.hidden && (introducing || Date.now() - syncedAt > 60_000)) syncSoon();
+    if (status.approvals.some((one) => one.phase !== "done" && one.phase !== "cancelled")) introducedAt = Date.now();
+    if (!document.hidden && (Date.now() - introducedAt < 60_000 || Date.now() - syncedAt > 60_000)) syncSoon();
   }, 4000);
 }
 /** Something was shown closed while the keys were not ready yet. */
