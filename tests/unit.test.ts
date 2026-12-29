@@ -9,7 +9,7 @@ import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
 import { withOlderPosts } from "../src/utils/olderPosts.ts";
 import { dueNow } from "../src/utils/expiry.ts";
 import { listTime } from "../src/utils/listTime.ts";
-import { withPresence } from "../src/utils/presence.ts";
+import { formatLastActive, withPresence } from "../src/utils/presence.ts";
 import { isProblem, shortText, speakShortly } from "../src/utils/shortText.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
 import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
@@ -191,6 +191,18 @@ test("the time in a list is told in this phone's own time zone and language", ()
   assert.equal(listTime(new Date(2026, 11, 3, 12, 0).toISOString(), "en", now), "Dec 3");
   assert.equal(listTime(new Date(2025, 11, 3, 12, 0).toISOString(), "en", now), "Dec 3, 2025");
   assert.equal(listTime("", "en", now), "");
+});
+
+test("when someone was last active reads as before in English and has its Telugu", async () => {
+  const { teMore } = await import("../src/i18n/teMore.ts");
+  const now = Date.parse("2026-12-29T10:00:00Z");
+  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  assert.deepEqual([null, ago(0), ago(1), ago(45), ago(60), ago(4320)].map((at) => formatLastActive(at, now)),
+    ["Offline", "Active just now", "Active 1 minute ago", "Active 45 minutes ago", "Active 1 hour ago", "Active 3 days ago"]);
+  const asked: string[] = [];
+  for (const at of [null, ago(0), ago(1), ago(45), ago(60), ago(120), ago(1440), ago(4320)]) formatLastActive(at, now, (text) => { asked.push(text); return text; });
+  assert.equal(new Set(asked).size, 8);
+  assert.deepEqual(asked.filter((text) => !(text in teMore)), []);
 });
 
 test("news of who is online changes only the people it is about", () => {

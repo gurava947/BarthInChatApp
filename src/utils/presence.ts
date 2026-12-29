@@ -24,18 +24,22 @@ export function withPresence(data: BootstrapData, people: Presence[]): Bootstrap
   return chats === data.chats && directory === data.directory ? data : { ...data, chats, directory };
 }
 
-export function formatLastActive(value: string | null | undefined, now = Date.now()) {
-  if (!value) return "Offline";
+/** The words as they are, with `{count}` filled. */
+const inEnglish = (text: string, values?: Record<string, number>) => text.replace("{count}", String(values?.count));
+
+/** `say` is the app's `t`. This file does not import it, so the tests can load it. */
+export function formatLastActive(value: string | null | undefined, now = Date.now(), say = inEnglish) {
+  if (!value) return say("Offline");
   const lastSeen = Date.parse(value);
-  if (!Number.isFinite(lastSeen)) return "Offline";
+  if (!Number.isFinite(lastSeen)) return say("Offline");
 
   const elapsedMinutes = Math.floor(Math.max(0, now - lastSeen) / 60_000);
-  if (elapsedMinutes < 1) return "Active just now";
-  if (elapsedMinutes < 60) return `Active ${elapsedMinutes} ${elapsedMinutes === 1 ? "minute" : "minutes"} ago`;
+  if (elapsedMinutes < 1) return say("Active just now");
+  if (elapsedMinutes < 60) return say(elapsedMinutes === 1 ? "Active {count} minute ago" : "Active {count} minutes ago", { count: elapsedMinutes });
 
   const elapsedHours = Math.floor(elapsedMinutes / 60);
-  if (elapsedHours < 24) return `Active ${elapsedHours} ${elapsedHours === 1 ? "hour" : "hours"} ago`;
+  if (elapsedHours < 24) return say(elapsedHours === 1 ? "Active {count} hour ago" : "Active {count} hours ago", { count: elapsedHours });
 
   const elapsedDays = Math.floor(elapsedHours / 24);
-  return `Active ${elapsedDays} ${elapsedDays === 1 ? "day" : "days"} ago`;
+  return say(elapsedDays === 1 ? "Active {count} day ago" : "Active {count} days ago", { count: elapsedDays });
 }

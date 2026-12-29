@@ -27,7 +27,7 @@ export function ContactsPage({ contacts, showPresenceStatus, onOpenChat, onOpenC
   const seenAt = (chat: Chat) => chat.online ? Number.MAX_SAFE_INTEGER : Date.parse(chat.lastSeenAt ?? "") || 0;
   const people = contacts.filter((chat) => !chat.group && chat.name.toLowerCase().includes(needle))
     .sort((first, second) => byName ? first.name.localeCompare(second.name) : seenAt(second) - seenAt(first));
-  const status = (chat: Chat) => !showPresenceStatus || chat.presenceHidden ? t("last seen recently") : chat.online ? t("online") : formatLastActive(chat.lastSeenAt, now);
+  const status = (chat: Chat) => !showPresenceStatus || chat.presenceHidden ? t("last seen recently") : chat.online ? t("online") : formatLastActive(chat.lastSeenAt, now, t);
 
   return <section className="page-section contacts-page">
     <div className="tg-head">

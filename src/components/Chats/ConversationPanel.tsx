@@ -117,7 +117,7 @@ const dayKey = (value: string) => {
 
 /** "Active 5 minutes ago", kept true while the chat stays open. */
 function LastSeen({ at }: { at?: string | null }) {
-  return <>{formatLastActive(at, useNow())}</>;
+  return <>{formatLastActive(at, useNow(), t)}</>;
 }
 
 function initials(name: string) {

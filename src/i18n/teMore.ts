@@ -1601,4 +1601,14 @@ export const teMore: Record<string, string> = {
   "Live updates are not connected yet.": "లైవ్ అప్‌డేట్‌లు ఇంకా కనెక్ట్ కాలేదు.",
   // Messages from the services: the app lock.
   "The fingerprint could not be added.": "వేలిముద్ర జోడించలేకపోయాం.",
+  // Said where shown: when someone was last active, and why a message did not go.
+  "Offline": "ఆఫ్‌లైన్",
+  "Active just now": "ఇప్పుడే యాక్టివ్",
+  "Active {count} minute ago": "{count} నిమిషం క్రితం యాక్టివ్",
+  "Active {count} minutes ago": "{count} నిమిషాల క్రితం యాక్టివ్",
+  "Active {count} hour ago": "{count} గంట క్రితం యాక్టివ్",
+  "Active {count} hours ago": "{count} గంటల క్రితం యాక్టివ్",
+  "Active {count} day ago": "{count} రోజు క్రితం యాక్టివ్",
+  "Active {count} days ago": "{count} రోజుల క్రితం యాక్టివ్",
+  "Could not send this.": "ఇది పంపలేకపోయాం.",
 };
