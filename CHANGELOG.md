@@ -2,6 +2,18 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.25.0 (2026-12-29)
+
+Telugu, sending without a connection, and a faster app.
+
+- The whole app speaks Telugu when the device or Settings asks for it: chats, calls, settings, sign-in, create, reels and every pop-up.
+- Files wait on the device until sent. A reload or a lost connection loses nothing, and a file being sent says how much of it has gone.
+- INChat opens without a connection with what the device kept. A search without a connection says you are offline.
+- Ticks say sent, delivered and read. Calls can reach the relay over TLS on port 5349.
+- Fewer restyles and requests: chat screens, the sign-in library and transitions load and move faster.
+- Disappearing messages leave an open chat when their time is up, and their files are removed.
+- Security: presence and profile news go only to people who share a chat, sign-in limits are counted in the database, stored files are encrypted (AES-256).
+
 ## 1.24.0 (2026-12-28)
 
 Voice and video calls.
