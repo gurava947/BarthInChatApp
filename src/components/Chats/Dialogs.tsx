@@ -5,6 +5,7 @@ import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { useLayer } from "../../utils/layers";
 import { follow, isFlick, paceOf } from "../../utils/fling";
+import { initials } from "../../utils/initials";
 import type { Chat, IconName } from "../../types";
 
 /** The colours of the chat a dialog was opened from, when they are not the app's own. */
@@ -170,7 +171,7 @@ export function GroupSheet({ chat, me, contacts, onRename, onAdd, onRemove, onCl
       </>
       : <p className="tg-sheet-text">{chat.name}</p>}
     {members.map((member) => <div className="tg-row" key={member.id}>
-      <MiniFace id={member.id} initials={member.name.slice(0, 1).toUpperCase()} className="tg-mini-avatar" />
+      <MiniFace id={member.id} initials={initials(member.name)} className="tg-mini-avatar" />
       <span>{member.name}</span>
       {member.id === chat.group?.ownerId
         ? <small>{t("Owner")}</small>
