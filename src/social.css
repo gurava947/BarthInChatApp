@@ -419,17 +419,27 @@ button.so-save-row { cursor: pointer; }
 .tg-sidebar .tg-head { padding-right: 8px; padding-left: 16px; gap: 2px; }
 .tg-sidebar .tg-head .icon-button:first-child { margin-left: -10px; }
 .tg-sidebar .tg-head h1 { min-width: 0; overflow: hidden; font-size: 21px; text-overflow: ellipsis; white-space: nowrap; }
-.so-notes { display: flex; flex: 0 0 auto; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 30px 8px 6px; scrollbar-width: none; overscroll-behavior-x: contain; }
-.so-note { position: relative; display: grid; width: 92px; flex: 0 0 auto; justify-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.so-notes { display: flex; flex: 0 0 auto; gap: 8px; overflow-x: auto; margin: 0 -4px; padding: 30px 8px 6px; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-left: 8px; }
+.so-note { position: relative; display: grid; width: 92px; flex: 0 0 auto; justify-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; scroll-snap-align: start; }
 .so-note small { max-width: 88px; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.so-note-bubble { position: absolute; z-index: 2; top: -22px; left: 50%; display: -webkit-box; width: max-content; max-width: 88px; overflow: hidden; padding: 6px 10px; border: 0; border-radius: 14px; background: var(--sheet); color: var(--ink); font-size: 11.5px; line-height: 1.25; text-align: center; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); transform: translateX(-50%); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; box-sizing: border-box; }
+/* The space above and below the words is a clear border: two lines are cut at the padding edge, so padding would show the third. */
+.so-note-bubble { position: absolute; z-index: 2; top: -22px; left: 50%; display: -webkit-box; width: max-content; max-width: 88px; overflow: hidden; padding: 0 10px; border: solid transparent; border-width: 6px 0; border-radius: 14px; background: var(--sheet); color: var(--ink); font-size: 11.5px; line-height: 1.25; text-align: center; box-shadow: 0 2px 10px rgba(0, 0, 0, .18); transform: translateX(-50%); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; box-sizing: border-box; }
 .so-note-bubble.is-empty { color: var(--muted); }
 button.so-note-bubble { min-height: 32px; cursor: pointer; }
 .app-shell .so-chat-head { flex: 0 0 auto; padding: 8px 10px 4px; }
 .app-shell .so-chat-head button { color: var(--muted); }
-.so-accounts { flex: 0 0 auto; margin-top: 10px; }
+.so-accounts { flex: 0 0 auto; margin-top: 10px; container: suggestions / inline-size; }
 .so-accounts .so-section-head { padding-right: 10px; padding-left: 10px; }
+.so-accounts .so-section-head button, .app-shell .so-chat-head button { flex: 0 0 auto; white-space: nowrap; }
 .so-accounts .so-row { padding-right: 10px; padding-left: 10px; gap: 10px; }
+/* A narrow list puts the button under the name, so the name is not squeezed out. */
+@container suggestions (max-width: 370px) {
+  .so-accounts .so-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "face name hide" "face join hide"; row-gap: 4px; }
+  .so-accounts .so-row > .so-face-button { grid-area: face; }
+  .so-accounts .so-row > .so-row-main { grid-area: name; min-height: 0; }
+  .so-accounts .so-row > .connect-button { grid-area: join; justify-self: start; }
+  .so-accounts .so-row > .so-icon { grid-area: hide; }
+}
 .so-note-sheet form { display: grid; gap: 8px; padding: 0 6px; }
 .so-note-stage { display: grid; justify-items: center; gap: 12px; padding: 10px 8px 4px; }
 .so-note-stage textarea, .so-note-stage p { order: -1; width: min(230px, 100%); margin: 0; box-sizing: border-box; padding: 12px 16px; border: 0; border-radius: 20px; background: var(--field); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.35; text-align: center; resize: none; overflow-wrap: anywhere; }
