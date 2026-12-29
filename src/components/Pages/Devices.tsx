@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { buzz, getPrefs } from "../../utils/prefs";
-import { dayAndTime } from "../../utils/listTime";
+import { dateText, dayAndTime } from "../../utils/listTime";
 import { ConfirmSheet, Sheet } from "../Chats/Dialogs";
 import { Scanner } from "../Form/Scanner";
 import { Icon } from "../Icon";
@@ -17,7 +17,7 @@ function ago(time: string) {
   if (minutes < 6) return t("Active now");
   if (minutes < 60) return t("{count} min ago", { count: minutes });
   if (minutes < 24 * 60) return t("{count} h ago", { count: Math.round(minutes / 60) });
-  return new Date(time).toLocaleDateString([], { day: "numeric", month: "short" });
+  return dateText(new Date(time), { day: "numeric", month: "short" }, getPrefs().language);
 }
 const full = (time: string) => dayAndTime(new Date(time), { dateStyle: "medium" }, getPrefs().language);
 const DeviceIcon = ({ device, size = 22 }: { device: Pick<Device, "phone">; size?: number }) => <Icon name={device.phone ? "phone" : "computer"} size={size} />;

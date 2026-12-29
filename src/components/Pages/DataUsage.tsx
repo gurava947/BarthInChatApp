@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { ConfirmSheet } from "../Chats/Dialogs";
 import { categories, networkKnown, networkNow, networks, resetDataUsage, sumUsage, useDataUsage, usageSince, type Network } from "../../utils/dataUsage";
 import { setPrefs, usePrefs } from "../../utils/prefs";
+import { dateText } from "../../utils/listTime";
 import { Donut } from "./Donut";
 import { formatBytes } from "./DataSettings";
 import { Heading, ToggleRow } from "./SettingsSections";
@@ -19,7 +20,7 @@ export function DataUsageScreen() {
   const parts = categories.map(([key, label, color]) => ({ key, label, color, bytes: sum[key].sent + sum[key].received }));
   const sent = categories.reduce((bytes, [key]) => bytes + sum[key].sent, 0);
   const received = categories.reduce((bytes, [key]) => bytes + sum[key].received, 0);
-  const since = new Date(usageSince()).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+  const since = dateText(new Date(usageSince()), { day: "numeric", month: "short", year: "numeric" }, prefs.language);
   return <>
     <div className="seg-tabs" role="tablist" aria-label={t("Network")}>
       {networks.map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} onClick={() => setTab(id)}>{t(label)}</button>)}

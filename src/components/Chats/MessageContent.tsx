@@ -4,7 +4,7 @@ import { VoicePlayer } from "./Voice";
 import { VideoStill } from "../Social/VideoStill";
 import { fittingVideo, photoCopy, stillOf } from "../../utils/speed";
 import { getPrefs, mayMove, usePrefs } from "../../utils/prefs";
-import { clockTime } from "../../utils/listTime";
+import { clockTime, dateText } from "../../utils/listTime";
 import { isCovered, isVisualFile } from "../../utils/adult";
 import { loadsByItself } from "../../utils/autoDownload";
 import { saveToGallery, type GalleryKind } from "../../utils/gallery";
@@ -204,11 +204,11 @@ function EventCard({ event, onReply, onCall }: { event: EventPayload; onReply: (
   const starts = new Date(event.startsAt);
   const ends = event.endsAt ? new Date(event.endsAt) : null;
   const time = (date: Date) => clockTime(date, getPrefs().language);
-  const day = (date: Date) => date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  const day = (date: Date) => dateText(date, { weekday: "short", day: "numeric", month: "short" }, getPrefs().language);
   const over = (ends ?? new Date(starts.getTime() + 3_600_000)).getTime() < Date.now();
   return <div className={`shared-event-card${over ? " is-over" : ""}`}>
     <CoverPhoto event={event} />
-    <div className="event-top"><span className="event-day"><b>{starts.getDate()}</b>{starts.toLocaleDateString([], { month: "short" })}</span><span><strong>{event.title}</strong><small>{over ? t("Finished") : ends ? t("{start} to {end}", { start: `${day(starts)}, ${time(starts)}`, end: `${ends.toDateString() === starts.toDateString() ? "" : `${day(ends)}, `}${time(ends)}` }) : `${day(starts)}, ${time(starts)}`}</small></span></div>
+    <div className="event-top"><span className="event-day"><b>{starts.getDate()}</b>{dateText(starts, { month: "short" }, getPrefs().language)}</span><span><strong>{event.title}</strong><small>{over ? t("Finished") : ends ? t("{start} to {end}", { start: `${day(starts)}, ${time(starts)}`, end: `${ends.toDateString() === starts.toDateString() ? "" : `${day(ends)}, `}${time(ends)}` }) : `${day(starts)}, ${time(starts)}`}</small></span></div>
     {event.place && <p className="shared-event-place"><Icon name="location" size={16} />{event.place}</p>}
     {event.description && <p className="shared-event-description">{event.description}</p>}
     {event.call && !over && <button type="button" className="event-call" disabled={!onCall} onClick={() => onCall?.(event.call!)}><Icon name={event.call === "video" ? "video" : "call"} size={18} />{t(event.call === "video" ? "Start video call" : "Start voice call")}</button>}

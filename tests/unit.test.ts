@@ -8,7 +8,7 @@ import { fit, pinched, restingPlace, springStep, widest } from "../src/utils/flo
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
 import { withOlderPosts } from "../src/utils/olderPosts.ts";
 import { dueNow } from "../src/utils/expiry.ts";
-import { listTime } from "../src/utils/listTime.ts";
+import { dateText, dayAndTime, listTime } from "../src/utils/listTime.ts";
 import { formatLastActive, withPresence } from "../src/utils/presence.ts";
 import { isProblem, shortText, speakShortly } from "../src/utils/shortText.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
@@ -158,6 +158,14 @@ test("contacts brought by the Android app are read from the address", () => {
   assert.equal(readContacts("#contacts=no"), "refused");
   assert.equal(readContacts("#contacts=%%"), null);
   assert.equal(readContacts("#type=recovery"), null);
+});
+
+test("month and day words follow the app's language", () => {
+  const at = new Date(2026, 11, 30, 12, 0);
+  assert.equal(dateText(at, { month: "short" }, "te"), "డిసెం");
+  assert.equal(dateText(at, { month: "long" }, "te"), "డిసెంబర్");
+  assert.match(dateText(at, { weekday: "short", day: "numeric", month: "short" }, "en"), /Wed.*(30 Dec|Dec 30)/);
+  assert.match(dayAndTime(at, { month: "long" }, "te"), /^డిసెంబర్, /);
 });
 
 test("the words of encrypted chats have their Telugu", async () => {

@@ -8,7 +8,8 @@ import type { AccountExtras, ArchivedStory, Chat, IconName } from "../../types";
 import { dissolve } from "../../utils/dust";
 import { api } from "../../services/api";
 import { saveExtras, toggleInList, useExtras } from "../../services/extras";
-import { setPrefs, usePrefs } from "../../utils/prefs";
+import { getPrefs, setPrefs, usePrefs } from "../../utils/prefs";
+import { dateText } from "../../utils/listTime";
 import { Heading, ToggleRow } from "./SettingsSections";
 
 const errorText = (cause: unknown) => cause instanceof Error ? cause.message : t("Could not save. Try again.");
@@ -160,7 +161,7 @@ export function StoryArchiveSettings({ userId }: { userId: string }) {
     <p className="settings-hint">{t("Only you can see your archive. Stories are kept here after 24 hours.")}</p>
     {stories === null && <p className="tg-empty">{t("Loading…")}</p>}
     {stories?.map((story) => <div className="archive-row" key={story.id}>
-      <span className="archive-date"><strong>{new Date(story.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</strong><small>{new Date(story.createdAt).getFullYear()}</small></span>
+      <span className="archive-date"><strong>{dateText(new Date(story.createdAt), { day: "numeric", month: "short" }, getPrefs().language)}</strong><small>{new Date(story.createdAt).getFullYear()}</small></span>
       <span className="archive-copy"><strong>{story.body || (story.hadMedia ? t("Photo or video") : t("Story"))}</strong><small>{story.hadMedia ? `${t("With media")} · ` : ""}{story.audience === "close" ? t("Close friends") : t("Everyone")}</small></span>
       <button type="button" className="icon-button" aria-label={t("Delete from archive")} onClick={() => void remove(story.id)}><Icon name="delete" size={18} /></button>
     </div>)}

@@ -5,7 +5,7 @@ import { Sheet } from "./Dialogs";
 import { api, isSupabaseChatMode } from "../../services/api";
 import { shortText } from "../../utils/shortText";
 import { t } from "../../i18n";
-import { clockTime } from "../../utils/listTime";
+import { clockTime, dateText } from "../../utils/listTime";
 import { getPrefs } from "../../utils/prefs";
 import { sendText } from "../../utils/outbox";
 import type { ScheduledMessage } from "../../types";
@@ -15,7 +15,7 @@ const daysAhead = 365;
 const minuteMs = 60_000;
 
 const dayFrom = (offset: number) => { const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() + offset); return day; };
-const dayName = (day: Date) => day.toLocaleDateString([], { day: "numeric", month: "short", ...(day.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+const dayName = (day: Date) => dateText(day, { day: "numeric", month: "short", ...(day.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }, getPrefs().language);
 /** "today at 5:00 PM", "tomorrow at 9:30 AM" or "31 Dec at 10:00 PM". */
 export function whenName(time: Date) {
   const day = time.toDateString();
@@ -23,7 +23,7 @@ export function whenName(time: Date) {
   return day === dayFrom(0).toDateString() ? t("today at {time}", { time: at }) : day === dayFrom(1).toDateString() ? t("tomorrow at {time}", { time: at }) : t("{day} at {time}", { day: dayName(time), time: at });
 }
 
-const days = () => Array.from({ length: daysAhead }, (_, offset) => offset === 0 ? t("Today") : dayFrom(offset).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }));
+const days = () => Array.from({ length: daysAhead }, (_, offset) => offset === 0 ? t("Today") : dateText(dayFrom(offset), { weekday: "short", day: "numeric", month: "short" }, getPrefs().language));
 const hours = Array.from({ length: 12 }, (_, place) => String(place + 1));
 const minutes = Array.from({ length: 60 }, (_, place) => String(place).padStart(2, "0"));
 const halves = ["AM", "PM"];

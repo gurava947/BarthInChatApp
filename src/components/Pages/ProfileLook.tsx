@@ -6,6 +6,8 @@ import { Icon } from "../Icon";
 import { api } from "../../services/api";
 import { lookPaint, profileColors, readCover, replyIcons, writeCover } from "../../utils/looks";
 import { ColoursSheet } from "./ColoursSheet";
+import { dateText } from "../../utils/listTime";
+import { getPrefs } from "../../utils/prefs";
 import type { User } from "../../types";
 
 /** The profile colours shown in the card itself; all of them are in the Colours sheet. */
@@ -17,7 +19,7 @@ export function birthdayText(birthday: string) {
   if (!match) return "";
   const year = match[1] === "-" ? 0 : Number(match[1]);
   const date = new Date(year || 2000, Number(match[2]) - 1, Number(match[3]));
-  return date.toLocaleDateString([], year ? { day: "numeric", month: "long", year: "numeric" } : { day: "numeric", month: "long" });
+  return dateText(date, year ? { day: "numeric", month: "long", year: "numeric" } : { day: "numeric", month: "long" }, getPrefs().language);
 }
 
 export function ProfileLookCard({ user, avatarUrl = "", onSaved, onUser }: { user: User; avatarUrl?: string; onSaved: () => void; onUser?: (user: User) => void }) {

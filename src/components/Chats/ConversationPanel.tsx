@@ -20,7 +20,7 @@ import { useBars } from "../../utils/useBars";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
 import { isCovered } from "../../utils/adult";
 import { buzz, getPrefs, mayMove, nameColors, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
-import { dayAndTime } from "../../utils/listTime";
+import { dateText, dayAndTime } from "../../utils/listTime";
 import { setDraftText, useDraft } from "../../utils/drafts";
 import { shortText } from "../../utils/shortText";
 import { buildTimeline, indexAt } from "../../utils/timeline";
@@ -118,7 +118,7 @@ function dayLabel(value: string) {
   if (date.toDateString() === now.toDateString()) return t("Today");
   now.setDate(now.getDate() - 1);
   if (date.toDateString() === now.toDateString()) return t("Yesterday");
-  return date.toLocaleDateString([], { month: "long", day: "numeric", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  return dateText(date, { month: "long", day: "numeric", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }, getPrefs().language);
 }
 
 const dayKey = (value: string) => {

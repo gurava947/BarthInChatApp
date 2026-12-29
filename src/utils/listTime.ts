@@ -8,10 +8,18 @@ export function clockTime(at: Date | number, language = "en") {
   return clock.format(at);
 }
 
+// An English device keeps its own order of day and month; a device set to another language gets plain English.
+const english = /^en\b/.test(new Intl.DateTimeFormat().resolvedOptions().locale) ? undefined : "en";
+
+/** A date with its month and day words in the app's language. */
+export function dateText(at: Date, options: Intl.DateTimeFormatOptions, language = "en") {
+  return at.toLocaleDateString(language === "en" ? english : language, options);
+}
+
 /** A day and its time, for the lines that need both. The time reads as it does on a message. */
 export function dayAndTime(at: Date | number, day: Intl.DateTimeFormatOptions, language = "en") {
   const date = new Date(at);
-  return Number.isNaN(date.getTime()) ? "" : `${date.toLocaleDateString([], day)}, ${clockTime(date, language)}`;
+  return Number.isNaN(date.getTime()) ? "" : `${dateText(date, day, language)}, ${clockTime(date, language)}`;
 }
 
 /** The short time in a list: the hour today, "Yesterday", or the date. It is made on the phone, because the server is in another time zone. */

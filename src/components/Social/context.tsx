@@ -9,6 +9,8 @@ import { Glyph } from "./Glyph";
 import { photoCopy } from "../../utils/speed";
 import type { Chat, ConnectionRequest, DirectoryUser, FeedComment, FeedPost, FollowRelation, Page, StoryUpdate, User, UserNote } from "../../types";
 import { initials } from "../../utils/initials";
+import { dateText } from "../../utils/listTime";
+import { getPrefs } from "../../utils/prefs";
 
 export type FollowState = "self" | "following" | "requested" | "incoming" | "none";
 export type CreateMode = "post" | "story" | "reel" | "templates";
@@ -135,7 +137,7 @@ export function postDate(value: string) {
     const text = ago(value);
     return text === t("now") ? t("Just now") : t("{time} ago", { time: text });
   }
-  return new Date(value).toLocaleDateString([], { day: "numeric", month: "long" });
+  return dateText(new Date(value), { day: "numeric", month: "long" }, getPrefs().language);
 }
 
 /** The round profile picture of anyone, at any size. */
