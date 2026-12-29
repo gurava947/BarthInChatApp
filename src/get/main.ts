@@ -10,6 +10,7 @@ const find = <T extends HTMLElement = HTMLElement>(id: string) => document.getEl
 const kept = keptPrefs();
 const phoneIsDark = window.matchMedia("(prefers-color-scheme: dark)");
 const moreContrast = window.matchMedia("(prefers-contrast: more)");
+const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // public/get/boot.js set both before the first paint.
 let language: "en" | "te" = root.lang === "te" ? "te" : "en";
@@ -111,8 +112,24 @@ function install() {
     : declined ? t("Not installed. You can install it later from your browser's menu.")
     : phone === "other" ? t("Open this link on your phone: barth-in-chat-app.vercel.app/get")
     : "";
-  // Written only when it changes, so that a screen reader says it once.
-  if (find("said").textContent !== said) find("said").textContent = said;
+  // Written only when it changes, so that a screen reader says it once. The address is kept on one line.
+  if (find("said").textContent !== said) find("said").replaceChildren(...said.split(/(\S+\.app\/get)/).map((part, index) => index % 2 ? Object.assign(document.createElement("b"), { textContent: part }) : part));
+}
+
+function appear(element: Element) {
+  if (!still.matches) element.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
+}
+
+/** Makes a change to the page, then lets each part that moved glide from where it was. */
+function slide(change: () => void) {
+  const parts = [...document.querySelectorAll("main > section > *")];
+  const before = parts.map((part) => part.getClientRects()[0]?.top);
+  change();
+  if (still.matches) return;
+  parts.forEach((part, index) => {
+    const from = before[index], to = part.getClientRects()[0]?.top;
+    if (from !== undefined && to !== undefined && from !== to) part.animate([{ transform: `translateY(${from - to}px)` }, { transform: "none" }], { duration: 200, easing: "ease-out" });
+  });
 }
 
 async function look() {
@@ -138,7 +155,8 @@ window.addEventListener("appinstalled", () => {
 find("install").onclick = async () => {
   if (!offer) {
     stepsOpen = !stepsOpen;
-    install();
+    slide(install);
+    if (stepsOpen) appear(find("ios"));
     return;
   }
   const asked = offer;
@@ -152,6 +170,34 @@ find("file").onclick = find("apk").onclick = () => {
   install();
 };
 find("open").onclick = () => { if (android) setTimeout(() => window.close(), 1200); };
+// The questions stay the browser's own <details>, for keyboards and screen readers. Here they open and close without a
+// jump: the answer fades and what stands below glides to its place. Only transform and opacity move.
+document.querySelectorAll("details").forEach((box) => {
+  const answer = box.querySelector("p")!;
+  let leaving: Animation | undefined;
+  const settle = () => {
+    box.classList.remove("closing");
+    leaving?.cancel();
+    leaving = undefined;
+  };
+  box.querySelector("summary")!.addEventListener("click", (event) => {
+    if (still.matches) return;
+    event.preventDefault();
+    if (leaving) settle(); // Tapped again while closing: it stays open.
+    else if (!box.open) {
+      slide(() => { box.open = true; });
+      appear(answer);
+    } else {
+      box.classList.add("closing");
+      leaving = answer.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 150, easing: "ease-in", fill: "forwards" });
+      leaving.onfinish = () => {
+        slide(() => { box.open = false; });
+        settle();
+      };
+    }
+  });
+});
+
 // Coming back from the installer, the page says that the app is there.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) void look(); });
 show();
