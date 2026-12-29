@@ -131,6 +131,8 @@ html.theme-dark .share-sheet input:is([type="date"], [type="time"]) { color-sche
 .contact-pick button[aria-pressed="true"] > i .material-icon { color: var(--on-accent); }
 .location-map { position: relative; height: min(46dvh, 380px); margin: 0 -4px 12px; overflow: hidden; border-radius: 18px; background: var(--field); }
 .location-map.is-tall { height: min(62dvh, 560px); }
+/* On a short screen the map gives way, so the choices under it are not cut off. */
+.share-sheet > .location-map:not(.is-tall) { flex: 0 1 auto; min-height: 160px; }
 .location-wait { height: 100%; padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--muted); text-align: center; box-sizing: border-box; }
 .locate-me { position: absolute; top: 12px; right: 12px; background: var(--card); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
 .app-shell.app-shell .location-choice { width: 100%; padding: 6px 2px; display: flex; align-items: center; gap: 13px; border: 0; border-radius: 14px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
