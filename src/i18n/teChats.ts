@@ -317,7 +317,6 @@ export const teChats: Record<string, string> = {
   "Notification settings": "నోటిఫికేషన్ సెట్టింగ్‌లు",
   "Connection requests": "కనెక్ట్ రిక్వెస్ట్‌లు",
   "wants to connect ·": "కనెక్ట్ అవ్వాలనుకుంటున్నారు ·",
-  "Confirm": "అంగీకరించండి",
   "Delete request from {senderName}": "{senderName} రిక్వెస్ట్ డిలీట్ చేయండి",
   "Open the post": "పోస్ట్ తెరవండి",
   "People you don't follow back": "మీరు తిరిగి ఫాలో అవ్వనివాళ్లు",

@@ -83,7 +83,7 @@ export function NotificationsPage({ load, onBack, deviceAlerts, onToggleDeviceAl
     {requests.length > 0 && <><h2 className="so-group-title">{t("Connection requests")}</h2>{requests.map((request) => <div className="so-row" key={request.id}>
       <FaceButton id={request.senderId} name={request.senderName} size={46} />
       <button type="button" className="so-row-main" onClick={() => openProfile(request.senderId)}><span><strong>{request.senderName}</strong><small>{t("wants to connect ·")}{" "}{ago(request.createdAt)}</small></span></button>
-      <button type="button" className="so-follow" onClick={() => void answerRequest(request.id, true)}>{t("Confirm")}</button>
+      <button type="button" className="so-follow" onClick={() => void answerRequest(request.id, true)}>{t("Accept")}</button>
       <button type="button" className="so-icon" aria-label={t("Delete request from {senderName}", { senderName: request.senderName })} onClick={() => void answerRequest(request.id, false)}><Glyph name="close" size={16} /></button>
     </div>)}</>}
     {sections.map((section) => <div key={section.title}><h2 className="so-group-title">{t(section.title)}</h2>

@@ -156,8 +156,8 @@ export function FollowButton({ id, name, className = "" }: { id: string; name: s
   const state = followState(id);
   if (state === "self") return null;
   const request = requests.find((item) => item.senderId === id);
-  const label = state === "following" ? "Following" : state === "requested" ? "Requested" : state === "incoming" ? "Confirm" : "Follow";
-  const spoken = state === "following" ? "Unfollow {name}" : state === "requested" ? "Requested {name}" : state === "incoming" ? "Confirm {name}" : "Follow {name}";
+  const label = state === "following" ? "Following" : state === "requested" ? "Requested" : state === "incoming" ? "Accept" : "Follow";
+  const spoken = state === "following" ? "Unfollow {name}" : state === "requested" ? "Requested {name}" : state === "incoming" ? "Accept {name}" : "Follow {name}";
   return <button type="button" className={`so-follow${state === "following" || state === "requested" ? " is-quiet" : ""} ${className}`} disabled={state === "requested"}
     aria-label={t(spoken, { name })}
     onClick={(event) => { event.stopPropagation(); void (state === "incoming" && request ? answerRequest(request.id, true) : toggleFollow(id)); }}>{t(label)}</button>;

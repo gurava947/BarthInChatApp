@@ -1166,7 +1166,6 @@ export const teMore: Record<string, string> = {
   "Follow": "ఫాలో అవ్వండి",
   "Unfollow {name}": "{name}ని అన్‌ఫాలో చేయండి",
   "Requested {name}": "{name}కి రిక్వెస్ట్ పంపారు",
-  "Confirm {name}": "{name} రిక్వెస్ట్ అంగీకరించండి",
   "Follow {name}": "{name}ని ఫాలో అవ్వండి",
   "This page must be opened inside INChat.": "ఈ పేజీని INChat లోపలే తెరవాలి.",
   "Connect": "కనెక్ట్",
