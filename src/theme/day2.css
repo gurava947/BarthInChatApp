@@ -28,9 +28,9 @@
 .cover-icons i:nth-child(2) { right: 62px; bottom: 8px; font-size: 19px; transform: rotate(-10deg); }
 .cover-icons i:nth-child(3) { top: 14px; right: 108px; font-size: 15px; }
 .cover-icons i:nth-child(4) { right: 150px; bottom: 12px; font-size: 22px; transform: rotate(8deg); }
-/* Someone else's profile has Back and the ⋯ menu in the top corners, so the cover icons start below that row. It is here and
+/* The first row of a profile's header holds its buttons, so the cover icons start below that row. It is here and
    not in social.css: a "base" rule never wins over the "inset" above. */
-.profile-readonly .cover-icons { top: 44px; }
+.so-profile-top .cover-icons { top: 44px; }
 .colours-swatches { margin: 4px 0 10px; }
 .colours-swatches button { box-shadow: inset 0 0 0 1px rgba(127, 127, 127, .28); }
 .colours-switch { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; }

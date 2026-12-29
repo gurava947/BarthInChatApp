@@ -252,19 +252,19 @@ export function ProfilePage({ user, isOwnProfile, connectionStatus, connectionsL
   const photo = (size: number) => fields.avatarUrl ? <span className="so-face" style={{ width: size, height: size }}><img src={photoCopy(fields.avatarUrl, size)} alt="" /></span> : <Face id={user.id} name={fields.name} size={size} />;
 
   return <section className={`so-page so-profile profile-page${isOwnProfile ? "" : " profile-readonly"}`} ref={root} aria-label={isOwnProfile ? t("Your profile") : t("{name}'s profile", { name: fields.name })}>
-    {isOwnProfile && <header className="so-bar so-profile-bar">
-      <button type="button" className="so-icon" aria-label={t("Create")} onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
-      <h1>{(info?.private ?? false) && <Glyph name="lock" size={15} />}<span>{fields.username}</span></h1>
-      <ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} /><button type="button" className="so-icon" aria-label={t("Settings")} onClick={onOpenSettings}><Glyph name="bars" size={26} /></button>
-    </header>}
     <PullToRefresh onRefresh={async () => { await Promise.all([refresh(), loadInfo()]); }} />
     <div className={`so-profile-top${cover.colour ? " has-cover" : ""}`} style={cover.colour ? coverVars(look.coverColor) : undefined}>
       {coverIcons.length > 0 && <span className="cover-icons" aria-hidden="true">{coverIcons.map((icon, at) => <i key={at}>{icon}</i>)}</span>}
-      {/* Someone else's profile has no top bar: Back and the ⋯ menu are in the corners of the header. */}
-      {!isOwnProfile && <div className="so-profile-corners">
+      {/* A profile has no top bar: its buttons are the first row of the header, on the same cover as the photo. */}
+      <div className="so-profile-corners">{isOwnProfile ? <>
+        <button type="button" className="so-icon" aria-label={t("Create")} onClick={() => openCreate("post")}><Glyph name="plus" size={26} /></button>
+        <h1>{(info?.private ?? false) && <Glyph name="lock" size={15} />}<span>{fields.username}</span></h1>
+        <ThemeToggle darkMode={darkMode} onToggle={onToggleTheme} />
+        <button type="button" className="so-icon" aria-label={t("Settings")} onClick={onOpenSettings}><Glyph name="bars" size={26} /></button>
+      </> : <>
         <button type="button" className="so-icon" aria-label={t("Back")} onClick={onGoBack}><Glyph name="back" /></button>
         <ProfileOptions viewerId={viewer.id} personId={user.id} name={fields.name} profileUrl={profileUrl} connected={connectionStatus === "connected"} username={fields.username} onShowQr={() => setModal("share")} onShare={() => void shareProfile()} />
-      </div>}
+      </>}</div>
       <div className="so-profile-photo">
         {note && <button type="button" className="so-note-bubble" aria-label={t("Read the note")} onClick={() => setNoteShown(true)}>{note.text}</button>}
         <button type="button" className={`so-ring${stories ? stories.items.every((item) => item.viewed) && !isOwnProfile ? " is-seen" : "" : " is-empty"}`} aria-label={stories ? t("View story") : isOwnProfile ? t("Edit profile photo") : t("{name}'s photo", { name: fields.name })} onClick={() => { if (stories) openStory(user.id); else if (isOwnProfile) setModal("edit"); }}>{photo(80)}</button>

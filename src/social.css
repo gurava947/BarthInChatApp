@@ -269,12 +269,7 @@ button.so-setting { cursor: pointer; }
 
 /* ---------- Profile ---------- */
 .app-shell.app-shell .so-profile.profile-page { width: 100% !important; max-width: 935px !important; padding: 0 0 20px !important; margin: 0 auto !important; }
-.so-profile-bar:not(.is-left) { grid-template-columns: 44px minmax(0, 1fr) 40px 44px; }
-.so-profile-bar:not(.is-left) h1 { padding-left: 40px; }
-.so-profile-bar h1 { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.so-profile-bar h1 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.so-profile-bar .theme-toggle { border-color: transparent; background: transparent; }
-.so-profile-top { display: flex; align-items: center; gap: 18px; padding: 12px 16px 6px; }
+.so-profile-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 6px 16px; }
 .so-profile-photo { position: relative; flex: 0 0 auto; padding-top: 6px; }
 .so-profile-photo .so-ring { margin-left: -4px; }
 .so-profile-photo .so-story-add { top: auto; right: -5px; bottom: -4px; }
@@ -290,17 +285,20 @@ button.so-setting { cursor: pointer; }
 .so-profile-numbers button:disabled { cursor: default; }
 .so-profile-numbers b { font-size: 16.5px; line-height: 1.2; }
 .so-bio { margin: 0; padding: 4px 16px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* Someone else's profile has no top bar: Back and the ⋯ menu sit in the top corners of the header, and the tabs keep no room for a bar. */
-.profile-readonly .so-profile-top { flex-wrap: wrap; row-gap: 10px; padding-top: 6px; }
-.so-profile-corners { position: relative; z-index: 1; display: flex; flex: 0 0 calc(100% + 16px); justify-content: space-between; margin: 0 -8px; }
-.profile-readonly .so-tabs { top: 0; }
+/* A profile has no top bar. Its buttons are the first row of the header and lie on the cover, which reaches the top of the
+   page: create, the username, day and night, and the menu on one's own; Back and the ⋯ menu on someone else's. */
+.so-profile-corners { position: relative; z-index: 1; display: flex; flex: 0 0 calc(100% + 16px); align-items: center; justify-content: space-between; margin: 0 -8px; }
+/* The room on the left is as wide as the day and night button, so the name stands in the middle of the page. */
+.so-profile-corners h1 { min-width: 0; margin: 0; padding-left: 40px; display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
+.so-profile-corners h1 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.so-profile-corners .theme-toggle { flex: 0 0 auto; border-color: transparent; background: transparent; }
 .so-profile-actions { display: flex; gap: 7px; padding: 12px 16px 6px; }
 .so-profile-actions > button { min-width: 0; flex: 1; padding: 0 8px; border: 0; cursor: pointer; }
 .so-profile-actions > .is-square { display: grid; width: 38px; flex: 0 0 38px; place-items: center; padding: 0; }
 .so-profile-actions > button:active { opacity: .65; }
 .so-highlights { display: flex; gap: 6px; overflow-x: auto; padding: 12px 12px 8px; scrollbar-width: none; }
 .so-highlights .so-story { width: 80px; }
-.so-tabs { position: sticky; z-index: 11; top: var(--bar); display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; margin-top: 4px; border-bottom: 1px solid var(--line); background: var(--app-bg); }
+.so-tabs { position: sticky; z-index: 11; top: 0; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; margin-top: 4px; border-bottom: 1px solid var(--line); background: var(--app-bg); }
 .so-tabs::after { content: ""; position: absolute; bottom: -1px; left: 0; width: calc(100% / var(--tabs, 3)); transform: translateX(calc(var(--place, 0) * 100%)); }
 .so-tabs button { display: grid; min-height: 46px; place-items: center; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .so-tabs button[aria-selected="true"] { color: var(--ink); }
@@ -335,7 +333,7 @@ button.so-setting { cursor: pointer; }
 .so-complete article > .so-icon { position: absolute; top: 4px; right: 4px; width: 34px; min-width: 34px; height: 34px; min-height: 0; margin: 0; padding: 0; background: transparent; color: var(--muted); }
 .so-complete article.is-done > span { border-color: #17935f; background: color-mix(in srgb, #17935f 14%, transparent); color: #17935f; }
 @media (min-width: 721px) {
-  .so-profile-top { gap: 40px; padding: 26px 24px 10px; }
+  .so-profile-top { column-gap: 40px; padding: 6px 24px 10px; }
   .so-profile-actions { max-width: 520px; }
   .so-highlights { padding-left: 20px; }
 }

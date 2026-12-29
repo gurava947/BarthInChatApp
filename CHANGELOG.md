@@ -2,6 +2,10 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.26.1 (2026-12-29)
+
+- Your own profile has no top bar any more. Create, your username, day and night, and the menu lie on the cover, which reaches the top of the page, as on other people's profiles.
+
 ## 1.26.0 (2026-12-29)
 
 Faces in chats, calls that can be deleted for both, and deletes that look the same on both sides.
