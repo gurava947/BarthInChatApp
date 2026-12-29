@@ -73,7 +73,7 @@ const upload = async (who, name) => (await call(who, "POST", "/media", png, { "C
 
 before(async () => {
   // A hosted server's own clock is in UTC.
-  world = await startWorld({ port: 5300 + (process.pid % 90), env: { INCHAT_E2EE: "", INCHAT_MEDIA: "disk", TZ: "UTC", ...(process.env.INCHAT_TEST_DATABASE_URL && { NODE_OPTIONS: `--import=${quickMinutes}` }) } });
+  world = await startWorld({ env: { INCHAT_E2EE: "", INCHAT_MEDIA: "disk", TZ: "UTC", ...(process.env.INCHAT_TEST_DATABASE_URL && { NODE_OPTIONS: `--import=${quickMinutes}` }) } });
   [anil, bhavya] = [await person("anil"), await person("bhavya")];
   await world.connect(anil, bhavya);
 });

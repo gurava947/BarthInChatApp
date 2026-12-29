@@ -60,7 +60,7 @@ async function ring(from, to) {
 }
 
 before(async () => {
-  world = await startWorld({ port: 4100 + (process.pid % 90), env: { INCHAT_E2EE: "" } });
+  world = await startWorld({ env: { INCHAT_E2EE: "" } });
   [anil, bhavya, chandu, divya] = [await person("anil"), await person("bhavya"), await person("chandu"), await person("divya")];
   await world.connect(anil, bhavya);
   await world.connect(anil, divya);

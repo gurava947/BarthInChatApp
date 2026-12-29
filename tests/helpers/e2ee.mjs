@@ -8,11 +8,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Engine, memoryKeep, roomOf } from "../../src/e2ee/engine.ts";
 import { startAuth, tokenFor } from "./auth.mjs";
+import { freePort } from "./port.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
 /** INCHAT_TEST_DATABASE_URL runs it on Postgres, in the schema INCHAT_DB_SCHEMA, instead of on a file. */
-export async function startWorld({ env = {}, port = 3900 + (process.pid % 90) } = {}) {
+export async function startWorld({ env = {}, port } = {}) {
+  port ??= await freePort();
   const base = `http://127.0.0.1:${port}/api`;
   const folder = await mkdtemp(join(tmpdir(), "inchat-e2ee-"));
   const auth = await startAuth();
