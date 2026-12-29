@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { t } from "../../../i18n";
 import { Icon } from "../../Icon";
 import { ShareIcon } from "./ShareIcons";
 
@@ -54,7 +55,7 @@ export function PhotoEditor({ file, onDone, onCancel }: { file: File; onDone: (f
       const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
       setSteps([copyOf(bitmap, bitmap.width * scale, bitmap.height * scale)]);
       bitmap.close();
-    }).catch(() => setError("This photo cannot be edited."));
+    }).catch(() => setError(t("This photo cannot be edited.")));
     return () => { active = false; };
   }, [file]);
   useEffect(() => {
@@ -204,17 +205,17 @@ export function PhotoEditor({ file, onDone, onCancel }: { file: File; onDone: (f
     }
     const png = file.type === "image/png";
     canvas.toBlob((blob) => {
-      if (!blob) return setError("This photo could not be saved.");
+      if (!blob) return setError(t("This photo could not be saved."));
       onDone(new File([blob], file.name.replace(/\.\w+$/, png ? ".png" : ".jpg"), { type: blob.type }));
     }, png ? "image/png" : "image/jpeg", 0.92);
   };
 
   return <div className="photo-editor">
     <header>
-      <button type="button" className="round-button" aria-label="Cancel editing" onClick={onCancel}><Icon name="close" /></button>
+      <button type="button" className="round-button" aria-label={t("Cancel editing")} onClick={onCancel}><Icon name="close" /></button>
       <span />
-      <button type="button" className="round-button" aria-label="Undo" disabled={steps.length < 2} onClick={() => setSteps((all) => all.slice(0, -1))}><ShareIcon name="undo" /></button>
-      <button type="button" className="pill-button" disabled={!now} onClick={finish}>Done</button>
+      <button type="button" className="round-button" aria-label={t("Undo")} disabled={steps.length < 2} onClick={() => setSteps((all) => all.slice(0, -1))}><ShareIcon name="undo" /></button>
+      <button type="button" className="pill-button" disabled={!now} onClick={finish}>{t("Done")}</button>
     </header>
     <div className="photo-editor-stage" ref={stageRef}>
       {error && <p role="alert">{error}</p>}
@@ -223,23 +224,23 @@ export function PhotoEditor({ file, onDone, onCancel }: { file: File; onDone: (f
         {tool === "crop" && <div className="crop-box" data-grab="all" style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}>
           {["tl", "tr", "bl", "br"].map((corner) => <i key={corner} className={`is-${corner}`} data-grab={corner} />)}
         </div>}
-        {tool === "text" && words && <span className="photo-words" data-grab="words" style={{ left: `${words.x * 100}%`, top: `${words.y * 100}%`, color: words.colour, fontSize: words.size * (now?.width ?? 0) * fit }}>{words.text || "Type below"}</span>}
+        {tool === "text" && words && <span className="photo-words" data-grab="words" style={{ left: `${words.x * 100}%`, top: `${words.y * 100}%`, color: words.colour, fontSize: words.size * (now?.width ?? 0) * fit }}>{words.text || t("Type below")}</span>}
       </div>
     </div>
     <div className="photo-editor-options">
-      {tool === "crop" && <><button type="button" onClick={turn}><ShareIcon name="rotate" size={18} /> Turn</button>{shapes.map(([name, ratio]) => <button type="button" key={name} aria-pressed={shape === ratio} onClick={() => pickShape(ratio)}>{name}</button>)}</>}
-      {(tool === "draw" || tool === "text") && colours.map((item) => <button type="button" key={item} className="colour-dot" aria-label={`Colour ${item}`} aria-pressed={colour === item} style={{ background: item }} onClick={() => { setColour(item); setWords((current) => current && { ...current, colour: item }); }} />)}
-      {tool === "draw" && <button type="button" aria-label="Brush size" onClick={() => setBrush((size) => size >= 3 ? 0.6 : size + 0.8)}><i className="brush-dot" style={{ scale: String(0.4 + brush * 0.3) }} /></button>}
+      {tool === "crop" && <><button type="button" onClick={turn}><ShareIcon name="rotate" size={18} /> {t("Turn")}</button>{shapes.map(([name, ratio]) => <button type="button" key={name} aria-pressed={shape === ratio} onClick={() => pickShape(ratio)}>{t(name)}</button>)}</>}
+      {(tool === "draw" || tool === "text") && colours.map((item) => <button type="button" key={item} className="colour-dot" aria-label={t("Colour {item}", { item })} aria-pressed={colour === item} style={{ background: item }} onClick={() => { setColour(item); setWords((current) => current && { ...current, colour: item }); }} />)}
+      {tool === "draw" && <button type="button" aria-label={t("Brush size")} onClick={() => setBrush((size) => size >= 3 ? 0.6 : size + 0.8)}><i className="brush-dot" style={{ scale: String(0.4 + brush * 0.3) }} /></button>}
       {tool === "text" && words && <>
-        <button type="button" aria-label="Smaller" onClick={() => setWords({ ...words, size: Math.max(0.03, words.size - 0.015) })}>A−</button>
-        <button type="button" aria-label="Bigger" onClick={() => setWords({ ...words, size: Math.min(0.25, words.size + 0.015) })}>A+</button>
-        <textarea autoFocus rows={1} maxLength={120} placeholder="Write something" aria-label="Text on the photo" value={words.text} onChange={(event) => setWords({ ...words, text: event.target.value })} />
+        <button type="button" aria-label={t("Smaller")} onClick={() => setWords({ ...words, size: Math.max(0.03, words.size - 0.015) })}>A−</button>
+        <button type="button" aria-label={t("Bigger")} onClick={() => setWords({ ...words, size: Math.min(0.25, words.size + 0.015) })}>A+</button>
+        <textarea autoFocus rows={1} maxLength={120} placeholder={t("Write something")} aria-label={t("Text on the photo")} value={words.text} onChange={(event) => setWords({ ...words, text: event.target.value })} />
       </>}
-      {tool === "text" && !words && <button type="button" onClick={() => setWords({ text: "", x: 0.5, y: 0.5, size: 0.08, colour })}>Add text</button>}
-      {tool === "filter" && photoFilters.map(([name, css]) => <button type="button" key={name} aria-pressed={look === css} onClick={() => setLook(css)}>{name}</button>)}
+      {tool === "text" && !words && <button type="button" onClick={() => setWords({ text: "", x: 0.5, y: 0.5, size: 0.08, colour })}>{t("Add text")}</button>}
+      {tool === "filter" && photoFilters.map(([name, css]) => <button type="button" key={name} aria-pressed={look === css} onClick={() => setLook(css)}>{t(name)}</button>)}
     </div>
-    <nav className="photo-editor-tools" aria-label="Edit photo">
-      {([["crop", "Crop"], ["draw", "Draw"], ["text", "Text"], ["filter", "Filters"]] as const).filter(([id]) => id !== "filter" || filtersWork).map(([id, name]) => <button type="button" key={id} aria-pressed={tool === id} onClick={() => choose(id)}><ShareIcon name={id} />{name}</button>)}
+    <nav className="photo-editor-tools" aria-label={t("Edit photo")}>
+      {([["crop", "Crop"], ["draw", "Draw"], ["text", "Text"], ["filter", "Filters"]] as const).filter(([id]) => id !== "filter" || filtersWork).map(([id, name]) => <button type="button" key={id} aria-pressed={tool === id} onClick={() => choose(id)}><ShareIcon name={id} />{t(name)}</button>)}
     </nav>
   </div>;
 }

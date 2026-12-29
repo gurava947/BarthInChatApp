@@ -28,7 +28,7 @@ export function ShareIntoSheet({ shared, chats, onPick, onClose }: { shared: Sha
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const shown = chats.filter((chat) => !needle || chat.name.toLowerCase().includes(needle));
-  const what = shared.files.length ? `${shared.files.length} file${shared.files.length === 1 ? "" : "s"}${shared.text ? " and text" : ""}` : "Text";
+  const what = shared.files.length ? t(shared.files.length === 1 ? (shared.text ? "{count} file and text" : "{count} file") : (shared.text ? "{count} files and text" : "{count} files"), { count: shared.files.length }) : t("Text");
   return <Sheet title={t("Send to…")} onClose={onClose} className="share-into">
     <p className="share-into-what"><Icon name="share" size={18} /><span><strong>{what}</strong>{shared.text && <small>{shared.text}</small>}</span></p>
     <label className="search-box"><Icon name="search" size={18} /><input type="search" value={query} placeholder={t("Search chats")} aria-label={t("Search chats")} onChange={(event) => setQuery(event.target.value)} autoFocus /></label>

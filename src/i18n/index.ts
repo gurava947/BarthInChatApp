@@ -15,11 +15,15 @@ export const languages: { id: Language; name: string; english: string }[] = [
   { id: "te", name: "తెలుగు", english: "Telugu" },
 ];
 
+/** A sentence with its `{name}` parts filled from `values`. On its own it is for words that are sent or stored, which stay English. */
+export function fill(text: string, values?: Record<string, string | number>) {
+  return values ? text.replace(/\{(\w+)\}/g, (whole, key: string) => key in values ? String(values[key]) : whole) : text;
+}
+
 /** The words for the chosen language. `{name}` parts are filled from `values`. */
 export function t(text: string, values?: Record<string, string | number>) {
   if (getPrefs().language === "te" && !coming) void loadWords();
-  const said = getPrefs().language === "te" ? words[text] ?? text : text;
-  return values ? said.replace(/\{(\w+)\}/g, (whole, key: string) => key in values ? String(values[key]) : whole) : said;
+  return fill(getPrefs().language === "te" ? words[text] ?? text : text, values);
 }
 
 export async function setLanguage(language: Language) {

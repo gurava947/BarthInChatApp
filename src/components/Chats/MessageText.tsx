@@ -1,4 +1,5 @@
 import { usePrefs } from "../../utils/prefs";
+import { t } from "../../i18n";
 import { Fragment, useState } from "react";
 import { Icon } from "../Icon";
 import { Sheet } from "./Dialogs";
@@ -22,9 +23,9 @@ export function MessageText({ text, sealed = false }: { text: string; /** From a
         ? <WebLink key={index} href={part} sealed={sealed}>{part}</WebLink>
         : <button type="button" key={index} className="phone-link" onClick={(event) => { event.stopPropagation(); setPhone(part); }}>{part}</button>)}</p>
     {phone && <Sheet title={phone} onClose={() => setPhone("")}>
-      <a className="tg-row" href={`sms:${dial}`} onClick={() => setPhone("")}><Icon name="chat" size={18} /><span>Send message (SMS)</span></a>
-      <a className="tg-row" href={`tel:${dial}`} onClick={() => setPhone("")}><Icon name="call" size={18} /><span>Call</span></a>
-      <button type="button" className="tg-row" onClick={() => { void navigator.clipboard?.writeText(phone); setPhone(""); }}><Icon name="copy" size={18} /><span>Copy number</span></button>
+      <a className="tg-row" href={`sms:${dial}`} onClick={() => setPhone("")}><Icon name="chat" size={18} /><span>{t("Send message (SMS)")}</span></a>
+      <a className="tg-row" href={`tel:${dial}`} onClick={() => setPhone("")}><Icon name="call" size={18} /><span>{t("Call")}</span></a>
+      <button type="button" className="tg-row" onClick={() => { void navigator.clipboard?.writeText(phone); setPhone(""); }}><Icon name="copy" size={18} /><span>{t("Copy number")}</span></button>
     </Sheet>}
   </>;
 }

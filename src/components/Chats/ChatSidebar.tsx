@@ -125,11 +125,11 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
     if (swiped) onSwipe(chat);
   };
   const last = chat.messages[chat.messages.length - 1];
-  const sender = chat.group?.kind === "group" && last ? (last.author === "me" ? "You" : last.senderName) : "";
+  const sender = chat.group?.kind === "group" && last ? (last.author === "me" ? t("You") : last.senderName) : "";
   const action = swipeAction === "off" ? null : swipeLabels[swipeAction];
 
   return <div className={`tg-chat-row${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id} data-drop={`chat:${chat.id}`}>
-    {action && <div className={`tg-swipe-under is-${swipeAction}`} aria-hidden="true"><Icon name={action.icon} size={20} /><span>{action.label}</span></div>}
+    {action && <div className={`tg-swipe-under is-${swipeAction}`} aria-hidden="true"><Icon name={action.icon} size={20} /><span>{t(action.label)}</span></div>}
     <div className="tg-chat-content" ref={contentRef}>
       <span className="peek-hold" onPointerDown={(event) => {
         if (event.button !== 0 || selecting) return;
@@ -239,7 +239,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const undoRef = useRef<Undo | null>(null);
   undoRef.current = undo;
 
-  const fail = (cause: unknown) => setError(shortText(cause instanceof Error ? cause.message : "That chat could not be updated."));
+  const fail = (cause: unknown) => setError(shortText(cause instanceof Error ? cause.message : t("That chat could not be updated.")));
   const run = (work: Promise<unknown>) => {
     setError("");
     return work.then(onChanged).catch(fail);
@@ -303,7 +303,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     const restore = await animateRemoval(selector);
     await setFlags(targets, { archived });
     restore();
-    offerUndo({ text: `${targets.length > 1 ? `${targets.length} chats` : "Chat"} ${archived ? "archived" : "unarchived"}.`, seconds: 5, undo: () => void setFlags(targets, { archived: !archived }) });
+    offerUndo({ text: targets.length > 1 ? t(archived ? "{count} chats archived." : "{count} chats unarchived.", { count: targets.length }) : t(archived ? "Chat archived." : "Chat unarchived."), seconds: 5, undo: () => void setFlags(targets, { archived: !archived }) });
   };
   const markRead = (targets: Chat[]) => {
     setChecked([]);
@@ -316,7 +316,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     setHiddenIds((current) => [...current, ...ids]);
     const reveal = () => setHiddenIds((current) => current.filter((id) => !ids.includes(id)));
     offerUndo({
-      text: `${targets.length > 1 ? `${targets.length} chats` : "Chat"} deleted.`,
+      text: targets.length > 1 ? t("{count} chats deleted.", { count: targets.length }) : t("Chat deleted."),
       seconds: 5,
       undo: reveal,
       commit: () => void run(Promise.all(targets.map(async (chat) => {
@@ -348,7 +348,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
           const id = spot.slice(7);
           const { folders } = getPrefs();
           setPrefs({ folders: folders.map((item) => item.id === id ? putIn(item, [chat.id]) : item) });
-          setUndo({ text: `Added to ${folders.find((item) => item.id === id)?.name}.`, seconds: 5, undo: () => setPrefs({ folders }) });
+          setUndo({ text: t("Added to {name}.", { name: String(folders.find((item) => item.id === id)?.name) }), seconds: 5, undo: () => setPrefs({ folders }) });
         } else if (spot) {
           const to = pinnedIds.indexOf(spot.slice(5));
           others.splice(to, 0, chat.id);
@@ -462,7 +462,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       <button type="button" role="tab" aria-selected={!folder} onClick={() => setFolderId("")}>{t("All")}</button>
       {prefs.folders.map((item) => <button type="button" role="tab" key={item.id} aria-selected={folder?.id === item.id} data-drop={`folder:${item.id}`} onPointerDown={folderPress(item.id)} onContextMenu={(event) => event.preventDefault()} onClick={() => setFolderId(item.id)} style={item.color ? { "--tab-tone": item.color } as CSSProperties : undefined}>{item.emoji && <span className="tab-emoji">{item.emoji}</span>}{item.icon && item.icon !== "folder" && !item.emoji && <Icon name={item.icon} size={18} />}{item.name}</button>)}
     </div>}
-    {searching && <div className="tg-tabs" role="tablist" aria-label={t("Search categories")}>{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{item}</button>)}</div>}
+    {searching && <div className="tg-tabs" role="tablist" aria-label={t("Search categories")}>{(["Chats", "Media", "Links", "Files", "Voice"] as const).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => setTab(item)}>{t(item)}</button>)}</div>}
     {error && <p className="feed-error" role="alert">{error}</p>}
 
     </div>
@@ -514,9 +514,9 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     {fabOpen && <button type="button" className="fab-scrim" aria-label={t("Close menu")} onClick={() => setFabOpen(false)} />}
     {fabOpen && <div className="fab-dial-menu chats-dial-menu" role="menu" aria-label={t("Start something new")}>
       <button type="button" role="menuitem" style={{ animationDelay: "40ms" }} onClick={() => { setFabOpen(false); setNewGroup(true); }}><span className="fab-dial-label">{t("New group")}</span><span className="fab-dial-icon is-group"><Icon name="group" size={21} /></span></button>
-      <button type="button" role="menuitem" style={{ animationDelay: "0ms" }} onClick={() => { setFabOpen(false); onNewMessage(); }}><span className="fab-dial-label">{t("New contact")}{pendingRequestCount > 0 ? ` · ${pendingRequestCount} request${pendingRequestCount === 1 ? "" : "s"}` : ""}</span><span className="fab-dial-icon is-contact"><Icon name="invite" size={21} /></span></button>
+      <button type="button" role="menuitem" style={{ animationDelay: "0ms" }} onClick={() => { setFabOpen(false); onNewMessage(); }}><span className="fab-dial-label">{t("New contact")}{pendingRequestCount > 0 ? ` · ${t(pendingRequestCount === 1 ? "{count} request" : "{count} requests", { count: pendingRequestCount })}` : ""}</span><span className="fab-dial-icon is-contact"><Icon name="invite" size={21} /></span></button>
     </div>}
-    <button className={`icon-button new-chat-button${fabOpen ? " is-dial-open" : ""}`} aria-haspopup="menu" aria-expanded={fabOpen} aria-label={fabOpen ? t("Close new chat menu") : `New contact or group${pendingRequestCount ? `, ${pendingRequestCount} pending requests` : ""}`} onClick={() => setFabOpen((open) => !open)}>
+    <button className={`icon-button new-chat-button${fabOpen ? " is-dial-open" : ""}`} aria-haspopup="menu" aria-expanded={fabOpen} aria-label={fabOpen ? t("Close new chat menu") : `${t("New contact or group")}${pendingRequestCount ? `, ${t("{count} pending requests", { count: pendingRequestCount })}` : ""}`} onClick={() => setFabOpen((open) => !open)}>
       <Icon name="plus" />{pendingRequestCount > 0 && !fabOpen && <span className="request-count-badge">{pendingRequestCount}</span>}
     </button>
     {undo && <div className="tg-undo" role="status">

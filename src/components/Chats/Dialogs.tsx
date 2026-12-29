@@ -109,10 +109,10 @@ export function ReportSheet({ name, onReport, onClose }: { name: string; onRepor
     {!reason
       ? <>
         <p className="tg-sheet-text">{t("What is wrong with")}{" "}{name}?</p>
-        {reportReasons.map((item) => <button type="button" className="tg-row" key={item} onClick={() => setReason(item)}><span>{item}</span><Icon name="chevron" size={17} /></button>)}
+        {reportReasons.map((item) => <button type="button" className="tg-row" key={item} onClick={() => setReason(item)}><span>{t(item)}</span><Icon name="chevron" size={17} /></button>)}
       </>
       : <>
-        <p className="tg-sheet-text">{reason}{t(". Add details if you like.")}</p>
+        <p className="tg-sheet-text">{t(reason)}{t(". Add details if you like.")}</p>
         <textarea className="tg-field" rows={3} maxLength={1000} value={details} onChange={(event) => setDetails(event.target.value)} aria-label={t("Report details")} />
         <div className="tg-sheet-actions">
           <button type="button" onClick={() => setReason("")}>{t("Back")}</button>

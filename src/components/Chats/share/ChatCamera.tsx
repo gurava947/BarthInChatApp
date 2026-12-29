@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "../../../i18n";
 import { createPortal } from "react-dom";
 import { Icon } from "../../Icon";
 import { useLayer } from "../../../utils/layers";
@@ -67,7 +68,7 @@ export function ChatCamera({ onCapture, onGallery, onClose }: { onCapture: (file
         setReady(true);
         draw();
       } catch (cause) {
-        if (active) setError(cause instanceof DOMException && cause.name === "NotAllowedError" ? "Allow the camera in your browser to take a photo." : "No camera could be opened. Another app may be using it.");
+        if (active) setError(cause instanceof DOMException && cause.name === "NotAllowedError" ? t("Allow the camera in your browser to take a photo.") : t("No camera could be opened. Another app may be using it."));
       }
     };
     void start();
@@ -110,13 +111,13 @@ export function ChatCamera({ onCapture, onGallery, onClose }: { onCapture: (file
     const canvas = canvasRef.current;
     if (!canvas) return;
     const type = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"].find((item) => MediaRecorder.isTypeSupported(item));
-    if (!type) return setError("This browser cannot record video.");
+    if (!type) return setError(t("This browser cannot record video."));
     const kind = mode;
     let sound: MediaStream;
     try {
       sound = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch {
-      return setError("Allow the microphone to record a video.");
+      return setError(t("Allow the microphone to record a video."));
     }
     if (flash) void torch(true);
     const film = canvas.captureStream(30);
@@ -154,27 +155,27 @@ export function ChatCamera({ onCapture, onGallery, onClose }: { onCapture: (file
     recorder.current?.stop();
   };
 
-  return createPortal(<div className={`chat-camera is-${mode}${recording ? " is-recording" : ""}`} role="dialog" aria-modal="true" aria-label="Camera" onClick={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()}>
+  return createPortal(<div className={`chat-camera is-${mode}${recording ? " is-recording" : ""}`} role="dialog" aria-modal="true" aria-label={t("Camera")} onClick={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()}>
     <header>
-      <button type="button" className="round-button" aria-label="Close camera" onClick={onClose}><Icon name="close" /></button>
+      <button type="button" className="round-button" aria-label={t("Close camera")} onClick={onClose}><Icon name="close" /></button>
       {recording ? <b className="camera-clock" role="timer">{clock(seconds)}</b> : <span />}
-      <button type="button" className="round-button" aria-label={flash ? "Flash on" : "Flash off"} aria-pressed={flash} onClick={() => setFlash(!flash)}><ShareIcon name={flash ? "flash" : "flashOff"} /></button>
+      <button type="button" className="round-button" aria-label={flash ? t("Flash on") : t("Flash off")} aria-pressed={flash} onClick={() => setFlash(!flash)}><ShareIcon name={flash ? "flash" : "flashOff"} /></button>
     </header>
     <div className="camera-view">
       <video ref={videoRef} muted playsInline aria-hidden="true" />
       <canvas ref={canvasRef} className={ready ? "is-ready" : ""} />
       {recording && mode === "note" && <svg className="note-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48.5" pathLength="60" strokeDasharray={`${seconds} 60`} /></svg>}
-      {error && <div className="camera-error" role="alert"><p>{error}</p><button type="button" className="pill-button" onClick={onGallery}>Choose from gallery</button></div>}
+      {error && <div className="camera-error" role="alert"><p>{error}</p><button type="button" className="pill-button" onClick={onGallery}>{t("Choose from gallery")}</button></div>}
     </div>
     {lit && <i className="camera-lit" aria-hidden="true" />}
     <footer>
-      {looksOpen && filtersWork && <div className="camera-looks">{photoFilters.map(([name, css]) => <button type="button" key={name} aria-pressed={look === css} onClick={() => setLook(css)}>{name === "Original" ? "None" : name}</button>)}</div>}
+      {looksOpen && filtersWork && <div className="camera-looks">{photoFilters.map(([name, css]) => <button type="button" key={name} aria-pressed={look === css} onClick={() => setLook(css)}>{name === "Original" ? t("None") : t(name)}</button>)}</div>}
       <div className="camera-buttons">
-        {filtersWork ? <button type="button" className="round-button" aria-label="Effects" aria-pressed={looksOpen} onClick={() => setLooksOpen(!looksOpen)}><ShareIcon name="effects" /></button> : <span className="round-button" />}
-        <button type="button" className="shutter" aria-label={mode === "photo" ? "Take photo" : recording ? "Stop recording" : "Start recording"} disabled={!ready} onClick={shutter}><i /></button>
-        <button type="button" className="round-button" aria-label="Switch camera" disabled={recording} onClick={() => setFront(!front)}><Icon name="flipCamera" /></button>
+        {filtersWork ? <button type="button" className="round-button" aria-label={t("Effects")} aria-pressed={looksOpen} onClick={() => setLooksOpen(!looksOpen)}><ShareIcon name="effects" /></button> : <span className="round-button" />}
+        <button type="button" className="shutter" aria-label={mode === "photo" ? t("Take photo") : recording ? t("Stop recording") : t("Start recording")} disabled={!ready} onClick={shutter}><i /></button>
+        <button type="button" className="round-button" aria-label={t("Switch camera")} disabled={recording} onClick={() => setFront(!front)}><Icon name="flipCamera" /></button>
       </div>
-      <div className="camera-modes" role="tablist" aria-label="Camera mode">{modes.map(([id, name]) => <button type="button" role="tab" key={id} aria-selected={mode === id} disabled={recording} onClick={() => setMode(id)}>{name}</button>)}</div>
+      <div className="camera-modes" role="tablist" aria-label={t("Camera mode")}>{modes.map(([id, name]) => <button type="button" role="tab" key={id} aria-selected={mode === id} disabled={recording} onClick={() => setMode(id)}>{t(name)}</button>)}</div>
     </footer>
   </div>, document.querySelector(".app-shell") ?? document.body);
 }

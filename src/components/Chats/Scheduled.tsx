@@ -18,10 +18,11 @@ const clockName = (time: Date) => time.toLocaleTimeString("en-US", { hour: "nume
 /** "today at 5 pm", "tomorrow at 9:30 am" or "31 Dec at 10 pm". */
 export function whenName(time: Date) {
   const day = time.toDateString();
-  return `${day === dayFrom(0).toDateString() ? "today" : day === dayFrom(1).toDateString() ? "tomorrow" : dayName(time)} at ${clockName(time)}`;
+  const at = clockName(time);
+  return day === dayFrom(0).toDateString() ? t("today at {time}", { time: at }) : day === dayFrom(1).toDateString() ? t("tomorrow at {time}", { time: at }) : t("{day} at {time}", { day: dayName(time), time: at });
 }
 
-const days = () => Array.from({ length: daysAhead }, (_, offset) => offset === 0 ? "Today" : dayFrom(offset).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }));
+const days = () => Array.from({ length: daysAhead }, (_, offset) => offset === 0 ? t("Today") : dayFrom(offset).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }));
 const hours = Array.from({ length: 12 }, (_, place) => String(place + 1));
 const minutes = Array.from({ length: 60 }, (_, place) => String(place).padStart(2, "0"));
 const halves = ["AM", "PM"];
@@ -68,26 +69,26 @@ export function ScheduleSheet({ first, onPick, onClose }: { first?: string; onPi
   time.setHours((hour + 1) % 12 + half * 12, minute);
   const past = time.getTime() <= Date.now();
   const pick = async () => {
-    if (time.getTime() <= Date.now()) return setError("Choose a time that is still to come.");
+    if (time.getTime() <= Date.now()) return setError(t("Choose a time that is still to come."));
     setBusy(true);
     setError("");
     try { await onPick(time.toISOString()); onClose(); } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not schedule this message.");
+      setError(cause instanceof Error ? cause.message : t("Could not schedule this message."));
       setBusy(false);
     }
   };
-  return <Sheet title="Schedule message" onClose={onClose} className="schedule-sheet">
-    <p className="tg-sheet-text">Choose the date and time to send the message. Time zone is based on your device settings.</p>
+  return <Sheet title={t("Schedule message")} onClose={onClose} className="schedule-sheet">
+    <p className="tg-sheet-text">{t("Choose the date and time to send the message. Time zone is based on your device settings.")}</p>
     <div className="time-wheels no-drag">
-      <Wheel label="Date" items={dayNames} value={day} onChange={setDay} />
-      <Wheel label="Hour" items={hours} value={hour} onChange={setHour} />
-      <Wheel label="Minute" items={minutes} value={minute} onChange={setMinute} />
-      <Wheel label="AM or PM" items={halves} value={half} onChange={setHalf} />
+      <Wheel label={t("Date")} items={dayNames} value={day} onChange={setDay} />
+      <Wheel label={t("Hour")} items={hours} value={hour} onChange={setHour} />
+      <Wheel label={t("Minute")} items={minutes} value={minute} onChange={setMinute} />
+      <Wheel label={t("AM or PM")} items={halves} value={half} onChange={setHalf} />
     </div>
     {error && <p className="schedule-error" role="alert">{shortText(error)}</p>}
     <div className="schedule-actions">
-      <button type="button" className="primary-button" disabled={busy || past} aria-busy={busy} onClick={() => void pick()}>{past ? "Choose a later time" : `Send ${day > 1 ? "on " : ""}${whenName(time)}`}</button>
-      <button type="button" className="schedule-cancel" onClick={onClose}>Cancel</button>
+      <button type="button" className="primary-button" disabled={busy || past} aria-busy={busy} onClick={() => void pick()}>{past ? t("Choose a later time") : t(day > 1 ? "Send on {when}" : "Send {when}", { when: whenName(time) })}</button>
+      <button type="button" className="schedule-cancel" onClick={onClose}>{t("Cancel")}</button>
     </div>
   </Sheet>;
 }
@@ -118,7 +119,7 @@ export function ScheduledList({ userId, items, onItems, onClose }: { userId: str
     setBusy(id);
     setError("");
     try { onItems((await work()).items); } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "That did not work. Try again.");
+      setError(cause instanceof Error ? cause.message : t("That did not work. Try again."));
       window.dispatchEvent(new Event("inchat:scheduled"));
     }
     setBusy("");
@@ -130,15 +131,15 @@ export function ScheduledList({ userId, items, onItems, onClose }: { userId: str
     sendText(item.chatId, item.text);
     return left;
   };
-  return <Sheet title={items.length === 1 ? "1 scheduled message" : `${items.length} scheduled messages`} onClose={onClose} className="scheduled-sheet">
+  return <Sheet title={items.length === 1 ? t("1 scheduled message") : t("{length} scheduled messages", { length: items.length })} onClose={onClose} className="scheduled-sheet">
     {error && <p className="schedule-error" role="alert">{shortText(error)}</p>}
     {items.map((item) => <article key={item.id} className="scheduled-item">
-      <small className={item.failed ? "is-failed" : ""}><Icon name={item.failed ? "warning" : "timer"} size={15} />{item.failed ? item.again ? t("Not sent: someone's devices changed. Send it again.") : "Not sent: you can no longer write to this chat" : `Sends ${whenName(new Date(item.sendAt))}`}</small>
+      <small className={item.failed ? "is-failed" : ""}><Icon name={item.failed ? "warning" : "timer"} size={15} />{item.failed ? item.again ? t("Not sent: someone's devices changed. Send it again.") : t("Not sent: you can no longer write to this chat") : t("Sends {when}", { when: whenName(new Date(item.sendAt)) })}</small>
       <p>{item.text || (item.sealed ? t("Waiting for this message") : "")}</p>
       <div>
-        <button type="button" disabled={busy === item.id} onClick={() => void act(item.id, () => item.sealed || item.again ? sealAgain(item) : api.sendScheduled(userId, item.id))}>{item.again ? t("Send again") : "Send now"}</button>
-        <button type="button" disabled={busy === item.id} onClick={() => setMoving(item)}>Change time</button>
-        <button type="button" className="is-danger" disabled={busy === item.id} onClick={() => void act(item.id, () => api.deleteScheduled(userId, item.id))}>Delete</button>
+        <button type="button" disabled={busy === item.id} onClick={() => void act(item.id, () => item.sealed || item.again ? sealAgain(item) : api.sendScheduled(userId, item.id))}>{item.again ? t("Send again") : t("Send now")}</button>
+        <button type="button" disabled={busy === item.id} onClick={() => setMoving(item)}>{t("Change time")}</button>
+        <button type="button" className="is-danger" disabled={busy === item.id} onClick={() => void act(item.id, () => api.deleteScheduled(userId, item.id))}>{t("Delete")}</button>
       </div>
     </article>)}
     {moving && <ScheduleSheet first={moving.sendAt} onClose={() => setMoving(null)} onPick={async (sendAt) => onItems((await api.moveScheduled(userId, moving.id, sendAt)).items)} />}

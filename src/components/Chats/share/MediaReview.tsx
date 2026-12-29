@@ -106,14 +106,14 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
     onSend(ready, caption.trim(), canOnce && once);
   };
 
-  return createPortal(<div className={`media-review${round ? " is-round" : ""}`} role="dialog" aria-modal="true" aria-label={`Send to ${to}`} onTouchStart={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+  return createPortal(<div className={`media-review${round ? " is-round" : ""}`} role="dialog" aria-modal="true" aria-label={t("Send to {to}", { to })} onTouchStart={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
     {editing ? <PhotoEditor file={file} onCancel={() => setEditing(false)} onDone={(edited) => { setFiles((all) => all.map((item, place) => place === at ? edited : item)); setEditing(false); }} /> : <>
       <header>
-        <button type="button" className="round-button" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
-        <span className="media-review-count">{files.length > 1 ? `${at + 1} of ${files.length}` : ""}</span>
-        {!asDocument && files.some(isPhoto) && <button type="button" className="hd-button" aria-pressed={hd} title={hd ? "Photos go in full quality" : "Photos go in normal quality"} onClick={() => { setHd(!hd); setPrefs({ hdPhotos: !hd }); }}>HD</button>}
-        {!asDocument && isPhoto(file) && <button type="button" className="round-button" aria-label="Edit photo" onClick={() => setEditing(true)}><Icon name="edit" /></button>}
-        <button type="button" className="round-button" aria-label="Remove" onClick={() => remove(at)}><Icon name="delete" /></button>
+        <button type="button" className="round-button" aria-label={t("Close")} onClick={onClose}><Icon name="close" /></button>
+        <span className="media-review-count">{files.length > 1 ? t("{at} of {total}", { at: at + 1, total: files.length }) : ""}</span>
+        {!asDocument && files.some(isPhoto) && <button type="button" className="hd-button" aria-pressed={hd} title={hd ? t("Photos go in full quality") : t("Photos go in normal quality")} onClick={() => { setHd(!hd); setPrefs({ hdPhotos: !hd }); }}>HD</button>}
+        {!asDocument && isPhoto(file) && <button type="button" className="round-button" aria-label={t("Edit photo")} onClick={() => setEditing(true)}><Icon name="edit" /></button>}
+        <button type="button" className="round-button" aria-label={t("Remove")} onClick={() => remove(at)}><Icon name="delete" /></button>
       </header>
       <div className="media-review-stage" onTouchStart={(event) => { swipe.current = event.touches[0].clientX; }} onTouchEnd={(event) => {
         const moved = swipe.current === null ? 0 : event.changedTouches[0].clientX - swipe.current;
@@ -122,21 +122,21 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
       }}>
         {!asDocument && file.type.startsWith("image/") ? <img key={links[at]} src={links[at]} alt={file.name} />
           : !asDocument && file.type.startsWith("video/") ? <video key={links[at]} src={links[at]} controls={!round} autoPlay={round} loop={round} playsInline />
-            : <div className="document-preview" key={links[at]}><FileBadge name={file.name} /><strong>{file.name}</strong><small>{fileSize(file.size)}</small>{fileKind(file.name) === "pdf" && <a href={links[at]} target="_blank" rel="noreferrer">Open to check</a>}</div>}
+            : <div className="document-preview" key={links[at]}><FileBadge name={file.name} /><strong>{file.name}</strong><small>{fileSize(file.size)}</small>{fileKind(file.name) === "pdf" && <a href={links[at]} target="_blank" rel="noreferrer">{t("Open to check")}</a>}</div>}
       </div>
       {!round && (files.length > 1 || files.length < mostFiles) && <div className="media-review-strip">
-        {files.map((item, place) => <button type="button" key={links[place]} aria-label={`Show ${item.name}`} aria-current={place === at} onClick={() => setIndex(place)}>
+        {files.map((item, place) => <button type="button" key={links[place]} aria-label={t("Show {name}", { name: item.name })} aria-current={place === at} onClick={() => setIndex(place)}>
           {!asDocument && item.type.startsWith("image/") ? <img src={links[place]} alt="" /> : !asDocument && isVisual(item) ? <video src={links[place]} muted preload="metadata" /> : <FileBadge name={item.name} />}
         </button>)}
-        {files.length < mostFiles && <button type="button" className="add-more" aria-label="Add more" onClick={() => addRef.current?.click()}><Icon name="plus" /></button>}
+        {files.length < mostFiles && <button type="button" className="add-more" aria-label={t("Add more")} onClick={() => addRef.current?.click()}><Icon name="plus" /></button>}
       </div>}
-      {canOnce && once && <p className="once-note" role="status">{files.length > 1 ? "Each photo can be opened one time." : "This photo can be opened one time."} A screenshot can still be taken.</p>}
+      {canOnce && once && <p className="once-note" role="status">{files.length > 1 ? t("Each photo can be opened one time.") : t("This photo can be opened one time.")} {t("A screenshot can still be taken.")}</p>}
       {tooBig && <p className="too-big-note" role="alert">{t("“{name}” is {size}. Files can be up to {limit} MB.", { name: tooBig.name, size: fileSize(tooBig.size), limit: Math.round(limit / 1048576) })}</p>}
       <form className="media-review-send" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-        {!round && <textarea rows={1} maxLength={1000} value={caption} placeholder="Add a caption" aria-label="Caption" onChange={(event) => setCaption(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />}
-        {canOnce && <button type="button" className="once-toggle" aria-pressed={once} aria-label="View once" title={once ? "Opens one time" : "Stays in the chat"} onClick={() => setOnce(!once)}><span className="once-mark" aria-hidden="true">1</span></button>}
+        {!round && <textarea rows={1} maxLength={1000} value={caption} placeholder={t("Add a caption")} aria-label={t("Caption")} onChange={(event) => setCaption(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />}
+        {canOnce && <button type="button" className="once-toggle" aria-pressed={once} aria-label={t("View once")} title={once ? t("Opens one time") : t("Stays in the chat")} onClick={() => setOnce(!once)}><span className="once-mark" aria-hidden="true">1</span></button>}
         <span className="media-review-to">{to}</span>
-        <button type="submit" className="send-button" aria-label="Send" disabled={busy}>{busy ? <i className="busy-ring" /> : <Icon name="send" size={22} />}</button>
+        <button type="submit" className="send-button" aria-label={t("Send")} disabled={busy}>{busy ? <i className="busy-ring" /> : <Icon name="send" size={22} />}</button>
       </form>
       <input ref={addRef} type="file" multiple hidden accept={asDocument ? undefined : "image/*,video/*"} onChange={(event) => {
         const chosen = Array.from(event.currentTarget.files ?? []);

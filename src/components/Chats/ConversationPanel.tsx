@@ -1,4 +1,4 @@
-import { t } from "../../i18n";
+import { fill, t } from "../../i18n";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
@@ -56,24 +56,25 @@ const EmojiPanel = part(() => import("./EmojiPanel").then((file) => file.EmojiPa
 /** How many rows of a chat are drawn at first, and how many more each time the top comes near. */
 const firstRows = 50;
 const moreRows = 40;
-const snippet = (message: Message) => {
+/** A message in a few words. The words that go out with a reply stay English (`fill`); what this screen shows is translated. */
+const snippet = (message: Message, say: typeof t = t) => {
   const payload = message.payload;
   if (message.text && payload?.kind !== "location") return message.text;
   if (payload?.kind === "media") {
-    if (payload.once) return "View once photo";
+    if (payload.once) return say("View once photo");
     const file = payload.files[0];
-    if (!file) return "File";
-    if (file.name.startsWith("sticker-")) return "Sticker";
-    if (file.name.startsWith("videonote-")) return "Round video";
-    if (file.name.startsWith("voice-message-")) return "Voice message";
+    if (!file) return say("File");
+    if (file.name.startsWith("sticker-")) return say("Sticker");
+    if (file.name.startsWith("videonote-")) return say("Round video");
+    if (file.name.startsWith("voice-message-")) return say("Voice message");
     const many = payload.files.length > 1;
-    return file.mimeType === "image/gif" ? "GIF" : file.mimeType.startsWith("image/") ? (many ? `${payload.files.length} photos` : "Photo") : file.mimeType.startsWith("video/") ? "Video" : file.name;
+    return file.mimeType === "image/gif" ? "GIF" : file.mimeType.startsWith("image/") ? (many ? say("{count} photos", { count: payload.files.length }) : say("Photo")) : file.mimeType.startsWith("video/") ? say("Video") : file.name;
   }
-  if (payload?.kind === "poll") return `Poll: ${payload.poll.question}`;
-  if (payload?.kind === "event") return `Event: ${payload.event.title}`;
-  if (payload?.kind === "contact") return payload.contact ? `Contact: ${payload.contact.name}` : "Contact";
-  if (payload?.kind === "location") return payload.liveShareId ? "Live location" : payload.label || "Location";
-  return payload?.kind === "feed" ? "Post" : message.text;
+  if (payload?.kind === "poll") return say("Poll: {question}", { question: payload.poll.question });
+  if (payload?.kind === "event") return say("Event: {title}", { title: payload.event.title });
+  if (payload?.kind === "contact") return payload.contact ? say("Contact: {name}", { name: payload.contact.name }) : say("Contact");
+  if (payload?.kind === "location") return payload.liveShareId ? say("Live location") : payload.label || say("Location");
+  return payload?.kind === "feed" ? say("Post") : message.text;
 };
 
 const muteChoices = [["For 1 hour", 3600], ["For 8 hours", 28800], ["For 2 days", 172800], ["Until I turn it on", 0]] as const;
@@ -86,10 +87,10 @@ function exportChat(chat: Chat, userName: string) {
   const lines = chat.messages.map((message) => {
     const when = new Date(message.createdAt).toLocaleString();
     const who = message.author === "me" ? userName : message.senderName ?? chat.name;
-    const files = message.payload?.kind === "media" ? message.payload.once ? "<view once photo>" : message.payload.files.map((file) => `<${file.name}>`).join(" ") : "";
+    const files = message.payload?.kind === "media" ? message.payload.once ? t("<view once photo>") : message.payload.files.map((file) => `<${file.name}>`).join(" ") : "";
     return `[${when}] ${who}: ${[message.text, files].filter(Boolean).join(" ") || `(${message.kind})`}`;
   });
-  const blob = new Blob([`INChat conversation with ${chat.name}\nExported ${new Date().toLocaleString()}\n\n${lines.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
+  const blob = new Blob([`${t("INChat conversation with {name}", { name: chat.name })}\n${t("Exported {time}", { time: new Date().toLocaleString() })}\n\n${lines.join("\n")}\n`], { type: "text/plain;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = `INChat - ${chat.name.replace(/[\\/:*?"<>|]/g, "_")}.txt`;
@@ -103,9 +104,9 @@ const lastGrapheme = /(?:\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?(?:
 function dayLabel(value: string) {
   const date = new Date(value);
   const now = new Date();
-  if (date.toDateString() === now.toDateString()) return "Today";
+  if (date.toDateString() === now.toDateString()) return t("Today");
   now.setDate(now.getDate() - 1);
-  if (date.toDateString() === now.toDateString()) return "Yesterday";
+  if (date.toDateString() === now.toDateString()) return t("Yesterday");
   return date.toLocaleDateString([], { month: "long", day: "numeric", ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 }
 
@@ -306,7 +307,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const fallback = nameColors[[...id].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % nameColors.length];
     return { color: person?.nameColor || fallback, icon: person?.replyIcon ?? "" };
   };
-  const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, authorId: message.author === "me" ? user.id : message.senderId ?? chat.id, text: snippet(message) });
+  const quoteOf = (message: Message) => ({ id: message.id, authorName: message.author === "me" ? user.name : message.senderName ?? chat.name, authorId: message.author === "me" ? user.id : message.senderId ?? chat.id, text: snippet(message, fill) });
   const send = (files: File[], caption = "", transcript?: string, once = false) => {
     followLatestMessage.current = true;
     // A photo that opens one time is a message of its own, so that each can be opened by itself.
@@ -398,7 +399,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       await onRefreshChat();
       return true;
     } catch (error) {
-      setActionError(shortText(error instanceof Error ? error.message : "Could not do that. Try again."));
+      setActionError(shortText(error instanceof Error ? error.message : t("Could not do that. Try again.")));
       // What was shown ahead of the server goes back to what the server has.
       void onRefreshChat().catch(() => undefined);
       return false;
@@ -423,7 +424,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     if (place >= 0) flushSync(() => showFrom(place - 12));
     const row = find();
     if (!row) {
-      setActionError("Load older messages to reach that one.");
+      setActionError(t("Load older messages to reach that one."));
       return;
     }
     followLatestMessage.current = false;
@@ -499,7 +500,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       else if (drop.startsWith("chat:")) {
         const target = dropTargets.find((item) => item.id === drop.slice(5));
         if (target && messages.every(canForward)) forwardTo(messages, target);
-        else setActionError("These messages cannot be forwarded.");
+        else setActionError(t("These messages cannot be forwarded."));
       }
     },
     onSweep: setSelected,
@@ -741,7 +742,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setScheduled(items);
     setDraft("");
     stopTyping();
-    setNotice(`This message goes out ${whenName(new Date(sendAt))}.`);
+    setNotice(t("This message goes out {when}.", { when: whenName(new Date(sendAt)) }));
   };
   const submitMessage = (event: FormEvent<HTMLFormElement>) => {
     stopTyping();
@@ -822,7 +823,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     <div className="conversation-head">
       {selectedMessages.length > 0 && <div className="selection-bar" role="toolbar" aria-label={t("Selected messages")}>
         <button type="button" className="icon-button" aria-label={t("Cancel selection")} onClick={() => setSelected([])}><Icon name="close" /></button>
-        <strong>{selectedMessages.length} selected</strong>
+        <strong>{t("{count} selected", { count: selectedMessages.length })}</strong>
         {selectedMessages.some((message) => message.text) && <button type="button" className="icon-button" aria-label={t("Copy")} onClick={() => { void navigator.clipboard?.writeText(selectedMessages.map((message) => message.text).filter(Boolean).join("\n")); setSelected([]); }}><Icon name="copy" /></button>}
         {!isSupabaseChatMode && selectedMessages.every(canForward) && <button type="button" className="icon-button" aria-label={t("Forward")} onClick={() => setForwarding(selectedMessages)}><Icon name="forward" /></button>}
         {(!isSupabaseChatMode || selectedMessages.every((message) => message.author === "me")) && <button type="button" className="icon-button" aria-label={t("Delete")} onClick={() => requestDelete(selectedMessages)}><Icon name="delete" /></button>}
@@ -833,7 +834,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         <strong title={chat.name}>{chat.name}</strong>
         {isGroup && <span className="conversation-presence-label" title={chat.group!.members.map((member) => member.name).join(", ")}>{chat.group!.members.length} {chat.group!.members.length === 1 ? t("member") : t("members")}</span>}
         {isSaved && <span className="conversation-presence-label">{t("Notes and files only you can see")}</span>}
-        {Boolean(chat.disappearSeconds) && <span className="conversation-disappear-label" title={t("Disappearing messages are on")}><Icon name="calendar" size={12} />{" "}{t("Messages disappear after")}{" "}{disappearLabel(chat.disappearSeconds)}</span>}
+        {Boolean(chat.disappearSeconds) && <span className="conversation-disappear-label" title={t("Disappearing messages are on")}><Icon name="calendar" size={12} />{" "}{t("Messages disappear after")}{" "}{t(disappearLabel(chat.disappearSeconds))}</span>}
         {showPresenceStatus && !chat.group && chat.presenceHidden && <span className="conversation-presence-label">{t("last seen recently")}</span>}
         {showPresenceStatus && !chat.group && !chat.presenceHidden && <span className={`conversation-presence-label${chat.online ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
           <span className="presence-indicator" aria-hidden="true" />
@@ -854,13 +855,13 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
                 setDisappearOpen(false);
                 void runAction(async () => {
                   await api.setDisappearing(user.id, chat.id, seconds);
-                  setNotice(seconds ? t("New messages will disappear after {label}.", { label }) : t("Disappearing messages are off."));
+                  setNotice(seconds ? t("New messages will disappear after {label}.", { label: t(label) }) : t("Disappearing messages are off."));
                   await onRefreshChat();
                 });
-              }}>{(chat.disappearSeconds ?? 0) === seconds ? <Icon name="check" size={16} /> : <span className="menu-icon-space" />} {label}</button>)}
+              }}>{(chat.disappearSeconds ?? 0) === seconds ? <Icon name="check" size={16} /> : <span className="menu-icon-space" />} {t(label)}</button>)}
             </> : muteOpen ? <>
               <button type="button" onClick={() => setMuteOpen(false)}><Icon name="back" size={16} />{" "}{t("Back")}</button>
-              {muteChoices.map(([label, seconds]) => <button type="button" key={label} onClick={() => { setChatMenuOpen(false); void runAction(() => api.setChatFlags(user.id, chat.id, { muted: true, muteSeconds: seconds })); }}><Icon name="mute" size={16} /> {label}</button>)}
+              {muteChoices.map(([label, seconds]) => <button type="button" key={label} onClick={() => { setChatMenuOpen(false); void runAction(() => api.setChatFlags(user.id, chat.id, { muted: true, muteSeconds: seconds })); }}><Icon name="mute" size={16} /> {t(label)}</button>)}
             </> : moreMenu ? <>
               <button type="button" onClick={() => setMoreMenu(false)}><Icon name="back" size={16} />{" "}{t("Back")}</button>
               {!isSupabaseChatMode && !isSaved && <button type="button" onClick={() => {
@@ -881,7 +882,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               {isGroup && <button type="button" onClick={() => { setChatMenuOpen(false); setGroupOpen(true); }}><Icon name="contact" size={16} />{" "}{t("Group info")}</button>}
               <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} />{" "}{t("Search")}</button>
               <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} />{" "}{t("Media, links and docs")}</button>
-              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} />{" "}{t("Disappearing messages")}<small className="menu-value">{disappearLabel(chat.disappearSeconds)}</small></button>}
+              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} />{" "}{t("Disappearing messages")}<small className="menu-value">{t(disappearLabel(chat.disappearSeconds))}</small></button>}
               <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} />{" "}{t("Chat theme")}</button>
               <button type="button" onClick={() => setMoreMenu(true)}><Icon name="more" size={16} />{" "}{t("More")}<Icon name="chevron" size={17} className="menu-next" /></button>
             </>}
@@ -893,7 +894,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       <input autoFocus type="search" value={searchQuery} placeholder={t("Search in this chat")} aria-label={t("Search in this chat")} onChange={(event) => { setSearchQuery(event.target.value); setSearchIndex(-1); }} onKeyDown={(event) => {
         if (event.key === "Enter") showMatch(searchIndex + 1);
       }} />
-      <small>{needle ? (matches.length ? `${Math.max(searchIndex, 0) + 1} of ${matches.length}` : online ? t("No results") : t("You are offline")) : ""}</small>
+      <small>{needle ? (matches.length ? t("{at} of {total}", { at: Math.max(searchIndex, 0) + 1, total: matches.length }) : online ? t("No results") : t("You are offline")) : ""}</small>
       <button type="button" className="icon-button" aria-label={t("Older match")} disabled={!matches.length} onClick={() => showMatch(searchIndex + 1)}><Icon name="minimize" size={18} className="flip-vertical" /></button>
       <button type="button" className="icon-button" aria-label={t("Newer match")} disabled={!matches.length} onClick={() => showMatch(searchIndex - 1)}><Icon name="minimize" size={18} /></button>
       <label className="icon-button date-jump" title={t("Jump to date")}><Icon name="calendar" size={18} /><input type="date" aria-label={t("Jump to date")} max={dayKey(new Date().toISOString())} onChange={(event) => { if (event.target.value) jumpToDate(event.target.value); }} /></label>
@@ -964,11 +965,11 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     </div>
     {farFromEnd && <button type="button" className="jump-end" aria-label={missed ? t("{missed} new messages, go to the last one", { missed }) : t("Go to the last message")} onClick={() => messageAreaRef.current?.scrollTo({ top: messageAreaRef.current.scrollHeight, behavior: "smooth" })}><Icon name="down" size={24} />{missed > 0 && <b>{missed}</b>}</button>}
     </div>
-    <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? "Reply" : undefined}>
+    <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? t("Reply") : undefined}>
       <SealedNotice key={chat.id} chat={chat} onCode={setCodeOf} />
       {pendingDeletes.map((pending) => <div className="undo-delete-bar" role="status" key={pending.key}>
         <span>{pending.count > 1 ? t("{count} messages deleted", { count: pending.count }) : t("Message deleted")}</span>
-        <button type="button" onClick={pending.undo}>{t("Undo")}{" "}<small>{pending.left}s</small></button>
+        <button type="button" onClick={pending.undo}>{t("Undo")}{" "}<small>{t("{seconds}s", { seconds: pending.left })}</small></button>
       </div>)}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
       {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{shortText(voiceError || actionError)}</div>}

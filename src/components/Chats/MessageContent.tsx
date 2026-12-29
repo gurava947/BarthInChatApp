@@ -99,7 +99,7 @@ function Media({ message, files: given, chatKind }: { message: Message; files: M
   return <div className="shared-media-list">
     {viewing !== null && <PhotoViewer files={visual} start={viewing} onClose={() => setViewing(null)} />}
     {visuals.length > 0 && (held
-      ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />{t("Load")}{" "}{visuals.length > 1 ? `${visuals.length} items` : visuals[0].mimeType.startsWith("image/") ? "photo" : "video"} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
+      ? <button type="button" className="media-load-button" onClick={() => setLoad(true)}><Icon name="image" size={18} />{t("Load {what}", { what: visuals.length > 1 ? t("{count} items", { count: visuals.length }) : visuals[0].mimeType.startsWith("image/") ? t("photo") : t("video") })} · {fileSize(visuals.reduce((sum, file) => sum + file.sizeBytes, 0))}</button>
       : <div className={`album is-${Math.min(visuals.length, 4)}`}>
         {/* By place: a photo that has just been sent keeps its picture when the saved message takes over. */}
         {visuals.slice(0, 4).map((file, place) => <button type="button" key={place} className={`shared-media-image-link${covered ? " is-covered" : ""}`} aria-label={covered ? t("Photo or video marked 18+. Tap to show") : t("Open {name}", { name: file.name })} onClick={() => covered ? setShown(true) : open(place)}>
@@ -204,12 +204,12 @@ function EventCard({ event, onReply, onCall }: { event: EventPayload; onReply: (
   const over = (ends ?? new Date(starts.getTime() + 3_600_000)).getTime() < Date.now();
   return <div className={`shared-event-card${over ? " is-over" : ""}`}>
     <CoverPhoto event={event} />
-    <div className="event-top"><span className="event-day"><b>{starts.getDate()}</b>{starts.toLocaleDateString([], { month: "short" })}</span><span><strong>{event.title}</strong><small>{over ? t("Finished") : `${day(starts)}, ${time(starts)}${ends ? ` to ${ends.toDateString() === starts.toDateString() ? "" : `${day(ends)}, `}${time(ends)}` : ""}`}</small></span></div>
+    <div className="event-top"><span className="event-day"><b>{starts.getDate()}</b>{starts.toLocaleDateString([], { month: "short" })}</span><span><strong>{event.title}</strong><small>{over ? t("Finished") : ends ? t("{start} to {end}", { start: `${day(starts)}, ${time(starts)}`, end: `${ends.toDateString() === starts.toDateString() ? "" : `${day(ends)}, `}${time(ends)}` }) : `${day(starts)}, ${time(starts)}`}</small></span></div>
     {event.place && <p className="shared-event-place"><Icon name="location" size={16} />{event.place}</p>}
     {event.description && <p className="shared-event-description">{event.description}</p>}
-    {event.call && !over && <button type="button" className="event-call" disabled={!onCall} onClick={() => onCall?.(event.call!)}><Icon name={event.call === "video" ? "video" : "call"} size={18} />{t("Start")}{" "}{event.call} call</button>}
-    <div className="shared-event-actions">{([["going", "Going"], ["interested", "Maybe"], ["not_going", "Can't go"]] as const).map(([id, name]) => <button type="button" key={id} className={event.myRsvp === id ? "selected" : ""} aria-pressed={event.myRsvp === id} disabled={over} onClick={() => onReply(id)}>{name}</button>)}</div>
-    <div className="card-actions"><button type="button" onClick={() => setShowing(true)}>{event.rsvpCount ? `${event.going?.length ?? 0} going` : t("No replies yet")}</button>{!over && <button type="button" onClick={() => saveToCalendar(event)}>{t("Add to calendar")}</button>}</div>
+    {event.call && !over && <button type="button" className="event-call" disabled={!onCall} onClick={() => onCall?.(event.call!)}><Icon name={event.call === "video" ? "video" : "call"} size={18} />{t(event.call === "video" ? "Start video call" : "Start voice call")}</button>}
+    <div className="shared-event-actions">{([["going", "Going"], ["interested", "Maybe"], ["not_going", "Can't go"]] as const).map(([id, name]) => <button type="button" key={id} className={event.myRsvp === id ? "selected" : ""} aria-pressed={event.myRsvp === id} disabled={over} onClick={() => onReply(id)}>{t(name)}</button>)}</div>
+    <div className="card-actions"><button type="button" onClick={() => setShowing(true)}>{event.rsvpCount ? t("{count} going", { count: event.going?.length ?? 0 }) : t("No replies yet")}</button>{!over && <button type="button" onClick={() => saveToCalendar(event)}>{t("Add to calendar")}</button>}</div>
     {showing && <Sheet title={event.title} onClose={() => setShowing(false)}><PeopleList title={t("Going")} people={event.going ?? []} count={event.going?.length ?? 0} /><PeopleList title={t("Maybe")} people={event.maybe ?? []} count={event.maybe?.length ?? 0} />{event.guests && <p className="tg-hint">{t("Guests are welcome.")}</p>}</Sheet>}
   </div>;
 }
@@ -226,13 +226,13 @@ function Place({ sealed, spot, label, accuracy, live, expiresAt }: { sealed?: bo
   const [center, setCenter] = useState<Spot | null>(null);
   const ended = Boolean(expiresAt && Date.parse(expiresAt) <= Date.now());
   const feet = distanceUnit === "imperial" || (distanceUnit === "auto" && /^en-(US|LR|MM)/.test(navigator.language));
-  const near = accuracy !== null ? `Right to about ${Math.max(1, Math.round(accuracy * (feet ? 3.28084 : 1)))} ${feet ? "ft" : "m"}` : "";
-  const title = label || (live ? "Live location" : "Location");
+  const near = accuracy !== null ? t("Right to about {distance} {unit}", { distance: Math.max(1, Math.round(accuracy * (feet ? 3.28084 : 1))), unit: feet ? "ft" : "m" }) : "";
+  const title = label || (live ? t("Live location") : t("Location"));
   return <div className={`shared-location-card${live && !ended ? " is-live" : ""}`}>
     {spot ? <button type="button" className="location-picture" aria-label={t("Open map: {title}", { title })} onClick={() => { setCenter(spot); setOpen(true); }}>{sealed ? <span className="location-gone"><Icon name="location" size={26} />{t("Tap to load the map")}</span> : <TileMap spot={spot} zoom={15} />}</button> : <span className="location-gone"><Icon name="location" size={26} /></span>}
     <div className="shared-location-body">
       <span className="shared-location-title"><strong>{title}</strong>{live && !ended && <em>{t("LIVE")}</em>}</span>
-      <small>{!spot ? (live ? t("Sharing has ended") : t("This place is not available")) : live && expiresAt ? (ended ? t("Sharing has ended") : `Until ${new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`) : near}</small>
+      <small>{!spot ? (live ? t("Sharing has ended") : t("This place is not available")) : live && expiresAt ? (ended ? t("Sharing has ended") : t("Until {time}", { time: new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) })) : near}</small>
     </div>
     {spot && <div className="card-actions"><a className="shared-location-open" href={mapLink(spot)} target="_blank" rel="noreferrer noopener">{t("Open in Maps")}</a></div>}
     {open && spot && center && <Sheet title={title} className="share-sheet is-map" onClose={() => setOpen(false)}>

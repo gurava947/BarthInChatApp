@@ -2,6 +2,7 @@
 // allows that, and in the browser when it does not. The site's answer comes from the server, which can read what the
 // site says about being shown inside another page; a page cannot.
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { t } from "../../i18n";
 import { api } from "../../services/api";
 import { usePrefs } from "../../utils/prefs";
 import { Icon } from "../Icon";
@@ -38,21 +39,21 @@ function LinkSheet({ url, onClose }: { url: string; onClose: () => void }) {
   const shown = answer?.url || url;
   const outside = () => { window.open(shown, "_blank", "noopener,noreferrer"); };
   const copy = () => {
-    void navigator.clipboard?.writeText(shown).then(() => setNote("Link copied."), () => setNote(shown));
+    void navigator.clipboard?.writeText(shown).then(() => setNote(t("Link copied.")), () => setNote(shown));
   };
   return <Sheet title={hostOf(url)} className="link-sheet" onClose={onClose}>
     <div className="link-bar">
-      <button type="button" onClick={outside}><Icon name="link" size={17} />Open in browser</button>
-      <button type="button" onClick={copy}><Icon name="copy" size={17} />Copy link</button>
+      <button type="button" onClick={outside}><Icon name="link" size={17} />{t("Open in browser")}</button>
+      <button type="button" onClick={copy}><Icon name="copy" size={17} />{t("Copy link")}</button>
       {note && <small role="status">{note}</small>}
     </div>
-    {!answer && <p className="link-note" role="status">Opening {hostOf(url)}…</p>}
+    {!answer && <p className="link-note" role="status">{t("Opening {site}…", { site: hostOf(url) })}</p>}
     {answer?.embeddable && <iframe className="link-frame" title={hostOf(url)} src={shown} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" />}
     {answer && !answer.embeddable && <div className="link-refused" role="status">
       <span className="question-icon" aria-hidden="true"><Icon name="link" size={24} /></span>
       <strong>{hostOf(url)}</strong>
-      <p>{refusals[answer.reason] ?? refusals.unreachable}</p>
-      <button type="button" className="primary-button" onClick={outside}>Open in browser</button>
+      <p>{t(refusals[answer.reason] ?? refusals.unreachable)}</p>
+      <button type="button" className="primary-button" onClick={outside}>{t("Open in browser")}</button>
     </div>}
   </Sheet>;
 }

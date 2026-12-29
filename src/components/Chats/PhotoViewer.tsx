@@ -1,4 +1,5 @@
 import { fittingVideo, nearest, photoCopy, stillOf } from "../../utils/speed";
+import { t } from "../../i18n";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { usePrefs } from "../../utils/prefs";
@@ -163,9 +164,9 @@ export function PhotoViewer({ files: given, start, onClose }: { files: MediaFile
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
     <div className="photo-stage">{video ? <video key={file.url} src={fittingVideo(file.url)} poster={stillOf(file.url)} controls autoPlay playsInline /> : <img key={file.url} ref={picture} src={whole === file.url ? nearest(file.url) : photoCopy(file.url, files.length === 1 ? 300 : 190)} alt={file.name} draggable={false} />}</div>
     <div className="photo-viewer-bar" onClick={(event) => event.stopPropagation()}>
-      <button type="button" aria-label="Close photo" onClick={onClose}><Icon name="close" /></button>
-      <span>{files.length > 1 ? `${index + 1} of ${files.length}` : file.name}</span>
-      <a href={file.url} download={file.name} aria-label="Download photo"><Icon name="down" /></a>
+      <button type="button" aria-label={t("Close photo")} onClick={onClose}><Icon name="close" /></button>
+      <span>{files.length > 1 ? t("{at} of {total}", { at: index + 1, total: files.length }) : file.name}</span>
+      <a href={file.url} download={file.name} aria-label={t("Download photo")}><Icon name="down" /></a>
     </div>
   </div>, document.body);
 }

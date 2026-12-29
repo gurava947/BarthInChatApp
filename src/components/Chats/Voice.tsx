@@ -1,4 +1,5 @@
 import { listen } from "../../utils/speech";
+import { t } from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../Icon";
 import { buzz, getPrefs, usePrefs } from "../../utils/prefs";
@@ -54,17 +55,17 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
     };
     const start = async () => {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-        return fail("Voice messages do not work in this browser.");
+        return fail(t("Voice messages do not work in this browser."));
       }
       const mimeType = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"]
         .find((type) => MediaRecorder.isTypeSupported(type));
-      if (!mimeType) return fail("Voice messages do not work in this browser.");
+      if (!mimeType) return fail(t("Voice messages do not work in this browser."));
       const { microphoneId, pauseWhileRecording } = getPrefs();
       if (pauseWhileRecording) document.querySelectorAll<HTMLMediaElement>("audio, video:not([autoplay])").forEach((media) => media.pause());
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, ...(microphoneId ? { deviceId: { ideal: microphoneId } } : {}) } });
       } catch {
-        if (!cancelled) fail("Allow microphone access to record a voice message.");
+        if (!cancelled) fail(t("Allow microphone access to record a voice message."));
         return;
       }
       if (cancelled) return release();
@@ -181,22 +182,22 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
     };
   }, [hold, locked]);
 
-  return <div className={`voice-recorder${locked ? " is-locked" : " is-held"}${draft ? " is-paused" : ""}`} role="group" aria-label="Recording voice message">
+  return <div className={`voice-recorder${locked ? " is-locked" : " is-held"}${draft ? " is-paused" : ""}`} role="group" aria-label={t("Recording voice message")}>
     {locked
-      ? <button type="button" className="composer-tool voice-cancel" aria-label="Cancel voice message" onClick={() => finish(false)}><Icon name="delete" /></button>
+      ? <button type="button" className="composer-tool voice-cancel" aria-label={t("Cancel voice message")} onClick={() => finish(false)}><Icon name="delete" /></button>
       : <span className="voice-recording-dot" aria-hidden="true" />}
     {draft
-      ? <VoicePlayer url={draft} name="your message" bars={every.current} seconds={seconds} />
+      ? <VoicePlayer url={draft} name={t("your message")} bars={every.current} seconds={seconds} />
       : <>
         {locked && <span className="voice-recording-dot" aria-hidden="true" />}
         <span className="voice-clock" role="timer">{clock(seconds)}</span>
         {locked
           ? <span className="voice-levels" aria-hidden="true">{levels.map((level, index) => <i key={index} style={{ height: `${Math.max(10, Math.min(100, level * 220))}%` }} />)}</span>
-          : <span className="voice-slide" style={{ transform: `translateX(${pull.x * 0.6}px)`, opacity: 1 + pull.x / 120 }}><Icon name="back" size={17} /> Slide to cancel</span>}
+          : <span className="voice-slide" style={{ transform: `translateX(${pull.x * 0.6}px)`, opacity: 1 + pull.x / 120 }}><Icon name="back" size={17} /> {t("Slide to cancel")}</span>}
       </>}
-    {locked && <button type="button" className="composer-tool voice-pause" aria-label={draft ? "Continue recording" : "Pause recording"} disabled={!ready} onClick={pause}><Icon name={draft ? "mic" : "pause"} size={21} /></button>}
+    {locked && <button type="button" className="composer-tool voice-pause" aria-label={draft ? t("Continue recording") : t("Pause recording")} disabled={!ready} onClick={pause}><Icon name={draft ? "mic" : "pause"} size={21} /></button>}
     {locked
-      ? <button type="button" className="send-button" aria-label="Send voice message" disabled={!ready} onClick={() => finish(true)} autoFocus><Icon name="send" size={19} /></button>
+      ? <button type="button" className="send-button" aria-label={t("Send voice message")} disabled={!ready} onClick={() => finish(true)} autoFocus><Icon name="send" size={19} /></button>
       : <><span className="voice-lock" style={{ transform: `translateY(${pull.y * 0.4}px)` }} aria-hidden="true"><ShareIcon name="lock" size={18} /><ShareIcon name="up" size={16} /></span><span className="voice-held" style={{ transform: `translate(${pull.x}px, ${pull.y}px) scale(${1.5 + (levels[levels.length - 1] ?? 0) * 0.9})` }} aria-hidden="true"><Icon name="mic" size={19} /></span></>}
   </div>;
 }
@@ -265,9 +266,9 @@ export function VoicePlayer({ url, name, bars: given, seconds, size = 0 }: { url
   };
 
   return <div className={`voice-player${playing ? " is-playing" : ""}`}>
-    <button type="button" className="voice-play" aria-label={playing ? "Pause voice message" : `Play ${name}`} onClick={toggle}><Icon name={playing ? "pause" : "play"} size={22} /></button>
+    <button type="button" className="voice-play" aria-label={playing ? t("Pause voice message") : t("Play {name}", { name })} onClick={toggle}><Icon name={playing ? "pause" : "play"} size={22} /></button>
     <span className="voice-body">
-      <span className="voice-wave" role="slider" tabIndex={0} aria-label="Seek voice message" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(position)}
+      <span className="voice-wave" role="slider" tabIndex={0} aria-label={t("Seek voice message")} aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(position)}
         onClick={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
           seek(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)));
@@ -281,7 +282,7 @@ export function VoicePlayer({ url, name, bars: given, seconds, size = 0 }: { url
       </span>
       <small>{clock(playing || position ? position : duration)}</small>
     </span>
-    <button type="button" className="voice-rate" aria-label={`Playback speed ${rate}x`} onClick={nextRate}>{rate}×</button>
+    <button type="button" className="voice-rate" aria-label={t("Playback speed {rate}x", { rate })} onClick={nextRate}>{rate}×</button>
     <audio ref={audioRef} className="voice-audio" preload={early ? "metadata" : "none"} src={url}
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
       onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}

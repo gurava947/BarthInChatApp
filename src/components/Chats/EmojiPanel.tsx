@@ -88,7 +88,7 @@ function stickerFile([emoji, word, from, to, , move]: Sticker) {
   lines.forEach((line, index) => context.fillText(line, 160, (lines.length > 1 ? 237 : 252) + index * 30, 220));
   return new Promise<File>((resolve, reject) => canvas.toBlob((blob) => {
     if (blob) resolve(new File([blob], `sticker-${move}-${Date.now()}.png`, { type: "image/png" }));
-    else reject(new Error("Could not create the sticker."));
+    else reject(new Error(t("Could not create the sticker.")));
   }, "image/png"));
 }
 
@@ -173,7 +173,7 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
   useEffect(() => () => window.clearTimeout(press.current.timer), []);
   const saveMine = (next: string[]) => {
     try { localStorage.setItem(mineKey, JSON.stringify(next)); setMine(next); setProblem(""); }
-    catch { setProblem("There is no room for more stickers. Remove one first."); }
+    catch { setProblem(t("There is no room for more stickers. Remove one first.")); }
   };
   const shown = needle
     ? categories.flatMap((item) => item.emojis).filter(([, words]) => words.includes(needle)).map(([emoji]) => emoji)
@@ -188,7 +188,7 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
     // Nothing typed shows what is popular right away; typing waits for a pause.
     const timer = window.setTimeout(() => {
       api.searchGifs(webWords).then((page) => { if (live) setWeb({ list: page.gifs, next: page.next, state: "done", note: "" }); })
-        .catch((cause: unknown) => { if (live) setWeb({ list: [], next: null, state: "error", note: cause instanceof Error ? cause.message : "GIFs could not be loaded." }); });
+        .catch((cause: unknown) => { if (live) setWeb({ list: [], next: null, state: "error", note: cause instanceof Error ? cause.message : t("GIFs could not be loaded.") }); });
     }, webWords ? 350 : 0);
     return () => { live = false; window.clearTimeout(timer); };
   }, [webWords]);
@@ -197,58 +197,58 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
     const words = needle;
     setWeb((now) => ({ ...now, state: "loading" }));
     api.searchGifs(words, web.next).then((page) => setWeb((now) => ({ list: [...now.list, ...page.gifs.filter((gif) => !now.list.some((old) => old.id === gif.id))], next: page.next, state: "done", note: "" })))
-      .catch((cause: unknown) => setWeb((now) => ({ ...now, state: "error", note: cause instanceof Error ? cause.message : "GIFs could not be loaded." })));
+      .catch((cause: unknown) => setWeb((now) => ({ ...now, state: "error", note: cause instanceof Error ? cause.message : t("GIFs could not be loaded.") })));
   };
   // Where moving things are switched off, the pictures stand still until one is sent. GIFs stand still when stickers or GIFs may not move.
   const moving = mayMove("stickers") && mayMove("gifs");
 
-  return <div className="chat-tray emoji-panel" role="group" aria-label="Emoji, GIFs and stickers">
-    <input className="emoji-search" type="search" value={query} placeholder={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? (online ? "Search GIFs" : "Search your GIFs") : "Search stickers"} aria-label={tab === "Emoji" ? "Search emoji" : tab === "GIF" ? "Search GIFs" : "Search stickers"} onChange={(event) => setQuery(event.target.value)} />
+  return <div className="chat-tray emoji-panel" role="group" aria-label={t("Emoji, GIFs and stickers")}>
+    <input className="emoji-search" type="search" value={query} placeholder={tab === "Emoji" ? t("Search emoji") : tab === "GIF" ? (online ? t("Search GIFs") : t("Search your GIFs")) : t("Search stickers")} aria-label={tab === "Emoji" ? t("Search emoji") : tab === "GIF" ? t("Search GIFs") : t("Search stickers")} onChange={(event) => setQuery(event.target.value)} />
     {tab === "Emoji" && <>
-      {!needle && <div className="emoji-categories" role="tablist" aria-label="Emoji categories">
-        {recentEmojis.length > 0 && <button type="button" role="tab" aria-label="Recent" aria-selected={category === "Recent"} onClick={() => setCategory("Recent")}>🕘</button>}
-        {categories.map((item) => <button type="button" role="tab" key={item.id} aria-label={item.id} aria-selected={category === item.id} onClick={() => setCategory(item.id)}>{item.icon}</button>)}
+      {!needle && <div className="emoji-categories" role="tablist" aria-label={t("Emoji categories")}>
+        {recentEmojis.length > 0 && <button type="button" role="tab" aria-label={t("Recent")} aria-selected={category === "Recent"} onClick={() => setCategory("Recent")}>🕘</button>}
+        {categories.map((item) => <button type="button" role="tab" key={item.id} aria-label={t(item.id)} aria-selected={category === item.id} onClick={() => setCategory(item.id)}>{item.icon}</button>)}
       </div>}
       <div className="emoji-grid">
         {shown.map((emoji) => {
           // The tone chosen for this emoji before; what is in Recent is shown as it was sent.
           const out = category === "Recent" && !needle ? emoji : withTone(emoji, emojiTones[withoutTone(emoji)] ?? "");
           const toned = takesTone(out);
-          return <button type="button" key={emoji} aria-label={`Insert ${out}`} aria-haspopup={toned ? "menu" : undefined}
+          return <button type="button" key={emoji} aria-label={t("Insert {emoji}", { emoji: out })} aria-haspopup={toned ? "menu" : undefined}
             onPointerDown={(event) => startPress(out, event)} onPointerMove={movePress} onPointerUp={endPress} onPointerLeave={endPress} onPointerCancel={endPress}
             onContextMenu={(event) => { if (!toned) return; event.preventDefault(); endPress(); openTones(out, event.currentTarget); }}
             onClick={() => { if (press.current.opened) { press.current.opened = false; return; } pick(out); }}>{out}</button>;
         })}
-        {!shown.length && <p className="tg-empty">No emoji found.</p>}
+        {!shown.length && <p className="tg-empty">{t("No emoji found.")}</p>}
       </div>
       {toneMenu && createPortal(<div className="tone-menu" role="menu" aria-label={t("Skin tone")} style={{ left: toneMenu.left, top: toneMenu.top }} onClick={(event) => event.stopPropagation()}>
         {["", ...skinTones].map((tone) => <button type="button" role="menuitemradio" key={tone || "plain"} aria-checked={(emojiTones[toneMenu.base] ?? "") === tone} aria-label={t(toneNames[tone])} onClick={() => chooseTone(toneMenu.base, tone)}>{withTone(toneMenu.base, tone)}</button>)}
       </div>, document.querySelector(".app-shell") ?? document.body)}
     </>}
     {tab === "GIF" && onSticker && <div className="gif-grid">
-      <button type="button" className="gif-add" onClick={() => gifInput.current?.click()}><Icon name="plus" size={26} />From this device</button>
-      {foundGifs.map((gif) => <button type="button" key={gif.url} aria-label={`Send ${gif.name}`} onClick={() => void fileFrom(gif.url, gif.name).then(onSticker).catch(() => setProblem("That GIF could not be opened."))}><img src={gif.url} alt="" loading="lazy" /></button>)}
-      {online && web.list.map((gif) => <button type="button" key={gif.id} className="gif-web" aria-label={`Send GIF: ${gif.title || "GIF"}`} onClick={() => void fileFrom(gif.file, `giphy-${gif.id}.gif`).then(onSticker).catch(() => setProblem("That GIF could not be opened."))}><img src={moving ? gif.preview : gif.still} alt="" loading="lazy" width={gif.width} height={gif.height} /></button>)}
-      {online && web.next !== null && web.state !== "loading" && <button type="button" className="gif-more" onClick={moreGifs}>More GIFs</button>}
-      {online && web.state === "loading" && <p className="tg-empty" role="status">Looking for GIFs…</p>}
+      <button type="button" className="gif-add" onClick={() => gifInput.current?.click()}><Icon name="plus" size={26} />{t("From this device")}</button>
+      {foundGifs.map((gif) => <button type="button" key={gif.url} aria-label={t("Send {name}", { name: gif.name })} onClick={() => void fileFrom(gif.url, gif.name).then(onSticker).catch(() => setProblem(t("That GIF could not be opened.")))}><img src={gif.url} alt="" loading="lazy" /></button>)}
+      {online && web.list.map((gif) => <button type="button" key={gif.id} className="gif-web" aria-label={t("Send GIF: {title}", { title: gif.title || "GIF" })} onClick={() => void fileFrom(gif.file, `giphy-${gif.id}.gif`).then(onSticker).catch(() => setProblem(t("That GIF could not be opened.")))}><img src={moving ? gif.preview : gif.still} alt="" loading="lazy" width={gif.width} height={gif.height} /></button>)}
+      {online && web.next !== null && web.state !== "loading" && <button type="button" className="gif-more" onClick={moreGifs}>{t("More GIFs")}</button>}
+      {online && web.state === "loading" && <p className="tg-empty" role="status">{t("Looking for GIFs…")}</p>}
       {online && web.state === "error" && <p className="tg-empty" role="alert">{web.note}</p>}
-      {online && web.state === "done" && !web.list.length && <p className="tg-empty">{needle ? "No GIFs found." : "No GIFs to show."}</p>}
+      {online && web.state === "done" && !web.list.length && <p className="tg-empty">{needle ? t("No GIFs found.") : t("No GIFs to show.")}</p>}
     </div>}
     {tab === "GIF" && onSticker && online && <small className="gif-credit">Powered by GIPHY</small>}
     {tab === "Stickers" && onSticker && <div className="sticker-grid">
-      {!needle && <button type="button" className="sticker-add" aria-label="Make a sticker from a photo" onClick={() => photoInput.current?.click()}><ShareIcon name="sticker" size={26} /><small>Make one</small></button>}
-      {!needle && mine.map((image, place) => <button type="button" key={place} className="sticker-mine" aria-label={removing ? "Remove this sticker" : "Send your sticker"} onClick={() => removing ? saveMine(mine.filter((_, index) => index !== place)) : void fileFrom(image, `sticker-bounce-${Date.now()}.webp`).then(onSticker)}><img src={image} alt="" />{removing && <i><Icon name="close" size={14} /></i>}</button>)}
-      {found.map((sticker) => <button type="button" key={sticker[1]} aria-label={`Send ${sticker[1]} sticker`} style={{ background: `linear-gradient(135deg, ${sticker[2]}, ${sticker[3]})` }} onClick={() => void stickerFile(sticker).then(onSticker)}><span>{sticker[0]}</span><small>{sticker[1]}</small></button>)}
+      {!needle && <button type="button" className="sticker-add" aria-label={t("Make a sticker from a photo")} onClick={() => photoInput.current?.click()}><ShareIcon name="sticker" size={26} /><small>{t("Make one")}</small></button>}
+      {!needle && mine.map((image, place) => <button type="button" key={place} className="sticker-mine" aria-label={removing ? t("Remove this sticker") : t("Send your sticker")} onClick={() => removing ? saveMine(mine.filter((_, index) => index !== place)) : void fileFrom(image, `sticker-bounce-${Date.now()}.webp`).then(onSticker)}><img src={image} alt="" />{removing && <i><Icon name="close" size={14} /></i>}</button>)}
+      {found.map((sticker) => <button type="button" key={sticker[1]} aria-label={t("Send {name} sticker", { name: sticker[1] })} style={{ background: `linear-gradient(135deg, ${sticker[2]}, ${sticker[3]})` }} onClick={() => void stickerFile(sticker).then(onSticker)}><span>{sticker[0]}</span><small>{sticker[1]}</small></button>)}
     </div>}
     {problem && <p className="share-error" role="alert">{problem}</p>}
-    <input ref={gifInput} type="file" accept="image/gif" hidden aria-label="Choose a GIF" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) onSticker?.(file); }} />
-    <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="Choose a photo for a sticker" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void makeSticker(file).then((image) => saveMine([image, ...mine].slice(0, 30))).catch(() => setProblem("That photo could not be used.")); }} />
+    <input ref={gifInput} type="file" accept="image/gif" hidden aria-label={t("Choose a GIF")} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) onSticker?.(file); }} />
+    <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label={t("Choose a photo for a sticker")} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void makeSticker(file).then((image) => saveMine([image, ...mine].slice(0, 30))).catch(() => setProblem(t("That photo could not be used."))); }} />
     <div className="emoji-footer">
-      {tab === "Stickers" && mine.length > 0 ? <button type="button" className="icon-button" aria-label={removing ? "Finish removing stickers" : "Remove your stickers"} aria-pressed={removing} onClick={() => setRemoving(!removing)}><Icon name={removing ? "check" : "edit"} size={18} /></button> : <span />}
-      <div className="emoji-switch" role="tablist" aria-label="Emoji, GIFs or stickers">
-        {(["Emoji", "GIF", "Stickers"] as const).filter((item) => item === "Emoji" || onSticker).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => { setTab(item); setQuery(""); }}>{item}</button>)}
+      {tab === "Stickers" && mine.length > 0 ? <button type="button" className="icon-button" aria-label={removing ? t("Finish removing stickers") : t("Remove your stickers")} aria-pressed={removing} onClick={() => setRemoving(!removing)}><Icon name={removing ? "check" : "edit"} size={18} /></button> : <span />}
+      <div className="emoji-switch" role="tablist" aria-label={t("Emoji, GIFs or stickers")}>
+        {(["Emoji", "GIF", "Stickers"] as const).filter((item) => item === "Emoji" || onSticker).map((item) => <button type="button" role="tab" key={item} aria-selected={tab === item} onClick={() => { setTab(item); setQuery(""); }}>{t(item)}</button>)}
       </div>
-      <button type="button" className="icon-button" aria-label="Backspace" onClick={onBackspace}><Icon name="backspace" size={19} /></button>
+      <button type="button" className="icon-button" aria-label={t("Backspace")} onClick={onBackspace}><Icon name="backspace" size={19} /></button>
     </div>
   </div>;
 }

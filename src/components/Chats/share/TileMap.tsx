@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { t } from "../../../i18n";
 import { Icon } from "../../Icon";
 
 export type Spot = { latitude: number; longitude: number };
@@ -81,8 +82,8 @@ export function TileMap({ spot, zoom: startZoom = 16, onMove, pin, me }: { spot:
     {meAt && <i className="tile-map-me" style={meAt} aria-hidden="true" />}
     <span className="tile-map-pin" aria-hidden="true">{pin ?? <Icon name="location" size={26} />}</span>
     {onMove && <div className="tile-map-zoom">
-      <button type="button" aria-label="Zoom in" onClick={() => zoomTo(zoom + 1)}><Icon name="plus" size={20} /></button>
-      <button type="button" aria-label="Zoom out" onClick={() => zoomTo(zoom - 1)}><i /></button>
+      <button type="button" aria-label={t("Zoom in")} onClick={() => zoomTo(zoom + 1)}><Icon name="plus" size={20} /></button>
+      <button type="button" aria-label={t("Zoom out")} onClick={() => zoomTo(zoom - 1)}><i /></button>
     </div>}
     <small className="tile-map-credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener" onClick={(event) => event.stopPropagation()}>OpenStreetMap</a></small>
   </div>;

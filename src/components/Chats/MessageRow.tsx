@@ -54,13 +54,13 @@ const durationLabel = (seconds: number) => `${Math.floor(seconds / 60)}:${String
 
 function callOutcome(call: CallEntry) {
   switch (call.status) {
-    case "completed": return "ended";
-    case "missed": return "missed";
-    case "declined": return "declined";
-    case "cancelled": return "cancelled";
-    case "failed": return "failed";
-    case "active": return "in progress";
-    case "ringing": return "not answered";
+    case "completed": return t("ended");
+    case "missed": return t("missed");
+    case "declined": return t("declined");
+    case "cancelled": return t("cancelled");
+    case "failed": return t("failed");
+    case "active": return t("in progress");
+    case "ringing": return t("not answered");
   }
 }
 
@@ -152,8 +152,8 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
                 <MessageContent message={message} me={me} chatKind={isGroup ? "group" : "private"} onPollVote={act.vote} onEventRsvp={act.rsvp} onOpenProfile={act.openProfile} onCall={canCall ? act.call : undefined} />
                 {message.text && message.payload?.kind === "media" && <MessageText text={message.text} sealed={message.sealed} />}
               </>}
-            <span className="message-time" title={seen && seenAt ? `Seen ${new Date(seenAt).toLocaleString()}` : undefined}>{message.problem === "restored" && <span className="sealed-restored" role="img" aria-label={t("Restored with your keys")} title={t("Restored with your keys")}><Icon name="key" size={11} /></span>}{message.pinned && <Icon name="pin" size={11} />}{message.editedAt ? t("edited · ") : ""}{messageTimestamp(message.createdAt)}{mine && (message.sending === "queued" ? <Clock /> : message.sending === "failed" ? null : <span className={`message-ticks${seen ? " is-read" : ""}`} role="img" aria-label={seen ? t("Seen") : delivered ? t("Delivered") : t("Sent")}><Icon name={seen || delivered ? "checkAll" : "check"} size={14} /></span>)}</span>
-            {message.sending === "failed" && <span className="message-failed" role="alert">{shortText(message.error ?? "Not sent")} <button type="button" onClick={() => retryMessage(message.clientId!)}>{t("Try again")}</button><button type="button" onClick={() => discardMessage(message.clientId!)}>{t("Remove")}</button></span>}
+            <span className="message-time" title={seen && seenAt ? t("Seen {time}", { time: new Date(seenAt).toLocaleString() }) : undefined}>{message.problem === "restored" && <span className="sealed-restored" role="img" aria-label={t("Restored with your keys")} title={t("Restored with your keys")}><Icon name="key" size={11} /></span>}{message.pinned && <Icon name="pin" size={11} />}{message.editedAt ? t("edited · ") : ""}{messageTimestamp(message.createdAt)}{mine && (message.sending === "queued" ? <Clock /> : message.sending === "failed" ? null : <span className={`message-ticks${seen ? " is-read" : ""}`} role="img" aria-label={seen ? t("Seen") : delivered ? t("Delivered") : t("Sent")}><Icon name={seen || delivered ? "checkAll" : "check"} size={14} /></span>)}</span>
+            {message.sending === "failed" && <span className="message-failed" role="alert">{shortText(message.error ?? t("Not sent"))} <button type="button" onClick={() => retryMessage(message.clientId!)}>{t("Try again")}</button><button type="button" onClick={() => discardMessage(message.clientId!)}>{t("Remove")}</button></span>}
             {Boolean(message.reactions?.length) && <span className="message-reactions">{message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => act.react(message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
           </div>
           {message.id > 0 && <div className="message-actions" style={{ order: message.author === "me" ? -1 : 1 }}>
@@ -190,13 +190,13 @@ export const CallRow = memo(function CallRow({ call, phase, timestamp, name, act
           className={`call-history-event call-history-${call.status}`}
           onClick={() => act.call(call.kind)}
           disabled={call.status === "active" || call.status === "ringing"}
-          aria-label={`Call ${name} by ${call.kind === "video" ? "video" : "audio"}`}
-          title={`Call ${name} by ${call.kind === "video" ? "video" : "audio"}`}
+          aria-label={t(call.kind === "video" ? "Call {name} by video" : "Call {name} by audio", { name })}
+          title={t(call.kind === "video" ? "Call {name} by video" : "Call {name} by audio", { name })}
         >
-          <span className={`call-history-icon status-${call.status}`} title={`${call.kind === "video" ? "Video" : "Audio"} call ${phase === "started" ? "started" : callOutcome(call)} · ${time}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
+          <span className={`call-history-icon status-${call.status}`} title={`${t(call.kind === "video" ? "Video call {state}" : "Audio call {state}", { state: phase === "started" ? t("started") : callOutcome(call) })} · ${time}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
           <span className="call-history-copy">
-            <strong>{call.kind === "video" ? t("Video") : t("Audio")} call {phase === "started" ? "started" : callOutcome(call)}</strong>
-            <small>{phase === "ended" && call.status === "completed" ? `Duration ${durationLabel(call.durationSeconds)} · ` : ""}{time}</small>
+            <strong>{t(call.kind === "video" ? "Video call {state}" : "Audio call {state}", { state: phase === "started" ? t("started") : callOutcome(call) })}</strong>
+            <small>{phase === "ended" && call.status === "completed" ? t("Duration {length} · ", { length: durationLabel(call.durationSeconds) }) : ""}{time}</small>
           </span>
         </button>;
 });
