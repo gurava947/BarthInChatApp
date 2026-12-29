@@ -91,6 +91,7 @@ import { follow, isFlick, paceOf, settleTime } from "./utils/fling";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
 import { loadStickers, setStickersAccount } from "./services/stickers";
+import type { Credential } from "./services/passkey";
 import { undoQueue, type Waiting } from "./utils/undoQueue";
 import type { BootstrapData, CallEntry, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
@@ -1363,9 +1364,17 @@ function App() {
     }
   };
 
-  const verifyMfaLogin = async (code: string, trust: boolean) => {
+  /** Asks for a kept fingerprint or face. False when this person has none. */
+  const enterByPasskey = async (trust: boolean) => {
+    const { publicKey } = await api.askPasskey();
+    if (!publicKey) return false;
+    const { showPasskey } = await import("./services/passkey");
+    await verifyMfaLogin("", trust, await showPasskey(publicKey));
+    return true;
+  };
+  const verifyMfaLogin = async (code: string, trust: boolean, finger?: Credential) => {
     if (secondStep) {
-      const result = await api.verifySecondStep(code.trim(), trust);
+      const result = finger ? await api.verifyPasskey(finger, trust) : await api.verifySecondStep(code.trim(), trust);
       const { data } = await (await loadSupabase()).auth.getSession();
       const person = data.session?.user;
       if (!person || (!person.email && !person.phone)) throw new Error(t("Your sign-in has ended. Sign in again."));
@@ -2245,7 +2254,7 @@ function App() {
   }, [data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">{t("Checking your secure session…")}</section></div>;
-  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />{t("Back to {name}", { name: waitingAccounts("")[0].name })}</button>}<Suspense fallback={null}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></Suspense></div>;
+  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />{t("Back to {name}", { name: waitingAccounts("")[0].name })}</button>}<Suspense fallback={null}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onPasskey={enterByPasskey} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></Suspense></div>;
   const callScreen = callSession.activeCall && <CallOverlay
       theme={data?.chatPreferences.find((preference) => preference.contactId === callSession.activeCall?.peerId)?.theme ?? defaultChatTheme}
       darkMode={darkMode}

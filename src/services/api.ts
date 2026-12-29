@@ -1,5 +1,6 @@
 import type { DeleteAnimation } from "../utils/prefs";
 import type { GroupRules } from "../utils/groupRights";
+import type { AskOptions, Credential, MakeOptions } from "./passkey";
 import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
 import { t } from "../i18n";
 import { keepAnswer, keptAnswer } from "./keptChats";
@@ -988,6 +989,12 @@ export const api = {
   forgetTrustedDevice: (userId: string, id: string) => request<TwoFactorStatus>(`/two-factor/trusted/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ userId }) }),
   cancelRecovery: (userId: string) => request<TwoFactorStatus>("/two-factor/recovery", { method: "DELETE", body: JSON.stringify({ userId }) }),
   verifySecondStep: (code: string, trust: boolean) => request<{ verified: boolean; usedBackupCode: boolean; codesLeft: number }>("/two-factor/verify", { method: "POST", body: JSON.stringify({ code, trust }) }),
+  /** The question for a kept fingerprint or face; null when this person has none. */
+  askPasskey: () => request<{ publicKey: AskOptions | null }>("/two-factor/passkey/options", { method: "POST", body: JSON.stringify({}) }),
+  verifyPasskey: (credential: Credential, trust: boolean) => request<{ verified: boolean; usedBackupCode: boolean; codesLeft: number }>("/two-factor/passkey/verify", { method: "POST", body: JSON.stringify({ credential, trust }) }),
+  passkeyOptions: (userId: string, code: string) => request<{ publicKey: MakeOptions }>("/two-factor/passkeys/options", { method: "POST", body: JSON.stringify({ userId, code }) }),
+  addPasskey: (userId: string, credential: Credential, name: string) => request<TwoFactorStatus>("/two-factor/passkeys", { method: "POST", body: JSON.stringify({ userId, credential, name }) }),
+  removePasskey: (userId: string, id: string) => request<TwoFactorStatus>(`/two-factor/passkeys/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ userId }) }),
   startRecovery: () => request<{ done: boolean; readyAt?: string }>("/two-factor/recovery", { method: "POST", body: JSON.stringify({}) }),
   clearStorage: (userId: string) => request<{ cleared: boolean; hiddenMessages: number; hiddenCalls: number; storage: StorageInfo }>("/storage", {
     method: "DELETE",

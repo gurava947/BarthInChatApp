@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Logo } from "../Brand/Logo";
 import { ThemeToggle } from "../Layout/ThemeToggle";
 import { CodeInput } from "../Form/CodeInput";
@@ -7,6 +7,7 @@ import { Icon } from "../Icon";
 import { languages, setLanguage, t } from "../../i18n";
 import { usePrefs } from "../../utils/prefs";
 import { dayAndTime } from "../../utils/listTime";
+import { authenticatorApps } from "../../utils/authenticatorApps";
 import { useShortScreenRules } from "../../utils/shortScreens";
 import { dialCodes, internationalNumber, isUnconfirmed, loginProviders, showPhone, showPhoneLogin, signInProblem, type Provider } from "../../services/auth";
 import { isSupabaseChatMode } from "../../services/chatBackend";
@@ -24,7 +25,7 @@ const marks: Record<Provider, ReactNode> = {
   azure: <svg viewBox="0 0 21 21" width="19" height="19" aria-hidden="true"><path fill="#F25022" d="M0 0h10v10H0z" /><path fill="#7FBA00" d="M11 0h10v10H11z" /><path fill="#00A4EF" d="M0 11h10v10H0z" /><path fill="#FFB900" d="M11 11h10v10H11z" /></svg>,
 };
 
-export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCode, onResetPassword, onResend, passwordRecovery, onUpdatePassword, mfaPending, mfaByApp, onVerifyMfa, onLostPhone, onCancelMfa, error, darkMode, onToggleTheme }: {
+export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCode, onResetPassword, onResend, passwordRecovery, onUpdatePassword, mfaPending, mfaByApp, onVerifyMfa, onPasskey, onLostPhone, onCancelMfa, error, darkMode, onToggleTheme }: {
   onLogin: (name: string, email: string, password: string, mode: "sign-in" | "sign-up") => Promise<"confirm" | void>;
   /** Signs in with a key that a phone has let this computer have. */
   onPhone: (key: string) => Promise<void>;
@@ -42,6 +43,8 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
   /** The code comes from INChat's own two-step sign-in, which also takes backup codes. */
   mfaByApp: boolean;
   onVerifyMfa: (code: string, trust: boolean) => Promise<void>;
+  /** Asks for a kept fingerprint or face; false when there is none. */
+  onPasskey: (trust: boolean) => Promise<boolean>;
   onLostPhone: () => Promise<{ done: boolean; readyAt?: string }>;
   onCancelMfa: () => void;
   error: string;
@@ -113,6 +116,31 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
   const verify = async (text = code) => {
     if (!await run("form", () => onVerifyMfa(text, trust))) setCode("");
   };
+  // A fingerprint or face that was kept on another device comes first; the code is there beside it.
+  const [byFinger, setByFinger] = useState(false);
+  const [apps, setApps] = useState(false);
+  const askedFinger = useRef(false);
+  const askFinger = async (quietly: boolean) => {
+    if (quietly) {
+      // The person has just typed the password. If the phone refuses to ask without a tap, the button is there.
+      try { await onPasskey(trust); } catch (cause) { if ((cause as { code?: string }).code === "passkey") setByFinger(true); }
+      return;
+    }
+    await run("form", async () => { if (!await onPasskey(trust)) setByFinger(false); });
+  };
+  useEffect(() => {
+    if (shown !== "code" || !mfaByApp) { askedFinger.current = false; setByFinger(false); setApps(false); return; }
+    if (askedFinger.current) return;
+    askedFinger.current = true;
+    void askFinger(true);
+  }, [shown, mfaByApp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const phoneApps = authenticatorApps(navigator.userAgent);
+  const pasteCode = () => void navigator.clipboard.readText().then((copied) => {
+    const digits = copied.replace(/\D/g, "");
+    if (digits.length !== 6) { setProblem(t("No six-digit code has been copied.")); return; }
+    setCode(digits);
+    void verify(digits);
+  }, () => setProblem(t("Pasting was not allowed. Type the code.")));
   // The Phone choice is hidden while showPhoneLogin is false (services/auth.ts); the code for it stays.
   const phoneChoice = showPhoneLogin && !isSupabaseChatMode;
   const phoneForm = phoneChoice && how === "phone" && (shown === "sign-in" || shown === "sign-up");
@@ -222,9 +250,18 @@ export function LoginPage({ onLogin, onProvider, onPhone, onSendCode, onVerifyCo
         {(shown === "recovery" || (shown === "sign-up" && !phoneForm)) && <PasswordField label={t(shown === "recovery" ? "New password" : "Password")} isNew autoComplete="new-password" value={password} problem={checked && password.length < 12 ? t("Use at least 12 letters or numbers.") : ""} onChange={(event) => setPassword(event.target.value)} />}
 
         {shown === "code" && <>
+          {byFinger && <button type="button" className="login-submit is-soft login-finger" disabled={Boolean(busy)} onClick={() => void askFinger(false)}><Icon name="fingerprint" size={22} />{t("Use fingerprint or face")}</button>}
           {useBackup
             ? <Field label={t("Backup code")} key="backup" autoFocus autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} value={code} maxLength={12} onChange={(event) => { setCode(event.target.value); setProblem(""); }} />
             : <CodeInput label={t("Authenticator code")} autoFocus value={code} wrong={Boolean(problem)} busy={busy === "form"} onChange={(digits) => { setCode(digits); if (digits) setProblem(""); }} onDone={(digits) => void verify(digits)} />}
+          {!useBackup && <div className="login-helpers">
+            {phoneApps.length > 0 && <button type="button" aria-expanded={apps} onClick={() => phoneApps.length === 1 ? window.location.assign(phoneApps[0].link) : setApps(!apps)}><Icon name="phone" size={18} />{t("Open my authenticator app")}</button>}
+            {typeof navigator.clipboard?.readText === "function" && <button type="button" disabled={Boolean(busy)} onClick={pasteCode}><Icon name="copy" size={18} />{t("Paste the code")}</button>}
+          </div>}
+          {apps && !useBackup && <div className="login-helpers is-apps">
+            {phoneApps.map(({ name, link }) => <a key={name} href={link}>{name}</a>)}
+            <small>{t("If its page in Play Store opens, tap Open there. Then come back with the code.")}</small>
+          </div>}
           {mfaByApp && <label className="login-trust"><span>{t("Trust this device for 30 days")}</span><input type="checkbox" role="switch" checked={trust} onChange={(event) => setTrust(event.target.checked)} /></label>}
         </>}
 

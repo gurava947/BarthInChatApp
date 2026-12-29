@@ -9,6 +9,7 @@ import { Demo } from "../Security/Demo";
 import { ApiError, api, linkedKey } from "../../services/api";
 import { providers, signInProblem, signInWith, type Provider } from "../../services/auth";
 import type { TwoFactorStatus, User } from "../../types";
+import { canMakePasskey, deviceName, makePasskey } from "../../services/passkey";
 import { dayAndTime } from "../../utils/listTime";
 import { getPrefs } from "../../utils/prefs";
 
@@ -22,7 +23,10 @@ export function TwoFactorSettings({ user, older }: { user: User; older: ReactNod
   const [status, setStatus] = useState<TwoFactorStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<"" | "on" | "off" | "renew" | "codes" | "forget">("");
+  const [open, setOpen] = useState<"" | "on" | "off" | "renew" | "codes" | "forget" | "finger">("");
+  const [removing, setRemoving] = useState<NonNullable<TwoFactorStatus["passkeys"]>[number] | null>(null);
+  const [canFinger, setCanFinger] = useState(false);
+  useEffect(() => { void canMakePasskey().then(setCanFinger); }, []);
   const [codes, setCodes] = useState<string[]>([]);
   const [back, setBack] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
@@ -60,6 +64,14 @@ export function TwoFactorSettings({ user, older }: { user: User; older: ReactNod
         <span className="setting-icon"><Icon name="key" size={19} /></span>
         <span className="setting-copy"><strong>{t("Backup codes")}</strong><small>{status.codesLeft === 0 ? t("None left. Make new ones now.") : t("{count} of 10 left. Each lets you in once without your phone.", { count: status.codesLeft })}</small></span><Icon name="chevron" size={18} className="setting-chevron" />
       </button>
+      <h2 className="settings-subheading">{t("Fingerprint or face")}</h2>
+      {status.passkeys?.map((one) => <div className="setting-row" key={one.id}>
+        <span className="setting-icon"><Icon name="fingerprint" size={19} /></span>
+        <span className="setting-copy"><strong>{one.name}</strong><small>{one.usedAt ? t("Last used {date}", { date: when(one.usedAt) }) : t("Added {date}", { date: when(one.createdAt) })}</small></span>
+        <button type="button" className="row-button" aria-label={t("Remove {name}", { name: one.name })} disabled={busy} onClick={() => setRemoving(one)}>{t("Remove")}</button>
+      </div>)}
+      {canFinger && <button type="button" className="tg-row" onClick={() => setOpen("finger")}><Icon name="plus" size={20} /><span>{t("Add this device")}</span></button>}
+      <p className="settings-hint">{t("On a new phone with the same Google or Apple account, your finger or face can take the place of the code. The code works too.")}</p>
       {status.trusted.length > 0 && <h2 className="settings-subheading">{t("Devices that skip the code")}</h2>}
       {status.trusted.map((device) => <div className="setting-row" key={device.id}>
         <span className="setting-icon"><Icon name="devices" size={19} /></span>
@@ -72,6 +84,12 @@ export function TwoFactorSettings({ user, older }: { user: User; older: ReactNod
     {error && <p className="feed-error" role="alert">{error}</p>}
 
     {open === "on" && <TurnOn user={user} straight={back} onClose={done} />}
+    {open === "finger" && <AskCode title={t("Add fingerprint or face")} text={t("Type the code your authenticator app shows now. Then your phone asks for your finger or face.")} icon="fingerprint" action={t("Continue")} backup onClose={() => setOpen("")} onCode={async (code) => {
+      const { publicKey } = await api.passkeyOptions(user.id, code);
+      setStatus(await api.addPasskey(user.id, await makePasskey(publicKey), await deviceName()));
+      setOpen("");
+    }} />}
+    {removing && <ConfirmSheet title={t("Remove {name}?", { name: removing.name })} icon="fingerprint" message={t("It can no longer be used to sign in. The code of your authenticator app still works.")} action={t("Remove")} onClose={() => setRemoving(null)} onConfirm={() => void run(async () => setStatus(await api.removePasskey(user.id, removing.id)))} />}
     {open === "codes" && <BackupCodes user={user} codes={codes} onClose={done} />}
     {open === "off" && <AskCode title={t("Turn off two-step sign-in?")} text={t("Type the code your authenticator app shows now.")} icon="shield" action={t("Turn off")} danger backup onClose={() => setOpen("")} onCode={async (code) => { await api.disableTwoFactor(user.id, code); done(); }} />}
     {open === "renew" && <AskCode title={t("Make new backup codes?")} text={t("The old ones stop working. Type the code your authenticator app shows now.")} icon="key" action={t("Make new codes")} onClose={() => setOpen("")} onCode={async (code) => { setCodes((await api.newBackupCodes(user.id, code)).codes); setOpen("codes"); }} />}
@@ -205,7 +223,7 @@ function BackupCodes({ user, codes, first = false, onClose }: { user: User; code
 }
 
 /** One code, for something that needs care. */
-function AskCode({ title, text, icon, action, danger = false, backup = false, onCode, onClose }: { title: string; text: string; icon: "shield" | "key"; action: string; danger?: boolean; backup?: boolean; onCode: (code: string) => Promise<void>; onClose: () => void }) {
+function AskCode({ title, text, icon, action, danger = false, backup = false, onCode, onClose }: { title: string; text: string; icon: "shield" | "key" | "fingerprint"; action: string; danger?: boolean; backup?: boolean; onCode: (code: string) => Promise<void>; onClose: () => void }) {
   const [code, setCode] = useState("");
   const [byBackup, setByBackup] = useState(false);
   const [busy, setBusy] = useState(false);

@@ -2,6 +2,14 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.34.0 (2026-12-30)
+
+A fingerprint or face in the place of the code on a new phone.
+
+- Settings › Privacy and security › Two-step sign-in › Add this device keeps the phone's fingerprint or face for signing in. It asks for a code of the authenticator app first. On a new phone with the same Google or Apple account, INChat asks for the finger or face after the password, and the code is there beside it.
+- It is a passkey (WebAuthn): the phone signs a question that is asked once, for this site and this sign-in only. The fingerprint never leaves the phone. Removing it, or turning two-step sign-in off, ends it, and the other devices are told when one is added.
+- Where the code is asked, "Open my authenticator app" leads to Google Authenticator, Microsoft Authenticator or Authy, and "Paste the code" takes the copied digits and signs in. A web page cannot open every Android app by itself: where it cannot, the app's page in the Play Store opens, with an Open button.
+
 ## 1.33.0 (2026-12-30)
 
 Admins in groups, with the rights the owner chooses for each.

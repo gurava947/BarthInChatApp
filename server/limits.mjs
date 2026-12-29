@@ -15,7 +15,7 @@ const rules = [
 // by all copies of the server together.
 const shared = [
   { what: "login", method: "POST", path: /^\/login$/, most: 60, per: 10 * minute },
-  { what: "two-factor", method: "POST", path: /^\/two-factor\/(setup|enable|codes|disable|verify|recovery)$/, most: 30, per: 10 * minute },
+  { what: "two-factor", method: "POST", path: /^\/two-factor\/(setup|enable|codes|disable|verify|recovery|passkeys|passkeys\/options|passkey\/verify)$/, most: 30, per: 10 * minute },
   { what: "delete-account", method: "DELETE", path: /^\/account$/, most: 10, per: 60 * minute },
 ];
 // New accounts from one address. A phone network puts many people behind one, so this stays generous.

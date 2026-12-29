@@ -246,6 +246,8 @@ export type TwoFactorStatus = {
   codesLeft: number;
   recoveryAt: string | null;
   trusted: { id: string; agent: string; createdAt: string; expiresAt: string; current: boolean }[];
+  /** Fingerprints and faces that can take the place of the code. */
+  passkeys?: { id: string; name: string; createdAt: string; usedAt: string | null }[];
 };
 export type FeedPost = {
   id: string;

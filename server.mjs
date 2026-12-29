@@ -625,7 +625,7 @@ app.use("/api", async (request, response, next) => {
     return next();
   }
   if (!assured) {
-    if (localUser && request.method === "POST" && ["/two-factor/verify", "/two-factor/recovery"].includes(request.path)) {
+    if (localUser && request.method === "POST" && ["/two-factor/verify", "/two-factor/recovery", "/two-factor/passkey/options", "/two-factor/passkey/verify"].includes(request.path)) {
       request.unverifiedUserId = localUser.id;
       return next();
     }

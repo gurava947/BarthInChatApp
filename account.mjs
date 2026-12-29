@@ -2,6 +2,7 @@
 // to closed apps, and two-factor sign-in.
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { createPush } from "./server/push.mjs";
+import { createPasskeys } from "./server/passkeys.mjs";
 
 const day = 86_400_000;
 const trustDays = 30;
@@ -293,6 +294,7 @@ export function createAccount({ database, keepAlive }) {
   }
 
   const codeHash = (code, salt) => scryptSync(code, salt, 24).toString("base64url");
+  const passkeys = createPasskeys({ database });
   function newBackupCodes(userId) {
     const salt = randomBytes(16).toString("base64url");
     const codes = Array.from({ length: 10 }, () => {
@@ -339,6 +341,7 @@ export function createAccount({ database, keepAlive }) {
 
   function turnOff(userId, authUser) {
     setFactor(userId, { secret: null, pending_secret: null, enabled_at: null, last_step: 0, recovery_at: null, skipped_factors: JSON.stringify(supabaseFactors(authUser)) });
+    passkeys.removeAll(userId);
     for (const table of ["two_factor_codes", "two_factor_sessions", "trusted_devices"]) database.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
   }
 
@@ -563,6 +566,7 @@ export function createAccount({ database, keepAlive }) {
         method: secondStep(userId, request.authenticatedSupabaseUser) || null,
         codesLeft: Number(database.prepare("SELECT COUNT(*) AS count FROM two_factor_codes WHERE user_id = ?").get(userId).count),
         recoveryAt: row?.recoveryAt ?? null,
+        passkeys: passkeys.listOf(userId),
         trusted: database.prepare("SELECT id, agent, created_at AS createdAt, expires_at AS expiresAt FROM trusted_devices WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC").all(userId, now())
           .map((device) => ({ ...device, current: device.id === trusted?.id })),
       };
@@ -629,7 +633,52 @@ export function createAccount({ database, keepAlive }) {
       response.json(status(request, userId));
     });
 
-    // These two run before the second step is done; the first step (the password) already is.
+    // --- A fingerprint or face in the place of the code (server/passkeys.mjs) ---
+    const siteOf = (request) => {
+      const host = request.get("host") ?? "";
+      const site = host.replace(/:\d+$/, "");
+      return { site, origin: `${/^(localhost|127\.0\.0\.1)$/.test(site) ? "http" : "https"}://${host}` };
+    };
+    app.post("/api/two-factor/passkeys/options", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      if (secondStep(userId, request.authenticatedSupabaseUser) !== "app") return response.status(409).json({ error: "Turn on two-factor sign-in first." });
+      // A borrowed phone must not be able to let itself in for good.
+      const result = checkCode(userId, request.body.code);
+      if (!result.ok) return response.status(result.status).json({ error: result.error });
+      const { email, name } = database.prepare("SELECT email, name FROM users WHERE id = ?").get(userId);
+      response.json({ publicKey: passkeys.makeOptions({ userId, sessionId: session(request), site: siteOf(request).site, name: email, label: name }) });
+    });
+    app.post("/api/two-factor/passkeys", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      if (secondStep(userId, request.authenticatedSupabaseUser) !== "app") return response.status(409).json({ error: "Turn on two-factor sign-in first." });
+      const problem = passkeys.add(request.body.credential, { userId, sessionId: session(request), ...siteOf(request), name: request.body.name });
+      if (problem) return response.status(400).json({ error: problem });
+      notify(userId, "security", { title: "A fingerprint or face was added", body: "It can now be used to sign in to INChat on a new device.", tag: "security", url: "/?open=settings" });
+      response.status(201).json(status(request, userId));
+    });
+    app.delete("/api/two-factor/passkeys/:id", (request, response) => {
+      const userId = known(request, response);
+      if (!userId) return;
+      if (!passkeys.remove(userId, request.params.id)) return response.status(404).json({ error: "It is already gone." });
+      response.json(status(request, userId));
+    });
+
+    // These run before the second step is done; the first step (the password) already is.
+    app.post("/api/two-factor/passkey/options", (request, response) => {
+      const userId = request.unverifiedUserId ?? actor(request);
+      if (!userId) return response.status(401).json({ error: "Sign in to continue." });
+      response.json({ publicKey: passkeys.askOptions({ userId, sessionId: session(request), site: siteOf(request).site }) });
+    });
+    app.post("/api/two-factor/passkey/verify", (request, response) => {
+      const userId = request.unverifiedUserId ?? actor(request);
+      if (!userId) return response.status(401).json({ error: "Sign in to continue." });
+      if (!passkeys.check(request.body.credential, { userId, sessionId: session(request), ...siteOf(request) })) return response.status(400).json({ error: "That did not work. Try again, or type the code." });
+      markVerified(userId, session(request));
+      if (request.body.trust === true) trustDevice(userId, request.get("user-agent") ?? "Unknown device", response);
+      response.json({ verified: true, usedBackupCode: false, codesLeft: 0 });
+    });
     app.post("/api/two-factor/verify", (request, response) => {
       const userId = request.unverifiedUserId ?? actor(request);
       if (!userId) return response.status(401).json({ error: "Sign in to continue." });

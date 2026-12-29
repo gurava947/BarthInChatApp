@@ -18,6 +18,7 @@ import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
 import { buildTimeline, firstSealed, indexAt } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
+import { authenticatorApps } from "../src/utils/authenticatorApps.ts";
 import { mayIn, mayWrite, maySendFiles } from "../src/utils/groupRights.ts";
 import { isOn, joinMarks, marksIn, sealedAt } from "../src/e2ee/marks.ts";
 import { bigEmoji, moveOf } from "../src/utils/bigEmoji.ts";
@@ -477,4 +478,12 @@ test("what a person may do in a group, as the screen shows it", () => {
   assert.deepEqual(["o", "a", "m"].map((id) => mayIn(group, id, "info")), [true, true, false]);
   assert.deepEqual(["o", "a"].map((id) => mayIn(group, id, "delete")), [true, false]);
   assert.ok(mayWrite(undefined, "m") && maySendFiles({ kind: "saved", ownerId: "m", members: [] }, "m"), "outside groups nothing is held back");
+});
+
+test("the authenticator app can be opened from a phone, not from a computer", () => {
+  const android = authenticatorApps("Mozilla/5.0 (Linux; Android 15; Pixel 8) Chrome/143 Mobile Safari/537.36");
+  assert.deepEqual(android.map(({ name }) => name), ["Google Authenticator", "Microsoft Authenticator", "Authy"]);
+  for (const { link } of android) assert.match(link, /^intent:#Intent;package=[a-z0-9.]+;end$/);
+  assert.deepEqual(authenticatorApps("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1").map(({ link }) => link), ["googleauthenticator://"]);
+  assert.deepEqual(authenticatorApps("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143 Safari/537.36"), []);
 });
