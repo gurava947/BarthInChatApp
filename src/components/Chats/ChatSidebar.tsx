@@ -500,7 +500,10 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
         {recent.length > 0 && <div className="tg-caption"><span>{t("Recent")}</span><button type="button" onClick={() => setPrefs({ recentChats: [] })}>{t("Clear all")}</button></div>}
         {(recent.length ? recent : everyChat).map(row)}
       </>}
+      {/* A person can be found by name and by a message: each list says which it is. */}
+      {searching && needle && tab === "Chats" && visible.length > 0 && <div className="tg-caption"><span>{t("Chats")}</span></div>}
       {(!searching || (needle && tab === "Chats")) && visible.map(row)}
+      {searching && tab === "Chats" && results.length > 0 && <div className="tg-caption"><span>{t("Messages")}</span></div>}
       {searching && results.map(({ chat, message }) => <button type="button" className="tg-result" key={`${chat.id}-${message.id}`} onClick={() => open(chat)}>
         <MiniFace id={chat.id} initials={chat.initials} className="tg-mini-avatar tg-result-avatar" />
         <span className="tg-result-copy">
