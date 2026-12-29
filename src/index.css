@@ -68,7 +68,7 @@ button:disabled { cursor: not-allowed; }
 .search-box { height: 42px; display: flex; align-items: center; gap: 9px; padding: 0 12px; }
 .search-box input { min-width: 0; flex: 1; border: 0; background: transparent; color: var(--ink); }
 .search-box input::placeholder { color: #a2ada6; }
-.search-box input::-webkit-search-cancel-button { display: none; }
+.search-box input::-webkit-search-cancel-button, .chat-search-bar > input::-webkit-search-cancel-button { display: none; }
 .clear-search { width: 23px; height: 23px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; }
 .chat-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, currentColor 24%, transparent) transparent; }
 /* Fingers scroll without a bar: on a phone it only stood as a bright strip at the edge. */
