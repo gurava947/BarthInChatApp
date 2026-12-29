@@ -345,6 +345,6 @@ test("contacts find each other, as far as each allows", async () => {
 });
 
 test("the download page names the version of the Android app", async () => {
-  const [page, build] = await Promise.all(["public/get/index.html", "android/app/build.gradle"].map((file) => readFile(join(root, file), "utf8")));
-  assert.equal(/var version = "([^"]+)"/.exec(page)[1], /versionName "([^"]+)"/.exec(build)[1]);
+  const [page, build] = await Promise.all(["src/get/main.ts", "android/app/build.gradle"].map((file) => readFile(join(root, file), "utf8")));
+  assert.equal(/const version = "([^"]+)"/.exec(page)[1], /versionName "([^"]+)"/.exec(build)[1]);
 });

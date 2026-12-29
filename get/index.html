@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Get INChat</title>
+<meta name="description" content="Chat, calls and reels with your people. Get the INChat app for your phone.">
+<meta property="og:title" content="INChat">
+<meta property="og:description" content="Chat, calls and reels with your people. / మీ వాళ్ళతో చాట్, కాల్స్, రీల్స్.">
+<meta property="og:image" content="https://barth-in-chat-app.vercel.app/icon-512.png">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="/favicon.svg">
+<!-- Lets the browser say whether the Android app is on this phone already (related_applications). -->
+<link rel="manifest" href="/manifest.webmanifest">
+<!-- Day or night and the language, before anything is drawn. Not inline: the page allows no inline scripts. -->
+<script src="/get/boot.js"></script>
+<style>
+/* The colours are the app's own (src/theme/themes.ts): the build puts them above this, and src/get/main.ts keeps them in step. */
+:root { color-scheme: light; }
+:root.theme-dark { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; background: var(--app-bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans Telugu", sans-serif; -webkit-tap-highlight-color: transparent; }
+html[lang="te"] body { line-height: 1.65; }
+button { font: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+header { position: sticky; z-index: 2; top: 0; background: var(--app-bg); }
+.bar { max-width: 1000px; margin: 0 auto; padding: max(10px, env(safe-area-inset-top)) 20px 10px; display: flex; align-items: center; gap: 10px; }
+.bar > b { margin-right: auto; font-size: 19px; letter-spacing: -.4px; }
+.tongues { padding: 3px; display: flex; border-radius: 99px; background: var(--field); }
+.tongues button { min-width: 44px; height: 38px; padding: 0 13px; border: 0; border-radius: 99px; background: none; color: var(--muted); font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; }
+.tongues button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, .14); }
+/* The app's own day and night button (src/components/Layout/ThemeToggle.tsx): a sun by day, a moon by night. */
+.theme-toggle { width: 44px; height: 44px; padding: 0; display: grid; flex: 0 0 auto; place-items: center; border: 0; border-radius: 50%; background: var(--field); color: #f59e0b; cursor: pointer; }
+.theme-toggle svg { width: 22px; height: 22px; overflow: visible; }
+.theme-toggle-body { transform-origin: 12px 12px; transform: scale(.55); transition: transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+.theme-toggle-cut { transition: transform .3s cubic-bezier(.3, 1.2, .5, 1); }
+.theme-toggle-rays { transform-origin: 12px 12px; transition: opacity .2s, transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+.theme-dark .theme-toggle { color: #c4c8f0; }
+.theme-dark .theme-toggle-body { transform: scale(1); }
+.theme-dark .theme-toggle-rays { opacity: 0; transform: rotate(-45deg) scale(.5); }
+.theme-dark .theme-toggle-cut { transform: translate(-6px, 4px); }
+
+main { max-width: 1000px; margin: 0 auto; padding: 14px 20px 40px; }
+h1 { max-width: 15em; margin: 0; font-size: clamp(29px, 8.4vw, 46px); font-weight: 750; line-height: 1.14; letter-spacing: -.03em; text-wrap: balance; }
+html[lang="te"] h1 { font-size: clamp(26px, 7.4vw, 40px); line-height: 1.4; letter-spacing: 0; }
+.lead { max-width: 34em; margin: 10px 0 0; color: var(--muted); }
+.invited { margin: 0 0 12px; color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
+
+/* A chat of INChat, with the next message arriving at the top. */
+.scene { position: relative; margin: 22px 0; padding: 92px 16px 18px; display: grid; gap: 8px; border-radius: 28px; background: var(--green-faint); overflow: hidden; }
+.scene p { width: fit-content; max-width: 78%; margin: 0; padding: 8px 14px; border-radius: 20px; line-height: 1.45; }
+.scene .mine { margin-left: auto; border-bottom-right-radius: 6px; background: var(--bubble-mine); color: var(--bubble-mine-text); }
+.scene .theirs { border-bottom-left-radius: 6px; background: var(--bubble-theirs); color: var(--bubble-theirs-text); }
+.notice { position: absolute; top: 14px; left: 12px; right: 12px; padding: 10px 14px 10px 10px; display: flex; align-items: center; gap: 12px; border-radius: 22px; background: var(--card); box-shadow: 0 8px 26px rgba(12, 16, 28, .16); animation: arrive .3s .3s cubic-bezier(.3, 1.35, .5, 1) backwards; }
+.notice img { width: 42px; height: 42px; border-radius: 12px; background: #fff; }
+.notice span { min-width: 0; line-height: 1.35; }
+.notice b, .notice small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice small { color: var(--muted); font-size: 14.5px; }
+html[lang="te"] .notice span { line-height: 1.5; }
+@keyframes arrive { from { opacity: 0; transform: translateY(-110px); } }
+
+.get { width: 100%; min-height: 58px; padding: 10px 24px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: 99px; background: var(--grad); color: var(--on-grad); font-size: 17.5px; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
+.get svg { width: 22px; height: 22px; flex: 0 0 auto; }
+.get:active { filter: brightness(.92); }
+.facts { margin: 10px 0 0; color: var(--muted); font-size: 14.5px; text-align: center; }
+.now { margin: 12px 0 0; padding: 12px 16px; border-radius: 18px; background: var(--accent-soft); text-align: center; overflow-wrap: anywhere; }
+/* Empty, they take no room but stay on the page, so that a screen reader hears what appears in them. */
+.facts:empty, .now:empty { margin: 0; padding: 0; }
+.install { margin-top: 20px; }
+.also { min-height: 44px; display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 650; text-align: center; }
+.steps h2 { margin-top: 24px; }
+
+h2 { margin: 38px 0 14px; font-size: 21px; font-weight: 720; line-height: 1.35; letter-spacing: -.02em; }
+html[lang="te"] h2 { letter-spacing: 0; }
+/* Three steps on one line, because they happen in this order. */
+ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+li { position: relative; padding: 0 0 22px 50px; counter-increment: step; }
+li:last-child { padding-bottom: 0; }
+li::before { content: counter(step); position: absolute; top: -3px; left: 0; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; line-height: 1; }
+li:not(:last-child)::after { content: ""; position: absolute; top: 37px; bottom: 9px; left: 16px; width: 2px; background: var(--line); }
+li b, li small { display: block; }
+li small { color: var(--muted); font-size: 14.5px; }
+
+details { border-top: 1px solid var(--line); }
+details:last-of-type { border-bottom: 1px solid var(--line); }
+summary { min-height: 56px; padding: 12px 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; font-weight: 640; list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary svg { width: 20px; height: 20px; flex: 0 0 auto; color: var(--muted); transition: transform .2s; }
+details[open] summary svg { transform: rotate(180deg); }
+details p { max-width: 60ch; margin: 0 0 16px; color: var(--muted); }
+.web { min-height: 48px; margin-top: 22px; display: inline-flex; align-items: center; color: var(--accent); font-weight: 650; }
+
+@media (min-width: 820px) {
+  main { padding-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 64px; align-items: start; }
+  .rest h2:first-child { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <img src="/brand/mark.svg" alt="" width="45" height="36"><b>INChat</b>
+  <div class="tongues" role="group" aria-label="Language / భాష">
+    <button type="button" data-language="te" lang="te">తెలుగు</button>
+    <button type="button" data-language="en" lang="en" aria-label="English">EN</button>
+  </div>
+  <button type="button" class="theme-toggle" id="lamp">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <mask id="theme-toggle-cut"><rect width="24" height="24" fill="#fff"/><circle class="theme-toggle-cut" cx="24" cy="3" r="7" fill="#000"/></mask>
+      <circle class="theme-toggle-body" cx="12" cy="12" r="8" fill="currentColor" mask="url(#theme-toggle-cut)"/>
+      <g class="theme-toggle-rays" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M4.6 19.4 6 18M18 6l1.4-1.4"/></g>
+    </svg>
+  </button>
+</div></header>
+<main>
+<section>
+  <p class="invited" id="invited" hidden></p>
+  <h1 data-t>Chat, calls and reels with your people</h1>
+  <p class="lead" data-t>Put INChat on your phone. Messages ring even when the app is closed.</p>
+  <!-- One main button at a time, chosen in src/get/main.ts. -->
+  <div class="install">
+    <button type="button" class="get" id="install" aria-controls="ios" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+      <span data-t>Install INChat</span>
+    </button>
+    <a class="get" id="file" href="/inchat.apk" download="INChat.apk" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+      <span id="word-new" data-t>Install INChat</span>
+      <span id="word-update" data-t hidden>Download the new version</span>
+    </a>
+    <a class="get" id="open" href="/" data-t hidden>Open INChat</a>
+    <p class="facts" id="facts"></p>
+    <p class="now" id="said" role="status"></p>
+    <a class="also" id="apk" href="/inchat.apk" download="INChat.apk" data-t hidden>Or download the Android app (APK)</a>
+    <div class="steps" id="ios" hidden>
+      <h2 data-t>How to add it on iPhone</h2>
+      <ol>
+        <li id="safari" hidden><b data-t>Open this page in Safari</b></li>
+        <li><b data-t>Tap the Share button</b></li>
+        <li><b data-t>Choose Add to Home Screen</b><small data-t>Then open INChat from the Home Screen</small></li>
+      </ol>
+    </div>
+  </div>
+  <div class="scene" aria-hidden="true">
+    <div class="notice"><img src="/icon-192.png" alt=""><span><b data-t>Amma</b><small data-t>When are you coming home?</small></span></div>
+    <p class="theirs" data-t>Shall we all meet on Sunday?</p>
+    <p class="mine" data-t>Yes! Send me the location</p>
+  </div>
+
+</section>
+
+<section class="rest">
+  <div class="steps" id="steps" hidden>
+    <h2 data-t>How to install</h2>
+    <ol>
+      <li><b data-t>Open INChat.apk</b><small data-t>It is in the download notification, or in Downloads</small></li>
+      <li><b data-t>Allow it if the phone asks</b><small data-t>To install apps from this browser</small></li>
+      <li><b data-t>Tap Install, then open INChat</b><small data-t>Sign in with the account you already have, or make one</small></li>
+    </ol>
+  </div>
+
+  <h2 data-t>Before you install</h2>
+  <details data-phone="android" hidden><summary><span data-t>Why does the phone show a warning?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <p data-t>INChat is not in the Play Store yet, and Android asks this for every app from outside it. Download INChat only from this page.</p></details>
+  <details><summary><span data-t>What does the app ask for?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <p data-t>Notifications, so that messages can ring. Contacts, location, camera and microphone only when you use something that needs them. If you say no, the rest of the app still works.</p></details>
+  <details><summary><span data-t>What happens to my contacts?</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+    <p data-t>Only if you allow it, numbers and emails are compared to see who is on INChat. The list itself is not kept. You can remove the people it found at any time in Settings.</p></details>
+  <a class="web" href="/" data-t>Use INChat in the browser instead</a>
+</section>
+</main>
+<script type="module" src="/src/get/main.ts"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // Inviting friends: the link opens the page that installs INChat, and remembers who sent it.
 import { t } from "../i18n";
 
-const key = "inchat-invited-by"; // Written by public/get/index.html.
+const key = "inchat-invited-by"; // Written by the install page (src/get/main.ts).
 
 export const inviteLink = (username = "") => `${window.location.origin}/get/${username ? `?by=${encodeURIComponent(username.replace(/^@/, ""))}` : ""}`;
 

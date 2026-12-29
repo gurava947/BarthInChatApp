@@ -203,16 +203,32 @@ test("the two plain pop-up sentences can be said in the chosen language", () => 
 });
 
 test("every sentence put through t has its Telugu", async () => {
+  const { teGet } = await import("../src/i18n/teGet.ts");
   const { teChats } = await import("../src/i18n/teChats.ts");
   const { teSealed } = await import("../src/i18n/teSealed.ts");
   const { teMore } = await import("../src/i18n/teMore.ts");
   const { te } = await import("../src/i18n/te.ts");
-  const words = { ...teChats, ...teSealed, ...teMore, ...te };
+  const words = { ...teGet, ...teChats, ...teSealed, ...teMore, ...te };
   const source = readdirSync(new URL("../src", import.meta.url), { recursive: true }).map(String).filter((name) => /\.tsx?$/.test(name))
     .map((name) => readFileSync(new URL(`../src/${name.replaceAll("\\", "/")}`, import.meta.url), "utf8")).join("\n");
   const said = [...source.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)].map((match) => JSON.parse(`"${match[1]}"`) as string);
   assert.ok(said.length > 2000);
   assert.deepEqual(said.filter((text) => !(text in words)), []);
+});
+
+test("the install page has its own Telugu for every line, the same as the app's where both have it", async () => {
+  const { teGet } = await import("../src/i18n/teGet.ts");
+  const { teChats } = await import("../src/i18n/teChats.ts");
+  const { teSealed } = await import("../src/i18n/teSealed.ts");
+  const { teMore } = await import("../src/i18n/teMore.ts");
+  const { te } = await import("../src/i18n/te.ts");
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+  const marked = [...read("get/index.html").matchAll(/<\w+[^<>]*\sdata-t(?=[\s>])[^<>]*>([^<]*)</g)].map((match) => match[1].trim());
+  const said = [...read("src/get/main.ts").matchAll(/\bt\("([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(marked.length, [...read("get/index.html").matchAll(/\sdata-t(?=[\s>])/g)].length);
+  assert.deepEqual([...marked, ...said].filter((text) => !(text in teGet)), []);
+  const app: Record<string, string> = { ...teChats, ...teSealed, ...teMore, ...te };
+  assert.deepEqual(Object.keys(teGet).filter((text) => text in app && app[text] !== teGet[text]), []);
 });
 
 test("the words for a message without text are said in Telugu, and read as before in English", async () => {

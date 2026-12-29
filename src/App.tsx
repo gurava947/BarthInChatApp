@@ -2086,7 +2086,7 @@ function App() {
     if (!data || linkOpened.current || isSupabaseChatMode) return;
     linkOpened.current = true;
     const asked = new URLSearchParams(window.location.search);
-    // Someone invited this person: their profile comes first, with Connect on it (public/get/index.html keeps the name).
+    // Someone invited this person: their profile comes first, with Connect on it (src/get/main.ts keeps the name).
     const inviter = window.location.search ? "" : takeInviter().toLowerCase();
     const host = inviter ? data.directory.find((item) => item.username?.toLowerCase() === inviter && item.status !== "connected") : undefined;
     if (host) { openProfile(host.id); return; }
