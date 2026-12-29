@@ -185,14 +185,14 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
         </div>;
 });
 
-/** A call between the messages. */
+/** A call between the messages, on the side of the person who made it. */
 export const CallRow = memo(function CallRow({ call, timestamp, name, act }: { call: CallEntry; timestamp: string; name: string; act: RowActions }) {
   // call.time is written by the server in its own time zone (UTC when hosted); the moment is told in this device's.
   const time = messageTimestamp(timestamp) || call.time;
   const said = t(call.kind === "video" ? "Video call {state}" : "Audio call {state}", { state: call.endedAt ? callOutcome(call) : t("started") });
   return <button
           type="button"
-          className={`call-history-event call-history-${call.status}`}
+          className={`call-history-event call-history-${call.status}${call.direction === "outgoing" ? " is-mine" : ""}`}
           onClick={() => act.call(call.kind)}
           disabled={call.status === "active" || call.status === "ringing"}
           aria-label={t(call.kind === "video" ? "Call {name} by video" : "Call {name} by audio", { name })}

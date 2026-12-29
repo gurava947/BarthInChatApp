@@ -10,6 +10,8 @@ const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(re
 const finish = (animations: Animation[], limit: number) => Promise.race([Promise.all(animations.map((item) => item.finished.catch(() => undefined))), wait(limit)]);
 /** The drawing code is only fetched when something is deleted for the first time. */
 const loadEffects = () => import("./effects").catch(() => null);
+/** Called when a message's menu opens: by the time Delete is tapped the drawing code is here, and the animation starts at once. */
+export const readyToDissolve = () => { if (mayMove("dust") && !["none", "slide"].includes(getPrefs().deleteAnimation)) void loadEffects(); };
 
 function pieceOf(row: HTMLElement): Piece {
   const bubble = row.querySelector<HTMLElement>(".message-bubble") ?? row;

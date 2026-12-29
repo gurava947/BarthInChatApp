@@ -11,6 +11,7 @@ import { dueNow } from "../src/utils/expiry.ts";
 import { dateText, dayAndTime, listTime } from "../src/utils/listTime.ts";
 import { formatLastActive, withPresence } from "../src/utils/presence.ts";
 import { isProblem, shortText, speakShortly } from "../src/utils/shortText.ts";
+import { menuPlace } from "../src/utils/menuPlace.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
 import { buildTimeline, firstSealed, indexAt } from "../src/utils/timeline.ts";
@@ -139,6 +140,23 @@ test("the small call window stays on the screen and goes to a side", () => {
   assert.equal(grown.width, 300);
   assert.ok(Math.abs((175 - grown.x) / 300 - 0.5) < 1e-9);
 });
+test("the menu of a message stands on its side and whole between the bars", () => {
+  const room = { left: 8, top: 68, right: 385, bottom: 640 };
+  const menu = { width: 224, height: 420 };
+  const inside = (place: { left: number; top: number }, height = menu.height) => place.left >= room.left && place.left + menu.width <= room.right && place.top >= room.top && place.top + height <= room.bottom;
+  // The message of the screen recording: in the middle of the screen, with too little room under it.
+  const middle = menuPlace({ left: 220, top: 377, right: 381, bottom: 410 }, menu, room, true, true);
+  assert.deepEqual([middle.left, middle.top], [157, 220]);
+  assert.ok(inside(middle));
+  // With room, it stands just under or just above the message.
+  assert.equal(menuPlace({ left: 220, top: 100, right: 381, bottom: 133 }, menu, room, true, true).top, 139);
+  assert.equal(menuPlace({ left: 12, top: 600, right: 170, bottom: 633 }, menu, room, false, false).top, 174);
+  assert.equal(menuPlace({ left: 12, top: 600, right: 170, bottom: 633 }, menu, room, false, false).left, 12);
+  // A phone held sideways: taller than the room, so it starts at the top and scrolls.
+  const low = menuPlace({ left: 220, top: 90, right: 381, bottom: 123 }, menu, { ...room, bottom: 268 }, true, true);
+  assert.deepEqual([low.top, low.most], [68, 200]);
+});
+
 test("the spring ends in the same place at 60, 120 and 165 frames a second", () => {
   const run = (rate: number) => { let value = 0, speed = 0, highest = 0; for (let time = 0; time < 0.6; time += 1 / rate) { [value, speed] = springStep(value, speed, 100, 1 / rate); highest = Math.max(highest, value); } return { value, highest }; };
   for (const rate of [30, 60, 90, 120, 165]) { const { value, highest } = run(rate); assert.ok(Math.abs(value - 100) < 0.5 && highest < 103, `${rate}: ${value} ${highest}`); }

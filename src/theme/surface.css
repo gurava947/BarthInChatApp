@@ -16,7 +16,7 @@
    then restyle every message. Only the elements that use them take them from their parent. */
 @property --chat-top { syntax: "<length>"; inherits: false; initial-value: 60px; }
 @property --chat-bottom { syntax: "<length>"; inherits: false; initial-value: 66px; }
-:is(.chat-body, .message-area, .jump-end, .drag-dock, .drag-bin) { --chat-top: inherit; --chat-bottom: inherit; }
+:is(.chat-body, .message-area, .chat-refresh-indicator, .jump-end, .drag-dock, .drag-bin) { --chat-top: inherit; --chat-bottom: inherit; }
 /* The header of the chat list takes its own room above the list: the notes and rows never pass behind it. */
 .app-shell .side-top { position: relative; z-index: 8; flex: 0 0 auto; }
 .app-shell .side-top .tg-head { min-height: 56px; }

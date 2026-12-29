@@ -12,7 +12,8 @@ import { ChatWall } from "./ChatWall";
 import { formatLastActive } from "../../utils/presence";
 import { kindWords, looksLikeKindWords } from "../../utils/kindWords";
 import { useNow } from "../../utils/useNow";
-import { dissolve } from "../../utils/dust";
+import { dissolve, readyToDissolve } from "../../utils/dust";
+import { menuPlace } from "../../utils/menuPlace";
 import { useLayer } from "../../utils/layers";
 import { part } from "../../utils/part";
 import { glideFrom } from "../../utils/screens";
@@ -479,24 +480,28 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const box = anchor.getBoundingClientRect();
     setMenuOpensDown(Boolean(area && box.top - area.top < area.bottom - box.bottom));
     setMenuMessageId(messageId);
+    readyToDissolve();
   };
   const [menuMessageId, setMenuMessageId] = useState<number | null>(null);
-  // Keep the message menu (and its reactions) inside the chat area on narrow screens.
+  // The message menu (and its reactions) stands by its message, whole between the header and the writing box.
   useLayoutEffect(() => {
     if (menuMessageId === null) return;
     const area = messageAreaRef.current;
     const menu = area?.querySelector<HTMLElement>(".message-menu:not([data-leaving])");
-    if (!area || !menu) return;
+    const row = menu?.closest(".message-row");
+    const bubble = row?.querySelector(".message-bubble");
+    if (!area || !menu || !row || !bubble) return;
     menu.style.translate = "";
     // Measure at full size: the opening "pop" animation starts scaled down.
     menu.style.animation = "none";
     const box = menu.getBoundingClientRect();
     menu.style.animation = "";
     const bounds = messageBounds() ?? area.getBoundingClientRect();
-    const minLeft = Math.max(bounds.left, 0) + 8;
-    const maxRight = Math.min(bounds.right, window.innerWidth) - 8;
-    const shift = box.right > maxRight ? Math.max(maxRight - box.right, minLeft - box.left) : box.left < minLeft ? minLeft - box.left : 0;
-    if (shift) menu.style.translate = `${Math.round(shift)}px 0`;
+    const room = { left: Math.max(bounds.left, 0) + 8, top: bounds.top + 8, right: Math.min(bounds.right, window.innerWidth) - 8, bottom: bounds.bottom - 8 };
+    const { left, top, most } = menuPlace(bubble.getBoundingClientRect(), box, room, row.classList.contains("mine"), menuOpensDown);
+    menu.style.translate = `${Math.round(left - box.left)}px ${Math.round(top - box.top)}px`;
+    // Only on a very short screen: the menu itself scrolls.
+    if (box.height > most) Object.assign(menu.style, { maxHeight: `${Math.floor(most)}px`, overflowY: "auto" });
   }, [menuMessageId, menuOpensDown]);
   const [dragging, setDragging] = useState<Message[] | null>(null);
   const forwardTo = (messages: Message[], target: Chat) => {
@@ -564,8 +569,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const ids = targets.map((message) => message.id);
     setSelected([]);
     setDeletingMessageIds((current) => new Set([...current, ...ids]));
-    const undoRemoval = await dissolve(ids.map((id) => `.message-row[data-message-id="${id}"]`).join(","));
-    if (await queueUndo({ count: ids.length }, getPrefs().deleteUndoSeconds)) {
+    // Undo is offered at once; it does not wait for the last grain of dust.
+    const [undoRemoval, undone] = await Promise.all([dissolve(ids.map((id) => `.message-row[data-message-id="${id}"]`).join(",")), queueUndo({ count: ids.length }, getPrefs().deleteUndoSeconds)]);
+    if (undone) {
       undoRemoval();
       setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
       return;
@@ -979,7 +985,6 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       setFarFromEnd(below > 260);
       if (area.scrollTop < 900 && !pendingHistoryScroll.current) showOlder();
     }}>
-      {isRefreshingChat && <div className="chat-refresh-indicator" role="status" aria-label={t("Refreshing")}><i /><i /><i /></div>}
       {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? t("Loading older messages…") : t("Load older messages")}</button>}
       {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? t("Send yourself notes, links and files.") : isGroup ? `${t("Group")} · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? t("member") : t("members")}` : t("You’re connected on INChat")}</span>{!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}</div>}
       {rows}
@@ -991,14 +996,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         </div>
       </div>}
     </div>
+    {isRefreshingChat && <div className="chat-refresh-indicator" role="status" aria-label={t("Refreshing")}><i /><i /><i /></div>}
     {farFromEnd && <button type="button" className="jump-end" aria-label={missed ? t("{missed} new messages, go to the last one", { missed }) : t("Go to the last message")} onClick={() => messageAreaRef.current?.scrollTo({ top: messageAreaRef.current.scrollHeight, behavior: "smooth" })}><Icon name="down" size={24} />{missed > 0 && <b>{missed}</b>}</button>}
     </div>
     <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? t("Reply") : undefined}>
       <SealedNotice key={chat.id} chat={chat} onCode={setCodeOf} />
-      {pendingDeletes.map((pending) => <div className="undo-delete-bar" role="status" key={pending.key}>
+      {pendingDeletes.length > 0 && <div className="undo-stack">{pendingDeletes.map((pending) => <div className="undo-delete-bar" role="status" key={pending.key}>
         <span>{pending.count > 1 ? t("{count} messages deleted", { count: pending.count }) : t("Message deleted")}</span>
         <button type="button" onClick={pending.undo}>{t("Undo")}{" "}<small>{t("{seconds}s", { seconds: pending.left })}</small></button>
-      </div>)}
+      </div>)}</div>}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
       {(voiceError || actionError) && <div className="voice-message-status is-error" role="alert">{shortText(voiceError || actionError)}</div>}
       {scheduledHere.length > 0 && !selectedMessages.length && <button type="button" className={`scheduled-line${scheduledHere.some((item) => item.failed) ? " is-failed" : ""}`} onClick={() => setScheduling("list")}><Icon name="timer" size={16} /><span>{scheduledHere.length === 1 ? t("1 scheduled message") : t("{length} scheduled messages", { length: scheduledHere.length })}</span><Icon name="chevron" size={16} /></button>}

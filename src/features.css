@@ -20,6 +20,8 @@ html.no-animations *, html.no-animations *::before, html.no-animations *::after 
 @keyframes message-flash { 20%, 60% { opacity: 1; } }
 .message-menu { min-width: 190px; }
 .message-menu.opens-down { top: calc(100% + 4px); bottom: auto; }
+.mine .message-menu.opens-down { transform-origin: top right; }
+.theirs .message-menu.opens-down { transform-origin: top left; }
 .reaction-picker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding-bottom: 5px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .message-menu .reaction-picker button { justify-content: center; padding: 0; transition: transform .14s ease; }
 .message-menu .reaction-picker button:hover { transform: scale(1.25); }
@@ -382,6 +384,10 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .hidden-word-message { display: inline-flex; align-items: center; gap: 6px; max-width: 80%; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 12px; background: var(--card); color: var(--muted); font-size: 13px; cursor: pointer; }
 .hidden-word-comment { color: var(--muted); font-style: italic; }
 .undo-delete-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 8px 6px; padding: 8px 8px 8px 14px; border-radius: 12px; background: #2b2f33; color: #fff; font-size: 13px; animation: ui-sheet .2s ease-out; }
+/* In a chat the bars lie over the last messages, above the writing box: nothing moves up or down for them. */
+.undo-stack { position: absolute; right: 10px; bottom: calc(100% + 8px); left: 10px; display: grid; gap: 6px; pointer-events: none; }
+.undo-stack > .undo-delete-bar { margin: 0; pointer-events: auto; }
+.conversation-panel:has(.undo-stack) .jump-end { translate: 0 -60px; }
 .undo-delete-bar button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #7cd4a8; font-weight: 750; cursor: pointer; }
 .undo-delete-bar small { margin-left: 4px; color: #c9d1cc; font-weight: 500; }
 .mld-tabs { display: flex; gap: 4px; padding: 4px; margin: 4px 4px 8px; border-radius: 10px; background: var(--green-faint); }
