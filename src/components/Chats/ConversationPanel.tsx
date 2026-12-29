@@ -807,7 +807,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         {item.key === sealedFrom && <SealLine />}
         {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
         {item.type === "call"
-          ? <CallRow call={item.call} phase={item.phase} timestamp={item.timestamp} name={chat.name} act={act} />
+          ? <CallRow call={item.call} timestamp={item.timestamp} name={chat.name} act={act} />
           : item.message.kind === "notice"
             ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? t("You") : item.message.senderName ?? chat.name} {item.message.text}</span></div>
             : <MessageRow

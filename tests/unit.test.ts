@@ -48,7 +48,8 @@ test("the timeline merges calls into messages, and groups runs", () => {
   const at = (minute: number) => new Date(Date.UTC(2026, 0, 5, 6, minute)).toISOString();
   const message = (id: number, minute: number, author = "me") => ({ id, author, kind: "text", createdAt: at(minute) });
   const items = buildTimeline([message(1, 0), message(2, 2), message(3, 4, "them"), message(4, 30, "them")], [{ id: 9, createdAt: at(3), endedAt: at(10) }]);
-  assert.deepEqual(items.map((item) => item.key), ["message-1", "message-2", "call-9-started", "message-3", "call-9-ended", "message-4"]);
+  // A call is one line, where it was made, also after it has ended.
+  assert.deepEqual(items.map((item) => item.key), ["message-1", "message-2", "call-9", "message-3", "message-4"]);
   assert.deepEqual([items[0].starts, items[0].ends, items[1].starts, items[1].ends], [true, false, false, true]);
   assert.equal(items.filter((item) => item.newDay).length, 1);
   assert.equal(indexAt(items, Date.parse(at(4))), 3);

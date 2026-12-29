@@ -32,6 +32,8 @@ html[data-surface="liquid"] .call-overlay.skin { --disc-edge: var(--lift-2), ins
 
 /* Ringing at the top, and the small floating call. */
 .call-overlay.skin:is(.is-ringing, .is-small:not(.has-picture)) { border: 0; background: var(--disc); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); box-shadow: var(--lift-3), var(--disc-edge); }
+/* With no glass to blur what is behind them, these floating cards are solid, or the page shows through. */
+html:not([data-surface="glass"], [data-surface="liquid"]) .call-overlay.skin:is(.is-ringing, .is-small:not(.has-picture)) { background: var(--card); }
 .call-overlay.skin.is-ringing .call-control:last-child .call-control-icon { background: #1f9d55; color: #fff; }
 .call-overlay.skin.is-small:not(.has-picture) .call-stage { background: none; }
 
