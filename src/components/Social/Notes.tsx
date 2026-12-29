@@ -1,5 +1,5 @@
 // The notes row above the chats: your own note, and the short notes people shared.
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { t } from "../../i18n";
 import { Sheet } from "../Chats/Dialogs";
 import { Glyph } from "./Glyph";
@@ -75,9 +75,25 @@ function OtherNote({ note, onClose }: { note: UserNote; onClose: () => void }) {
 export function AccountsToFollow() {
   const { people, chats, openPage, openProfile } = useSocial();
   const [hidden, setHidden] = useState<string[]>([]);
+  const section = useRef<HTMLElement>(null);
+  // At the top of the chat list its lower edge never cuts this heading in half: the section starts below the edge instead.
+  useLayoutEffect(() => {
+    const own = section.current, frame = own?.closest<HTMLElement>(".chat-list");
+    if (!own || !frame) return;
+    const place = () => {
+      if (frame.scrollTop) return;
+      own.style.marginTop = "";
+      const words = own.querySelector("strong")!.getBoundingClientRect(), edge = frame.getBoundingClientRect().bottom;
+      if (words.top < edge && words.bottom > edge) own.style.marginTop = `${Math.ceil(parseFloat(getComputedStyle(own).marginTop) + edge - words.top)}px`;
+    };
+    const watch = new ResizeObserver(place);
+    watch.observe(frame);
+    place();
+    return () => watch.disconnect();
+  });
   const list = [...people.values()].filter((person) => person.status !== "connected" && !hidden.includes(person.id) && !chats.some((chat) => chat.id === person.id)).slice(0, 5);
   if (!list.length) return null;
-  return <section className="so-accounts" aria-label={t("People to connect with")}>
+  return <section className="so-accounts" ref={section} aria-label={t("People to connect with")}>
     <div className="so-section-head"><strong>{t("People to connect with")}</strong><button type="button" onClick={() => openPage("Explore")}>{t("See all")}</button></div>
     {list.map((person) => <div className="so-row" key={person.id}>
       <button type="button" className="so-face-button" aria-label={t("Open {name}'s profile", { name: person.name })} onClick={() => openProfile(person.id)}><Face id={person.id} name={person.name} size={50} /></button>
