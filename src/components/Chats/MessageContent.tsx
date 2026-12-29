@@ -16,7 +16,7 @@ import { Sheet } from "./Dialogs";
 import { OncePhoto } from "./OncePhoto";
 import { part } from "../../utils/part";
 import { EventCover } from "./share/EventCover";
-import { FileBadge, fileSize } from "./share/FileBadge";
+import { FileBadge, FileName, fileSize } from "./share/FileBadge";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { sealingNow } from "../../services/sealing";
 import { mapLink, TileMap, type Spot } from "./share/TileMap";
@@ -124,7 +124,7 @@ function Media({ message, files: given, chatKind }: { message: Message; files: M
         : file.mimeType.startsWith("audio/")
           ? <div key={file.id} className="going-wrap"><VoicePlayer url={file.url} name={file.name} size={file.sizeBytes} /><Going message={message} />{message.payload?.kind === "media" && message.payload.transcript && <Transcript text={message.payload.transcript} />}</div>
           : <a className="shared-media-document" href={file.url || undefined} role={file.sealed ? "button" : undefined} tabIndex={0} onClick={file.sealed ? (event) => { event.preventDefault(); void saveSealed(file).catch(() => undefined); } : undefined} download={file.name} key={file.id} target="_blank" rel="noreferrer">
-            <FileBadge name={file.name} /><span><strong>{file.name}</strong><small>{fileSize(file.sizeBytes)}</small></span>{message.sending ? <Going message={message} /> : <Icon name="down" size={20} />}
+            <FileBadge name={file.name} /><span><strong><FileName name={file.name} /></strong><small>{fileSize(file.sizeBytes)}</small></span>{message.sending ? <Going message={message} /> : <Icon name="down" size={20} />}
           </a>)}
   </div>;
 }

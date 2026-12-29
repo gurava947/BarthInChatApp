@@ -96,6 +96,8 @@
 .going-wrap { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
 .app-shell.app-shell .shared-media-document { width: min(290px, 68vw); min-width: 0; padding: 9px 10px; display: flex; align-items: center; gap: 11px; border: 0; border-radius: 13px; background: color-mix(in srgb, currentColor 9%, transparent); color: inherit; text-decoration: none; box-sizing: border-box; }
 .app-shell.app-shell .shared-media-document > span:nth-child(2) { min-width: 0; flex: 1; display: grid; gap: 2px; }
+/* The download arrow is a span too: left to grow, it took half of the room for the name. */
+.app-shell.app-shell .shared-media-document > .material-icon { flex: none; }
 .app-shell.app-shell .shared-media-document strong { overflow: hidden; color: inherit; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .app-shell.app-shell .shared-media-document small { color: inherit; font-size: 12px; opacity: .72; }
 .file-badge { width: 40px; height: 46px; flex: 0 0 auto; display: grid; place-items: end center; padding-bottom: 8px; border-radius: 8px; background: linear-gradient(225deg, rgba(255, 255, 255, .55) 25%, transparent 25.5%) top right / 13px 13px no-repeat, #64748b; color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: .3px; box-sizing: border-box; }

@@ -16,6 +16,14 @@ export const fileKind = (name: string) => {
   return "file";
 };
 
+/** A file's name on one line. Where it does not fit, the cut is before the ending, so ".pdf" is always seen. */
+export function FileName({ name }: { name: string }) {
+  const dot = name.lastIndexOf(".");
+  // A dot that starts the name, or one followed by a long tail, starts no ending.
+  const cut = dot > 0 && name.length - dot <= 8 ? dot : name.length;
+  return <span className="file-name"><span>{name.slice(0, cut)}</span><span>{name.slice(cut)}</span></span>;
+}
+
 export function FileBadge({ name }: { name: string }) {
   const kind = fileKind(name);
   return <span className={`file-badge is-${kind}`} aria-hidden="true">{kind === "file" ? name.slice(name.lastIndexOf(".") + 1, name.lastIndexOf(".") + 5).toUpperCase() : { pdf: "PDF", word: "DOC", excel: "XLS", slides: "PPT", zip: "ZIP" }[kind]}</span>;

@@ -6,7 +6,7 @@ import { lockNow, useLock } from "../../utils/lock";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { MiniFace } from "../Avatar/MiniFace";
-import { fileLabel } from "./share/FileBadge";
+import { fileLabel, FileName } from "./share/FileBadge";
 import { Icon } from "../Icon";
 import { Logo } from "../Brand/Logo";
 import { ChatPeek } from "./ChatPeek";
@@ -505,7 +505,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
         <MiniFace id={chat.id} initials={chat.initials} className="tg-mini-avatar tg-result-avatar" />
         <span className="tg-result-copy">
           <span className="tg-line"><strong><span className="tg-name">{chat.name}</span></strong><span className="tg-line-end"><time>{listTime(message.createdAt, getPrefs().language, undefined, t("Yesterday"))}</time></span></span>
-          <span className="tg-line"><span className="tg-preview">{message.text || (message.payload?.kind === "media" ? message.payload.once ? t("View once photo") : message.payload.files.map((file) => fileLabel(file.name)).join(", ") : t(message.kind))}</span></span>
+          <span className="tg-line"><span className="tg-preview">{message.text || (message.payload?.kind === "media" ? message.payload.once ? t("View once photo") : message.payload.files.length === 1 ? <FileName name={fileLabel(message.payload.files[0].name)} /> : message.payload.files.map((file) => fileLabel(file.name)).join(", ") : t(message.kind))}</span></span>
         </span>
       </button>)}
       {searching && tab !== "Chats" && !results.length && <p className="tg-empty">{t("Nothing here yet.")}</p>}

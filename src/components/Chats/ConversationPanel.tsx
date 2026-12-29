@@ -38,7 +38,7 @@ import { SealedLabel, SealedNotice, SealLine, UnsealedNote } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
-import { fileLabel, fileSize } from "./share/FileBadge";
+import { fileLabel, FileName, fileSize } from "./share/FileBadge";
 import { api, canSend, isSupabaseChatMode } from "../../services/api";
 import { photoCopy } from "../../utils/speed";
 import type { CallEntry, Chat, ChatTheme, EventDraft, MediaFile, Message, User } from "../../types";
@@ -1160,7 +1160,7 @@ function MediaLinksDocs({ chat, tab, onTab, onClose, onJump }: {
     </div>)}</div> : <p className="mld-empty">{t("No links in this chat yet.")}</p>)}
     {tab === "docs" && (docs.length ? <div className="mld-list">{docs.map(({ file, message }) => <div key={file.id} className="mld-row">
       <Icon name={file.mimeType.startsWith("audio/") ? "mic" : "document"} size={18} />
-      {file.sealed ? <button type="button" className="phone-link" onClick={() => void saveSealed(file).catch(() => undefined)}>{fileLabel(file.name)}</button> : <a href={file.url} target="_blank" rel="noreferrer noopener">{fileLabel(file.name)}</a>}
+      {file.sealed ? <button type="button" className="phone-link" onClick={() => void saveSealed(file).catch(() => undefined)}><FileName name={fileLabel(file.name)} /></button> : <a href={file.url} target="_blank" rel="noreferrer noopener"><FileName name={fileLabel(file.name)} /></a>}
       <small>{fileSize(file.sizeBytes)}</small>
       <button type="button" className="icon-button" aria-label={t("Show in chat")} onClick={() => onJump(message.id)}><Icon name="chat" size={16} /></button>
     </div>)}</div> : <p className="mld-empty">{t("No documents or voice messages in this chat yet.")}</p>)}

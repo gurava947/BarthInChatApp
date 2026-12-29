@@ -391,6 +391,7 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .mld-list { display: flex; flex-direction: column; }
 .mld-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .mld-row a { flex: 1; min-width: 0; overflow: hidden; color: var(--accent); text-overflow: ellipsis; white-space: nowrap; }
+.mld-row .phone-link { flex: 1; min-width: 0; text-align: left; }
 .mld-row small { color: var(--muted); white-space: nowrap; }
 .mld-empty, .mld-note { margin: 12px 8px; color: var(--muted); font-size: 13px; text-align: center; }
 

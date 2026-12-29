@@ -23,6 +23,9 @@
 .shared-media-document > span, .shared-contact-card > span:last-child, .shared-location-card > span:last-child { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .shared-media-document strong, .shared-contact-card strong, .shared-location-card strong { overflow: hidden; font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .shared-media-document small, .shared-contact-card small, .shared-location-card small { overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
+.file-name { display: flex; min-width: 0; white-space: pre; }
+.file-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.file-name > span:last-child { flex: none; }
 .shared-poll-card, .shared-event-card { padding: 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
 .shared-poll-heading { display: flex; align-items: flex-start; gap: 8px; color: var(--green); }
 .shared-poll-heading strong { color: var(--ink); line-height: 1.4; }
