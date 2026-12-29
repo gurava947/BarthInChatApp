@@ -458,7 +458,7 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
   :root:lang(te) .so-accounts .so-row > .connect-button { grid-area: join; justify-self: start; }
   :root:lang(te) .so-accounts .so-row > .so-icon { grid-area: hide; }
 }
-:root:lang(te) .so-accounts .so-row-main strong { white-space: normal; }
+.so-accounts .so-row-main strong { white-space: normal; overflow-wrap: anywhere; }
 .so-note-sheet form { display: grid; gap: 8px; padding: 0 6px; }
 /* A request among the notifications, in Telugu on a phone: the button goes under the name, so "wants to connect" shows whole. */
 @media (max-width: 480px) {
