@@ -2,6 +2,7 @@
 # database and uploads (data/), .env files, the mobile app and design files never leave this computer.
 /*
 !/index.html
+!/get
 !/package.json
 !/package-lock.json
 !/tsconfig.json

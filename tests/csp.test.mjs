@@ -15,3 +15,12 @@ test("the page allows no inline scripts and nobody else's", async () => {
     for (const [, source] of page.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)) assert.match(source, /^\/[^/]/);
   }
 });
+
+test("Vercel is sent every page the build starts from", async () => {
+  // .vercelignore leaves out everything it does not name: the build failed there when get/ was missing.
+  const [ignore, config] = await Promise.all([readFile(".vercelignore", "utf8"), readFile("vite.config.ts", "utf8")]);
+  const sent = ignore.split(/\r?\n/).filter((line) => line.startsWith("!/")).map((line) => line.slice(2));
+  const pages = JSON.parse(/input: (\[[^\]]+\])/.exec(config)[1]);
+  assert.equal(pages.length, 2);
+  for (const page of pages) assert.ok(sent.includes(page.split("/")[0]), `${page} is not uploaded`);
+});
