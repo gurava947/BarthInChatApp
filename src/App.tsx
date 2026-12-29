@@ -114,6 +114,11 @@ function fileFromDataUrl(url: string, name: string) {
   const type = /data:([^;]+)/.exec(head)?.[1] ?? "image/jpeg";
   return new File([Uint8Array.from(atob(body), (letter) => letter.charCodeAt(0))], name, { type });
 }
+/** In an open chat a toast goes above the message box and what is stacked on it, such as the scheduled messages bar. */
+function aboveTheComposer(toast: HTMLElement | null) {
+  const foot = document.querySelector(".composer-wrap")?.getBoundingClientRect();
+  if (toast && foot?.height) toast.style.bottom = `${Math.round(window.innerHeight - foot.top) + 8}px`;
+}
 /** The profile an earlier version kept only on this device. */
 function localProfile(userId: string) {
   try { return JSON.parse(localStorage.getItem(`inchat-profile-${userId}`) ?? "null") as Partial<ProfileFields> | null; } catch { return null; }
@@ -2346,7 +2351,7 @@ function App() {
       else if (files.length) notify(files.length === 1 ? t("Sending 1 file to {name}.", { name: chat.name }) : t("Sending {count} files to {name}.", { count: files.length, name: chat.name }));
     }} />}
     {confirmation}
-    {toast && <div className={`toast${tellsOfProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={tellsOfProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
+    {toast && <div ref={aboveTheComposer} className={`toast${tellsOfProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={tellsOfProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
   </div></PostSheets></SocialProvider>;
 }
 
