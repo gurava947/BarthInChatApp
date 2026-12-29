@@ -68,7 +68,14 @@
 .share-social-linkedin .material-icon { background: #e2f0ff; color: #176ba8; }
 .share-social-x .material-icon { background: #e9e9e9; color: #111; }
 @media (max-width: 560px) {
-  .share-social-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .share-social-grid { gap: 5px; }
+  .share-social-button { padding-inline: 1px; }
+}
+/* Five names do not fit side by side on the narrowest phones: three, then two, and both rows full. */
+@media (max-width: 359px) {
+  .share-social-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .share-social-button { grid-column: span 2; }
+  .share-social-button:nth-child(n + 4) { grid-column: span 3; }
 }
 
 /* Scoped additions: Reel playback position and Updates section heading. */
