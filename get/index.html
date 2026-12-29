@@ -20,13 +20,15 @@
 :root.theme-dark { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-height: 100dvh; background: var(--app-bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans Telugu", sans-serif; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; background: var(--app-bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans Telugu", sans-serif; -webkit-tap-highlight-color: transparent; }
 html[lang="te"] body { line-height: 1.65; }
 button { font: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
+/* One column in the middle, with the same room on both sides. */
+.bar, main { width: 100%; max-width: 480px; margin-left: auto; margin-right: auto; padding-right: max(20px, env(safe-area-inset-right)); padding-left: max(20px, env(safe-area-inset-left)); }
 header { position: sticky; z-index: 2; top: 0; background: var(--app-bg); }
-.bar { max-width: 1000px; margin: 0 auto; padding: max(10px, env(safe-area-inset-top)) 20px 10px; display: flex; align-items: center; gap: 10px; }
+.bar { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 10px; display: flex; align-items: center; gap: 10px; }
 .bar > b { margin-right: auto; font-size: 19px; letter-spacing: -.4px; }
 .tongues { padding: 3px; display: flex; border-radius: 99px; background: var(--field); }
 .tongues button { min-width: 44px; height: 38px; padding: 0 13px; border: 0; border-radius: 99px; background: none; color: var(--muted); font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; }
@@ -42,59 +44,69 @@ header { position: sticky; z-index: 2; top: 0; background: var(--app-bg); }
 .theme-dark .theme-toggle-rays { opacity: 0; transform: rotate(-45deg) scale(.5); }
 .theme-dark .theme-toggle-cut { transform: translate(-6px, 4px); }
 
-main { max-width: 1000px; margin: 0 auto; padding: 14px 20px 40px; }
-h1 { max-width: 15em; margin: 0; font-size: clamp(29px, 8.4vw, 46px); font-weight: 750; line-height: 1.14; letter-spacing: -.03em; text-wrap: balance; }
+/* A page shorter than the screen stands in its middle, so that no empty space is left below it. */
+main { margin-top: auto; margin-bottom: auto; padding-top: 16px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+.hero { text-align: center; }
+h1 { max-width: 15em; margin: 0 auto; font-size: clamp(29px, 8.4vw, 46px); font-weight: 750; line-height: 1.14; letter-spacing: -.03em; text-wrap: balance; }
 html[lang="te"] h1 { font-size: clamp(26px, 7.4vw, 40px); line-height: 1.4; letter-spacing: 0; }
-.lead { max-width: 34em; margin: 10px 0 0; color: var(--muted); }
+.lead { max-width: 34em; margin: 12px auto 0; color: var(--muted); text-wrap: balance; }
 .invited { margin: 0 0 12px; color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
 
 /* A chat of INChat, with the next message arriving at the top. */
-.scene { position: relative; margin: 22px 0; padding: 92px 16px 18px; display: grid; gap: 8px; border-radius: 28px; background: var(--green-faint); overflow: hidden; }
-.scene p { width: fit-content; max-width: 78%; margin: 0; padding: 8px 14px; border-radius: 20px; line-height: 1.45; }
+.scene { margin-top: 24px; padding: 14px 12px 16px; display: grid; gap: 8px; border-radius: 28px; background: var(--green-faint); overflow: hidden; text-align: left; }
+.theme-dark .scene { background: var(--wall); box-shadow: inset 0 0 0 1px var(--line); }
+.scene p { width: fit-content; max-width: 82%; margin: 0; padding: 8px 14px; border-radius: 20px; line-height: 1.45; }
 .scene .mine { margin-left: auto; border-bottom-right-radius: 6px; background: var(--bubble-mine); color: var(--bubble-mine-text); }
 .scene .theirs { border-bottom-left-radius: 6px; background: var(--bubble-theirs); color: var(--bubble-theirs-text); }
-.notice { position: absolute; top: 14px; left: 12px; right: 12px; padding: 10px 14px 10px 10px; display: flex; align-items: center; gap: 12px; border-radius: 22px; background: var(--card); box-shadow: 0 8px 26px rgba(12, 16, 28, .16); animation: arrive .3s .3s cubic-bezier(.3, 1.35, .5, 1) backwards; }
-.notice img { width: 42px; height: 42px; border-radius: 12px; background: #fff; }
+.notice { margin-bottom: 6px; padding: 10px 14px 10px 10px; display: flex; align-items: center; gap: 12px; border-radius: 22px; background: var(--card); box-shadow: 0 8px 26px rgba(12, 16, 28, .16); animation: arrive .3s .3s cubic-bezier(.3, 1.35, .5, 1) backwards; }
+.notice img { width: 42px; height: 42px; flex: 0 0 auto; border-radius: 12px; background: #fff; }
 .notice span { min-width: 0; line-height: 1.35; }
-.notice b, .notice small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice b, .notice small { display: block; overflow-wrap: anywhere; }
 .notice small { color: var(--muted); font-size: 14.5px; }
 html[lang="te"] .notice span { line-height: 1.5; }
-@keyframes arrive { from { opacity: 0; transform: translateY(-110px); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(-80px); } }
 
+.install { margin-top: 20px; }
 .get { width: 100%; min-height: 58px; padding: 10px 24px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: 99px; background: var(--grad); color: var(--on-grad); font-size: 17.5px; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; }
 .get svg { width: 22px; height: 22px; flex: 0 0 auto; }
 .get:active { filter: brightness(.92); }
-.facts { margin: 10px 0 0; color: var(--muted); font-size: 14.5px; text-align: center; }
-.now { margin: 12px 0 0; padding: 12px 16px; border-radius: 18px; background: var(--accent-soft); text-align: center; overflow-wrap: anywhere; }
+.facts { margin: 10px 0 0; color: var(--muted); font-size: 14.5px; }
+.now { margin: 12px 0 0; padding: 12px 16px; border-radius: 18px; background: var(--accent-soft); overflow-wrap: anywhere; }
 /* Empty, they take no room but stay on the page, so that a screen reader hears what appears in them. */
 .facts:empty, .now:empty { margin: 0; padding: 0; }
-.install { margin-top: 20px; }
-.also { min-height: 44px; display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 650; text-align: center; }
-.steps h2 { margin-top: 24px; }
+.now b { display: inline-block; font-weight: 650; white-space: nowrap; }
+.also, .web { min-height: 48px; display: flex; align-items: center; justify-content: center; color: var(--accent); font-weight: 650; text-align: center; }
+.also { margin-top: 4px; }
 
-h2 { margin: 38px 0 14px; font-size: 21px; font-weight: 720; line-height: 1.35; letter-spacing: -.02em; }
+h2 { margin: 0 0 12px; font-size: 21px; font-weight: 720; line-height: 1.35; letter-spacing: -.02em; text-align: center; }
 html[lang="te"] h2 { letter-spacing: 0; }
-/* Three steps on one line, because they happen in this order. */
+/* The steps of an installation, one under the other in their order. */
+.steps { text-align: left; }
+#ios { margin-top: 24px; }
+#steps { margin-bottom: 32px; }
 ol { margin: 0; padding: 0; list-style: none; counter-reset: step; }
-li { position: relative; padding: 0 0 22px 50px; counter-increment: step; }
+li { position: relative; min-height: 34px; padding: 0 0 20px 50px; counter-increment: step; }
 li:last-child { padding-bottom: 0; }
 li::before { content: counter(step); position: absolute; top: -3px; left: 0; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; line-height: 1; }
 li:not(:last-child)::after { content: ""; position: absolute; top: 37px; bottom: 9px; left: 16px; width: 2px; background: var(--line); }
 li b, li small { display: block; }
 li small { color: var(--muted); font-size: 14.5px; }
 
+.rest { margin-top: 32px; }
 details { border-top: 1px solid var(--line); }
 details:last-of-type { border-bottom: 1px solid var(--line); }
-summary { min-height: 56px; padding: 12px 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; font-weight: 640; list-style: none; cursor: pointer; }
+summary { min-height: 56px; padding: 12px 4px; display: flex; align-items: center; justify-content: space-between; gap: 14px; font-weight: 640; list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
+summary:focus-visible { outline-offset: -3px; border-radius: 8px; }
 summary svg { width: 20px; height: 20px; flex: 0 0 auto; color: var(--muted); transition: transform .2s; }
-details[open] summary svg { transform: rotate(180deg); }
-details p { max-width: 60ch; margin: 0 0 16px; color: var(--muted); }
-.web { min-height: 48px; margin-top: 22px; display: inline-flex; align-items: center; color: var(--accent); font-weight: 650; }
+details[open]:not(.closing) summary svg { transform: rotate(180deg); }
+details p { margin: 0 0 16px; padding: 0 4px; color: var(--muted); }
+.web { margin-top: 16px; }
 
 @media (min-width: 820px) {
-  main { padding-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 64px; align-items: start; }
-  .rest h2:first-child { margin-top: 0; }
+  .bar, main { max-width: 1000px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; column-gap: 64px; }
+  .rest { margin-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -115,7 +127,7 @@ details p { max-width: 60ch; margin: 0 0 16px; color: var(--muted); }
   </button>
 </div></header>
 <main>
-<section>
+<section class="hero">
   <p class="invited" id="invited" hidden></p>
   <h1 data-t>Chat, calls and reels with your people</h1>
   <p class="lead" data-t>Put INChat on your phone. Messages ring even when the app is closed.</p>
@@ -148,7 +160,6 @@ details p { max-width: 60ch; margin: 0 0 16px; color: var(--muted); }
     <p class="theirs" data-t>Shall we all meet on Sunday?</p>
     <p class="mine" data-t>Yes! Send me the location</p>
   </div>
-
 </section>
 
 <section class="rest">
