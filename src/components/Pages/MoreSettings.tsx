@@ -1,9 +1,9 @@
 // Settings › Close friends and lists › Calls, and Stickers and emoji.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { Icon } from "../Icon";
 import { Choices, Heading, SettingRow, ToggleRow } from "./SettingsSections";
-import { mineKey, readMine } from "../Chats/EmojiPanel";
+import { dropSticker, loadStickers, useStickers } from "../../services/stickers";
 import { quickReactions, setPrefs, usePrefs } from "../../utils/prefs";
 import { savingCallData } from "../../hooks/useCallSession";
 
@@ -23,13 +23,11 @@ export function CallSettings({ onDevices }: { onDevices: () => void }) {
 /** Settings › Stickers and emoji. */
 export function StickerSettings() {
   const prefs = usePrefs();
-  const [mine, setMine] = useState(readMine);
+  const mine = useStickers();
+  const [problem, setProblem] = useState("");
+  useEffect(() => loadStickers(), []);
   const still = prefs.stillParts.includes("stickers");
-  const removeMine = (next: string[]) => {
-    if (next.length) localStorage.setItem(mineKey, JSON.stringify(next));
-    else localStorage.removeItem(mineKey);
-    setMine(next);
-  };
+  const remove = (id: string) => { setProblem(""); void dropSticker(id).catch(() => setProblem(t("Could not delete. Try again."))); };
   return <>
     <ToggleRow icon="sticker" title={t("Large emoji")} description={t("A message of one to three emoji is shown big, without a bubble")} checked={prefs.bigEmoji} onClick={() => setPrefs({ bigEmoji: !prefs.bigEmoji })} />
     <ToggleRow icon="motion" title={t("Moving stickers")} description={t("Stickers and emoji move in chats")} checked={!still} onClick={() => setPrefs({ stillParts: still ? prefs.stillParts.filter((part) => part !== "stickers") : [...prefs.stillParts, "stickers"] })} />
@@ -42,8 +40,9 @@ export function StickerSettings() {
     </> : <p className="tg-empty">{t("None yet.")}</p>}
     <Heading>{t("My stickers")}</Heading>
     {mine.length ? <>
-      <div className="sticker-mine-list">{mine.map((image, place) => <button type="button" key={place} aria-label={t("Remove sticker {number}", { number: place + 1 })} onClick={() => removeMine(mine.filter((_, index) => index !== place))}><img src={image} alt="" /><i><Icon name="close" size={13} /></i></button>)}</div>
+      <div className="sticker-mine-list">{mine.map((sticker, place) => <button type="button" key={sticker.id} aria-label={t("Remove sticker {number}", { number: place + 1 })} onClick={() => remove(sticker.id)}><img src={sticker.url} alt="" /><i><Icon name="close" size={13} /></i></button>)}</div>
       <p className="settings-hint">{t("Tap a sticker to remove it. Make new ones from a photo in the chat sticker panel.")}</p>
     </> : <p className="tg-empty">{t("Make stickers from your photos in a chat: emoji button › Stickers › Make one.")}</p>}
+    {problem && <p className="feed-error" role="alert">{problem}</p>}
   </>;
 }

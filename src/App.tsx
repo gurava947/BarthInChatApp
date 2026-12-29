@@ -75,7 +75,7 @@ import { closeChatNotices, onAndroid, showNotice, takeReply, turnOffPush, turnOn
 import { alertPlan } from "./utils/messageAlert";
 import { AskForAlerts, GetTheApp, MessageBanner, type Banner } from "./components/Layout/MessageAlerts";
 import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
-import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/prefs";
+import { nameColors, prefsSource, pullPrefs, setPrefsAccount, type DeleteAnimation } from "./utils/prefs";
 import { clockTime } from "./utils/listTime";
 import { checkRing } from "./utils/ringHere";
 import { ringFor } from "./utils/callSounds";
@@ -90,6 +90,7 @@ import { markStarted } from "./utils/speedLog";
 import { follow, isFlick, paceOf, settleTime } from "./utils/fling";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
+import { loadStickers, setStickersAccount } from "./services/stickers";
 import { undoQueue, type Waiting } from "./utils/undoQueue";
 import type { BootstrapData, CallEntry, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
@@ -256,6 +257,9 @@ function App() {
   const [deleteConfirmation, setDeleteConfirmation] = useState<{ title: string; message: string; action?: string } | null>(null);
   const [serverError, setServerError] = useState(linkProblem);
   const [data, setData] = useState<BootstrapData | null>(null);
+  /** For what listens for long and must see the newest. */
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
@@ -496,12 +500,13 @@ function App() {
       await refresh(signedInId.current, scope).catch(() => undefined);
     });
   };
-  /** What somebody else deleted, or this person on another device: on an open page it goes with the same animation. */
-  const goneElsewhere = async (kind: "message" | "call", id: number) => {
-    if (isGone(kind, id)) return;
-    const row = kind === "message" ? `.message-row[data-message-id="${id}"]` : `[data-call-id="${id}"]`;
-    if (!document.hidden && document.querySelector<HTMLElement>(row)?.offsetParent) await animateRemoval(row, true);
-    markGone(kind, [id]);
+  /** What somebody else deleted, or this person on another device: on an open page it goes with the animation chosen there. */
+  const goneElsewhere = async (messages: number[], calls: number[], effect?: DeleteAnimation) => {
+    const rows = [...messages.filter((id) => !isGone("message", id)).map((id) => `.message-row[data-message-id="${id}"]`), ...calls.filter((id) => !isGone("call", id)).map((id) => `[data-call-id="${id}"]`)].join(",");
+    if (!rows) return;
+    if (!document.hidden && [...document.querySelectorAll<HTMLElement>(rows)].some((row) => row.offsetParent)) await animateRemoval(rows, true, effect);
+    markGone("message", messages);
+    markGone("call", calls);
     setData((current) => current && withoutGone(current));
   };
   const confirmDelete = (message: string, title = t("Delete this item?"), action?: string) => new Promise<boolean>((resolve) => {
@@ -807,17 +812,25 @@ function App() {
         typingExpiryTimersRef.current.set(senderId, timer);
       }
     });
-    socket.on("data:changed", (event: { type?: string; source?: string; contactId?: string; messageId?: number; callId?: number; senderId?: string; senderName?: string; recipientId?: string; body?: string; summary?: string; kind?: string; actorId?: string; actorName?: string; authorId?: string }) => {
+    socket.on("data:changed", (event: { type?: string; source?: string; contactId?: string; messageId?: number; messageIds?: number[]; callId?: number; effect?: DeleteAnimation; senderId?: string; senderName?: string; recipientId?: string; body?: string; summary?: string; kind?: string; actorId?: string; actorName?: string; authorId?: string }) => {
       // Another device of this person changed a setting.
       if (event.type === "prefs") { if (event.source !== prefsSource) void pullPrefs().catch(() => undefined); return; }
+      if (event.type === "stickers") { loadStickers(true); return; }
       if (event.type === "scheduled") { window.dispatchEvent(new Event("inchat:scheduled")); return; }
       // Someone deleted a message or a call for everyone: it turns to dust here too, and an older page that still holds it
       // does not bring it back. The chats are read again after that, or the row would vanish in the middle of it.
-      const deleted = event.type === "message" && !event.senderId ? event.messageId : event.type === "call-deleted" ? event.callId : undefined;
-      if (typeof deleted === "number") {
-        const kind = event.type === "message" ? "message" : "call";
-        if (kind === "message") void sealingNow()?.forgetMessages([deleted]);
-        void goneElsewhere(kind, deleted).finally(() => reload("core", 80));
+      const deleted = event.type === "message" && !event.senderId ? event.messageIds ?? (event.messageId ? [event.messageId] : []) : [];
+      const calls = event.type === "call-deleted" && event.callId ? [event.callId] : [];
+      if (deleted.length || calls.length) {
+        if (deleted.length) void sealingNow()?.forgetMessages(deleted);
+        void goneElsewhere(deleted, calls, event.effect).finally(() => reload("core", 80));
+        return;
+      }
+      // A whole chat was cleared, with its calls: here too, as far as it is on this device.
+      if (event.type === "chat-cleared" && event.contactId) {
+        const cleared = dataRef.current?.chats.find((chat) => chat.id === event.contactId);
+        void sealingNow()?.forgetChat(event.contactId);
+        void goneElsewhere(cleared?.messages.map((message) => message.id) ?? [], dataRef.current?.calls.filter((call) => call.contactId === event.contactId).map((call) => call.id) ?? [], event.effect).finally(() => reload("core", 80));
         return;
       }
       const readHere = event.type === "read" && typeof event.contactId === "string" && Date.now() - (ownReads.current.get(event.contactId) ?? 0) < 4000;
@@ -1241,6 +1254,7 @@ function App() {
     setDarkMode(localStorage.getItem(`inchat-theme-${authenticatedUser.id}`) === "dark");
     if (getPrefs().themeMode === "dark") setDarkMode(true);
     setDraftsAccount(authenticatedUser.id);
+    setStickersAccount(authenticatedUser.id);
     rememberAccount(authenticatedUser);
     if (!isSupabaseChatMode) {
       void checkRing(true);
@@ -1751,14 +1765,15 @@ function App() {
     if (!user) return;
     const owner = user.id;
     dropNow("message", [...everyone, ...mineOnly], async () => {
-      for (const id of everyone) await deleteMessage(id);
+      if (isSupabaseChatMode) for (const id of everyone) await deleteMessage(id);
+      else for (let at = 0; at < everyone.length; at += 200) await api.deleteMessages(everyone.slice(at, at + 200), owner, getPrefs().deleteAnimation);
       if (mineOnly.length) await api.hideMessages(owner, mineOnly);
     }, isSupabaseChatMode ? "all" : "core", t("Could not delete. Try again."));
   };
 
   /** Takes a call out of the history: for both people, or on this side only. It has already played its animation. */
   const dropCall = (callId: number, everyone: boolean) => {
-    if (user) dropNow("call", [callId], () => api.deleteCall(callId, user.id, everyone), "core", t("Could not delete this call."));
+    if (user) dropNow("call", [callId], () => api.deleteCall(callId, user.id, everyone, getPrefs().deleteAnimation), "core", t("Could not delete this call."));
   };
   const removeCall = async (callId: number, everyone: boolean) => {
     const { go } = await removeWithUndo(`.calls-page [data-call-id="${callId}"]`, t("Call deleted"));
@@ -2033,6 +2048,7 @@ function App() {
     pushOn.current = false;
     setPrefsAccount("");
     setDraftsAccount("");
+    setStickersAccount("");
     setUser(null);
     setProfileTargetId("");
     setProfileAvatarUrl("");

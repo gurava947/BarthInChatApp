@@ -1,3 +1,4 @@
+import type { DeleteAnimation } from "../utils/prefs";
 import type { ScheduledMessage, AccountExtras, ArchivedStory, Automation, DeviceList, BootstrapData, Chat, ChatTheme, ProfileFields, TwoFactorStatus, FeedComment, FeedPost, MediaFile, NotificationItem, ProfileInfo, Message, MessageKind, MessagePayloadInput, PrivacySettings, ProfileLook, FolderInvite, StorageInfo, StoragePlace, StorageUsage, StoryUpdate, User, UserNote, FeedPlace } from "../types";
 import { t } from "../i18n";
 import { keepAnswer, keptAnswer } from "./keptChats";
@@ -477,7 +478,7 @@ export const socialKeys = ["directory", "storage", "feed", "updates", "notes", "
 
 /** The half of the data that a change announced by the live connection touches. Unknown changes read both. */
 export function scopeOfEvent(type = ""): BootstrapScope {
-  if (/^(message|message-updated|read|delivered|poll|event|chat-preferences|chat-flags|call-deleted|location-share|location)$/.test(type)) return "core";
+  if (/^(message|message-updated|read|delivered|poll|event|chat-preferences|chat-flags|chat-cleared|call-deleted|location-share|location)$/.test(type)) return "core";
   if (/^(feed|feed:[a-z]+|updates|notes|follow|storage|user)$/.test(type)) return "social";
   return "all";
 }
@@ -787,7 +788,8 @@ export const api = {
   addToGroup: (userId: string, groupId: string, memberIds: string[]) => request<{ added: string[] }>(`/groups/${encodeURIComponent(groupId)}/members`, { method: "POST", body: JSON.stringify({ userId, memberIds }) }),
   removeFromGroup: (userId: string, groupId: string, memberId: string) => request<{ removed: string }>(`/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(memberId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   presence: (userId: string) => request<{ people: Presence[] }>(`/presence?userId=${encodeURIComponent(userId)}`),
-  clearChatHistory: (userId: string, contactId: string) => forgotten(request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId }) }), (sealing) => sealing.forgetChat(contactId)),
+  /** Messages and calls. `everyone`: from both sides of a chat of two, and `effect` is the animation the other side sees. */
+  clearChatHistory: (userId: string, contactId: string, everyone = false, effect?: DeleteAnimation) => forgotten(request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId, everyone, effect }) }), (sealing) => sealing.forgetChat(contactId)),
   hideMessages: (userId: string, messageIds: number[]) => forgotten(request<{ hidden: number }>("/messages/hide", { method: "POST", body: JSON.stringify({ userId, messageIds }) }), (sealing) => sealing.forgetMessages(messageIds)),
   /** A relay for calls with a password that expires, when this server runs one (TURN_HOST and TURN_SECRET). */
   turn: () => request<{ iceServers: RTCIceServer[]; ttl: number }>("/turn"),
@@ -874,9 +876,17 @@ export const api = {
     body: JSON.stringify({ userId }),
   }), (sealing) => sealing.forgetChat(contactId)),
   /** `everyone`: from the history of both people; otherwise from one's own only. */
-  deleteCall: (callId: number, userId: string, everyone = false) => request<{ deleted: boolean }>(`/calls/${callId}?userId=${encodeURIComponent(userId)}${everyone ? "&everyone=1" : ""}`, {
+  deleteCall: (callId: number, userId: string, everyone = false, effect: DeleteAnimation = "dust") => request<{ deleted: boolean }>(`/calls/${callId}?userId=${encodeURIComponent(userId)}${everyone ? `&everyone=1&effect=${effect}` : ""}`, {
     method: "DELETE",
   }),
+  /** From every side: one's own, and in a chat of two the other person's as well. */
+  deleteMessages: (messageIds: number[], userId: string, effect: DeleteAnimation) => forgotten(request<{ deleted: number[] }>("/messages/delete", { method: "POST", body: JSON.stringify({ userId, messageIds, everyone: true, effect }) }), (sealing) => sealing.forgetMessages(messageIds)),
+  /** Which of these messages this person can no longer see: deleted while this device was away. */
+  goneMessages: (messageIds: number[], userId: string) => request<{ gone: number[] }>("/messages/gone", { method: "POST", body: JSON.stringify({ userId, messageIds }) }),
+  /** The stickers this person made, the newest first. */
+  stickers: async (userId: string) => (await request<{ stickers: MediaFile[] }>(`/stickers?userId=${encodeURIComponent(userId)}`)).stickers.map(absoluteMedia),
+  keepSticker: async (userId: string, mediaId: string) => (await request<{ stickers: MediaFile[] }>("/stickers", { method: "POST", body: JSON.stringify({ userId, mediaId }) })).stickers.map(absoluteMedia),
+  dropSticker: async (userId: string, mediaId: string) => (await request<{ stickers: MediaFile[] }>(`/stickers/${encodeURIComponent(mediaId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" })).stickers.map(absoluteMedia),
   deleteMessage: (messageId: number, userId: string) => isSupabaseChatMode
     ? import("./supabaseChat").then(({ deleteSupabaseMessage }) => deleteSupabaseMessage(messageId, userId))
     : forgotten(request<{ deleted: boolean }>(`/messages/${messageId}?userId=${encodeURIComponent(userId)}`, {

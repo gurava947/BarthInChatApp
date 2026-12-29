@@ -109,13 +109,18 @@
 
 .chat-sticker { width: 138px; height: 138px; display: block; }
 .chat-sticker img { width: 100%; height: 100%; object-fit: contain; animation: sticker-in .3s cubic-bezier(.2, .9, .3, 1.5); }
-.chat-sticker.moves-wave img { animation: sticker-wave 1.6s ease-in-out 3; transform-origin: 50% 90%; }
-.chat-sticker.moves-bounce img { animation: sticker-bounce 1.1s cubic-bezier(.3, .1, .4, 1) 3; }
-.chat-sticker.moves-shake img { animation: sticker-shake .7s ease-in-out 4; }
-.chat-sticker.moves-beat img { animation: sticker-beat 1s ease-in-out 4; }
-.chat-sticker.moves-party img { animation: sticker-party 1.4s ease-in-out 3; }
-.chat-sticker.moves-float img { animation: sticker-float 2.4s ease-in-out 3; }
-.chat-sticker.moves-spin img { animation: sticker-spin 2s cubic-bezier(.4, 0, .2, 1) 2; }
+/* A sticker and a big emoji move the same ways, a few times when they come and once more for each tap. */
+.moves-wave { --move: sticker-wave 1.6s ease-in-out 3; }
+.moves-bounce { --move: sticker-bounce 1.1s cubic-bezier(.3, .1, .4, 1) 3; }
+.moves-shake { --move: sticker-shake .7s ease-in-out 4; }
+.moves-beat { --move: sticker-beat 1s ease-in-out 4; }
+.moves-party { --move: sticker-party 1.4s ease-in-out 3; }
+.moves-float { --move: sticker-float 2.4s ease-in-out 3; }
+.moves-spin { --move: sticker-spin 2s cubic-bezier(.4, 0, .2, 1) 2; }
+.chat-sticker[class*="moves-"] img { animation: var(--move); }
+.chat-sticker.moves-wave img, .emoji-move.moves-wave { transform-origin: 50% 90%; }
+.emoji-move { display: inline-block; animation: var(--move); cursor: pointer; }
+.emoji-move + .emoji-move { margin-left: .08em; }
 .chat-sticker:hover img { animation-iteration-count: infinite; }
 @keyframes sticker-in { from { transform: scale(.4); } }
 @keyframes sticker-wave { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
@@ -125,7 +130,7 @@
 @keyframes sticker-party { 25% { transform: rotate(-12deg) scale(1.07); } 50% { transform: translateY(-9px); } 75% { transform: rotate(12deg) scale(1.07); } }
 @keyframes sticker-float { 50% { transform: translateY(-9px); } }
 @keyframes sticker-spin { to { transform: rotate(360deg); } }
-html.no-animations .chat-sticker img { animation: none; }
+html.no-animations :is(.chat-sticker img, .emoji-move) { animation: none; }
 /* Stickers and round videos stand on the wallpaper without a bubble. */
 .app-shell.app-shell .message-row .message-bubble:has(:is(.chat-sticker, .round-video)) { padding: 0; background: none; box-shadow: none; }
 .app-shell.app-shell .message-row .message-bubble:has(:is(.chat-sticker, .round-video)) .message-time { width: fit-content; margin: 3px 0 0 auto; padding: 2px 8px; border-radius: 10px; background: rgba(20, 24, 32, .5); color: #fff; opacity: 1; }
@@ -231,5 +236,5 @@ html.theme-dark .tile-map-tiles { filter: invert(.92) hue-rotate(180deg) brightn
 .chat-more-menu .menu-next { margin-left: auto; }
 .new-list { margin-top: 10px; display: flex; gap: 8px; }
 .new-list .tg-field { min-width: 0; flex: 1; }
-@media (prefers-reduced-motion: reduce) { .chat-sticker img, .attach-tray > button, .app-shell.app-shell .chat-tray { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .chat-sticker img, .emoji-move, .attach-tray > button, .app-shell.app-shell .chat-tray { animation: none !important; } }
 .app-shell.app-shell .shared-media-document > .file-badge { width: 40px; flex: 0 0 40px; display: grid; }

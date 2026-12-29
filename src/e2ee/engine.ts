@@ -537,6 +537,8 @@ export class Engine {
     const notes = await Promise.all(ids.map((id) => this.kv.names(`n:${id}:`)));
     await this.kv.remove(ids.flatMap((id, place) => [`m:${id}`, `x:${id}`, ...notes[place]]));
   }
+  /** The numbers of the messages this device keeps, the newest first. */
+  async keptIds() { return (await this.kv.names("m:")).map((name) => Number(name.slice(2))).filter(Number.isSafeInteger).sort((one, other) => other - one); }
   /** Everything this device kept of one chat. */
   async forgetRoom(room: string) {
     const names = [...await this.kv.names("m:"), ...await this.kv.names("n:")];

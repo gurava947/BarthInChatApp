@@ -3,8 +3,8 @@
 /* ---------- Appearance preferences ---------- */
 .message-row .message-bubble { border-radius: var(--bubble-radius, 18px); }
 .message-row .message-bubble p { font-size: var(--message-size, 14px); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-html.still-interface :not(.chat-wall, .chat-wall *, .message-row, .message-row *, .chat-sticker, .chat-sticker *, .wall-tile *), html.still-messages :is(.message-row, .message-row *:not(.chat-sticker, .chat-sticker *)) { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-html:is(.still-walls, .is-slow, .in-call) .chat-wall *, html.still-stickers .chat-sticker * { animation: none !important; transition: none !important; }
+html.still-interface :not(.chat-wall, .chat-wall *, .message-row, .message-row *, .chat-sticker, .chat-sticker *, .wall-tile *), html.still-messages :is(.message-row, .message-row *:not(.chat-sticker, .chat-sticker *, .emoji-move)) { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+html:is(.still-walls, .is-slow, .in-call) .chat-wall *, html.still-stickers :is(.chat-sticker *, .emoji-move) { animation: none !important; transition: none !important; }
 html.no-animations *, html.no-animations *::before, html.no-animations *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 
 /* ---------- Message extras ---------- */

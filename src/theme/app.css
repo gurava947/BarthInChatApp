@@ -74,7 +74,9 @@ html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation
 .app-shell.app-shell .message-bubble.is-text { display: flow-root; }
 .app-shell.app-shell .message-bubble.is-text > p { display: inline; }
 .app-shell.app-shell .message-row .message-bubble p { color: inherit; font-size: var(--message-size, 14.5px); line-height: 1.36; }
-.app-shell.app-shell .message-row .message-bubble p.is-big-emoji { display: block; font-size: 44px; line-height: 1.15; }
+.app-shell.app-shell .message-row .message-bubble p.is-big-emoji { display: block; font-size: 46px; line-height: 1.2; }
+.app-shell.app-shell .message-row .message-bubble p.is-big-emoji.is-1 { font-size: 84px; }
+.app-shell.app-shell .message-row .message-bubble p.is-big-emoji.is-2 { font-size: 62px; }
 .app-shell.app-shell .message-row .message-time { float: right; margin: 6px -2px -1px 10px; display: inline-flex; align-items: center; gap: 3px; color: inherit; font-size: 10.5px; font-weight: 500; line-height: 14px; letter-spacing: .1px; white-space: nowrap; opacity: .68; user-select: none; }
 .app-shell.app-shell .message-row .message-time .material-icon { margin: 0; }
 .app-shell.app-shell .message-bubble.has-card .message-time { float: none; margin: 4px 6px 0; display: flex; justify-content: flex-end; }

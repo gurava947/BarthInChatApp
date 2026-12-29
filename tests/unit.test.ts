@@ -18,6 +18,7 @@ import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
 import { buildTimeline, firstSealed, indexAt } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
+import { bigEmoji, moveOf } from "../src/utils/bigEmoji.ts";
 import { brightnessOf, pickWall } from "../src/utils/pickWall.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
 
@@ -438,4 +439,12 @@ test("a page or a part that was fetched ahead is there with the first drawing, n
   await loadParts();
   assert.equal(renderToString(createElement(Page, { say: "settings" })), "<b>settings</b>");
   assert.equal(renderToString(createElement(Part, { say: "sheet" })), "<b>sheet</b>");
+});
+
+test("one to three emoji are big and each has its own way to move", () => {
+  assert.deepEqual(bigEmoji("❤️"), ["❤️"]);
+  assert.deepEqual(bigEmoji(" 😂 👍🏽😭 "), ["😂", "👍🏽", "😭"], "a skin tone belongs to its hand");
+  assert.deepEqual(bigEmoji("👨‍👩‍👧‍👦🇮🇳"), ["👨‍👩‍👧‍👦", "🇮🇳"], "a family is one, a flag is one");
+  for (const text of ["", "  ", "😂😂😂😂", "ok 👍", "12", "#", "©"]) assert.equal(bigEmoji(text), null, JSON.stringify(text));
+  assert.deepEqual(["❤️", "👋🏽", "😂", "🎉", "⚽", "😴", "👍", "🫠"].map(moveOf), ["beat", "wave", "shake", "party", "spin", "float", "bounce", "bounce"]);
 });

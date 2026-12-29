@@ -2,6 +2,20 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.31.0 (2026-12-30)
+
+Emoji that move, stickers on every device, and a delete that leaves nothing behind.
+
+- Big emoji move, each in its own way: a heart beats, a hand waves, a laugh shakes. A tap plays it once more. One emoji alone is larger than two or three, and a family, a skin tone and a flag count as one.
+- 28 new stickers, 14 of them in Telugu.
+- Stickers made from photos belong to the account: every device shows the same ones, up to 60. The ones made before move there by themselves from the device they were on.
+- Clear chat takes the calls too. Between two people it can clear both sides: everything both of them wrote, their files and their calls leave the server for good.
+- Between two people "Also delete for" is there for the other person's messages as well. For those it is off until it is ticked, or until Settings says "Delete for everyone". In a group only the writer deletes for everyone.
+- The other side sees the animation the person who deleted chose, and messages deleted together go together.
+- What each side has deleted for itself is not kept on the server any more: the message, its files and a shared place go.
+- A device that was away asks, when INChat is opened there, which of the encrypted messages it keeps were deleted meanwhile, and forgets them.
+- The download page lets more of its wallpaper through.
+
 ## 1.30.0 (2026-12-30)
 
 One notification for each message, with answers in it, and screens that open without a stumble.

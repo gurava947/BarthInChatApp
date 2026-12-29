@@ -1,3 +1,4 @@
+import { playAgain } from "../../utils/bigEmoji";
 import { t } from "../../i18n";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { VoicePlayer } from "./Voice";
@@ -119,7 +120,7 @@ function Media({ message, files: given, chatKind }: { message: Message; files: M
         <Going message={message} />
       </div>)}
     {others.map((file) => file.name.startsWith("sticker-") && file.mimeType.startsWith("image/")
-      ? <span key={file.id} className={`chat-sticker moves-${file.name.split("-")[1]}`}><img src={file.url} alt={t("Sticker")} /></span>
+      ? <span key={file.id} className={`chat-sticker moves-${file.name.split("-")[1]}`} onClick={playAgain}><img src={file.url} alt={t("Sticker")} /></span>
       : file.name.startsWith("videonote-")
         ? <div key={file.id} className="round-video-wrap"><RoundVideo file={file} /><Going message={message} /></div>
         : file.mimeType.startsWith("audio/")

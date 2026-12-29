@@ -560,15 +560,17 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   useLayer(() => setChatMenuOpen(false), chatMenuOpen);
   useLayer(() => setMenuId(null), menuId !== null);
   // Settings → Chat settings decides whether to ask, what Delete does, and the Undo time.
+  /** A chat of two people, where a delete can take a message off both sides whoever wrote it. */
+  const pair = !chat.group;
   const requestDelete = (targets: Message[]) => {
     const prefs = getPrefs();
-    if (prefs.deleteConfirm || (prefs.deleteDefault === "ask" && targets.some((message) => message.author === "me") && !isSaved && !isSupabaseChatMode)) {
+    if (prefs.deleteConfirm || (prefs.deleteDefault === "ask" && (pair || targets.some((message) => message.author === "me")) && !isSaved && !isSupabaseChatMode)) {
       setDeleteTargets(targets);
       return;
     }
     void deleteMessages(targets, prefs.deleteDefault === "everyone");
   };
-  // "Delete for everyone" removes your own messages; everything else is only hidden on your side.
+  // "Delete for everyone" removes your own messages, and between two people the other one's too; everything else is only hidden on your side.
   const deleteMessages = async (targets: Message[], forEveryone: boolean) => {
     const ids = targets.map((message) => message.id);
     setSelected([]);
@@ -581,7 +583,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       return;
     }
     // The animation was the whole of it: the server is told behind the scenes.
-    const everyone = targets.filter((message) => message.author === "me" && (forEveryone || isSaved || isSupabaseChatMode)).map((message) => message.id);
+    const everyone = targets.filter((message) => message.author === "me" ? forEveryone || isSaved || isSupabaseChatMode : forEveryone && pair).map((message) => message.id);
     onDeleteMessages(everyone, isSupabaseChatMode ? [] : ids.filter((id) => !everyone.includes(id)));
     setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
   };
@@ -1099,14 +1101,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       title={deleteTargets.length > 1 ? t("Delete {length} messages", { length: deleteTargets.length }) : t("Delete message")}
       message={deleteTargets.length > 1 ? t("Delete the selected messages?") : t("Delete this message?")}
       action={t("Delete")}
-      option={!isSaved && !isSupabaseChatMode && deleteTargets.some((message) => message.author === "me") ? isGroup ? t("Also delete for everyone") : t("Also delete for {name}", { name: chat.name }) : undefined}
-      optionDefault={getPrefs().deleteDefault !== "me"}
+      option={!isSaved && !isSupabaseChatMode && (pair || deleteTargets.some((message) => message.author === "me")) ? isGroup ? t("Also delete for everyone") : t("Also delete for {name}", { name: chat.name }) : undefined}
+      optionDefault={getPrefs().deleteDefault === "everyone" || getPrefs().deleteDefault === "ask" && deleteTargets.every((message) => message.author === "me")}
       onClose={() => setDeleteTargets(null)}
       onConfirm={(forEveryone) => void deleteMessages(deleteTargets, forEveryone)}
     />}
     {callToDelete && <DeleteCallSheet name={chat.name} onClose={() => setCallToDelete(null)} onDelete={(everyone) => void deleteCall(callToDelete, everyone)} />}
-    {confirming === "clear" && <ConfirmSheet title={t("Clear history")} message={t("Remove all messages in “{name}” from your side? Others keep their copy.", { name: chat.name })} action={t("Clear history")} onClose={() => setConfirming("")} onConfirm={() => {
-      void dissolve(".message-area .message-row[data-message-id]").then((restore) => runAction(() => api.clearChatHistory(user.id, chat.id)).then((cleared) => { if (!cleared) restore(); }));
+    {confirming === "clear" && <ConfirmSheet title={t("Clear history")} message={pair ? t("All messages, photos and calls in this chat go. This cannot be undone.") : t("Remove all messages in “{name}” from your side? Others keep their copy.", { name: chat.name })} action={t("Clear history")}
+      option={pair ? t("Also delete for {name}", { name: chat.name }) : undefined} optionDefault={getPrefs().deleteDefault === "everyone"} onClose={() => setConfirming("")} onConfirm={(everyone) => {
+      void dissolve(".message-area :is(.message-row[data-message-id], .call-line[data-call-id])").then((restore) => runAction(() => api.clearChatHistory(user.id, chat.id, pair && everyone, getPrefs().deleteAnimation)).then((cleared) => { if (!cleared) restore(); }));
     }} />}
     {confirming === "block" && <ConfirmSheet title={t("Delete and block")} message={t("Block {name} and delete this chat, including calls, for both of you? This cannot be undone.", { name: chat.name })} action={t("Delete and block")} onClose={() => setConfirming("")} onConfirm={() => {
       void runAction(async () => {

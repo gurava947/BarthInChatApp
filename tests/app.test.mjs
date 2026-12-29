@@ -283,8 +283,14 @@ test("deleting takes the words off this device too, and signing out leaves nothi
   });
   const { id } = await last(a1, ravi.id);
   const before = await kept();
-  await a1.do(({ app, state }, id) => app.api.hideMessages(state.me, [id]), id);
+  // Deleted by the other person while this device was away: it asks when it is opened again.
+  assert.deepEqual((await world.call(ravi, "POST", "/messages/delete", { userId: ravi.id, messageIds: [id], everyone: true })).body.deleted, [id]);
+  await a1.do((page) => page.reload());
+  await a1.read();
   await until(async () => (await kept()).count === before.count - 1, "the message to go");
+  const next = await last(a1, ravi.id);
+  await a1.do(({ app, state }, id) => app.api.hideMessages(state.me, [id]), next.id);
+  await until(async () => (await kept()).count === before.count - 2, "the hidden message to go");
   await a1.do(({ app, state }, chatId) => app.api.clearChatHistory(state.me, chatId), ravi.id);
   await until(async () => (await kept()).count < before.count - 8, "the chat to go");
   await a1.do(({ app, state }, chatId, text) => { app.drafts.setDraftsAccount(state.me); app.drafts.setDraftText(chatId, text); }, ravi.id, phrase);

@@ -89,7 +89,8 @@ Node runs the app's own code on whole devices against a real server: `tests/e2ee
 - A shared post is a post on the server: opening its picture tells the server which one. Choosing a place on the map, and tapping a map open, asks OpenStreetMap.
 - The key store is locked with a key that scripts cannot read out, but whoever controls the browser profile can use the app as its owner.
 - Messages opened with keys from the backup, or from another device of the same account, are marked "Restored with your keys": their sender cannot be proven again.
-- A message that someone else deleted while this device was away stays in its encrypted store until the chat is cleared or the account is signed out.
+- A message that someone else deleted while this device was away stays in its encrypted store until INChat is opened there again; then the device asks the server which of its messages are gone (the newest 500 at every start, all of them once a day).
+- Stickers made from photos are kept with the account like a profile photo, not encrypted. What is sent into an encrypted chat is sealed as every file is.
 - Someone new in a group sees "Waiting for this message" in place of older messages, although those never open for them.
 - Reminders of encrypted events come only while INChat is open.
 - `style-src 'unsafe-inline'` and pictures from any https address are still allowed by the Content Security Policy.

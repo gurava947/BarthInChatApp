@@ -17,7 +17,7 @@ export type FromWorker =
 type Between = { ask: string; from: string; call: string; args: unknown[] } | ({ to: string; ask: string } & Answer) | { news: "status" | "keys"; status: Status } | { wiped: true };
 
 const post = (message: FromWorker, move: Transferable[] = []) => (self as unknown as Worker).postMessage(message, move);
-const calls = ["status", "sync", "startOver", "askApproval", "acceptApproval", "confirmApproval", "refuseApproval", "acceptMembers", "newMembers", "canSeal", "seal", "keepSent", "open", "openKept", "openOnce", "forget", "forgetMessages", "forgetRoom", "sealFile", "openFile", "codeOf", "verify", "acceptIdentity", "changedPeople", "createRecovery", "useRecovery"] as const;
+const calls = ["status", "sync", "startOver", "askApproval", "acceptApproval", "confirmApproval", "refuseApproval", "acceptMembers", "newMembers", "canSeal", "seal", "keepSent", "open", "openKept", "openOnce", "forget", "forgetMessages", "keptIds", "forgetRoom", "sealFile", "openFile", "codeOf", "verify", "acceptIdentity", "changedPeople", "createRecovery", "useRecovery"] as const;
 type Call = typeof calls[number];
 /** What works from the kept messages alone. */
 const quick = new Set<string>(["openKept"]);

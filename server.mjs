@@ -10,6 +10,8 @@ import { createAccount, phoneEmailDomain } from "./account.mjs";
 import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
 import { createGifs } from "./server/gifs.mjs";
+import { createDeleting } from "./server/deleting.mjs";
+import { createStickers } from "./server/stickers.mjs";
 import { createLinkCheck } from "./server/linkcheck.mjs";
 import { createPlaces } from "./server/places.mjs";
 import { createAutomation } from "./server/automation.mjs";
@@ -695,12 +697,15 @@ e2ee.register({
   emitUserChange: (...args) => emitUserChange(...args),
   removeMedia: (...args) => removeMedia(...args),
 });
-function hideConversation(userId, peerId, isGroup) {
-  const filter = isGroup ? "recipient_id = ?" : "(sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)";
-  const values = isGroup ? [peerId] : [userId, peerId, peerId, userId];
-  return Number(database.prepare(`INSERT OR IGNORE INTO hidden_messages (user_id, message_id, hidden_at) SELECT ?, id, ? FROM messages WHERE ${filter}`)
-    .run(userId, new Date().toISOString(), ...values).changes);
-}
+const deleting = createDeleting({
+  database,
+  groups,
+  emitUserChange: (...args) => emitUserChange(...args),
+  emitToChat: (...args) => emitToChat(...args),
+  cleanupMedia: (...args) => cleanupMediaIfUnreferenced(...args),
+});
+const { hideConversation, dropHiddenCalls } = deleting;
+const stickers = createStickers({ database, mediaById: (...args) => mediaById(...args), emitUserChange: (...args) => emitUserChange(...args), cleanupMedia: (...args) => cleanupMediaIfUnreferenced(...args) });
 account.register({
   app,
   authEnabled: Boolean(supabaseAuth),
@@ -1014,6 +1019,7 @@ function wearsPhoto(wallpaper, userId) {
 function mediaIsReferenced(mediaId) {
   if (database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM post_media WHERE media_id = ? UNION SELECT 1 FROM stories WHERE media_id = ?").get(mediaId, mediaId, mediaId) || Boolean(account.avatarOwner(mediaId))) return true;
   if (wearsPhoto(`photo-${mediaId}`)) return true;
+  if (stickers.keeps(mediaId)) return true;
   // The id is in quotes in the stored text, so the database finds the few messages that can hold it.
   return database.prepare("SELECT metadata_json FROM messages WHERE metadata_json LIKE ?").all(`%"${mediaId}"%`)
     .some((row) => (parseJson(row.metadata_json, {}).mediaIds ?? []).includes(mediaId));
@@ -3130,29 +3136,9 @@ app.post("/api/messages", (request, response) => {
   response.status(201).json({ id, createdAt, kind, payload: messagePayload({ id, kind, payloadJson: JSON.stringify(payload) }, senderId) });
 });
 
-app.delete("/api/messages/:messageId", (request, response) => {
-  const userId = typeof request.query.userId === "string" ? request.query.userId : "";
-  const messageId = Number(request.params.messageId);
-  if (!Number.isSafeInteger(messageId) || !isValidUser(userId)) return response.status(400).json({ error: "A valid messageId and userId are required." });
-  const message = database.prepare(`
-    SELECT sender_id AS senderId, recipient_id AS recipientId, content_type AS kind, metadata_json AS payloadJson
-    FROM messages WHERE id = ? AND sender_id = ?
-  `).get(messageId, userId);
-  if (!message) return response.status(404).json({ error: "Message not found for this account." });
-  const messagePayloadJson = parseJson(message.payloadJson, {});
-  const mediaIds = messagePayloadJson.mediaIds ?? [];
-  database.prepare("DELETE FROM messages WHERE id = ?").run(messageId);
-  if (message.kind === "location" && messagePayloadJson.shareId) {
-    database.prepare(`
-      UPDATE live_location_shares SET revoked_at = ?, latitude = NULL, longitude = NULL, accuracy = NULL
-      WHERE id = ? AND revoked_at IS NULL
-    `).run(new Date().toISOString(), messagePayloadJson.shareId);
-    emitToChat(message.recipientId, "location:revoked", { id: messagePayloadJson.shareId, senderId: message.senderId });
-  }
-  for (const mediaId of mediaIds) cleanupMediaIfUnreferenced(mediaId, userId);
-  emitUserChange([message.senderId, message.recipientId], "message", { messageId });
-  response.json({ deleted: true });
-});
+const actorOf = (request) => { const userId = request.authenticatedLocalUserId ?? request.body?.userId ?? request.query.userId; return isValidUser(userId) ? userId : ""; };
+deleting.register({ app, actor: actorOf });
+stickers.register({ app, actor: actorOf });
 
 app.post("/api/polls/:id/votes", (request, response) => {
   const { userId } = request.body;
@@ -3330,7 +3316,7 @@ app.delete("/api/chats/:contactId", (request, response) => {
   if (!groups.isLinked(userId, peerId)) return response.status(403).json({ error: "Chat deletion requires an accepted connection." });
   if (groups.groupOf(peerId)) {
     const members = groups.audience(peerId);
-    hideConversation(userId, peerId, true);
+    hideConversation(userId, peerId);
     groups.leave(peerId, userId);
     emitConnectionChanged(members);
     return response.json({ deleted: true, deletedMessages: 0, deletedCalls: 0, contactId: peerId });
@@ -3394,15 +3380,6 @@ app.delete("/api/chats/:contactId", (request, response) => {
   response.json({ deleted: true, deletedMessages, deletedCalls, contactId: peerId });
 });
 
-// Each side of a call clears it from its own history, or, when it asks for that, from the other side's as well (as deleting
-// a whole chat does). Once it is gone on both sides, nothing of it is kept.
-function dropHiddenCalls(userId) {
-  database.prepare(`
-    DELETE FROM calls WHERE (caller_id = ? OR recipient_id = ?) AND status NOT IN ('ringing', 'active')
-      AND (SELECT COUNT(*) FROM hidden_calls WHERE hidden_calls.call_id = calls.id AND hidden_calls.user_id IN (calls.caller_id, calls.recipient_id)) = 2
-  `).run(userId, userId);
-}
-
 app.delete("/api/calls", (request, response) => {
   const userId = request.body?.userId ?? request.query.userId;
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required." });
@@ -3435,7 +3412,7 @@ app.delete("/api/calls/:callId", (request, response) => {
   const hiddenAt = new Date().toISOString();
   const cleared = (request.query.everyone === "1" ? [call.callerId, call.recipientId] : [userId]).filter((id) => hide.run(id, callId, hiddenAt).changes > 0);
   dropHiddenCalls(userId);
-  if (cleared.length) emitUserChange(cleared, "call-deleted", { callId });
+  if (cleared.length) emitUserChange(cleared, "call-deleted", { callId, ...deleting.effectOf(request.query.effect) });
   response.json({ deleted: cleared.length > 0 });
 });
 
@@ -3450,15 +3427,12 @@ app.delete("/api/storage", (request, response) => {
   if (!isValidUser(userId)) return response.status(400).json({ error: "A valid userId is required to clear this account's history." });
 
   const clearedAt = new Date().toISOString();
-  const hiddenMessages = database.prepare(`
-    INSERT OR IGNORE INTO hidden_messages (user_id, message_id, hidden_at)
-    SELECT ?, id, ? FROM messages WHERE sender_id = ? OR recipient_id = ?
-      OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?)
-  `).run(userId, clearedAt, userId, userId, userId).changes;
+  const hiddenMessages = deleting.hideAll(userId);
   const hiddenCalls = database.prepare(`
     INSERT OR IGNORE INTO hidden_calls (user_id, call_id, hidden_at)
     SELECT ?, id, ? FROM calls WHERE caller_id = ? OR recipient_id = ?
   `).run(userId, clearedAt, userId, userId).changes;
+  dropHiddenCalls(userId);
   database.prepare("DELETE FROM chat_reads WHERE user_id = ?").run(userId);
 
   for (const call of [...activeCalls.values()]) {

@@ -7,6 +7,8 @@ import { buzz, getPrefs, mayMove, setPrefs, usePrefs } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
 import { skinTones, takesTone, toneNames, withTone, withoutTone } from "../../utils/skin";
 import { t } from "../../i18n";
+import { addSticker, dropSticker, loadStickers, useStickers } from "../../services/stickers";
+import { shortText } from "../../utils/shortText";
 
 // Each entry is [emoji, search words].
 export const categories: { id: string; icon: string; emojis: [string, string][] }[] = [
@@ -37,13 +39,38 @@ const stickers = [
   ["🚗", "ON MY WAY", "#00b09b", "#96c93d", "coming travel", "shake"],
   ["👌", "OK", "#2193b0", "#6dd5ed", "fine yes", "bounce"],
   ["🤔", "HMM…", "#757f9a", "#b5bccf", "think", "wave"],
+  ["🙏", "నమస్తే", "#ff9966", "#ff5e62", "namaste namaskaram hello telugu", "wave"],
+  ["👌", "సరే", "#0ba360", "#3cba92", "sare ok telugu", "bounce"],
+  ["😍", "బాగుంది", "#f857a6", "#ff5858", "bagundi nice good telugu", "beat"],
+  ["🍛", "తిన్నావా?", "#e96443", "#904e95", "tinnava eat food lunch dinner telugu", "bounce"],
+  ["🛵", "వస్తున్నా", "#02aab0", "#00cdac", "vastunna coming way telugu", "shake"],
+  ["🥰", "మిస్ యూ", "#c471ed", "#f64f59", "miss you telugu", "float"],
+  ["🌅", "శుభోదయం", "#f7b733", "#fc4a1a", "subhodayam good morning telugu", "float"],
+  ["🌛", "శుభరాత్రి", "#141e30", "#243b55", "subharatri good night telugu", "float"],
+  ["👏", "శభాష్", "#fc466b", "#3f5efb", "sabash well done telugu", "party"],
+  ["😴", "నిద్రొస్తోంది", "#5f72bd", "#9b23ea", "nidra sleepy telugu", "float"],
+  ["📞", "కాల్ చెయ్", "#1d976c", "#56ab2f", "call me phone telugu", "shake"],
+  ["😡", "కోపం", "#cb2d3e", "#ef473a", "kopam angry telugu", "shake"],
+  ["🥺", "ప్లీజ్", "#7f7fd5", "#86a8e7", "please sorry telugu", "float"],
+  ["🎊", "శుభాకాంక్షలు", "#da22ff", "#9733ee", "subhakankshalu wishes congratulations telugu", "party"],
+  ["🥳", "CONGRATS", "#ff512f", "#dd2476", "congratulations party win", "party"],
+  ["🥺", "MISS YOU", "#614385", "#516395", "sad away", "float"],
+  ["🫶", "THANK YOU", "#ff6a88", "#ff99ac", "thanks heart hands", "beat"],
+  ["🍀", "GOOD LUCK", "#1e9600", "#a8c93d", "best wishes exam", "bounce"],
+  ["💪", "YOU CAN DO IT", "#e65c00", "#f9d423", "strong support exam", "beat"],
+  ["😎", "COOL", "#1f4037", "#4fb58c", "style sunglasses", "bounce"],
+  ["🤯", "NO WAY", "#833ab4", "#fd1d1d", "mind blown shock", "shake"],
+  ["🙈", "OOPS", "#b79891", "#94716b", "shy mistake", "wave"],
+  ["💤", "SLEEPY", "#2c3e50", "#4ca1af", "sleep night", "float"],
+  ["🍕", "HUNGRY", "#d38312", "#a83279", "food eat pizza", "spin"],
+  ["🏏", "MATCH TIME", "#1a7f5a", "#6fb98f", "cricket game play", "spin"],
+  ["💻", "BUSY", "#373b44", "#4286f4", "work office later", "bounce"],
+  ["🎁", "FOR YOU", "#d4145a", "#fbb03b", "gift present surprise", "party"],
+  ["💯", "TRUE", "#b31217", "#e52d27", "hundred agree right", "beat"],
 ] as const;
 type Sticker = (typeof stickers)[number];
-export const mineKey = "inchat-my-stickers";
-export const readMine = (): string[] => { try { return JSON.parse(localStorage.getItem(mineKey) ?? "[]") as string[]; } catch { return []; } };
-
 /** Cuts a photo into a sticker with a white edge. */
-async function makeSticker(file: File): Promise<string> {
+async function makeSticker(file: File): Promise<File> {
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   const size = 300;
   const canvas = document.createElement("canvas");
@@ -59,7 +86,7 @@ async function makeSticker(file: File): Promise<string> {
   ink.clip();
   ink.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 13, 13, size - 26, size - 26);
   bitmap.close();
-  return canvas.toDataURL("image/webp", 0.85);
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(new File([blob], "sticker-bounce-own.webp", { type: blob.type })) : reject(new Error(t("Could not create the sticker."))), "image/webp", 0.85));
 }
 const fileFrom = async (url: string, name: string) => {
   const blob = await (await fetch(url)).blob();
@@ -104,9 +131,10 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
   const [tab, setTab] = useState<"Emoji" | "GIF" | "Stickers">("Emoji");
   const [category, setCategory] = useState("Smileys");
   const [query, setQuery] = useState("");
-  const [mine, setMine] = useState(readMine);
+  const mine = useStickers();
   const [removing, setRemoving] = useState(false);
   const [problem, setProblem] = useState("");
+  useEffect(() => { if (tab === "Stickers") loadStickers(); }, [tab]);
   const gifInput = useRef<HTMLInputElement>(null);
   // Online GIFs, when the server has GIF search set up. Without it the GIF tab holds only this device's GIFs.
   const [online, setOnline] = useState(false);
@@ -171,10 +199,14 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
     return () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
   }, [toneMenu]);
   useEffect(() => () => window.clearTimeout(press.current.timer), []);
-  const saveMine = (next: string[]) => {
-    try { localStorage.setItem(mineKey, JSON.stringify(next)); setMine(next); setProblem(""); }
-    catch { setProblem(t("There is no room for more stickers. Remove one first.")); }
+  const [making, setMaking] = useState(false);
+  const make = (file: File) => {
+    setMaking(true);
+    setProblem("");
+    makeSticker(file).catch(() => { throw new Error(t("That photo could not be used.")); }).then(addSticker)
+      .catch((cause: unknown) => setProblem(cause instanceof Error ? shortText(cause.message) : t("That photo could not be used."))).finally(() => setMaking(false));
   };
+  const remove = (id: string) => void dropSticker(id).catch(() => setProblem(t("Could not delete. Try again.")));
   const shown = needle
     ? categories.flatMap((item) => item.emojis).filter(([, words]) => words.includes(needle)).map(([emoji]) => emoji)
     : category === "Recent" ? recentEmojis : (categories.find((item) => item.id === category) ?? categories[0]).emojis.map(([emoji]) => emoji);
@@ -236,13 +268,13 @@ export function EmojiPanel({ onPick, onBackspace, onSticker, gifs = [] }: {
     </div>}
     {tab === "GIF" && onSticker && online && <small className="gif-credit">Powered by GIPHY</small>}
     {tab === "Stickers" && onSticker && <div className="sticker-grid">
-      {!needle && <button type="button" className="sticker-add" aria-label={t("Make a sticker from a photo")} onClick={() => photoInput.current?.click()}><ShareIcon name="sticker" size={26} /><small>{t("Make one")}</small></button>}
-      {!needle && mine.map((image, place) => <button type="button" key={place} className="sticker-mine" aria-label={removing ? t("Remove this sticker") : t("Send your sticker")} onClick={() => removing ? saveMine(mine.filter((_, index) => index !== place)) : void fileFrom(image, `sticker-bounce-${Date.now()}.webp`).then(onSticker)}><img src={image} alt="" />{removing && <i><Icon name="close" size={14} /></i>}</button>)}
+      {!needle && <button type="button" className="sticker-add" aria-label={t("Make a sticker from a photo")} aria-busy={making} disabled={making} onClick={() => photoInput.current?.click()}><ShareIcon name="sticker" size={26} /><small>{t("Make one")}</small></button>}
+      {!needle && mine.map((sticker) => <button type="button" key={sticker.id} className="sticker-mine" aria-label={removing ? t("Remove this sticker") : t("Send your sticker")} onClick={() => removing ? remove(sticker.id) : void fileFrom(sticker.url, `sticker-bounce-${Date.now()}.webp`).then(onSticker).catch(() => setProblem(t("You are offline. Check your connection and try again.")))}><img src={sticker.url} alt="" />{removing && <i><Icon name="close" size={14} /></i>}</button>)}
       {found.map((sticker) => <button type="button" key={sticker[1]} aria-label={t("Send {name} sticker", { name: sticker[1] })} style={{ background: `linear-gradient(135deg, ${sticker[2]}, ${sticker[3]})` }} onClick={() => void stickerFile(sticker).then(onSticker)}><span>{sticker[0]}</span><small>{sticker[1]}</small></button>)}
     </div>}
     {problem && <p className="share-error" role="alert">{problem}</p>}
     <input ref={gifInput} type="file" accept="image/gif" hidden aria-label={t("Choose a GIF")} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) onSticker?.(file); }} />
-    <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label={t("Choose a photo for a sticker")} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void makeSticker(file).then((image) => saveMine([image, ...mine].slice(0, 30))).catch(() => setProblem(t("That photo could not be used."))); }} />
+    <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label={t("Choose a photo for a sticker")} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) make(file); }} />
     <div className="emoji-footer">
       {tab === "Stickers" && mine.length > 0 ? <button type="button" className="icon-button" aria-label={removing ? t("Finish removing stickers") : t("Remove your stickers")} aria-pressed={removing} onClick={() => setRemoving(!removing)}><Icon name={removing ? "check" : "edit"} size={18} /></button> : <span />}
       <div className="emoji-switch" role="tablist" aria-label={t("Emoji, GIFs or stickers")}>

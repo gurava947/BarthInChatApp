@@ -167,7 +167,7 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
 
     <Heading>{t("Other")}</Heading>
     <ToggleRow icon="delete" title={t("Ask before deleting")} description={t("Show a confirmation every time you delete something")} checked={prefs.deleteConfirm} onClick={() => setPrefs({ deleteConfirm: !prefs.deleteConfirm })} />
-    <Choices label={t("When I delete my own messages")} value={prefs.deleteDefault} options={[["ask", t("Ask me each time")], ["me", t("Delete for me")], ["everyone", t("Delete for everyone")]]} onChange={(deleteDefault) => setPrefs({ deleteDefault })} />
+    <Choices label={t("When I delete a message")} value={prefs.deleteDefault} options={[["ask", t("Ask me each time")], ["me", t("Delete for me")], ["everyone", t("Delete for everyone")]]} onChange={(deleteDefault) => setPrefs({ deleteDefault })} />
     <Choices label={t("Undo time")} value={prefs.deleteUndoSeconds} options={[[0, t("Off")], [5, t("5 seconds")], [10, t("10 seconds")]]} onChange={(deleteUndoSeconds) => setPrefs({ deleteUndoSeconds })} />
     <p className="settings-hint">{t("\"Delete for everyone\" only applies to messages you sent. With an undo time, a bar lets you take the delete back before it is final.")}</p>
     <ToggleRow icon="send" title={t("Send with Enter")} description={t("Off: Enter adds a line, Ctrl+Enter sends")} checked={prefs.sendWithEnter} onClick={() => setPrefs({ sendWithEnter: !prefs.sendWithEnter })} />

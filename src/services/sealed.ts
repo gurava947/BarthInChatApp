@@ -115,6 +115,7 @@ function heard({ data }: MessageEvent<FromWorker>) {
   // At the start the chats were often read whole from what this device kept: then nothing has to be fetched twice.
   const whole = before === "starting" && status.state === "ready" && !unfinished && (!rooms.size || status.rooms.every((name) => [...rooms.values()].some((room) => room.on && roomName(room) === name)));
   if (data.what === "keys" || (before !== status.state && !whole)) readAgain();
+  if (before === "starting" && status.state === "ready") tidyTimer = window.setTimeout(() => void tidy().catch(() => undefined), 2000);
   tell();
 }
 
@@ -158,8 +159,24 @@ const syncSoon = () => {
   }, 40);
 };
 
+let tidyTimer = 0;
+const tidiedName = () => `inchat-sealed-tidied-${me}`;
+/** What was deleted while this device was away leaves its store too: the newest messages are asked about at every start, all of them once a day. */
+async function tidy() {
+  const mine = me;
+  const ids = await ask<number[]>("keptIds");
+  const whole = Date.now() - Number(localStorage.getItem(tidiedName()) ?? 0) > 86_400_000;
+  for (let at = 0; at < (whole ? ids.length : Math.min(500, ids.length)); at += 500) {
+    const { gone } = await request("/messages/gone", { method: "POST", body: JSON.stringify({ userId: mine, messageIds: ids.slice(at, at + 500) }) }) as { gone: number[] };
+    if (me !== mine) return;
+    if (gone.length) await forgetMessages(gone);
+  }
+  if (whole) localStorage.setItem(tidiedName(), String(Date.now()));
+}
+
 function close() {
   window.clearInterval(watching);
+  window.clearTimeout(tidyTimer);
   window.removeEventListener("online", syncSoon);
   worker?.terminate();
   live?.close();
@@ -185,6 +202,7 @@ export async function wipeSealing(userId: string) {
   }
   localStorage.removeItem(listName(userId));
   localStorage.removeItem(`inchat-reminded-${userId}`);
+  localStorage.removeItem(`inchat-sealed-tidied-${userId}`);
   const { wipeStore } = await import("../e2ee/store");
   await wipeStore(userId);
 }

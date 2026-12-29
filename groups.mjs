@@ -245,7 +245,7 @@ export function createGroups({ database }) {
       if (unwilling.length) return response.status(403).json({ error: `${unwilling.join(", ")} cannot be added to groups.` });
       for (const id of wanted) {
         // What was said before they came stays with those who were there.
-        hideConversation(id, group.id, true);
+        hideConversation(id, group.id);
         database.prepare("INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)").run(group.id, id);
       }
       emitUserChange(membersOf(group.id), "connection");
@@ -283,29 +283,6 @@ export function createGroups({ database }) {
       database.prepare("INSERT INTO reports (reporter_id, target_id, reason, details, created_at) VALUES (?, ?, ?, ?, ?)")
         .run(userId, targetId, reason, details, new Date().toISOString());
       response.status(201).json({ reported: true });
-    });
-
-    app.delete("/api/chats/:contactId/history", (request, response) => {
-      const userId = actor(request);
-      const peerId = request.params.contactId;
-      if (!isLinked(userId, peerId)) return response.status(403).json({ error: "This conversation is not available." });
-      const hidden = hideConversation(userId, peerId, Boolean(groupOf(peerId)));
-      emitUserChange([userId], "storage");
-      response.json({ hidden });
-    });
-
-    // "Delete for me": works for messages from either side.
-    app.post("/api/messages/hide", (request, response) => {
-      const userId = actor(request);
-      const ids = Array.isArray(request.body.messageIds) ? request.body.messageIds.filter(Number.isSafeInteger).slice(0, 200) : [];
-      let hidden = 0;
-      for (const id of ids) {
-        const message = database.prepare("SELECT sender_id AS senderId, recipient_id AS recipientId FROM messages WHERE id = ?").get(id);
-        if (!message || !(message.senderId === userId || message.recipientId === userId || isMember(message.recipientId, userId))) continue;
-        hidden += Number(database.prepare("INSERT OR IGNORE INTO hidden_messages (user_id, message_id, hidden_at) VALUES (?, ?, ?)").run(userId, id, new Date().toISOString()).changes);
-      }
-      emitUserChange([userId], "storage");
-      response.json({ hidden });
     });
 
     app.get("/api/account/overview", (request, response) => {
