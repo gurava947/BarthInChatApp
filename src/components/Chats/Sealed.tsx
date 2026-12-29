@@ -43,9 +43,9 @@ export function UnsealedNote({ chat }: { chat: Chat }) {
   const [why, setWhy] = useState(false);
   if (!chat.sealed || chat.sealed.on) return null;
   return <>
-    <button type="button" className="unsealed-note" aria-haspopup="dialog" onClick={() => setWhy(true)}><Icon name="report" size={14} /><span>{t("Messages here are not end-to-end encrypted yet")}</span></button>
+    <button type="button" className="unsealed-note" aria-haspopup="dialog" onClick={() => setWhy(true)}><Icon name="report" size={14} /><span>{t("Encryption is not on in this chat yet. Tap to see why.")}</span></button>
     {why && <Sheet title={t("Not encrypted yet")} className="sealed-sheet" onClose={() => setWhy(false)}>
-      <p className="sealed-text">{chat.sealed.ready ? t("Everyone here has the new INChat. Encryption turns on when a message is sent from an approved device.") : t("Encryption turns on once everyone in this chat has opened the newest INChat. Until then, the INChat server can read these messages.")}</p>
+      <p className="sealed-text">{chat.sealed.ready ? t("Everyone in this chat is ready. Send a message from an approved device, and encryption turns on. Until then, the INChat server can read the messages in this chat.") : t("Encryption turns on by itself when everyone in this chat opens the newest INChat on an approved device. Until then, the INChat server can read the messages in this chat.")}</p>
     </Sheet>}
   </>;
 }

@@ -110,7 +110,7 @@ export function EncryptionSettings() {
   const { state, canRecover } = view.status;
   return <section className="settings-card sealed-settings">
     <header><Icon name="key" /><div><h2>{t("Encrypted chats")}</h2><p>{state === "ready" ? canRecover ? t("Your keys are backed up. Only your recovery key opens the backup.") : t("Make a recovery key, or messages are lost with your last device.") : state === "starting" ? t("One moment…") : state === "broken" ? t("Encrypted chats cannot open in this browser.") : t("This device is not approved yet.")}</p></div></header>
-    <p className="sealed-text">{t("INChat cannot read these chats and cannot restore them. A new password does not bring messages back; only another device of yours or the recovery key does.")}</p>
+    <p className="sealed-text">{t("INChat cannot read encrypted chats and cannot restore them. Chats still waiting for encryption show a note at the top. A new password does not bring messages back; only another device of yours or the recovery key does.")}</p>
     <Problem>{error}</Problem>
     {state === "ready" && <button type="button" className="primary-button" disabled={busy} onClick={() => void go(async (sealing) => { setSaved(false); setKey(await sealing.createRecovery()); })}>{canRecover ? t("Make a new recovery key") : t("Make a recovery key")}</button>}
     {(state === "approve" || state === "replaced") && <button type="button" className="primary-button" onClick={() => setEntering(true)}>{t("Approve this device")}</button>}
