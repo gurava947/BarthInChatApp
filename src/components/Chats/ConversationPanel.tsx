@@ -559,7 +559,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   useLayer(() => { setEmojiOpen(false); setToolsOpen(false); }, emojiOpen || toolsOpen);
   useLayer(() => setChatMenuOpen(false), chatMenuOpen);
   useLayer(() => setMenuId(null), menuId !== null);
-  // Settings → Chat settings → Deleting messages decides whether to ask, what Delete does, and the Undo time.
+  // Settings → Chat settings decides whether to ask, what Delete does, and the Undo time.
   const requestDelete = (targets: Message[]) => {
     const prefs = getPrefs();
     if (prefs.deleteConfirm || (prefs.deleteDefault === "ask" && targets.some((message) => message.author === "me") && !isSaved && !isSupabaseChatMode)) {

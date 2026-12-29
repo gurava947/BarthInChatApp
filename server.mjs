@@ -2432,8 +2432,6 @@ const historyLists = {
   saved: { tail: `${mine("saved_posts")} ORDER BY kept.created_at DESC, posts.id DESC`, own: true },
   liked: { tail: `${filmsOnly} ${mine("post_likes")} ORDER BY kept.created_at DESC, posts.id DESC`, own: true },
   top: { tail: `${filmsOnly} WHERE ${hearts} > 0 ORDER BY ${hearts} DESC, posts.created_at DESC, posts.id DESC` },
-  // A 720p copy is only made of a video that has more lines than that, so it speaks for older uploads whose size was not kept.
-  hd: { tail: `${filmsOnly} WHERE (film.width >= 720 AND film.height >= 720) OR EXISTS (SELECT 1 FROM media_sizes WHERE media_sizes.media_id = film.id AND media_sizes.height = 720) ORDER BY posts.created_at DESC, posts.id DESC` },
 };
 const historyPage = 60;
 app.get("/api/history", (request, response) => {

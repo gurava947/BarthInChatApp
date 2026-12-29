@@ -1,75 +1,17 @@
-// Settings screens for deleting messages, people lists, hidden words, the story archive and saved collections.
+// Settings screens for people lists, hidden words, the story archive (shown on the History page) and saved collections.
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import type { FormEvent } from "react";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
-import type { AccountExtras, ArchivedStory, Chat, IconName } from "../../types";
-import { dissolve } from "../../utils/dust";
+import type { AccountExtras, ArchivedStory, Chat } from "../../types";
 import { api } from "../../services/api";
 import { saveExtras, toggleInList, useExtras } from "../../services/extras";
-import { getPrefs, setPrefs, usePrefs } from "../../utils/prefs";
+import { getPrefs } from "../../utils/prefs";
 import { dateText } from "../../utils/listTime";
-import { Heading, ToggleRow } from "./SettingsSections";
+import { Heading } from "./SettingsSections";
 
 const errorText = (cause: unknown) => cause instanceof Error ? cause.message : t("Could not save. Try again.");
-
-type Option<Value> = { value: Value; title: string; hint: string; icon: IconName };
-
-/** A modern radio group: one card per choice, with a short explanation. */
-function OptionCards<Value extends string | number>({ label, value, options, onChange }: { label: string; value: Value; options: Option<Value>[]; onChange: (value: Value) => void }) {
-  return <fieldset className="option-cards">
-    <legend>{label}</legend>
-    <div className="option-cards-grid" role="radiogroup" aria-label={label}>
-      {options.map((option) => <button type="button" role="radio" aria-checked={value === option.value} key={option.value} className={`option-card${value === option.value ? " is-selected" : ""}`} onClick={() => onChange(option.value)}>
-        <span className="option-card-icon"><Icon name={option.icon} size={18} /></span>
-        <span className="option-card-copy"><strong>{option.title}</strong><small>{option.hint}</small></span>
-        <span className="option-card-check" aria-hidden="true"><Icon name="check" size={14} /></span>
-      </button>)}
-    </div>
-  </fieldset>;
-}
-
-export function DeleteSettings() {
-  const prefs = usePrefs();
-  const [playing, setPlaying] = useState(false);
-  const preview = async () => {
-    if (playing) return;
-    setPlaying(true);
-    const restore = await dissolve(".delete-demo .message-row", undefined, true);
-    window.setTimeout(() => { restore(); setPlaying(false); }, 900);
-  };
-  return <>
-    <div className="settings-intro-card">
-      <span className="settings-intro-icon"><Icon name="delete" size={22} /></span>
-      <span><strong>{t("Make deleting feel right")}</strong><small>{t("These choices apply to messages, calls, notes, stories and posts on this device.")}</small></span>
-    </div>
-    <ToggleRow icon="delete" title={t("Ask before deleting")} description={t("Show a confirmation every time you delete something")} checked={prefs.deleteConfirm} onClick={() => setPrefs({ deleteConfirm: !prefs.deleteConfirm })} />
-    <OptionCards label={t("When I delete my own messages")} value={prefs.deleteDefault} onChange={(deleteDefault) => setPrefs({ deleteDefault })} options={[
-      { value: "ask", title: t("Ask me each time"), hint: t("Choose for me or for everyone"), icon: "chat" },
-      { value: "me", title: t("Delete for me"), hint: t("Others keep their copy"), icon: "user" },
-      { value: "everyone", title: t("Delete for everyone"), hint: t("Removes it in both chats"), icon: "contacts" },
-    ]} />
-    <OptionCards label={t("Undo time")} value={prefs.deleteUndoSeconds} onChange={(deleteUndoSeconds) => setPrefs({ deleteUndoSeconds })} options={[
-      { value: 0, title: t("Off"), hint: t("Delete straight away"), icon: "close" },
-      { value: 5, title: t("5 seconds"), hint: t("Quick second chance"), icon: "back" },
-      { value: 10, title: t("10 seconds"), hint: t("More time to undo"), icon: "calendar" },
-    ]} />
-    <OptionCards label={t("Delete animation")} value={prefs.deleteAnimation} onChange={(deleteAnimation) => setPrefs({ deleteAnimation })} options={[
-      { value: "dust", title: t("Dust"), hint: t("Breaks into particles"), icon: "ai" },
-      { value: "shatter", title: t("Glass"), hint: t("Breaks like glass and falls"), icon: "image" },
-      { value: "crumple", title: t("Paper"), hint: t("Crumples and is thrown away"), icon: "document" },
-      { value: "pop", title: t("Bubble"), hint: t("Swells and pops"), icon: "chat" },
-      { value: "slide", title: t("Slide"), hint: t("Slides away to the side"), icon: "send" },
-      { value: "none", title: t("None"), hint: t("Disappears instantly"), icon: "eye" },
-    ]} />
-    <div className="delete-demo">
-      <div className="message-row mine"><div className="message-bubble mine-bubble">{t("This message will be deleted ✨")}</div></div>
-      <button type="button" className="delete-demo-play" disabled={playing} onClick={() => void preview()}><Icon name="play" size={16} />{t("Preview")}</button>
-    </div>
-    <p className="settings-hint">{t("\"Delete for everyone\" only applies to messages you sent. With an undo time, a bar lets you take the delete back before it is final.")}</p>
-  </>;
-}
 
 type ListKey = "closeFriends" | "hideStoryFrom" | "restricted" | "favorites";
 const listInfo: Record<ListKey, { title: string; hint: string }> = {

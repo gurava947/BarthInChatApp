@@ -9,11 +9,11 @@ import { FaceButton, FollowButton, compact, errorText, useSocial, useSocialCore 
 import { useVideoSource } from "../../hooks/useVideoSource";
 import { photoCopy, speedNow, stillOf } from "../../utils/speed";
 import { usePostSheets } from "../Social/PostSheets";
-import { useFeedMuted } from "../Social/PostCard";
 import type { FeedPost } from "../../types";
 import { useExtras } from "../../services/extras";
 import { watched } from "../../services/watched";
 import { buzz, usePrefs } from "../../utils/prefs";
+import { soundKey, soundRefused, useVideoMuted } from "../../utils/videoSound";
 
 /** Where the person was, so coming back from a profile or another tab continues there. */
 let lastReelId = "";
@@ -59,7 +59,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
   const [isPlaying, setIsPlaying] = useState(false);
   // Upright videos fill the phone screen; wide ones keep their full picture.
   const [tall, setTall] = useState(false);
-  const [muted, setMuted] = useFeedMuted();
+  const [muted, setMuted] = useVideoMuted("reels");
   const [captionOpen, setCaptionOpen] = useState(false);
   const mine = followState(post.authorId) === "self";
   const [heartBurst, setHeartBurst] = useState(false);
@@ -78,11 +78,18 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
       setIsPlaying(false);
       return;
     }
-    void video.play()
-      .then(() => { setIsPlaying(true); setPlaybackMessage(""); })
-      // Browsers may refuse sound before the first tap: start silently instead.
-      .catch((cause: unknown) => { if (isCovered()) throw cause; video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
-      .catch(() => { setIsPlaying(false); if (video.isConnected && !isCovered()) setPlaybackMessage(t("Tap to start this reel.")); });
+    // Swiped away before it started: it is not started again behind the next one.
+    let here = true;
+    const start = () => video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); });
+    void start()
+      .catch((cause: unknown) => {
+        if (!here || isCovered()) throw cause;
+        // Browsers may refuse sound before the first tap: start silently, until that tap.
+        if ((cause as DOMException | null)?.name === "NotAllowedError") { video.muted = true; soundRefused(); }
+        return start();
+      })
+      .catch(() => { setIsPlaying(false); if (here && video.isConnected && !isCovered()) setPlaybackMessage(t("Tap to start this reel.")); });
+    return () => { here = false; };
   }, [autoplayReels, isActive, post.media?.url]);
   // A reel that played for two seconds is in the history.
   useEffect(() => {
@@ -308,7 +315,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
 });
 
 export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: string | null; onBack?: () => void }) {
-  const { user, feed, feedEnd, followState, autoplay, loopReels, openCreate, openPage, loadOlderPosts } = useSocial();
+  const { user, feed, feedEnd, followState, autoplay, loopReels, openCreate, loadOlderPosts } = useSocial();
   const extras = useExtras();
   const [tab, setTab] = useState<"all" | "friends">("all");
   const feedRef = useRef<HTMLDivElement>(null);
@@ -346,6 +353,12 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
     root.querySelectorAll(":scope > [data-reel-id]").forEach((reel) => watch.observe(reel));
     return () => watch.disconnect();
   }, [tab, reels.length]);
+  // A keyboard's volume keys belong to the reel, as long as nothing lies over it.
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => { if (!event.repeat && !isCovered()) soundKey(event.key); };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, []);
   const scrollBy = (step: number) => feedRef.current?.scrollBy({ top: step * (feedRef.current.clientHeight || window.innerHeight), behavior: "smooth" });
   const showNext = useCallback(() => feedRef.current?.scrollBy({ top: feedRef.current.clientHeight || window.innerHeight, behavior: "smooth" }), []);
   const activeAt = reels.findIndex((post) => post.id === active);
@@ -362,7 +375,6 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
           <button type="button" role="tab" aria-selected={tab === "all"} onClick={() => setTab("all")}>{t("Reels")}</button>
           <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>{t("Friends")}</button>
         </div>
-        {!onBack && <button type="button" className="so-icon is-end" aria-label={t("History")} title={t("History")} onClick={() => openPage("History")}><Glyph name="clock" size={25} /></button>}
       </header>
       {reels.length > 0
         ? <div className="reel-viewer-feed" key={tab} ref={feedRef} tabIndex={0} aria-label={t("Scroll through reels")} onKeyDown={(event) => {

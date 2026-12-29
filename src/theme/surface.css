@@ -10,8 +10,8 @@
 .theme-dark { --veil: rgba(0, 0, 0, .6); }
 
 /* ---------- Bars: the glass is a layer behind the bar's own contents, so a menu inside a bar can have its own ---------- */
-:is(.so-bar, .so-tabs, .side-top, .chat-top, .so-nav) { background: none; }
-:is(.so-bar, .so-tabs, .side-top, .chat-top)::before, .so-nav::after { content: ""; position: absolute; z-index: -1; inset: 0; width: auto; height: auto; border-radius: inherit; background: var(--bar-bg); -webkit-backdrop-filter: var(--bar-fx); backdrop-filter: var(--bar-fx); box-shadow: var(--bar-edge); transform: none; pointer-events: none; }
+:is(.so-bar, .so-tabs, .so-history-top, .side-top, .chat-top, .so-nav) { background: none; }
+:is(.so-bar, .so-tabs, .so-history-top, .side-top, .chat-top)::before, .so-nav::after { content: ""; position: absolute; z-index: -1; inset: 0; width: auto; height: auto; border-radius: inherit; background: var(--bar-bg); -webkit-backdrop-filter: var(--bar-fx); backdrop-filter: var(--bar-fx); box-shadow: var(--bar-edge); transform: none; pointer-events: none; }
 /* The heights of the floating bars (utils/useBars.ts). They do not pass to every element inside: a new height would
    then restyle every message. Only the elements that use them take them from their parent. */
 @property --chat-top { syntax: "<length>"; inherits: false; initial-value: 60px; }
@@ -64,6 +64,12 @@ html.float-bar .app-shell .so-nav::after { box-shadow: var(--lift-2), var(--pop-
   html.float-bar .app-shell.app-shell .so-nav { top: 10px; right: auto; bottom: 10px; left: 8px; width: 62px; height: auto; max-width: none; margin: 0; padding: 18px 4px 20px; border-radius: 31px; }
   /* The rail rule above moves the pill with transform. A top that also follows --at would move it twice. */
   html.float-bar .app-shell .so-nav::before { bottom: auto; left: 5px; width: calc(100% - 10px); clip-path: none; border-radius: 26px; }
+}
+
+/* History takes the whole screen of a phone, so the bar makes room, hanging or not. */
+@media (max-width: 767.98px) {
+  html .app-shell.app-shell.is-whole-page { --nav: env(safe-area-inset-bottom); }
+  html .app-shell.app-shell.is-whole-page .so-nav { display: none; }
 }
 
 /* ---------- Glass ---------- */

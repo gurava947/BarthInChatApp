@@ -8,6 +8,7 @@ import { useLayer } from "../../utils/layers";
 import { StyleSettings, ThemeSettings } from "./ThemePanel";
 import { ColoursSheet } from "./ColoursSheet";
 import { burst } from "../../utils/burst";
+import { dissolve } from "../../utils/dust";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { SwipeWheel } from "./DataSettings";
 import type { IconName, User } from "../../types";
@@ -90,6 +91,14 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [colours, setColours] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  /** Plays the chosen delete animation on a sample message, which then comes back. */
+  const showDelete = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    const restore = await dissolve(".delete-demo .message-row", undefined, true);
+    window.setTimeout(() => { restore(); setDeleting(false); }, 900);
+  };
   /** Theme, text size, corners, wallpaper and name colour go back to what a new account has. */
   const reset = () => {
     tryTheme(null);
@@ -141,6 +150,12 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
     <ToggleRow icon="volumeUp" title={t("App sounds")} description={t("Small sounds for sending and deleting")} checked={prefs.appSounds} onClick={() => setPrefs({ appSounds: !prefs.appSounds })} />
     <ToggleRow icon="touchUp" title={t("Vibration")} description={t("A short buzz on phones")} checked={prefs.vibration} onClick={() => setPrefs({ vibration: !prefs.vibration })} />
 
+    <Choices label={t("Delete animation")} value={prefs.deleteAnimation} options={[["dust", t("Dust")], ["shatter", t("Glass")], ["crumple", t("Paper")], ["pop", t("Bubble")], ["slide", t("Slide")], ["none", t("None")]]} onChange={(deleteAnimation) => setPrefs({ deleteAnimation })} />
+    <div className="delete-demo">
+      <div className="message-row mine"><div className="message-bubble mine-bubble">{t("This message will be deleted ✨")}</div></div>
+      <button type="button" className="delete-demo-play" disabled={deleting} onClick={() => void showDelete()}><Icon name="play" size={16} />{t("Preview")}</button>
+    </div>
+
     <span className="settings-label">{t("Double tap on a message")}</span>
     <div className="quick-reactions" role="group" aria-label={t("Double tap reaction")}>{[...quickReactions, ""].map((emoji) => <button type="button" key={emoji} aria-label={emoji ? t("React with {emoji}", { emoji }) : t("No reaction")} aria-pressed={prefs.quickReaction === emoji} onClick={(event) => { setPrefs({ quickReaction: emoji }); if (emoji) burst(emoji, event.currentTarget); }}>{emoji || t("Off")}</button>)}</div>
 
@@ -151,6 +166,10 @@ export function ChatSettings({ userId, user, avatarUrl = "", onChanged, onUser, 
     <Choices label={t("Microphone for voice messages")} value={prefs.microphoneId} options={[["", t("System default")] as const, ...microphones.map((device, index) => [device.deviceId, device.label || t("Microphone {number}", { number: index + 1 })] as const)]} onChange={(microphoneId) => setPrefs({ microphoneId })} />
 
     <Heading>{t("Other")}</Heading>
+    <ToggleRow icon="delete" title={t("Ask before deleting")} description={t("Show a confirmation every time you delete something")} checked={prefs.deleteConfirm} onClick={() => setPrefs({ deleteConfirm: !prefs.deleteConfirm })} />
+    <Choices label={t("When I delete my own messages")} value={prefs.deleteDefault} options={[["ask", t("Ask me each time")], ["me", t("Delete for me")], ["everyone", t("Delete for everyone")]]} onChange={(deleteDefault) => setPrefs({ deleteDefault })} />
+    <Choices label={t("Undo time")} value={prefs.deleteUndoSeconds} options={[[0, t("Off")], [5, t("5 seconds")], [10, t("10 seconds")]]} onChange={(deleteUndoSeconds) => setPrefs({ deleteUndoSeconds })} />
+    <p className="settings-hint">{t("\"Delete for everyone\" only applies to messages you sent. With an undo time, a bar lets you take the delete back before it is final.")}</p>
     <ToggleRow icon="send" title={t("Send with Enter")} description={t("Off: Enter adds a line, Ctrl+Enter sends")} checked={prefs.sendWithEnter} onClick={() => setPrefs({ sendWithEnter: !prefs.sendWithEnter })} />
     <ToggleRow icon="link" title={t("Open external links within the app")} description={t("Links in messages open in a window inside INChat when the site allows it")} checked={prefs.openLinksInApp} onClick={() => setPrefs({ openLinksInApp: !prefs.openLinksInApp })} />
     <ToggleRow icon="eyeOff" title={t("Show 18+ content")} description={t("Off: photos and videos their sender marked 18+ stay blurred until you tap them")} checked={prefs.showAdult} onClick={() => setPrefs({ showAdult: !prefs.showAdult })} />

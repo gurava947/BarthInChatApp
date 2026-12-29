@@ -56,6 +56,7 @@ import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, buzz, getPrefs, keepSoundReady, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
+import { historyAt } from "./utils/history";
 import { kindWords } from "./utils/kindWords";
 import { withRing, type Ring } from "./utils/progress";
 import { keepMine } from "./utils/speed";
@@ -478,7 +479,7 @@ function App() {
   const [callToRemove, setCallToRemove] = useState<CallEntry | null>(null);
   const [undoToasts, setUndoToasts] = useState<Waiting<{ label: string }>[]>([]);
   const [queueUndo] = useState(() => undoQueue<{ label: string }>(setUndoToasts));
-  /** Waits for the undo time from Settings › Deleting messages. Resolves true when the person taps Undo. */
+  /** Waits for the undo time from Settings › Chat settings. Resolves true when the person taps Undo. */
   const waitForUndo = (label: string) => queueUndo({ label }, getPrefs().deleteUndoSeconds);
   /** Removes rows with the same particle effect as chat messages, honouring the undo time. Resolves false when undone. */
   const removeWithUndo = async (selector: string, label: string) => {
@@ -2322,7 +2323,7 @@ function App() {
   const [sharingBefore, sharingAfter = ""] = t("Sharing live location with {name}").split("{name}");
   const [sharedBefore, sharedAfter = ""] = t("{name} is sharing live location with you").split("{name}");
   const [untilBefore, untilAfter = ""] = t("until {time}").split("{time}");
-  return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
+  return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${page === "History" ? " is-whole-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
     {/* "Tap to return to the call" stands here while a call is small (CallOverlay.tsx). */}
     <div id="call-strip" className="call-strip-place" />
     {serverError && <div className="connection-banner" role="alert">{shortText(t(serverError))}</div>}
@@ -2347,12 +2348,12 @@ function App() {
       {page === "Explore" && <ExplorePage initialQuery={exploreQuery} />}
       {page === "Reels" && <ReelsPage initialPostId={reelId} onBack={trail.length ? goBack : undefined} />}
       {page === "Calls" && <CallsPage calls={data.calls} onCall={(contactId, kind) => void startCall(contactId, kind)} onDeleteCall={askToRemoveCall} onClearCallHistory={() => void clearCallHistory()} onOpenProfile={openProfile} onBack={goBack} />}
-      {page === "Profile" && <ProfilePage key={profileOwner.id} user={profileOwner} isOwnProfile={isOwnProfile} connectionStatus={isOwnProfile ? "self" : profileDirectoryUser?.status ?? "available"} connectionsList={isOwnProfile ? data.directory.filter((person) => person.status === "connected") : []} directory={data.directory} darkMode={darkMode} onToggleTheme={revealTheme} onOpenProfile={openProfile} onGoBack={goBack} onOpenSettings={() => openPage("Settings")} onOpenArchive={() => pushPage({ page: "Settings", section: "archive" })} onMessage={() => {
+      {page === "Profile" && <ProfilePage key={profileOwner.id} user={profileOwner} isOwnProfile={isOwnProfile} connectionStatus={isOwnProfile ? "self" : profileDirectoryUser?.status ?? "available"} connectionsList={isOwnProfile ? data.directory.filter((person) => person.status === "connected") : []} directory={data.directory} darkMode={darkMode} onToggleTheme={revealTheme} onOpenProfile={openProfile} onGoBack={goBack} onOpenSettings={() => openPage("Settings")} onOpenArchive={() => { historyAt.part = "archive"; openPage("History"); }} onMessage={() => {
         if (data.chats.some((chat) => chat.id === profileOwner.id)) openChat(profileOwner.id);
         else if (followState(profileOwner.id) === "requested") notify(t("Your request is waiting. You can chat once it is accepted."));
         else void sendConnectionRequest(profileOwner.id);
       }} onSaveProfile={saveProfile} />}
-      {page === "Settings" && <SettingsPage key={tabResetKey} startSection={settingsSection} onBack={trail.length ? goBack : undefined} user={account} avatarUrl={profileAvatarUrl} storage={data.storage} notificationsOn={notificationsOn} darkMode={darkMode} showPresenceStatus={showPresenceStatus} reelsAutoplay={reelsAutoplay} loopReels={loopReels} onToggleNotifications={() => void toggleNotifications()} onThemeMode={(mode) => {
+      {page === "Settings" && <SettingsPage key={tabResetKey} startSection={settingsSection} onBack={trail.length ? goBack : undefined} user={account} avatarUrl={profileAvatarUrl} storage={data.storage} notificationsOn={notificationsOn} darkMode={darkMode} showPresenceStatus={showPresenceStatus} reelsAutoplay={reelsAutoplay} loopReels={loopReels} onToggleNotifications={() => void toggleNotifications()} onAllowNotifications={turnOnNotifications} onThemeMode={(mode) => {
         setPrefs({ themeMode: mode });
         if (mode === "system" || mode === "schedule") return;
         setDarkMode(mode === "dark");

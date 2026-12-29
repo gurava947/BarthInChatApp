@@ -1,4 +1,4 @@
-// The History page: what was watched, saved, liked, liked most, HD, and marked as interesting or not.
+// The History page: what was watched, saved, liked, liked most, and marked as interesting or not.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { startWorld } from "./helpers/e2ee.mjs";
@@ -53,12 +53,11 @@ test("each part of the history shows its own videos, the latest first", async ()
   await tap(anil, wide, "like"); await tap(bhavya, wide, "like"); await tap(bhavya, small, "like"); await tap(anil, photo, "like");
   assert.deepEqual(await captions(anil, "liked"), ["wide"], "the videos this person liked");
   assert.deepEqual(await captions(anil, "top"), ["wide", "small"], "most hearts first, and none without a heart");
-  assert.deepEqual(await captions(anil, "hd"), ["wide", "sharp"], "720 lines or more, whichever way it is held");
 
   await call(anil, "PUT", "/settings", { userId: anil.id, extras: { interested: [small, wide], notInterested: [sharp] } });
   assert.deepEqual(await captions(anil, "interested"), ["wide", "small"]);
   assert.deepEqual(await captions(anil, "notInterested"), ["sharp"]);
-  assert.equal((await call(anil, "GET", `/history?userId=${anil.id}&list=everything`)).status, 400);
+  for (const list of ["everything", "hd"]) assert.equal((await call(anil, "GET", `/history?userId=${anil.id}&list=${list}`)).status, 400, list);
 });
 
 test("a long history comes in pages, and can be cleared", async () => {
@@ -87,7 +86,7 @@ test("a blocked person's videos are in nobody's history", async () => {
   await watch(anil, theirs);
   await tap(anil, theirs, "save");
   await call(anil, "PUT", `/blocks/${bhavya.id}`, { userId: anil.id, blocked: true });
-  for (const list of ["watched", "saved", "hd"]) assert.ok(!(await captions(anil, list)).includes("to be hidden"), list);
+  for (const list of ["watched", "saved"]) assert.ok(!(await captions(anil, list)).includes("to be hidden"), list);
   await call(anil, "PUT", `/blocks/${bhavya.id}`, { userId: anil.id, blocked: false });
   assert.ok((await captions(anil, "watched")).includes("to be hidden"));
 });

@@ -324,16 +324,6 @@ input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob)
 .tg-sheet .theme-bar { bottom: -14px; margin: 14px -12px -14px; padding: 12px; border: 0; border-top: 1px solid var(--hair); background: var(--sheet); box-shadow: none; }
 .theme-bar { border-radius: 999px; border-color: var(--hair); background: var(--pop-bg, var(--card)); }
 .theme-bar button { min-height: 44px; border-radius: 999px; background: var(--wash); font-weight: 650; }
-.settings-intro-card { margin: 4px 4px 10px; border-radius: 20px; background: var(--accent-soft); color: var(--ink); }
-.settings-intro-icon { border-radius: 14px; box-shadow: none; }
-.option-cards { margin: 14px 4px 4px; }
-.option-cards legend { padding: 0 8px; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-.option-card { padding: 13px 14px; border: 0; border-radius: 18px; background: var(--wash); box-shadow: none; }
-.option-card.is-selected { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.option-card-icon { width: 34px; height: 34px; border-radius: 12px; background: var(--wash); }
-.option-card.is-selected .option-card-icon, .option-card-check { background: var(--accent); color: var(--on-accent); }
-.option-card-copy strong { font-size: 15px; font-weight: 600; }
-.option-card-copy small { font-size: 13px; }
 .delete-demo { margin: 14px 4px 4px; border: 1.5px dashed var(--wash-deep); border-radius: 18px; background: none; }
 .delete-demo-play { min-height: 38px; background: var(--wash); color: var(--ink); font-weight: 650; }
 .app-shell .tg-settings .settings-group { border-radius: 24px; }

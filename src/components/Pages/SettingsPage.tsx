@@ -10,7 +10,7 @@ import { useSocial } from "../Social/context";
 import { useLayer } from "../../utils/layers";
 import { Logo } from "../Brand/Logo";
 import type { Chat, PrivacySettings, StorageInfo, StorageUsage, User } from "../../types";
-import { CollectionsSettings, DeleteSettings, HiddenWordsSettings, PeopleListsSettings, StoryArchiveSettings } from "./ExtraSettings";
+import { CollectionsSettings, HiddenWordsSettings, PeopleListsSettings, StoryArchiveSettings } from "./ExtraSettings";
 import { FolderSettings } from "./ChatFolders";
 import { DeviceCache, LoadSettings, PowerSettings, UsageChart } from "./DataSettings";
 import { StorageUsageScreen } from "./StorageUsage";
@@ -34,7 +34,7 @@ import { setPrefs, setupTips, usePrefs, type Prefs } from "../../utils/prefs";
 import { cleanUsername } from "../../utils/username";
 import { saveNewPassword } from "../../services/password";
 import { addressOf, isPhoneAccount, loginProviders, providers } from "../../services/auth";
-import { onAndroid, onHomeScreen, openPhoneSetup, pushState, type PushState } from "../../utils/push";
+import { androidApp, onAndroid, openPhoneSetup, pushState, type PushState } from "../../utils/push";
 import { MuteAll } from "../Layout/MessageAlerts";
 import { TwoFactorSettings } from "./TwoFactor";
 import type { IconName } from "../../types";
@@ -225,16 +225,17 @@ function AccountsGroup({ user, avatarUrl }: { user: User; avatarUrl: string }) {
   </div>;
 }
 
-export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "calls" | "drafts" | "stickers" | "language" | "help";
-const sections: { id: Section; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; parent?: Section }[] = [
+export type Section = "account" | "appearance" | "privacy" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "calls" | "drafts" | "stickers" | "language" | "help";
+/** `hidden`: works as before, but has no row and is not found by searching. */
+const sections: { id: Section | "history"; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; hidden?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
-  { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media" },
+  { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media delete undo remove everyone confirm" },
   { id: "privacy", icon: "lock", title: "Privacy and security", description: "Last seen, blocked users, two-step verification", color: "#8e8e93", words: "read receipts typing presence block" },
-  { id: "deleting", icon: "delete", title: "Deleting messages", description: "Confirmation, default action, undo time", color: "#d14343", words: "delete undo remove everyone confirm" },
   { id: "lists", icon: "user", title: "Close friends and lists", description: "Close friends, hide story, restricted, favorites", color: "#1fa855", words: "close friends restrict favorite story hide" },
-  { id: "hiddenWords", icon: "eye", title: "Hidden words", description: "Fold away messages and comments with these words", color: "#6e6e73", words: "filter offensive mute words comments" },
-  { id: "archive", icon: "calendar", title: "Stories archive", description: "Every story you shared", color: "#c2410c", words: "story stories archive history" },
-  { id: "collections", icon: "bookmark", title: "Saved collections", description: "Group your saved posts", color: "#0e7490", words: "saved bookmark collection" },
+  { id: "history", icon: "history", title: "History", description: "Watched, saved and liked videos, stories archive", color: "#c2410c", words: "watch interested reels story stories archive bookmark collection", local: true },
+  { id: "hiddenWords", icon: "eye", title: "Hidden words", description: "Fold away messages and comments with these words", color: "#6e6e73", words: "filter offensive mute words comments", hidden: true },
+  { id: "archive", icon: "calendar", title: "Stories archive", description: "Every story you shared", color: "#c2410c", words: "story stories archive history", hidden: true },
+  { id: "collections", icon: "bookmark", title: "Saved collections", description: "Group your saved posts", color: "#0e7490", words: "saved bookmark collection", hidden: true },
   { id: "notifications", icon: "bell", title: "Notifications", description: "Sounds, calls, badges", color: "#e5484d", words: "preview alerts ringtone" },
   { id: "permissions", icon: "shield", title: "Permissions", description: "Notifications, auto start, contacts, location, storage", color: "#0e7490", words: "allow access background battery anumathi అనుమతులు", local: true },
   { id: "calls", icon: "call", title: "Calls", description: "Less data, which devices ring", color: "#1f9d55", words: "data saver mobile bitrate quality ring device" },
@@ -369,7 +370,7 @@ function AccountSection({ user, avatarUrl, onRenamed, onSaved }: { user: User; a
   </div>;
 }
 
-export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged, startSection = null, onBack, onOpenChat }: {
+export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, darkMode, showPresenceStatus, reelsAutoplay, loopReels, onToggleNotifications, onThemeMode, onTogglePresenceStatus, onToggleReelsAutoplay, onToggleLoopReels, onAllowNotifications, onClearStorage, onSignOut, onOpenProfile, onDeleteAccount, onRenamed, chats, onToggleTheme, onChanged, startSection = null, onBack, onOpenChat }: {
   user: User;
   avatarUrl?: string;
   storage: StorageInfo;
@@ -379,6 +380,8 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   reelsAutoplay: boolean;
   loopReels: boolean;
   onToggleNotifications: () => void;
+  /** Asks the phone, and turns them on when it agrees. */
+  onAllowNotifications: () => Promise<void>;
   onThemeMode: (mode: Exclude<Prefs["themeMode"], "">) => void;
   onTogglePresenceStatus: () => void;
   onToggleReelsAutoplay: () => void;
@@ -479,12 +482,11 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const needle = query.trim().toLowerCase();
   // A search puts a screen named by what was typed first, above the ones that only mention it.
   const rank = (item: (typeof sections)[number]) => Math.min(...[item.title, t(item.title)].map((title) => title.toLowerCase()).map((title) => title === needle ? 0 : title.startsWith(needle) ? 1 : title.includes(needle) ? 2 : 3));
-  const found = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
+  const found = sections.filter((item) => !item.hidden && (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
   const listed = needle ? [...found].sort((one, other) => rank(one) - rank(other)) : found;
   // The two things under the list are searched like the rows in it.
   const says = (...words: string[]) => words.join(" ").toLowerCase().includes(needle);
   const signOutRow = says("Sign out", "You can sign in again at any time", t("Sign out"), t("You can sign in again at any time"), "log out logout");
-  const historyRow = !isSupabaseChatMode && says("History", "Watched, saved, liked and HD videos", t("History"), t("Watched, saved, liked and HD videos"), "watch interested reels");
   const buildRow = says("INChat", "Messages, stories and reels", t("Messages, stories and reels"), "Version", t("Version {version}", { version: import.meta.env.VITE_APP_VERSION }));
   const { username: handle, openPage } = useSocial();
   const [goesBefore, goesAfter] = t("Everything in {address} goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files.").split("{address}");
@@ -505,16 +507,13 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         <strong className="settings-hero-name" title={user.name}>{user.name}</strong>
         <span className="settings-hero-meta"><small title={addressOf(user.email)}>{addressOf(user.email)}</small><small>@{handle}</small></span>
       </div>}
-      {(listed.length > 0 || !(signOutRow || buildRow || historyRow)) && <div className="settings-group surface-card">
-        {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} aria-current={wide && (section === item.id || current?.parent === item.id) ? "true" : undefined} onClick={() => { setCameFrom(null); setSection(item.id); }}>
+      {(listed.length > 0 || !(signOutRow || buildRow)) && <div className="settings-group surface-card">
+        {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} aria-current={wide && (section === item.id || current?.parent === item.id) ? "true" : undefined} onClick={() => { if (item.id === "history") return openPage("History"); setCameFrom(null); setSection(item.id); }}>
           <span className="setting-icon is-tinted" style={{ background: item.color }}><Icon name={item.icon} size={18} /></span>
           <span className="setting-copy"><strong>{t(item.title)}</strong><small>{t(item.description)}</small></span>
           <Icon name="chevron" size={18} className="setting-chevron" />
         </button>)}
         {!listed.length && <p className="tg-empty">{t("No setting matches that.")}</p>}
-      </div>}
-      {historyRow && <div className="settings-group surface-card">
-        <SettingRow icon="history" title={t("History")} description={t("Watched, saved, liked and HD videos")} onClick={() => openPage("History")} />
       </div>}
       {!needle && !isSupabaseChatMode && <AccountsGroup user={user} avatarUrl={avatarUrl} />}
       {(signOutRow || buildRow) && <div className="settings-group surface-card">
@@ -539,7 +538,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           {toggleRow("bell", t("Notifications"), t("Messages and calls, also while INChat is closed"), notificationsOn, onToggleNotifications)}
           <PushHint key={String(notificationsOn)} userId={user.id} on={notificationsOn} />
           <MuteAll />
-          {onAndroid() && (onHomeScreen()
+          {onAndroid() && (androidApp()
             ? <SettingRow icon="power" title={t("Background, auto start and tone")} description={t("The phone's own permissions, so that messages ring while INChat is closed")} onClick={openPhoneSetup} />
             : <SettingRow icon="download" title={t("Get the INChat app")} description={t("Its own message sound, also with the screen off")} onClick={() => { window.location.href = "/get/"; }} />)}
           {toggleRow("eye", t("Message preview"), t("Show the message text inside alerts"), prefs.messagePreview, () => setPrefs({ messagePreview: !prefs.messagePreview }))}
@@ -548,7 +547,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
           {toggleRow("chat", t("Badge counter"), t("Unread count on the Chats tab and page title"), prefs.badgeCount, () => setPrefs({ badgeCount: !prefs.badgeCount }))}
           <p className="settings-hint">{t("Mute a single chat from its ⋮ menu. While INChat is open, its sound follows the media volume of the phone.")}</p>
         </>}
-        {section === "permissions" && <PermissionsPage notificationsOn={notificationsOn} onNotifications={onToggleNotifications} onOpenNotifications={() => openSub("notifications")} />}
+        {section === "permissions" && <PermissionsPage notificationsOn={notificationsOn} onAllowNotifications={onAllowNotifications} onOpenNotifications={() => openSub("notifications")} />}
         {section === "privacy" && (isSupabaseChatMode ? <OlderTwoFactor /> : <PrivacySection userId={user.id} privacy={privacy} showPresence={showPresenceStatus} onPresence={onTogglePresenceStatus} onPrivacy={setPrivacy} onError={setLoadError} onOpen={openSub} />)}
         {section === "twoStep" && isPhoneAccount(user.email) && <p className="settings-hint">{t("Two-step sign-in is not ready for accounts that sign in with a phone number. The text message code is the lock for now.")}</p>}
         {section === "twoStep" && !isPhoneAccount(user.email) && <TwoFactorSettings user={user} older={linkedKey() ? <p className="settings-hint">{t("This account uses an earlier kind of two-step sign-in. Change it on a device where you signed in with your password.")}</p> : <OlderTwoFactor />} />}
@@ -576,7 +575,6 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "dataUsage" && <DataUsageScreen />}
         {section === "autoDownload" && <AutoDownloadScreen />}
         {section === "appearance" && <ChatSettings userId={user.id} user={user} avatarUrl={avatarUrl} onChanged={onChanged} onUser={onRenamed} darkMode={darkMode} onThemeMode={onThemeMode} onToggleTheme={onToggleTheme} />}
-        {section === "deleting" && <DeleteSettings />}
         {section === "lists" && <PeopleListsSettings userId={user.id} chats={chats} />}
         {section === "hiddenWords" && <HiddenWordsSettings userId={user.id} />}
         {section === "archive" && <StoryArchiveSettings userId={user.id} />}

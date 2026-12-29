@@ -2,6 +2,20 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.29.0 (2026-12-30)
+
+One place for History, fewer rows in Settings, and permissions that are asked for inside the app.
+
+- Reels show the sound button alone at the top right. The clock that lay on top of it is gone, from Search too: History opens from Settings.
+- Sound that was turned on once is on again for reels the next time INChat is opened. Where the browser gives no sound before the first tap, the reel starts silently, the button says so, and that tap brings the sound. The videos in the feed start silent, as before.
+- On a keyboard, volume up turns the sound of a reel on, and the mute key turns it off and on again. Phones do not tell a page about the buttons on their side.
+- History is a row among the others in Settings. On a phone it takes the whole screen, with its name in small letters and no arrow: a swipe from the left edge, the phone's Back or Escape leaves it.
+- The archive of stories is a part of History, and the button on the profile leads there. The HD part is gone.
+- In Saved items the collections stand in a column at the side. A tap shows what is in one, beside it, also when it was saved long ago; they are made and deleted there too.
+- Hidden words, Stories archive and Saved collections have no row in Settings any more. Words that were hidden before stay hidden.
+- "Deleting messages" is gone from Settings. Its four choices are in Chat settings: the animation under Motion and touch, the others under Other.
+- "Allow" in Permissions asks on the spot. INChat put on the home screen from Chrome was taken for the Android app, and every question went to the download page. Contacts are now chosen in the phone's own list; the auto start list opens only from the Android app, and without it the row says so.
+
 ## 1.28.0 (2026-12-30)
 
 A History page, a simpler small call, and calls that do not slow the app down.

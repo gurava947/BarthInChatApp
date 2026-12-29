@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { firstRung, ladder, nextPlace, savingRung, soundOnly, type Place, type Reading } from "../src/services/callLadder.ts";
 import { readContacts } from "../src/utils/contactList.ts";
-import { historyOf, type HistoryKind } from "../src/utils/history.ts";
+import { historyKinds, historyOf, type HistoryKind } from "../src/utils/history.ts";
 import type { FeedPost } from "../src/types/index.ts";
 import { fit, pictureLimits, pinched, restingPlace, springStep, wholeScreen, widest } from "../src/utils/floating.ts";
 import { keepOlder, keepSame } from "../src/utils/keepSame.ts";
@@ -207,7 +207,7 @@ test("the history page shows what this phone knows at once, and the server's lis
   assert.deepEqual(shown("saved", ["1"]), ["5", "1"], "one that was saved a moment ago comes first");
   assert.deepEqual(shown("liked"), ["4"]);
   assert.deepEqual(shown("top"), ["3", "4"]);
-  assert.deepEqual(shown("hd", ["2"]), ["3", "2"], "the server may know of a sharp video what this phone does not");
+  assert.deepEqual(historyKinds, ["watched", "saved", "liked", "top", "interested", "notInterested"]);
   assert.deepEqual(shown("interested"), ["4", "2"], "the latest choice first");
   assert.deepEqual(shown("notInterested"), ["3"]);
   assert.deepEqual(shown("watched", ["2", "3"], ["3", "5"]), ["3", "5", "2"], "what was watched just now, then the rest, each once");

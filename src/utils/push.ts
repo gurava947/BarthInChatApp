@@ -1,12 +1,12 @@
 // Notifications that arrive while INChat is closed.
 import { api } from "../services/api";
+import { onHomeScreen } from "./androidApp";
+
+export { androidApp, onAndroid, onHomeScreen } from "./androidApp";
 
 export type PushState = "unsupported" | "install" | "denied" | "off" | "on";
 
 export const onIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-export const onAndroid = () => /android/i.test(navigator.userAgent);
-/** INChat runs as an installed app, not in a browser tab. */
-export const onHomeScreen = () => window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 const worker = async () => "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() ?? null : null;
 
 export async function pushState(): Promise<PushState> {

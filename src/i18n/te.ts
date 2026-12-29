@@ -17,8 +17,6 @@ export const te: Record<string, string> = {
   "Theme, wallpaper, text size, gestures": "థీమ్, వాల్‌పేపర్, అక్షరాల పరిమాణం, సంజ్ఞలు",
   "Privacy and security": "గోప్యత మరియు భద్రత",
   "Last seen, blocked users, two-step verification": "చివరిసారి చూసిన సమయం, బ్లాక్ చేసినవారు, రెండు-దశల ధృవీకరణ",
-  "Deleting messages": "మెసేజ్‌లు తొలగించడం",
-  "Confirmation, default action, undo time": "నిర్ధారణ, సాధారణ చర్య, అన్‌డూ సమయం",
   "Close friends and lists": "సన్నిహిత మిత్రులు మరియు జాబితాలు",
   "Close friends, hide story, restricted, favorites": "సన్నిహిత మిత్రులు, స్టోరీ దాచడం, పరిమితి, ఇష్టమైనవారు",
   "Hidden words": "దాచిన పదాలు",

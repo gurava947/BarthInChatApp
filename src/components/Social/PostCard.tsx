@@ -9,6 +9,7 @@ import type { FeedPost } from "../../types";
 import { mayMove, usePrefs } from "../../utils/prefs";
 import { useVideoSource } from "../../hooks/useVideoSource";
 import { watched } from "../../services/watched";
+import { useVideoMuted } from "../../utils/videoSound";
 import { Caption } from "./Caption";
 import { Gallery } from "./Gallery";
 import { photoCopy, stillOf } from "../../utils/speed";
@@ -40,18 +41,6 @@ export function useTaps(onSingle: (() => void) | undefined, onDouble: () => void
   };
 }
 
-/** Feed videos share one sound switch, like a single player. */
-let feedMuted = true;
-const muteListeners = new Set<(muted: boolean) => void>();
-export function useFeedMuted(): [boolean, (muted: boolean) => void] {
-  const [muted, setMuted] = useState(feedMuted);
-  useEffect(() => {
-    muteListeners.add(setMuted);
-    return () => { muteListeners.delete(setMuted); };
-  }, []);
-  return [muted, (next) => { feedMuted = next; muteListeners.forEach((listener) => listener(next)); }];
-}
-
 /** `onWatched`: it played for a few seconds. */
 function FeedVideo({ url, label, onWatched }: { url: string; label: string; onWatched: () => void }) {
   const { autoplay: allowed } = useSocialCore();
@@ -59,7 +48,7 @@ function FeedVideo({ url, label, onWatched }: { url: string; label: string; onWa
   usePrefs();
   const autoplay = allowed && mayMove("videos");
   const ref = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useFeedMuted();
+  const [muted, setMuted] = useVideoMuted("feed");
   const [close, setClose] = useState(false);
   const source = useVideoSource(ref, url, close);
   const watching = useRef(0);

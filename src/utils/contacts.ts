@@ -2,7 +2,7 @@
 // (android/, ContactsActivity); in Chrome a person picks contacts one by one instead.
 import { api } from "../services/api";
 import { readContacts, type Contacts } from "./contactList";
-import { onAndroid, onHomeScreen } from "./push";
+import { androidApp } from "./androidApp";
 
 type ContactPicker = { select: (fields: string[], options: { multiple: boolean }) => Promise<{ email?: string[]; tel?: string[] }[]> };
 
@@ -27,7 +27,7 @@ export function takeContacts() {
 
 const picker = () => "ContactsManager" in window ? (navigator as Navigator & { contacts?: ContactPicker }).contacts : undefined;
 /** "app": every contact, through the Android app. "pick": chosen ones, in Chrome. "": this device cannot. */
-export const contactsWay = () => onAndroid() && onHomeScreen() ? "app" : picker() ? "pick" : "";
+export const contactsWay = () => androidApp() ? "app" : picker() ? "pick" : "";
 
 /** Leaves for the app's permission question; INChat opens again with the answer. Without the app, or with an older one, its download page opens. */
 export function askAppForContacts() {

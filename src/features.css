@@ -474,23 +474,6 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .message-bubble.is-media { padding: 3px 3px 7px; }
 
 /* Settings: intro card, option cards, delete preview */
-.settings-intro-card { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
-.settings-intro-card > span:last-child { display: flex; flex-direction: column; gap: 3px; }
-.settings-intro-card strong { font-size: 15px; }
-.settings-intro-card small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-.settings-intro-icon { display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; background: var(--social-gradient, var(--accent)); color: #fff; }
-.option-cards { min-width: 0; padding: 0; border: 0; }
-.option-cards legend { margin-bottom: 8px; color: var(--muted); }
-.option-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-.option-card { position: relative; display: flex; min-width: 0; align-items: flex-start; gap: 10px; color: var(--ink); text-align: left; cursor: pointer; transition: border-color .18s, background .18s, transform .12s; }
-.option-card:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
-.option-card:active { transform: scale(.98); }
-.option-card.is-selected { border-color: var(--accent); }
-.option-card-icon { display: grid; flex: 0 0 auto; place-items: center; color: var(--muted); }
-.option-card-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
-.option-card-copy small { color: var(--muted); line-height: 1.35; }
-.option-card-check { position: absolute; top: 8px; right: 8px; display: grid; width: 18px; height: 18px; place-items: center; border-radius: 50%; opacity: 0; transform: scale(.4); transition: opacity .18s, transform .22s cubic-bezier(.3, 1.6, .5, 1); }
-.option-card.is-selected .option-card-check { opacity: 1; transform: scale(1); }
 .delete-demo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; }
 .delete-demo .message-row { margin: 0; }
 .delete-demo .message-bubble { max-width: none; }
@@ -528,13 +511,6 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 /* Smooth, cheap scrolling for long lists */
 .chat-list, .message-area, .main-content { -webkit-overflow-scrolling: touch; }
 
-@media (max-width: 560px) {
-  .option-cards-grid { grid-template-columns: 1fr; }
-  .option-card { align-items: center; }
-  .option-card-check { top: 50%; right: 12px; transform: translateY(-50%) scale(.4); }
-  .option-card.is-selected .option-card-check { transform: translateY(-50%) scale(1); }
-  .option-card-copy { padding-right: 24px; }
-}
 /* Dark mode turns --green almost white, so badges need their own colour to stay readable. */
 .theme-dark .tg-unread:not(.is-muted) { background: var(--accent); color: #fff; }
 .theme-dark .tg-unread.is-muted { background: #3a3a3c; color: #e5e5ea; }

@@ -1,23 +1,12 @@
 // What a call sounds like before it is answered: the tone the caller hears, and the ringtone of the one who is called.
 import { buzz, playTone } from "./prefs";
 import { t } from "../i18n";
-import { onAndroid, onHomeScreen, pushState } from "./push";
+import { androidApp } from "./androidApp";
+import { pushState } from "./push";
 
 /** The Android app from this version on can ring with the phone's own ringtone while INChat is open (android/, NoticeService). */
 const appThatRings = 8;
-const versionKey = "inchat-android-app";
-/** The Android app opens INChat with ?app=<its version>. Read once at the start, and taken out of the address. */
-export function noteAndroidApp() {
-  const address = new URL(window.location.href);
-  const version = Number(address.searchParams.get("app"));
-  if (!Number.isInteger(version) || version < 1) return;
-  try { localStorage.setItem(versionKey, String(version)); } catch { /* not kept */ }
-  address.searchParams.delete("app");
-  window.history.replaceState(window.history.state, "", address);
-}
-function phoneCanRing() {
-  try { return onAndroid() && onHomeScreen() && Number(localStorage.getItem(versionKey)) >= appThatRings && Notification.permission === "granted"; } catch { return false; }
-}
+const phoneCanRing = () => androidApp() >= appThatRings && "Notification" in window && Notification.permission === "granted";
 
 function every(milliseconds: number, play: () => void) {
   play();

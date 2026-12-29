@@ -1,12 +1,14 @@
 // The lists of the History page, put together from what this phone has loaded and what the server says.
 import type { FeedPost } from "../types";
 
-export const historyKinds = ["watched", "saved", "liked", "top", "hd", "interested", "notInterested"] as const;
+export const historyKinds = ["watched", "saved", "liked", "top", "interested", "notInterested"] as const;
 export type HistoryKind = (typeof historyKinds)[number];
+/** The stories have a list of their own: they are not posts. */
+export type HistoryPart = HistoryKind | "archive";
+/** The part the History page opens with: the last one, or the one a button elsewhere leads to. */
+export const historyAt: { part: HistoryPart } = { part: "watched" };
 
 const isVideo = (post: FeedPost) => Boolean(post.media?.mimeType.startsWith("video/"));
-/** 720 lines or more, whichever way the video is held. */
-export const isHd = ({ media }: FeedPost) => Math.min(media?.width ?? 0, media?.height ?? 0) >= 720;
 
 /**
  * The posts of one list. `ids`: the server's, in its order; `seen`: watched on this phone since it was opened, the latest first.
@@ -23,7 +25,6 @@ export function historyOf(kind: HistoryKind, ids: string[], feed: FeedPost[], li
     case "saved": return withLocal((post) => post.saved);
     case "liked": return withLocal((post) => post.liked && isVideo(post));
     case "top": return withLocal((post) => post.likeCount > 0 && isVideo(post)).sort((one, two) => two.likeCount - one.likeCount || two.createdAt.localeCompare(one.createdAt));
-    case "hd": return withLocal((post) => isVideo(post) && (known.has(post.id) || isHd(post))).sort((one, two) => two.createdAt.localeCompare(one.createdAt));
     default: return pick([...lists[kind]].reverse());
   }
 }

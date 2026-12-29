@@ -52,7 +52,7 @@ export function PostGrid({ posts, onOpen, label, paused = false, onRemove }: { p
 let resumeQuery = "";
 
 export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
-  const { user, feed, openPage, openPosts, openProfile, openReel, refresh } = useSocial();
+  const { user, feed, openPosts, openProfile, openReel, refresh } = useSocial();
   const extras = useExtras();
   const [query, setQuery] = useState(initialQuery || resumeQuery);
   const [searching, setSearching] = useState(Boolean(query));
@@ -107,7 +107,6 @@ export function ExplorePage({ initialQuery = "" }: { initialQuery?: string }) {
         {!query && <button type="button" aria-label={t("Scan a profile code")} onClick={() => setScanning(true)}><Icon name="scan" size={20} /></button>}
         {query && <button type="button" aria-label={t("Clear search")} onClick={() => { setQuery(""); input.current?.focus(); }}><Glyph name="close" size={15} /></button>}
       </form>
-      {!searching && <button type="button" className="so-icon" aria-label={t("History")} title={t("History")} onClick={() => openPage("History")}><Glyph name="clock" /></button>}
     </header>
     {!searching && <>
       <PullToRefresh onRefresh={refresh} />
