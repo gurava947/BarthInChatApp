@@ -163,7 +163,7 @@ export function PhoneContacts({ onOpen, onInvite }: { onOpen: (id: string) => vo
     </button>}
     {error && <p className="phone-contacts-note" role="alert">{error}</p>}
     {found && !found.length && <p className="phone-contacts-note" role="status">{t("None of these contacts can be found on INChat yet.")} {onInvite && <button type="button" className="hint-link" onClick={onInvite}>{t("Invite friends")}</button>}</p>}
-    {found && found.length > 0 && !list.length && <p className="phone-contacts-note" role="status">{t("You are already connected with everyone who was found.")}</p>}
+    {found && found.length > 0 && !list.some((person) => found.includes(person.id)) && <p className="phone-contacts-note" role="status">{t("You are already connected with everyone who was found.")}</p>}
     <MyNumber />
     {list.length > 0 && <><div className="so-section-head"><strong>{t("People you may know")}</strong></div>{list.map((person) => <PersonCard key={person.id} person={person} onOpen={onOpen} />)}</>}
     {asking && <ContactsQuestion onClose={() => setAsking(false)} onAgree={askAppForContacts} />}
