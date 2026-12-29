@@ -185,9 +185,10 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
 });
 
 /** A call between the messages. */
-export const CallRow = memo(function CallRow({ call, phase, timestamp, name, act }: { call: CallEntry; phase: "started" | "ended"; timestamp: string; name: string; act: RowActions }) {
+export const CallRow = memo(function CallRow({ call, timestamp, name, act }: { call: CallEntry; timestamp: string; name: string; act: RowActions }) {
   // call.time is written by the server in its own time zone (UTC when hosted); the moment is told in this device's.
   const time = messageTimestamp(timestamp) || call.time;
+  const said = t(call.kind === "video" ? "Video call {state}" : "Audio call {state}", { state: call.endedAt ? callOutcome(call) : t("started") });
   return <button
           type="button"
           className={`call-history-event call-history-${call.status}`}
@@ -196,10 +197,10 @@ export const CallRow = memo(function CallRow({ call, phase, timestamp, name, act
           aria-label={t(call.kind === "video" ? "Call {name} by video" : "Call {name} by audio", { name })}
           title={t(call.kind === "video" ? "Call {name} by video" : "Call {name} by audio", { name })}
         >
-          <span className={`call-history-icon status-${call.status}`} title={`${t(call.kind === "video" ? "Video call {state}" : "Audio call {state}", { state: phase === "started" ? t("started") : callOutcome(call) })} · ${time}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
+          <span className={`call-history-icon status-${call.status}`} title={`${said} · ${time}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
           <span className="call-history-copy">
-            <strong>{t(call.kind === "video" ? "Video call {state}" : "Audio call {state}", { state: phase === "started" ? t("started") : callOutcome(call) })}</strong>
-            <small>{phase === "ended" && call.status === "completed" ? t("Duration {length} · ", { length: durationLabel(call.durationSeconds) }) : ""}{time}</small>
+            <strong>{said}</strong>
+            <small>{call.status === "completed" ? t("Duration {length} · ", { length: durationLabel(call.durationSeconds) }) : ""}{time}</small>
           </span>
         </button>;
 });

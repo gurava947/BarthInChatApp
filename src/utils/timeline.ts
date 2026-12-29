@@ -1,9 +1,9 @@
 // The order of a chat: its messages and its calls in one list, with the days and the runs of messages worked out once.
 type TimelineMessage = { id: number; clientId?: string | null; author: string; kind: string; senderName?: string | null; createdAt: string };
-type TimelineCall = { id: number; createdAt: string; endedAt: string | null };
+type TimelineCall = { id: number; createdAt: string };
 export type TimelineItem<M, C> = (
   | { type: "message"; message: M }
-  | { type: "call"; call: C; phase: "started" | "ended" }
+  | { type: "call"; call: C }
 ) & { key: string; timestamp: string; at: number; newDay: boolean; starts: boolean; ends: boolean };
 
 /** Messages one person sends within this time sit close together, as one group. */
@@ -15,10 +15,8 @@ const inOrder = <T extends { at: number }>(items: T[]) => items.some((item, inde
 export function buildTimeline<M extends TimelineMessage, C extends TimelineCall>(messages: readonly M[], calls: readonly C[]): TimelineItem<M, C>[] {
   const blank = { newDay: false, starts: true, ends: true };
   const spoken = inOrder(messages.map((message): TimelineItem<M, C> => ({ type: "message", key: `message-${message.clientId ?? message.id}`, timestamp: message.createdAt, at: Date.parse(message.createdAt), message, ...blank })));
-  const rung = inOrder(calls.flatMap((call): TimelineItem<M, C>[] => [
-    { type: "call", key: `call-${call.id}-started`, timestamp: call.createdAt, at: Date.parse(call.createdAt), call, phase: "started", ...blank },
-    ...(call.endedAt ? [{ type: "call" as const, key: `call-${call.id}-ended`, timestamp: call.endedAt, at: Date.parse(call.endedAt), call, phase: "ended" as const, ...blank }] : []),
-  ]));
+  // One call is one line, where it was made; the line tells what came of it.
+  const rung = inOrder(calls.map((call): TimelineItem<M, C> => ({ type: "call", key: `call-${call.id}`, timestamp: call.createdAt, at: Date.parse(call.createdAt), call, ...blank })));
   // Both lists are in order, so one walk along them merges them: O(n + m).
   const items: TimelineItem<M, C>[] = [];
   for (let next = 0, call = 0; next < spoken.length || call < rung.length;) {
