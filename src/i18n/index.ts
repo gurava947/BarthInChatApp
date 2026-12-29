@@ -34,10 +34,10 @@ export function t(text: string, values?: Record<string, string | number>) {
 }
 speakShortly(t);
 
-/** `isProblem` for a pop-up in either language. A long line may have been cut short on the way. */
+/** `isProblem` for a pop-up in either language. A long line may have been cut short on the way, or carry a detail after a colon. */
 export function tellsOfProblem(message: string) {
   const start = message.replace(/…$/, "");
-  return isProblem(message) || troubles.has(message) || [...troubles].some((line) => line.length > 72 && line.startsWith(start));
+  return isProblem(message) || troubles.has(message) || [...troubles].some((line) => message.startsWith(`${line}: `) || line.length > 72 && line.startsWith(start));
 }
 
 export async function setLanguage(language: Language) {

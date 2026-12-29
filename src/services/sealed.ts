@@ -83,7 +83,7 @@ function ask<T>(call: string, ...args: unknown[]): Promise<T> {
   });
 }
 const errorOf = ({ code, users }: { code: string; users?: string[] }) => {
-  if (code === "offline") return new OfflineError("You are offline. Check your connection and try again.");
+  if (code === "offline") return new OfflineError(t("You are offline. Check your connection and try again."));
   if (code === "identity-changed" && users?.length) void checkPeople(users);
   return new SealedError(code, users);
 };
@@ -190,7 +190,7 @@ export async function wipeSealing(userId: string) {
 async function ready() {
   if (status.state !== "starting") return;
   await Promise.race([started, new Promise((resolve) => setTimeout(resolve, 12_000))]);
-  if (status.state === "starting") { syncSoon(); throw new OfflineError("You are offline. Check your connection and try again."); }
+  if (status.state === "starting") { syncSoon(); throw new OfflineError(t("You are offline. Check your connection and try again.")); }
 }
 
 // ---------- Which chats are encrypted. This device remembers it, and the server cannot take it back. ----------
@@ -516,7 +516,7 @@ async function load(id: string) {
   const parts: Uint8Array[] = [];
   let size = 0;
   for (let total = Infinity; size < total;) {
-    const answer = await fetch(context.urlOf(id), { headers: { Range: `bytes=${size}-${size + piece - 1}` } }).catch(() => { throw new OfflineError("You are offline. Check your connection and try again."); });
+    const answer = await fetch(context.urlOf(id), { headers: { Range: `bytes=${size}-${size + piece - 1}` } }).catch(() => { throw new OfflineError(t("You are offline. Check your connection and try again.")); });
     if (!answer.ok) throw new SealedError("failed");
     const part = new Uint8Array(await answer.arrayBuffer());
     parts.push(part);

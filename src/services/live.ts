@@ -4,6 +4,7 @@
 // and the page sends its own events (typing, call signalling) as ordinary HTTP requests.
 // App.tsx and the call hook share one connection; it closes when neither uses it any more.
 import { authorizationHeaders, serverInfo } from "./api";
+import { t } from "../i18n";
 import { afterStartup } from "./startup";
 
 // Each event has its own payload shape; the handlers declare the shape they expect.
@@ -95,7 +96,7 @@ async function openBroadcast(hub: Hub, isStopped: () => boolean): Promise<Transp
       keepalive,
     });
     const result = await response.json().catch(() => ({})) as T & { error?: string };
-    if (!response.ok) throw new Error(result.error ?? `The live update service answered ${response.status}.`);
+    if (!response.ok) throw new Error(result.error ?? t("The live update service answered {status}.", { status: response.status }));
     return result;
   };
 
@@ -130,7 +131,7 @@ async function openBroadcast(hub: Hub, isStopped: () => boolean): Promise<Transp
         }).catch((error: unknown) => hub.fire("connect_error", error));
       } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
         connected = false;
-        if (status !== "CLOSED") hub.fire("connect_error", new Error("Live updates were interrupted. Reconnecting…"));
+        if (status !== "CLOSED") hub.fire("connect_error", new Error(t("Live updates were interrupted. Reconnecting…")));
       }
     });
     if (before) void supabase.removeChannel(before);
@@ -154,7 +155,7 @@ async function openBroadcast(hub: Hub, isStopped: () => boolean): Promise<Transp
     emit(event, payload, acknowledge) {
       void call<{ ack?: unknown }>("events", { event, payload }, event === "call:end")
         .then((result) => acknowledge?.(result.ack ?? {}))
-        .catch((error: unknown) => acknowledge?.({ error: error instanceof Error ? error.message : "You seem to be offline." }));
+        .catch((error: unknown) => acknowledge?.({ error: error instanceof Error ? error.message : t("You seem to be offline.") }));
     },
     close() {
       connected = false;
@@ -216,7 +217,7 @@ export function openLive(userId: string): LiveConnection {
     },
     emit(event, payload, acknowledge) {
       if (!closed && state.transport) state.transport.emit(event, payload, acknowledge);
-      else acknowledge?.({ error: "Live updates are not connected yet." });
+      else acknowledge?.({ error: t("Live updates are not connected yet.") });
     },
     close() {
       if (closed) return;
