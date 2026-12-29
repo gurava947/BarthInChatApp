@@ -8,6 +8,8 @@ html[data-surface="liquid"] .call-overlay.skin { --disc-edge: var(--lift-2), ins
 .call-overlay.skin :is(.call-top-icon, .call-control-icon, .call-duration-pill, .call-kind-label) { border: 0; background: var(--disc); color: var(--ink); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); box-shadow: var(--disc-edge); }
 .call-overlay.skin .call-kind-label { padding: 9px 16px; border-radius: 999px; font-size: 14px; }
 .call-overlay.skin .call-presence { position: relative; z-index: 2; width: fit-content; min-height: 0; margin: 0 auto; padding: 6px 14px; border-radius: 999px; background: var(--disc); color: var(--ink); -webkit-backdrop-filter: var(--disc-fx); backdrop-filter: var(--disc-fx); font-size: 13px; }
+/* Online is green here as in the chat header, not the accent colour. */
+.call-overlay .call-presence.is-online .presence-indicator { background: #1fae5b; box-shadow: 0 0 0 3px rgba(31, 174, 91, .16); }
 .call-overlay.skin .call-control { color: var(--ink); }
 .call-overlay.skin .call-control:hover .call-control-icon { background: var(--disc); }
 .call-overlay.skin .call-control:active .call-control-icon { transform: scale(.92); }
