@@ -51,6 +51,7 @@ import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
 import { alertAllowed, buzz, getPrefs, keepSoundReady, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
+import { kindWords } from "./utils/kindWords";
 import { withRing, type Ring } from "./utils/progress";
 import { keepMine } from "./utils/speed";
 import { bringBack, markGone, withoutGone, type GoneKind } from "./utils/gone";
@@ -809,7 +810,7 @@ function App() {
       const group = chatId === event.recipientId ? chatNames.current.get(chatId) : undefined;
       const sealed = event.kind === "encrypted";
       const title = isLocked() || sealed ? "INChat" : [event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat", group].filter(Boolean).join(" · ");
-      const text = isLocked() || !prefs.messagePreview ? t("New message") : sealed ? t("New message from {name}", { name: event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat" }) : event.summary || event.body || t("New message");
+      const text = isLocked() || !prefs.messagePreview ? t("New message") : sealed ? t("New message from {name}", { name: event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat" }) : (event.kind === "text" ? event.summary || event.body : kindWords(event.summary || event.body || "", t)) || t("New message");
       if (plan.banner) setBanner({ key: event.messageId ?? Date.now(), chatId, title, text });
       if (plan.notice) void showNotice(title, { body: text, tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, silent: !prefs.messageSound });
     });

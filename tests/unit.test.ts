@@ -12,6 +12,7 @@ import { listTime } from "../src/utils/listTime.ts";
 import { formatLastActive, withPresence } from "../src/utils/presence.ts";
 import { isProblem, shortText, speakShortly } from "../src/utils/shortText.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
+import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
 import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
@@ -182,6 +183,26 @@ test("every sentence put through t has its Telugu", async () => {
   const said = [...source.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)].map((match) => JSON.parse(`"${match[1]}"`) as string);
   assert.ok(said.length > 2000);
   assert.deepEqual(said.filter((text) => !(text in words)), []);
+});
+
+test("the words for a message without text are said in Telugu, and read as before in English", async () => {
+  const { teChats } = await import("../src/i18n/teChats.ts");
+  const { teSealed } = await import("../src/i18n/teSealed.ts");
+  const { teMore } = await import("../src/i18n/teMore.ts");
+  const { te } = await import("../src/i18n/te.ts");
+  const words: Record<string, string> = { ...teChats, ...teSealed, ...teMore, ...te };
+  const english = (text: string, values?: Record<string, string>) => text.replace(/\{(\w+)\}/g, (whole, key: string) => values?.[key] ?? whole);
+  const asked: string[] = [];
+  const telugu = (text: string, values?: Record<string, string>) => { asked.push(text); return english(words[text] ?? text, values); };
+  const lines = [...kindNames, "📷 View once photo", "📷 Photo", "📷 Photo · at the beach", "📷 3 photos", "🎥 2 videos · trip", "🎤 Voice message",
+    "📹 Video message", "📍 Live location", "👤 Contact", "📊 Poll", "📅 Event", "Poll: lunch?", "Event: Diwali", "Contact: Ravi"];
+  for (const line of lines) assert.equal(kindWords(line, english), line);
+  for (const line of lines) assert.notEqual(kindWords(line, telugu), line, line);
+  assert.deepEqual(asked.filter((text) => !(text in words)), []);
+  assert.equal(kindWords("📷 Photo · at the beach", telugu), `📷 ${words.Photo} · at the beach`);
+  for (const own of ["📷 at the beach", "📄 notes.pdf", "📊 Photo or video?", "See you at 5 · room 2", ""]) assert.equal(kindWords(own, telugu), own);
+  assert.deepEqual(["📷 Photo", "Attachment", "Sticker", "see you"].map(looksLikeKindWords), [true, true, false, false]);
+  assert.deepEqual(["You", "Someone", "Ravi"].map((name) => personName(name, telugu)), [words.You, words.Someone, "Ravi"]);
 });
 
 test("the time in a list is told in this phone's own time zone and language", () => {

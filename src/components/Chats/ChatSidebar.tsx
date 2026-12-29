@@ -1,5 +1,6 @@
 import { t } from "../../i18n";
 import { listTime } from "../../utils/listTime";
+import { kindWords, looksLikeKindWords } from "../../utils/kindWords";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
@@ -126,6 +127,8 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
   };
   const last = chat.messages[chat.messages.length - 1];
   const sender = chat.group?.kind === "group" && last ? (last.author === "me" ? t("You") : last.senderName) : "";
+  // A text is the person's own words. Anything else came as a few English words.
+  const preview = last?.kind === "text" ? chat.preview : last || looksLikeKindWords(chat.preview) ? kindWords(chat.preview, t) : chat.preview;
   const action = swipeAction === "off" ? null : swipeLabels[swipeAction];
 
   return <div className={`tg-chat-row${selected ? " selected" : ""}${checked ? " is-checked" : ""}`} data-chat-item-id={chat.id} data-drop={`chat:${chat.id}`}>
@@ -172,7 +175,7 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
           </span>
         </span>
         <span className="tg-line">
-          <span className={`tg-preview${typing ? " is-typing" : ""}`}>{typing ? t("typing…") : draftText ? <><b className="tg-draft">{t("Draft: ")}</b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{chat.preview}</>}</span>
+          <span className={`tg-preview${typing ? " is-typing" : ""}`}>{typing ? t("typing…") : draftText ? <><b className="tg-draft">{t("Draft: ")}</b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{preview}</>}</span>
           {chat.pinned && !chat.unread && <Icon name="pin" size={13} />}
           {chat.unread > 0 && <span className={`tg-unread${chat.muted ? " is-muted" : ""}`} key={chat.unread}>{chat.unread}</span>}
         </span>
@@ -502,7 +505,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
         <MiniFace id={chat.id} initials={chat.initials} className="tg-mini-avatar tg-result-avatar" />
         <span className="tg-result-copy">
           <span className="tg-line"><strong><span className="tg-name">{chat.name}</span></strong><span className="tg-line-end"><time>{listTime(message.createdAt, getPrefs().language, undefined, t("Yesterday"))}</time></span></span>
-          <span className="tg-line"><span className="tg-preview">{message.text || (message.payload?.kind === "media" ? message.payload.once ? t("View once photo") : message.payload.files.map((file) => fileLabel(file.name)).join(", ") : message.kind)}</span></span>
+          <span className="tg-line"><span className="tg-preview">{message.text || (message.payload?.kind === "media" ? message.payload.once ? t("View once photo") : message.payload.files.map((file) => fileLabel(file.name)).join(", ") : t(message.kind))}</span></span>
         </span>
       </button>)}
       {searching && tab !== "Chats" && !results.length && <p className="tg-empty">{t("Nothing here yet.")}</p>}

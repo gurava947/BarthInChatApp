@@ -11,6 +11,7 @@ import { discardMessage } from "../../utils/outbox";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
 import { initialsOf, useSocial } from "../Social/context";
+import { personName } from "../../utils/kindWords";
 import { Sheet } from "./Dialogs";
 import { OncePhoto } from "./OncePhoto";
 import { part } from "../../utils/part";
@@ -178,7 +179,7 @@ function Poll({ poll, onVote }: { poll: PollPayload; onVote: (optionId: number, 
 }
 
 function PeopleList({ title, people, count }: { title: string; people: Person[]; count: number }) {
-  return <section className="people-list"><h3>{title}<small>{count}</small></h3>{people.map((person) => <p key={person.id}><MiniFace id={person.id} initials={initialsOf(person.name)} />{person.name}</p>)}</section>;
+  return <section className="people-list"><h3>{title}<small>{count}</small></h3>{people.map((person) => <p key={person.id}><MiniFace id={person.id} initials={initialsOf(person.name)} />{personName(person.name, t)}</p>)}</section>;
 }
 
 /** Puts the event in the device's own calendar. */

@@ -9,6 +9,7 @@ import { MessageProblem } from "./Sealed";
 import { t } from "../../i18n";
 import { isSupabaseChatMode } from "../../services/chatBackend";
 import { canMarkAdult } from "../../utils/adult";
+import { personName } from "../../utils/kindWords";
 import { iconList, nameDuo, nameVars } from "../../utils/looks";
 import { discardMessage, justSent, retryMessage } from "../../utils/outbox";
 import { clockTime } from "../../utils/listTime";
@@ -66,7 +67,7 @@ function callOutcome(call: CallEntry) {
 
 const Clock = () => <svg className="message-clock" viewBox="0 0 24 24" width="12" height="12" role="img" aria-label={t("Sending")} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>;
 
-export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, delivered, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteTone, quoteIcon, act }: {
+export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, delivered, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteText, quoteTone, quoteIcon, act }: {
   message: Message;
   me: string;
   chatId: string;
@@ -91,6 +92,8 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
   /** Holds a word this person hides. */
   covered: boolean;
   nameTone: string;
+  /** The quoted line as this screen says it. */
+  quoteText: string;
   quoteTone: string;
   quoteIcon: string;
   act: RowActions;
@@ -143,7 +146,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
               ? <button type="button" className="forwarded-label" onClick={() => act.openProfile(message.forwardedId!)}>{t("Forwarded from")}{" "}{message.forwardedFrom}</button>
               : <small className="forwarded-label">{t("Forwarded from")}{" "}{message.forwardedFrom}</small>)}
             {message.automatic && <small className="forwarded-label automatic-label"><Icon name="reply" size={12} /> {inSealed ? t("Automatic reply, not end-to-end encrypted") : t("Automatic reply")}</small>}
-            {message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(quoteTone)} style={nameVars(quoteTone)} onClick={() => act.jump(message.replyTo!.id)}><strong>{message.replyTo.authorName}</strong><span>{message.replyTo.text}</span>{iconList(quoteIcon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
+            {message.replyTo && <button type="button" className="reply-quote" data-duo={nameDuo(quoteTone)} style={nameVars(quoteTone)} onClick={() => act.jump(message.replyTo!.id)}><strong>{personName(message.replyTo.authorName, t)}</strong><span>{quoteText}</span>{iconList(quoteIcon).map((icon, at) => <i className="reply-icon" data-at={at} key={at} aria-hidden="true">{icon}</i>)}</button>}
             {covered
               ? <button type="button" className="hidden-word-message" onClick={() => act.reveal(message.id)}><Icon name="eye" size={14} />{" "}{t("Hidden by your hidden words · Tap to show")}</button>
               : <>

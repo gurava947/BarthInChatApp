@@ -143,7 +143,7 @@ export function ContactsSheet({ contacts, me, onSend, onClose }: { contacts: Cha
   const [picked, setPicked] = useState<string[]>([]);
   const { busy, error, setError, send } = useSend(onClose);
   const needle = query.trim().toLowerCase();
-  const people = [{ id: me.id, name: `${me.name} (you)`, initials: me.initials, bg: "var(--accent-soft)", fg: "var(--accent)" }, ...contacts].filter((person) => person.name.toLowerCase().includes(needle));
+  const people = [{ id: me.id, name: t("{name} (you)", { name: me.name }), initials: me.initials, bg: "var(--accent-soft)", fg: "var(--accent)" }, ...contacts].filter((person) => person.name.toLowerCase().includes(needle));
   const toggle = (id: string) => {
     if (!picked.includes(id) && picked.length >= 10) return setError(t("Share up to 10 contacts at once."));
     setError("");

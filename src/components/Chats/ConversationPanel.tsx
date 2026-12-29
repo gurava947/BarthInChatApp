@@ -10,6 +10,7 @@ import { CallRow, MessageRow, canForward, tap } from "./MessageRow";
 import { followsApp, themeIdOf } from "../../data/chatThemes";
 import { ChatWall } from "./ChatWall";
 import { formatLastActive } from "../../utils/presence";
+import { kindWords, looksLikeKindWords } from "../../utils/kindWords";
 import { useNow } from "../../utils/useNow";
 import { dissolve } from "../../utils/dust";
 import { useLayer } from "../../utils/layers";
@@ -75,6 +76,14 @@ const snippet = (message: Message, say: typeof t = t) => {
   if (payload?.kind === "contact") return payload.contact ? say("Contact: {name}", { name: payload.contact.name }) : say("Contact");
   if (payload?.kind === "location") return payload.liveShareId ? say("Live location") : payload.label || say("Location");
   return payload?.kind === "feed" ? say("Post") : message.text;
+};
+
+/** A reply's quote as this screen says it. What came with it is in English when the quoted message has no text. */
+const quoteWords = (reply: NonNullable<Message["replyTo"]>, quoted: Message | undefined) => {
+  if (quoted && (quoted.kind === "text" || reply.text === quoted.text)) return reply.text;
+  // The server's bare "Attachment" or "poll" says more in Telugu when the message is at hand.
+  if (quoted && getPrefs().language === "te" && (reply.text === "Attachment" || reply.text === quoted.kind)) return snippet(quoted);
+  return quoted || looksLikeKindWords(reply.text) ? kindWords(reply.text, t) : reply.text;
 };
 
 const muteChoices = [["For 1 hour", 3600], ["For 8 hours", 28800], ["For 2 days", 172800], ["Until I turn it on", 0]] as const;
@@ -565,6 +574,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }
   };
   const timeline = useMemo(() => buildTimeline(chat.messages, calls), [chat.messages, calls]);
+  const byId = useMemo(() => new Map(chat.messages.map((message) => [message.id, message])), [chat.messages]);
   // The first row that is encrypted, when older ones stand above it.
   const sealedAfter = chat.sealed?.on ? chat.sealed.after : 0;
   const sealedFrom = useMemo(() => sealedAfter ? timeline.find((item) => item.type === "message" && (item.message.id > sealedAfter || item.message.id < 0))?.key ?? "" : "", [timeline, sealedAfter]);
@@ -951,7 +961,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               selecting={selected.length > 0} chosen={selected.includes(item.message.id)} deleting={deletingMessageIds.has(item.message.id)} dragged={Boolean(dragging?.some((moved) => moved.id === item.message.id))}
               covered={item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)}
               nameTone={isGroup && item.message.author === "them" && item.starts ? lookOf(item.message.senderId).color : ""}
-              quoteTone={item.message.replyTo ? lookOf(item.message.replyTo.authorId).color : ""} quoteIcon={item.message.replyTo ? lookOf(item.message.replyTo.authorId).icon : ""}
+              quoteText={item.message.replyTo ? quoteWords(item.message.replyTo, byId.get(item.message.replyTo.id)) : ""} quoteTone={item.message.replyTo ? lookOf(item.message.replyTo.authorId).color : ""} quoteIcon={item.message.replyTo ? lookOf(item.message.replyTo.authorId).icon : ""}
               act={act}
             />}
       </Fragment>)}
