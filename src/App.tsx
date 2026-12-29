@@ -55,7 +55,7 @@ import { withRing, type Ring } from "./utils/progress";
 import { keepMine } from "./utils/speed";
 import { bringBack, markGone, withoutGone, type GoneKind } from "./utils/gone";
 import { dueNow } from "./utils/expiry";
-import { isProblem, shortText } from "./utils/shortText";
+import { shortText } from "./utils/shortText";
 import { ProgressHost } from "./components/ProgressRing";
 import { slideScreen } from "./utils/screens";
 import { closeTopLayer } from "./utils/layers";
@@ -78,7 +78,7 @@ import { nameColors, prefsSource, pullPrefs, setPrefsAccount } from "./utils/pre
 import { checkRing } from "./utils/ringHere";
 import { ringFor } from "./utils/callSounds";
 import { armStartup, openStartup } from "./services/startup";
-import { markLanguage, t } from "./i18n";
+import { markLanguage, t, tellsOfProblem } from "./i18n";
 import { withPresence } from "./utils/presence";
 import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
@@ -2299,7 +2299,7 @@ function App() {
       else if (files.length) notify(files.length === 1 ? t("Sending 1 file to {name}.", { name: chat.name }) : t("Sending {count} files to {name}.", { count: files.length, name: chat.name }));
     }} />}
     {confirmation}
-    {toast && <div className={`toast${isProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={isProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
+    {toast && <div className={`toast${tellsOfProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={tellsOfProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
   </div></PostSheets></SocialProvider>;
 }
 

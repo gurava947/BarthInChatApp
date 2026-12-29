@@ -1319,6 +1319,9 @@ export const teMore: Record<string, string> = {
   "Show a new code": "కొత్త కోడ్ చూపండి",
   "Open INChat on your phone.": "మీ ఫోన్‌లో INChat తెరవండి.",
   // The app shell: pop-ups, errors, loading screens and live location.
+  "No connection. Try again.": "కనెక్షన్ లేదు. మళ్లీ ప్రయత్నించండి.",
+  "WhatsApp": "WhatsApp",
+  "SMS": "SMS",
   "Delete this item?": "దీన్ని తొలగించాలా?",
   "Someone": "ఎవరో",
   "liked your post.": "మీ పోస్ట్‌ను లైక్ చేశారు.",

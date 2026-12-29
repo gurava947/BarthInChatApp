@@ -1,5 +1,6 @@
 // INChat's own words in English or Telugu. The English sentence is the key, so anything not translated yet stays readable.
 import { getPrefs, setPrefs, showAgain } from "../utils/prefs";
+import { isProblem, speakShortly } from "../utils/shortText";
 
 /** The Telugu words come only to a phone that shows Telugu. */
 let words: Record<string, string> = {};
@@ -20,10 +21,23 @@ export function fill(text: string, values?: Record<string, string | number>) {
   return values ? text.replace(/\{(\w+)\}/g, (whole, key: string) => key in values ? String(values[key]) : whole) : text;
 }
 
+/** Telugu lines that tell of something gone wrong. `isProblem` reads English, so they are noted as they are said. */
+const troubles = new Set<string>();
+
 /** The words for the chosen language. `{name}` parts are filled from `values`. */
 export function t(text: string, values?: Record<string, string | number>) {
-  if (getPrefs().language === "te" && !coming) void loadWords();
-  return fill(getPrefs().language === "te" ? words[text] ?? text : text, values);
+  if (getPrefs().language !== "te") return fill(text, values);
+  if (!coming) void loadWords();
+  const said = fill(words[text] ?? text, values);
+  if (isProblem(fill(text, values))) troubles.add(said);
+  return said;
+}
+speakShortly(t);
+
+/** `isProblem` for a pop-up in either language. A long line may have been cut short on the way. */
+export function tellsOfProblem(message: string) {
+  const start = message.replace(/…$/, "");
+  return isProblem(message) || troubles.has(message) || [...troubles].some((line) => line.length > 72 && line.startsWith(start));
 }
 
 export async function setLanguage(language: Language) {

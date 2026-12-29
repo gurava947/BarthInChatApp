@@ -1,6 +1,6 @@
 // The parts of the app that only calculate: npm test runs them in a second, without a browser.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { firstRung, ladder, nextPlace, savingRung, type Place, type Reading } from "../src/services/callLadder.ts";
 import { readContacts } from "../src/utils/contactList.ts";
@@ -10,7 +10,7 @@ import { withOlderPosts } from "../src/utils/olderPosts.ts";
 import { dueNow } from "../src/utils/expiry.ts";
 import { listTime } from "../src/utils/listTime.ts";
 import { withPresence } from "../src/utils/presence.ts";
-import { isProblem, shortText } from "../src/utils/shortText.ts";
+import { isProblem, shortText, speakShortly } from "../src/utils/shortText.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
 import { buildTimeline, indexAt } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
@@ -161,6 +161,27 @@ test("the words of encrypted chats have their Telugu", async () => {
   const said = [...source.matchAll(/\bt\("([^"]+)"/g)].map((match) => match[1]);
   assert.ok(said.length > 40);
   assert.deepEqual(said.filter((text) => !(text in { ...teMore, ...te, ...teSealed })), []);
+});
+
+test("the two plain pop-up sentences can be said in the chosen language", () => {
+  speakShortly((text) => `te:${text}`);
+  assert.equal(shortText("TypeError: Failed to fetch"), "te:No connection. Try again.");
+  assert.equal(shortText("Cannot read properties of undefined (reading 'x')"), "te:Something went wrong. Try again.");
+  assert.equal(shortText("Post shared."), "Post shared.");
+  speakShortly((text) => text);
+});
+
+test("every sentence put through t has its Telugu", async () => {
+  const { teChats } = await import("../src/i18n/teChats.ts");
+  const { teSealed } = await import("../src/i18n/teSealed.ts");
+  const { teMore } = await import("../src/i18n/teMore.ts");
+  const { te } = await import("../src/i18n/te.ts");
+  const words = { ...teChats, ...teSealed, ...teMore, ...te };
+  const source = readdirSync(new URL("../src", import.meta.url), { recursive: true }).map(String).filter((name) => /\.tsx?$/.test(name))
+    .map((name) => readFileSync(new URL(`../src/${name.replaceAll("\\", "/")}`, import.meta.url), "utf8")).join("\n");
+  const said = [...source.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)].map((match) => JSON.parse(`"${match[1]}"`) as string);
+  assert.ok(said.length > 2000);
+  assert.deepEqual(said.filter((text) => !(text in words)), []);
 });
 
 test("the time in a list is told in this phone's own time zone and language", () => {
