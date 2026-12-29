@@ -14,15 +14,18 @@ export function useBars(host: RefObject<HTMLElement | null>, bars: Record<string
       return bar ? [{ variable, bar }] : [];
     });
     const heights: Record<string, number> = {};
+    let first = true;
     const measure = () => {
       const grown: Record<string, number> = {};
       for (const { variable, bar } of found) {
         const height = bar.offsetHeight;
         grown[variable] = height - (heights[variable] ?? height);
+        // Every element inside reads the variable, so writing it again restyles all of them: only a new height is written.
+        if (heights[variable] !== height) frame.style.setProperty(variable, `${height}px`);
         heights[variable] = height;
-        frame.style.setProperty(variable, `${height}px`);
       }
-      changed.current?.(grown);
+      if (Object.values(grown).some(Boolean) || first) changed.current?.(grown);
+      first = false;
     };
     measure();
     const watcher = new ResizeObserver(measure);

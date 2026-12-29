@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import "./styles.css";
+import shortScreens from "./theme/short.css?inline";
 import { applyPrefs, getPrefs, prefsAccount } from "./utils/prefs";
 import { loadWords } from "./i18n";
 import { watchDataUsage } from "./utils/dataUsage";
@@ -15,6 +16,10 @@ import { watchKeyboard, watchTabKey } from "./utils/keyboard";
 import { onAndroid, onHomeScreen } from "./utils/push";
 import { noteAndroidApp } from "./utils/callSounds";
 
+// The rules that depend on the screen height go in a sheet of their own (see theme/short.css), after the main one.
+const shortSheet = document.createElement("style");
+shortSheet.textContent = shortScreens;
+document.head.append(shortSheet);
 applyPrefs();
 watchDialogs();
 watchKeyboard();

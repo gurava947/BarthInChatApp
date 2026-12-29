@@ -22,7 +22,7 @@ let items: Waiting[] = [];
 let lastId = 0;
 let running = false;
 let retry = 0;
-let afterSend: () => Promise<unknown> = async () => undefined;
+let afterSend: (clientId: string) => Promise<unknown> = async () => undefined;
 const listeners = new Set<() => void>();
 const storageKey = () => `inchat-outbox-${account}`;
 
@@ -61,7 +61,7 @@ async function run() {
         if (owner !== account) return;
         patch(clientId, { state: "sent" });
         // The saved message takes this one's place as soon as the chat is loaded again.
-        void afterSend().catch(() => undefined).then(() => change(items.filter((item) => item.clientId !== clientId)));
+        void afterSend(clientId).catch(() => undefined).then(() => change(items.filter((item) => item.clientId !== clientId)));
       } catch (error) {
         if (owner !== account) return;
         if (later(error)) {
@@ -138,7 +138,7 @@ async function uploadFiles(clientId: string, load: Load): Promise<"again" | void
     void dropUpload(clientId);
     if (owner !== account) return;
     patch(clientId, { state: "sent" });
-    void afterSend().catch(() => undefined).then(() => forget(clientId));
+    void afterSend(clientId).catch(() => undefined).then(() => forget(clientId));
   } catch (error) {
     if (load.stop.signal.aborted) {
       for (const id of load.uploaded) if (id) void api.deleteMedia(id, owner).catch(() => undefined);
@@ -166,7 +166,7 @@ async function uploadFiles(clientId: string, load: Load): Promise<"again" | void
 }
 
 /** Opens the outbox of the signed-in account, or closes it with "". */
-export function openOutbox(userId: string, onSent: () => Promise<unknown>) {
+export function openOutbox(userId: string, onSent: (clientId: string) => Promise<unknown>) {
   afterSend = onSent;
   if (account === userId) return;
   account = userId;

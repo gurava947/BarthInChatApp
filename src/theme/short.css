@@ -1,0 +1,20 @@
+/* The rules that depend on the height of the screen. The phone's keyboard changes that height. When one of these
+   rules starts or stops to apply, Chrome restyles the whole style sheet it sits in, and in the main sheet that means
+   every font and every message is laid out again (about 400 ms on a slow phone). In a small sheet of its own
+   (main.tsx adds it) only the few elements named here are restyled. Same layer as before, so the same rules win. */
+@layer kit {
+/* The sign-in screen on short screens. */
+@media (max-height: 700px) { .login-screen { place-items: start center; } .login-card .login-logo { height: 76px !important; } .login-view { gap: 11px; } }
+/* The passcode screen on short screens. */
+@media (max-height: 640px) {
+  .lock-screen { gap: 10px; }
+  .lock-logo { display: none; }
+  .passcode { gap: 8px; }
+  .passcode-keys { gap: 6px 22px; }
+  .passcode-keys button { width: 60px; height: 60px; }
+}
+/* Phones held sideways: keep clear of the notch. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #root { padding-right: env(safe-area-inset-right); padding-left: env(safe-area-inset-left); }
+}
+}

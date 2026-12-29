@@ -3,7 +3,6 @@ import type { CSSProperties, FormEvent, TouchEvent } from "react";
 import { flushSync } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { BottomNav } from "./components/Layout";
-import { ChatsPage, NewMessageModal } from "./components/Chats";
 import { saveNewPassword } from "./services/password";
 import { nameFrom, readLinkProblem, sendPhoneCode, signInWith, verifyPhoneCode } from "./services/auth";
 import { HomePage } from "./components/Pages/HomePage";
@@ -16,6 +15,10 @@ import type { Section as SettingsSection } from "./components/Pages/SettingsPage
 import { takeInviter } from "./utils/invite";
 import { cleanUsername } from "./utils/username";
 // Pages other than Home and Chats load on first visit, so the app opens faster.
+// The chat screens are the biggest part of the app; Home is what opens first, so they come a moment later.
+const loadChats = () => import("./components/Chats/ChatsPage");
+const ChatsPage = lazy(() => loadChats().then((module) => ({ default: module.ChatsPage })));
+const NewMessageModal = lazy(() => import("./components/Chats/NewMessageModal").then((module) => ({ default: module.NewMessageModal })));
 const CallsPage = lazy(() => import("./components/Pages/CallsPage").then((module) => ({ default: module.CallsPage })));
 const ContactsPage = lazy(() => import("./components/Pages/ContactsPage").then((module) => ({ default: module.ContactsPage })));
 const ExplorePage = lazy(() => import("./components/Pages/ExplorePage").then((module) => ({ default: module.ExplorePage })));
@@ -36,6 +39,7 @@ const loadLogin = () => import("./components/Pages/LoginPage").then((module) => 
 const LoginPage = lazy(loadLogin);
 // Warm the other pages in the background once the app is idle, so switching tabs stays instant.
 const preloadPages = () => {
+  void loadChats(); void import("./components/Chats/NewMessageModal");
   void import("./components/Pages/ContactsPage"); void import("./components/Pages/ExplorePage");
   void import("./components/Pages/NotificationsPage"); void import("./components/Pages/PostsPage"); void import("./components/Pages/CreatePage");
   void import("./components/Pages/ReelsPage"); void import("./components/Pages/CallsPage");
@@ -124,6 +128,16 @@ const unreachable = (error: unknown) => !navigator.onLine || error instanceof Of
   || error instanceof ApiError && [502, 503, 504].includes(error.status)
   || error instanceof Error && (error.name === "AuthRetryableFetchError" || /dynamically imported module|module script failed/i.test(error.message));
 const loadSupabase = async () => (await import("./services/supabase")).supabase;
+/**
+ * True when a sign-in may be kept on this device or is on its way in the address. Without one there is no session for the
+ * sign-in library to find, so the sign-in page opens without waiting for that library (about 57 KB).
+ */
+const mayBeSignedIn = () => {
+  try {
+    return Boolean(linkedKey()) || Object.keys(localStorage).some((key) => /^sb-.+-auth-token(-code-verifier)?$/.test(key))
+      || /access_token|refresh_token|error_description|[?&#]code=|type=recovery/.test(window.location.href);
+  } catch { return true; }
+};
 /** Ends the sign-in kept on this device, also while there is no connection. */
 async function clearSession() {
   forgetSignIn();
@@ -227,6 +241,8 @@ function App() {
   const scrollMemory = useRef(new Map<string, number>());
   const acceptedFollows = useRef<Set<string>>(new Set());
   const checkNewsRef = useRef<() => void>(() => undefined);
+  /** Chats this device has just marked as read, and when: the server's note about that read changes nothing here. */
+  const ownReads = useRef(new Map<string, number>());
   const goBackRef = useRef<() => boolean>(() => false);
   const swipedBackAt = useRef(0);
   const linkOpened = useRef(false);
@@ -324,7 +340,10 @@ function App() {
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | null = null;
-    void loadSupabase().then((supabase) => {
+    // Signed out: the library comes once the sign-in page is up.
+    const idle = (window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number }).requestIdleCallback;
+    const library = mayBeSignedIn() ? loadSupabase() : new Promise<void>((resolve) => idle ? idle(() => resolve(), { timeout: 3000 }) : window.setTimeout(resolve, 1500)).then(loadSupabase);
+    void library.then((supabase) => {
       if (!active) return;
       const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
         if (event === "PASSWORD_RECOVERY") {
@@ -358,12 +377,14 @@ function App() {
       const modals = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
       return modals.item(modals.length - 1) || null;
     };
+    // Sheets lie over the page, so nothing has to scroll for the focus. Without the scroll the browser does not lay
+    // the page out again in the middle of opening one.
     const focusFirst = (modal: HTMLElement) => {
       const target = modal.querySelector<HTMLElement>(`[autofocus], ${focusableSelector}`);
-      if (target) target.focus();
+      if (target) target.focus({ preventScroll: true });
       else {
         modal.setAttribute("tabindex", "-1");
-        modal.focus();
+        modal.focus({ preventScroll: true });
       }
     };
     const syncModal = () => {
@@ -378,7 +399,7 @@ function App() {
         activeModalRef.current = nextModal;
         const previousFocus = currentModal ? focusReturnByModal.get(currentModal) : null;
         focusReturnByModal.set(nextModal, document.activeElement instanceof HTMLElement ? document.activeElement : null);
-        if (previousFocus && nextModal.contains(previousFocus)) previousFocus.focus();
+        if (previousFocus && nextModal.contains(previousFocus)) previousFocus.focus({ preventScroll: true });
         else if (!nextModal.contains(document.activeElement)) focusFirst(nextModal);
         return;
       }
@@ -387,8 +408,8 @@ function App() {
       const returnTarget = currentModal ? focusReturnByModal.get(currentModal) : modalReturnFocusRef.current;
       const fallbackTarget = modalReturnFocusRef.current;
       modalReturnFocusRef.current = null;
-      if (returnTarget?.isConnected) returnTarget.focus();
-      else if (fallbackTarget?.isConnected) fallbackTarget.focus();
+      if (returnTarget?.isConnected) returnTarget.focus({ preventScroll: true });
+      else if (fallbackTarget?.isConnected) fallbackTarget.focus({ preventScroll: true });
     };
     const containFocus = (event: FocusEvent) => {
       const modal = getTopModal();
@@ -774,7 +795,7 @@ function App() {
         typingExpiryTimersRef.current.set(senderId, timer);
       }
     });
-    socket.on("data:changed", (event: { type?: string; source?: string; messageId?: number; senderId?: string; senderName?: string; recipientId?: string; body?: string; summary?: string; kind?: string; actorId?: string; actorName?: string; authorId?: string }) => {
+    socket.on("data:changed", (event: { type?: string; source?: string; contactId?: string; messageId?: number; senderId?: string; senderName?: string; recipientId?: string; body?: string; summary?: string; kind?: string; actorId?: string; actorName?: string; authorId?: string }) => {
       // Another device of this person changed a setting.
       if (event.type === "prefs") { if (event.source !== prefsSource) void pullPrefs().catch(() => undefined); return; }
       if (event.type === "scheduled") { window.dispatchEvent(new Event("inchat:scheduled")); return; }
@@ -784,8 +805,11 @@ function App() {
         void sealingNow()?.forgetMessages([event.messageId]);
         setData((current) => current && withoutGone(current));
       }
-      reload(scopeOfEvent(event.type), 80, event.type === "read" || event.type === "delivered" || (event.type === "message" && Boolean(event.senderId)));
-      if (event.type !== "message" && event.type !== "delivered") checkNewsRef.current();
+      const readHere = event.type === "read" && typeof event.contactId === "string" && Date.now() - (ownReads.current.get(event.contactId) ?? 0) < 4000;
+      if (readHere) ownReads.current.delete(event.contactId!);
+      else reload(scopeOfEvent(event.type), 80, event.type === "read" || event.type === "delivered" || (event.type === "message" && Boolean(event.senderId)));
+      // Reads and deliveries make no notifications.
+      if (event.type !== "message" && event.type !== "delivered" && event.type !== "read") checkNewsRef.current();
       const alert = alertText[event.type ?? ""];
       if (alert && event.authorId === user.id && event.actorId && event.actorId !== user.id && document.hidden && notificationsRef.current && !pushOn.current
         && "Notification" in window && Notification.permission === "granted" && alertAllowed(alert[0], acceptedFollows.current.has(event.actorId))) {
@@ -1129,7 +1153,15 @@ function App() {
   };
   const waiting = useOutbox();
   const shownChats = useMemo(() => withOutbox(data?.chats ?? [], waiting), [data?.chats, waiting]);
-  useEffect(() => openOutbox(user && !isSupabaseChatMode ? user.id : "", () => user ? refresh(user.id, "core", recentMessages) : Promise.resolve()), [user?.id, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chatsNow = useRef<Chat[]>([]);
+  chatsNow.current = data?.chats ?? [];
+  const arrived = (clientId: string) => chatsNow.current.some((chat) => chat.messages.some((message) => message.clientId === clientId));
+  useEffect(() => openOutbox(user && !isSupabaseChatMode ? user.id : "", async (clientId) => {
+    if (!user) return;
+    // The live connection brings the saved message within a moment. The chats are read again only when it did not.
+    for (let waited = 0; waited < 1500 && !arrived(clientId); waited += 250) await new Promise((done) => window.setTimeout(done, 250));
+    if (!arrived(clientId)) await refresh(user.id, "core", recentMessages);
+  }), [user?.id, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedChat = shownChats.find((chat) => chat.id === selectedId);
   const selectedChatLastMessageId = selectedChat?.messages[selectedChat.messages.length - 1]?.id;
   const selectedChatTheme: ChatTheme = data?.chatPreferences.find((preference) => preference.contactId === selectedId)?.theme ?? defaultChatTheme;
@@ -1139,14 +1171,23 @@ function App() {
     // On narrow screens the conversation is only visible once it has been opened.
     if (!user || page !== "Chats" || !selectedChat || (!mobileChatOpen && window.matchMedia("(max-width: 767px)").matches)) return;
     void closeChatNotices(selectedChat.id);
-    const read = () => void api.markChatRead(user.id, selectedChat.id, shownUpTo(selectedChat.messages))
-      .then(() => isSupabaseChatMode ? refresh(user.id) : undefined)
+    // Nothing unread, for example right after sending: the server has nothing to change, and nobody has to be told.
+    if (!selectedChat.unread && !isSupabaseChatMode) return;
+    const chatId = selectedChat.id;
+    const read = () => { ownReads.current.set(chatId, Date.now()); void api.markChatRead(user.id, chatId, shownUpTo(selectedChat.messages))
+      .then((answer) => {
+        if (isSupabaseChatMode) return refresh(user.id);
+        // The count goes to nothing here, so the live note about this read does not have to read the chats again.
+        const upTo = answer && "lastReadMessageId" in answer ? answer.lastReadMessageId : 0;
+        setData((current) => current && { ...current, chats: current.chats.map((chat) => chat.id === chatId && chat.unread
+          && chat.messages.every((message) => message.author === "me" || message.id <= upTo) ? { ...chat, unread: 0 } : chat) });
+      })
       .catch((error: unknown) => {
         // Without a connection it is said again when there is one; nobody has to be told.
         if (error instanceof OfflineError) return;
         if (error instanceof Error && /not (found|connected|a member)|forbidden|blocked|accepted connection/i.test(error.message)) return;
         notify(error instanceof Error ? error.message : "Could not mark this conversation as read.");
-      });
+      }); };
     read();
     window.addEventListener("online", read);
     return () => window.removeEventListener("online", read);
@@ -1360,6 +1401,10 @@ function App() {
     /** The sign-in this device keeps, checked with the server; null when it is not signed in (or a code is asked for). */
     const signIn = async () => {
       if (linkedKey()) return api.login("", "");
+      if (!mayBeSignedIn()) {
+        localStorage.removeItem(userStorageKey);
+        return null;
+      }
       const supabase = await loadSupabase();
       const { data, error } = await supabase.auth.getSession();
       if (error) throw error;

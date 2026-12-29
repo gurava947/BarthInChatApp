@@ -345,10 +345,6 @@ input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob)
   html.has-keyboard .app-shell.app-shell .composer-wrap { padding-bottom: 8px; }
   html.has-keyboard .tg-backdrop { bottom: var(--keyboard, 0px); }
 }
-/* Phones held sideways: keep clear of the notch. */
-@media (orientation: landscape) and (max-height: 500px) {
-  #root { padding-right: env(safe-area-inset-right); padding-left: env(safe-area-inset-left); }
-}
 
 /* A button that shows a turning ring does not need the breathing dot of "app.css" as well. */
 button[aria-busy="true"]:has(.spin)::before { content: none; }

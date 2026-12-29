@@ -6,7 +6,7 @@ Phase 1 ran on branch `perf/full-optimization`, base `668ccac` (1.24.0). Phases 
 |---|---|
 | 1 Audit and baseline | done |
 | 2 Remove unused code | done |
-| 3 Speed | not started |
+| 3 Speed | done |
 | 4 Animation | not started |
 | 5 Verify | not started |
 
@@ -164,6 +164,29 @@ Checked and kept:
 - CSS: 0 dead selectors. The 87 selectors that name no class literally (`.is-pdf`, `.moves-wave`, `.crop-box .is-tl` and others) get their class from a template such as `` `is-${kind}` ``. No `@keyframes` is unused.
 - `console.error` in `AppErrorBoundary.tsx` and `main.tsx`, `console.warn` in `services/api.ts:288`: these report failures, so they stay. No `console.log` is left in `src`.
 - `public/manus-routes.json`: no file names it. A host may read it by its name, so it stays.
+
+## Phase 3: speed
+
+Each change names the cause it answers (numbers from the table of causes above). Phase 5 measures them.
+
+| Cause | Change | Where |
+|---|---|---|
+| 1 | A bar height is written to its CSS variable only when it is new. The resize callback runs only when a height changed. | `utils/useBars.ts` |
+| 2 | The logo animations play once (`1 forwards` in place of `infinite`). Service worker cache `inchat-shell-v16`, so phones fetch the new files. | `public/brand/*.svg`, `public/service-worker.js` |
+| 4 | The 3 rules that depend on screen height moved to `theme/short.css`, a small sheet of their own in the same layer. `--keyboard` and `has-keyboard` are written only when they change. | `theme/short.css`, `main.tsx`, `utils/keyboard.ts` |
+| 5, 8 | Text already went through the outbox and showed at once. After a send the chats are read again only if the live copy has not come within 1.5 s. A chat with nothing unread is not marked read again. The live note about this device's own read changes the count here and reads nothing. Read notes no longer reload notifications. | `App.tsx`, `utils/outbox.ts` |
+| 6 | The message rows are kept in `useMemo`, so a key press does not rebuild 50 to 300 rows. The writing box measures itself without first shrinking when the text only grew. | `Chats/ConversationPanel.tsx` |
+| 7 | The chat screens (`ChatsPage`, `NewMessageModal`, about 137 KB raw) load on first visit and at idle. Signed out, the sign-in library loads at idle after the sign-in page, because no session can exist. | `App.tsx` |
+| 9 | Reels: an `IntersectionObserver` picks the playing reel, in place of a scroll handler that read `scrollTop` and `clientHeight` per event. Only the next reel loads ahead (`preload="none"` for the one before). A reel pauses while the tab is hidden and goes on after. | `Pages/ReelsPage.tsx` |
+| 10 | The dialog focus trap focuses with `preventScroll`, so opening a sheet does not lay out the page. | `App.tsx` |
+| small | The first touch asks for the `AudioContext` 250 ms later, outside the tap. | `utils/prefs.ts` |
+| images | A feed photo carries the width and height its sender measured, so its space is kept before it loads. | `Social/PostCard.tsx` |
+
+Kept as they were:
+- Chat, feed and reels lists were already windowed: 50 chat rows at first and more near the top, 8 posts at a time, a video only for the reel on screen and its neighbours. No list package was added.
+- Encryption stays in `src/e2ee/worker.ts`. No change touches it.
+- Signed in, the sign-in library still loads before the first screen: the session and the two-step check (`startMfaChallenge`) need it before the account is read. Changing that order changes security checks, so it stays.
+- Listeners, timers and sockets: every `addEventListener` and `setInterval` in `components`, `hooks` and `App.tsx` has its remove or clear.
 
 ## Checklist
 

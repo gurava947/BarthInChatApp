@@ -83,6 +83,18 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
       .catch((cause: unknown) => { if (isCovered()) throw cause; video.muted = true; return video.play().then(() => { setIsPlaying(true); setPlaybackMessage(""); }); })
       .catch(() => { setIsPlaying(false); if (video.isConnected && !isCovered()) setPlaybackMessage("Tap to start this reel."); });
   }, [autoplayReels, isActive, post.media?.url]);
+  // Another app or tab in front: the reel waits, sound too, and goes on when INChat is back.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !isActive) return;
+    let stopped = false;
+    const follow = () => {
+      if (document.hidden) { if (!video.paused) { stopped = true; video.pause(); } }
+      else if (stopped) { stopped = false; void video.play().catch(() => undefined); }
+    };
+    document.addEventListener("visibilitychange", follow);
+    return () => document.removeEventListener("visibilitychange", follow);
+  }, [isActive]);
   // A status, the create page or a call over the reel stops it, sound too; one that was playing goes on afterwards.
   const covered = useCovered();
   useEffect(() => {
@@ -92,7 +104,8 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
     return () => { if (video.isConnected) void video.play().catch(() => undefined); };
   }, [covered, isActive]);
   // Without a wait: the picture is there before the swipe ends, unless the network has little to give.
-  const ready = isActive ? "auto" : (speedNow() ?? 3) > 1.5 ? "auto" : "metadata";
+  // The one before is not loaded ahead: it was seen already, or the reels were opened in the middle.
+  const ready = isActive ? "auto" : !near ? "none" : (speedNow() ?? 3) > 1.5 ? "auto" : "metadata";
 
   useEffect(() => () => {
     if (heartTimer.current !== null) window.clearTimeout(heartTimer.current);
@@ -312,12 +325,20 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
   }, [initialPostId, tab]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (active) lastReelId = active; }, [active]);
 
-  const updateActive = () => {
-    const element = feedRef.current;
-    if (!element || !element.clientHeight) return;
-    const index = Math.max(0, Math.min(reels.length - 1, Math.round(element.scrollTop / element.clientHeight)));
-    if (reels[index]) setActiveId(reels[index].id);
-  };
+  // The reel that fills more than half of the screen is the one that plays. The browser tells when that changes, so
+  // scrolling does not make the page measure itself at every step.
+  useEffect(() => {
+    const root = feedRef.current;
+    if (!root) return;
+    const watch = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = (entry.target as HTMLElement).dataset.reelId;
+        if (id && entry.isIntersecting && entry.intersectionRatio >= 0.5) setActiveId(id);
+      }
+    }, { root, threshold: [0.5] });
+    root.querySelectorAll(":scope > [data-reel-id]").forEach((reel) => watch.observe(reel));
+    return () => watch.disconnect();
+  }, [tab, reels.length]);
   const scrollBy = (step: number) => feedRef.current?.scrollBy({ top: step * (feedRef.current.clientHeight || window.innerHeight), behavior: "smooth" });
   const showNext = useCallback(() => feedRef.current?.scrollBy({ top: feedRef.current.clientHeight || window.innerHeight, behavior: "smooth" }), []);
   const activeAt = reels.findIndex((post) => post.id === active);
@@ -336,15 +357,15 @@ export function ReelsPage({ initialPostId = null, onBack }: { initialPostId?: st
         </div>
       </header>
       {reels.length > 0
-        ? <div className="reel-viewer-feed" key={tab} ref={feedRef} tabIndex={0} aria-label={t("Scroll through reels")} onScroll={updateActive} onKeyDown={(event) => {
+        ? <div className="reel-viewer-feed" key={tab} ref={feedRef} tabIndex={0} aria-label={t("Scroll through reels")} onKeyDown={(event) => {
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
           event.preventDefault();
           scrollBy(event.key === "ArrowDown" ? 1 : -1);
         }}>
-          {/* Only the reel on the screen and its neighbours hold a video; the others keep their place and wait. */}
+          {/* Only the reel on the screen and its neighbours are drawn, and only the next one loads its video ahead. */}
           {reels.map((post, index) => <div key={post.id} ref={(element) => { if (element) reelRefs.current.set(post.id, element); else reelRefs.current.delete(post.id); }} data-reel-id={post.id} data-post-id={post.id}>
             {Math.abs(index - activeAt) <= 1
-              ? <ReelCard post={post} isActive={index === activeAt} near={Math.abs(index - activeAt) === 1} autoplayReels={autoplay} loopReels={loopReels} onEnded={showNext} />
+              ? <ReelCard post={post} isActive={index === activeAt} near={index === activeAt + 1} autoplayReels={autoplay} loopReels={loopReels} onEnded={showNext} />
               : <section className="reel-viewer-item" aria-label={t("Reel by {authorName}", { authorName: post.authorName })} />}
           </div>)}
         </div>
