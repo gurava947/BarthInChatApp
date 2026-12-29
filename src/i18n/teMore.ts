@@ -1454,4 +1454,11 @@ export const teMore: Record<string, string> = {
   "The content could not be saved.": "కంటెంట్ సేవ్ కాలేదు.",
   "Password updated. Sign in with your new password.": "పాస్‌వర్డ్ మారింది. కొత్త పాస్‌వర్డ్‌తో సైన్ ఇన్ చేయండి.",
   "Password updated. Sign in, then check Settings › Devices: some may still be signed in.": "పాస్‌వర్డ్ మారింది. సైన్ ఇన్ చేసి సెట్టింగ్‌లు › పరికరాలు చూడండి.",
+  // Preparing a photo or video to share.
+  "This browser cannot edit photos.": "ఈ బ్రౌజర్ ఫోటోలు ఎడిట్ చేయలేదు.",
+  "This photo could not be prepared.": "ఈ ఫోటోను సిద్ధం చేయలేకపోయాం.",
+  "This browser cannot edit videos.": "ఈ బ్రౌజర్ వీడియోలు ఎడిట్ చేయలేదు.",
+  "This video could not be opened.": "ఈ వీడియో తెరవలేకపోయాం.",
+  "The sound could not be loaded. Try again, or remove it.": "సౌండ్ లోడ్ కాలేదు. మళ్లీ ప్రయత్నించండి, లేదా దాన్ని తీసేయండి.",
+  "This video could not be prepared.": "ఈ వీడియోను సిద్ధం చేయలేకపోయాం.",
 };

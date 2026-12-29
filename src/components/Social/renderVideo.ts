@@ -1,5 +1,6 @@
 // Applies a filter, a playback speed and/or a sound track to a recorded video, in the browser.
 // The video is played once into a canvas and recorded again, so it takes as long as the result plays.
+import { t } from "../../i18n";
 
 export const filters = [
   { id: "normal", label: "Normal", css: "none" },
@@ -32,17 +33,17 @@ export async function renderPhoto(file: Blob, filter: FilterId): Promise<File> {
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("This browser cannot edit photos.");
+  if (!context) throw new Error(t("This browser cannot edit photos."));
   context.filter = filterCss(filter);
   context.drawImage(bitmap, 0, 0);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
-  if (!blob) throw new Error("This photo could not be prepared.");
+  if (!blob) throw new Error(t("This photo could not be prepared."));
   return new File([blob], `inchat-${Date.now()}.jpg`, { type: "image/jpeg" });
 }
 
 export async function renderVideo(source: Blob, options: { filter: FilterId; speed: number; audioUrl?: string }, onProgress: (fraction: number) => void): Promise<File> {
   const type = recorderType();
-  if (!type) throw new Error("This browser cannot edit videos.");
+  if (!type) throw new Error(t("This browser cannot edit videos."));
   const url = URL.createObjectURL(source);
   const video = document.createElement("video");
   video.src = url;
@@ -55,7 +56,7 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
   try {
     await new Promise<void>((resolve, reject) => {
       video.onloadedmetadata = () => resolve();
-      video.onerror = () => reject(new Error("This video could not be opened."));
+      video.onerror = () => reject(new Error(t("This video could not be opened.")));
     });
     // A fresh recording does not know its own length until it has been read to the end.
     if (!Number.isFinite(video.duration)) {
@@ -72,14 +73,14 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     canvas.width = Math.round((video.videoWidth * scale) / 2) * 2 || 720;
     canvas.height = Math.round((video.videoHeight * scale) / 2) * 2 || 1280;
     const draw = canvas.getContext("2d");
-    if (!draw) throw new Error("This browser cannot edit videos.");
+    if (!draw) throw new Error(t("This browser cannot edit videos."));
     const output = context.createMediaStreamDestination();
     if (options.audioUrl) {
       // A song in the file store is at another address. Web Audio hears only silence from it unless it was asked for with
       // CORS, and a copy the browser kept from an ordinary play has no CORS headers. So it is fetched anew.
       if (!options.audioUrl.startsWith("blob:")) {
         const sound = await fetch(options.audioUrl, { cache: "reload" }).then((answer) => answer.ok ? answer.blob() : null).catch(() => null);
-        if (!sound) throw new Error("The sound could not be loaded. Try again, or remove it.");
+        if (!sound) throw new Error(t("The sound could not be loaded. Try again, or remove it."));
         song = URL.createObjectURL(sound);
       }
       music = new Audio(song || options.audioUrl);
@@ -97,7 +98,7 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     recorder.ondataavailable = (event) => { if (event.data.size) parts.push(event.data); };
     const finished = new Promise<Blob>((resolve, reject) => {
       recorder.onstop = () => resolve(new Blob(parts, { type }));
-      recorder.onerror = () => reject(new Error("This video could not be prepared."));
+      recorder.onerror = () => reject(new Error(t("This video could not be prepared.")));
     });
     let running = true;
     const paint = () => {
@@ -112,7 +113,7 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     await Promise.all([video.play(), music?.play()]);
     paint();
     await new Promise<void>((resolve, reject) => {
-      const failed = () => reject(new Error("This video could not be prepared."));
+      const failed = () => reject(new Error(t("This video could not be prepared.")));
       video.onended = () => resolve();
       video.onerror = failed;
       // A page that is left gets no frames to draw. The video, the song and the recording wait until it is back.
@@ -133,7 +134,7 @@ export async function renderVideo(source: Blob, options: { filter: FilterId; spe
     running = false;
     recorder.stop();
     const blob = await finished;
-    if (!blob.size) throw new Error("This video could not be prepared.");
+    if (!blob.size) throw new Error(t("This video could not be prepared."));
     return videoFile(blob);
   } finally {
     if (follow) document.removeEventListener("visibilitychange", follow);
