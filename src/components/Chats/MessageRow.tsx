@@ -23,7 +23,8 @@ import { initials } from "../../utils/initials";
 export type RowActions = {
   toggle: (id: number) => void;
   select: (id: number) => void;
-  openMenu: (id: number, anchor: Element) => void;
+  /** A message by its number, a call as "call-<number>". */
+  openMenu: (id: number | string, anchor: Element) => void;
   closeMenu: () => void;
   react: (message: Message, emoji: string) => void;
   reply: (message: Message) => void;
@@ -36,6 +37,7 @@ export type RowActions = {
   jump: (id: number) => void;
   openProfile: (id: string) => void;
   call: (kind: "voice" | "video") => void;
+  removeCall: (call: CallEntry) => void;
   vote: (pollId: number, optionId: number, selected: boolean) => void;
   rsvp: (eventId: number, response: "going" | "interested" | "not_going") => void;
   /** Opens the menu once the finger has rested on the message. */
@@ -68,9 +70,20 @@ function callOutcome(call: CallEntry) {
 
 const Clock = () => <svg className="message-clock" viewBox="0 0 24 24" width="12" height="12" role="img" aria-label={t("Sending")} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>;
 
-export const MessageRow = memo(function MessageRow({ message, me, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, delivered, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteText, quoteTone, quoteIcon, act }: {
+/** The photo of who wrote, on that person's side; a tap opens the profile. It stands at the last message of a run, and the
+ *  others keep its room, so that all bubbles of a side are in line. */
+function RowFace({ id, name, letters, shown, onOpen }: { id: string; name: string; letters: string; shown: boolean; onOpen: (id: string) => void }) {
+  return shown
+    ? <ProfileAvatarButton userId={id} name={name} initials={letters} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpen} />
+    : <span className="message-avatar-room" aria-hidden="true" />;
+}
+
+export const MessageRow = memo(function MessageRow({ message, me, myName, faces, chatId, chatName, chatInitials, isGroup, canCall, inSealed, starts, ends, seen, delivered, seenAt, menu, selecting, chosen, deleting, dragged, covered, nameTone, quoteText, quoteTone, quoteIcon, act }: {
   message: Message;
   me: string;
+  myName: string;
+  /** Photos beside the messages: in every chat but the notes to oneself. */
+  faces: boolean;
   chatId: string;
   chatName: string;
   chatInitials: string;
@@ -109,7 +122,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
             else act.toggle(message.id);
           }}>
           {selecting && <span className="select-circle" aria-hidden="true">{chosen && <Icon name="check" size={14} />}</span>}
-          {isGroup && message.author === "them" && <ProfileAvatarButton userId={message.senderId ?? chatId} name={message.senderName ?? chatName} initials={message.senderName ? initials(message.senderName) : chatInitials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={message.senderId ? act.openProfile : noProfile} />}
+          {faces && !mine && <RowFace shown={ends} id={isGroup ? message.senderId ?? chatId : chatId} name={isGroup ? message.senderName ?? chatName : chatName} letters={isGroup && message.senderName ? initials(message.senderName) : chatInitials} onOpen={isGroup && !message.senderId ? noProfile : act.openProfile} />}
           <div className={`message-bubble ${message.author === "me" ? "mine-bubble" : "their-bubble"}${message.payload?.kind && message.payload.kind !== "text" ? ` has-card is-${message.payload.kind}${message.payload.kind === "media" && !message.text && message.payload.files.length > 0 && message.payload.files.every((file) => /^(image|video)\//.test(file.mimeType) && !file.name.startsWith("sticker-")) ? " is-picture" : ""}` : " is-text"}`}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -160,6 +173,7 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
             {message.sending === "failed" && <span className="message-failed" role="alert">{shortText(message.error ? t(message.error) : t("Not sent"))} <button type="button" onClick={() => retryMessage(message.clientId!)}>{t("Try again")}</button><button type="button" onClick={() => discardMessage(message.clientId!)}>{t("Remove")}</button></span>}
             {Boolean(message.reactions?.length) && <span className="message-reactions">{message.reactions!.map((reaction) => <button type="button" key={reaction.emoji} className={reaction.mine ? "is-mine" : ""} aria-pressed={reaction.mine} aria-label={`${reaction.emoji} ${reaction.count}`} onClick={() => act.react(message, reaction.emoji)}>{reaction.emoji}{reaction.count > 1 ? <small>{reaction.count}</small> : null}</button>)}</span>}
           </div>
+          {faces && mine && <RowFace shown={ends} id={me} name={myName} letters={initials(myName)} onOpen={act.openProfile} />}
           {message.id > 0 && <div className="message-actions" style={{ order: message.author === "me" ? -1 : 1 }}>
             {!isSupabaseChatMode && message.payload?.kind === "media" && <button className="message-forward" type="button" aria-label={t("Forward")} title={t("Forward")} onClick={() => act.forward(message)}><Icon name="forward" size={17} /></button>}
             <button className="message-more" type="button" aria-label={t("Message options")} aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={(event) => menu ? act.closeMenu() : act.openMenu(message.id, event.currentTarget)}><Icon name="moreVertical" size={15} /></button>
@@ -185,23 +199,36 @@ export const MessageRow = memo(function MessageRow({ message, me, chatId, chatNa
         </div>;
 });
 
-/** A call between the messages, on the side of the person who made it. */
-export const CallRow = memo(function CallRow({ call, timestamp, name, act }: { call: CallEntry; timestamp: string; name: string; act: RowActions }) {
+/** A call between the messages, on the side of the person who made it. A tap opens its menu: call again, or delete. */
+export const CallRow = memo(function CallRow({ call, timestamp, me, myName, chatId, name, chatInitials, menu, act }: { call: CallEntry; timestamp: string; me: string; myName: string; chatId: string; name: string; chatInitials: string; menu: "" | "up" | "down"; act: RowActions }) {
   // call.time is written by the server in its own time zone (UTC when hosted); the moment is told in this device's.
   const time = messageTimestamp(timestamp) || call.time;
   const said = t(call.kind === "video" ? "Video call {state}" : "Audio call {state}", { state: call.endedAt ? callOutcome(call) : t("started") });
-  return <button
-          type="button"
-          className={`call-history-event call-history-${call.status}${call.direction === "outgoing" ? " is-mine" : ""}`}
-          onClick={() => act.call(call.kind)}
-          disabled={call.status === "active" || call.status === "ringing"}
-          aria-label={t(call.kind === "video" ? "Call {name} by video" : "Call {name} by audio", { name })}
-          title={t(call.kind === "video" ? "Call {name} by video" : "Call {name} by audio", { name })}
-        >
-          <span className={`call-history-icon status-${call.status}`} title={`${said} · ${time}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
-          <span className="call-history-copy">
-            <strong>{said}</strong>
-            <small>{call.status === "completed" ? t("Duration {length} · ", { length: durationLabel(call.durationSeconds) }) : ""}{time}</small>
-          </span>
-        </button>;
+  const mine = call.direction === "outgoing";
+  const toggle = (anchor: Element) => menu ? act.closeMenu() : act.openMenu(`call-${call.id}`, anchor);
+  return <div className={`call-line ${mine ? "mine" : "theirs"}${menu ? " is-menu-open" : ""}`} data-call-id={call.id}>
+    {!mine && <RowFace shown id={chatId} name={name} letters={chatInitials} onOpen={act.openProfile} />}
+    <div className="call-spot">
+      <button
+        type="button"
+        className={`call-history-event call-history-${call.status}`}
+        onClick={(event) => toggle(event.currentTarget)}
+        onContextMenu={(event) => { event.preventDefault(); toggle(event.currentTarget); }}
+        disabled={call.status === "active" || call.status === "ringing"}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(menu)}
+      >
+        <span className={`call-history-icon status-${call.status}`}><Icon name={call.kind === "video" ? "video" : "call"} size={17} /></span>
+        <span className="call-history-copy">
+          <strong>{said}</strong>
+          <small>{call.status === "completed" ? t("Duration {length} · ", { length: durationLabel(call.durationSeconds) }) : ""}{time}</small>
+        </span>
+      </button>
+      {menu && <div className={`message-menu${menu === "down" ? " opens-down" : ""}`} role="menu">
+        <button type="button" role="menuitem" onClick={() => { act.closeMenu(); act.call(call.kind); }}><Icon name={call.kind === "video" ? "video" : "call"} size={14} />{t("Call again")}</button>
+        <button className="is-danger" type="button" role="menuitem" onClick={() => { act.closeMenu(); act.removeCall(call); }}><Icon name="delete" size={14} />{t("Delete")}</button>
+      </div>}
+    </div>
+    {mine && <RowFace shown id={me} name={myName} letters={initials(myName)} onOpen={act.openProfile} />}
+  </div>;
 });

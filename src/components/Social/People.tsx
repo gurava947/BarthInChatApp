@@ -13,7 +13,7 @@ import { askAppForContacts, contactsWay, findContacts, pickContacts, takeContact
 
 const Scanner = part(() => import("../Form/Scanner").then((file) => file.Scanner));
 
-/** Connect, Requested, Accept or Message: the next step with this person. The pill grows or shrinks as it changes. */
+/** Connect, Requested, Accept or Message: the next step with this person. The pill is as wide as its longest word from the start, so nothing in the row moves when the word changes. */
 export function ConnectButton({ person }: { person: DirectoryUser }) {
   const { connect, answerRequest, openChat, requests } = useSocial();
   const [busy, setBusy] = useState(false);
@@ -28,7 +28,8 @@ export function ConnectButton({ person }: { person: DirectoryUser }) {
     try { await (step === "accept" ? answerRequest(request!.id, true) : connect(person.id)); } finally { setBusy(false); }
   };
   return <button type="button" className="connect-button" data-step={step} aria-busy={busy} disabled={step === "requested"} aria-label={t(spoken, { name: person.name })} onClick={() => void go()}>
-    <span key={busy && step === "accept" ? "busy" : step}>{busy && step === "accept" ? <i className="spin" /> : <>{step === "requested" && <Icon name="check" size={16} />}{t(label)}</>}</span>
+    <span className="connect-widest" aria-hidden="true"><Icon name="check" size={16} />{t("Requested")}</span>
+    <span key={step}>{step === "requested" && <Icon name="check" size={16} />}{t(label)}</span>
   </button>;
 }
 

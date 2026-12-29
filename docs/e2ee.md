@@ -8,6 +8,7 @@ An item is ticked only after its test passes.
 ## How it works
 - Library: `@matrix-org/matrix-sdk-crypto-wasm` 19.3.1 (OlmMachine), in a Web Worker that is loaded when it is needed. `src/e2ee/engine.ts` is the only file that touches it.
 - Every chat is a "room" of the library. A message is one encrypted event; its kind, text, reply, forward mark and file keys are inside it.
+- Nobody has to agree to it. A chat turns encrypted by itself when it is opened and everyone in it has keys, before a first message. Keys are made when someone opens INChat, so a chat with a person who has not opened it since encryption came waits for that.
 - `server/e2ee.mjs` keeps public keys, passes encrypted device messages on, and remembers which chats are encrypted.
 - Reactions, votes, answers to events and pins are one encrypted note for each person and message, so the server does not learn which of these it is.
 

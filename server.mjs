@@ -3302,7 +3302,8 @@ app.delete("/api/chats/:contactId", (request, response) => {
   response.json({ deleted: true, deletedMessages, deletedCalls, contactId: peerId });
 });
 
-// Each side of a call clears it from its own history. Once both have, nothing of it is kept.
+// Each side of a call clears it from its own history, or, when it asks for that, from the other side's as well (as deleting
+// a whole chat does). Once it is gone on both sides, nothing of it is kept.
 function dropHiddenCalls(userId) {
   database.prepare(`
     DELETE FROM calls WHERE (caller_id = ? OR recipient_id = ?) AND status NOT IN ('ringing', 'active')
@@ -3338,10 +3339,12 @@ app.delete("/api/calls/:callId", (request, response) => {
   if (call.status === "ringing" || call.status === "active") {
     return response.status(409).json({ error: "An active call cannot be deleted from call history." });
   }
-  const removed = database.prepare("INSERT OR IGNORE INTO hidden_calls (user_id, call_id, hidden_at) VALUES (?, ?, ?)").run(userId, callId, new Date().toISOString());
+  const hide = database.prepare("INSERT OR IGNORE INTO hidden_calls (user_id, call_id, hidden_at) VALUES (?, ?, ?)");
+  const hiddenAt = new Date().toISOString();
+  const cleared = (request.query.everyone === "1" ? [call.callerId, call.recipientId] : [userId]).filter((id) => hide.run(id, callId, hiddenAt).changes > 0);
   dropHiddenCalls(userId);
-  if (removed.changes > 0) emitUserChange([userId], "call-deleted", { callId });
-  response.json({ deleted: removed.changes > 0 });
+  if (cleared.length) emitUserChange(cleared, "call-deleted", { callId });
+  response.json({ deleted: cleared.length > 0 });
 });
 
 app.get("/api/storage", (request, response) => {

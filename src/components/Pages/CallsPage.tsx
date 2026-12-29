@@ -8,7 +8,7 @@ import type { CallEntry } from "../../types";
 function CallRow({ entry, onCall, onDeleteCall, onOpenProfile }: {
   entry: CallEntry;
   onCall: (contactId: string, kind: "voice" | "video") => void;
-  onDeleteCall: (callId: number) => void;
+  onDeleteCall: (call: CallEntry) => void;
   onOpenProfile: (userId: string) => void;
 }) {
   const icon = entry.kind === "video" ? "video" : entry.direction === "incoming" ? "call" : "phone-out";
@@ -27,7 +27,7 @@ function CallRow({ entry, onCall, onDeleteCall, onOpenProfile }: {
     <span className="call-actions">
       <button className="icon-button call-action" type="button" aria-label={t("Start audio call with {name}", { name: entry.name })} title={t("Start audio call with {name}", { name: entry.name })} onClick={() => onCall(entry.contactId, "voice")}><Icon name="call" size={19} /></button>
       <button className="icon-button call-action video-call-action" type="button" aria-label={t("Start video call with {name}", { name: entry.name })} title={t("Start video call with {name}", { name: entry.name })} onClick={() => onCall(entry.contactId, "video")}><Icon name="video" size={19} /></button>
-      {entry.status !== "ringing" && entry.status !== "active" && <button className="icon-button call-action delete-call-action" type="button" aria-label={t("Delete {kind} call history with {name}", { kind: t(entry.kind), name: entry.name })} title={t("Delete {kind} call history with {name}", { kind: t(entry.kind), name: entry.name })} onClick={() => onDeleteCall(entry.id)}><Icon name="delete" size={17} /></button>}
+      {entry.status !== "ringing" && entry.status !== "active" && <button className="icon-button call-action delete-call-action" type="button" aria-label={t("Delete {kind} call history with {name}", { kind: t(entry.kind), name: entry.name })} title={t("Delete {kind} call history with {name}", { kind: t(entry.kind), name: entry.name })} onClick={() => onDeleteCall(entry)}><Icon name="delete" size={17} /></button>}
     </span>
   </article>;
 }
@@ -35,7 +35,7 @@ function CallRow({ entry, onCall, onDeleteCall, onOpenProfile }: {
 export function CallsPage({ calls, onCall, onDeleteCall, onClearCallHistory, onOpenProfile, onBack }: {
   calls: CallEntry[];
   onCall: (contactId: string, kind: "voice" | "video") => void;
-  onDeleteCall: (callId: number) => void;
+  onDeleteCall: (call: CallEntry) => void;
   onClearCallHistory: () => void;
   onOpenProfile: (userId: string) => void;
   onBack: () => void;

@@ -865,7 +865,8 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ userId }),
   }), (sealing) => sealing.forgetChat(contactId)),
-  deleteCall: (callId: number, userId: string) => request<{ deleted: boolean }>(`/calls/${callId}?userId=${encodeURIComponent(userId)}`, {
+  /** `everyone`: from the history of both people; otherwise from one's own only. */
+  deleteCall: (callId: number, userId: string, everyone = false) => request<{ deleted: boolean }>(`/calls/${callId}?userId=${encodeURIComponent(userId)}${everyone ? "&everyone=1" : ""}`, {
     method: "DELETE",
   }),
   deleteMessage: (messageId: number, userId: string) => isSupabaseChatMode

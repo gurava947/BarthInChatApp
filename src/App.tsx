@@ -58,13 +58,13 @@ import { animateRemoval } from "./utils/animateRemoval";
 import { kindWords } from "./utils/kindWords";
 import { withRing, type Ring } from "./utils/progress";
 import { keepMine } from "./utils/speed";
-import { bringBack, markGone, withoutGone, type GoneKind } from "./utils/gone";
+import { bringBack, isGone, markGone, withoutGone, type GoneKind } from "./utils/gone";
 import { dueNow } from "./utils/expiry";
 import { shortText } from "./utils/shortText";
 import { ProgressHost } from "./components/ProgressRing";
 import { slideScreen } from "./utils/screens";
 import { closeTopLayer } from "./utils/layers";
-import { ConfirmSheet } from "./components/Chats/Dialogs";
+import { ConfirmSheet, DeleteCallSheet } from "./components/Chats/Dialogs";
 import { LockScreen } from "./components/Security/Passcode";
 import { isLocked, keepOpenWhile, removePasscode, useLock } from "./utils/lock";
 import { supabaseChatTopic } from "./services/chatBackend";
@@ -95,7 +95,7 @@ import { follow, isFlick, paceOf, settleTime } from "./utils/fling";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
 import { getDraft, setDraftText, setDraftsAccount } from "./utils/drafts";
 import { undoQueue, type Waiting } from "./utils/undoQueue";
-import type { BootstrapData, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
+import type { BootstrapData, CallEntry, Chat, ChatTheme, DirectoryUser, EventDraft, FeedPost, Message, MessageKind, MessagePayloadInput, Page, ProfileFields, User } from "./types";
 import { loadExtras } from "./services/extras";
 
 const userStorageKey = "inchat-local-user";
@@ -474,6 +474,7 @@ function App() {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
   }, []);
 
+  const [callToRemove, setCallToRemove] = useState<CallEntry | null>(null);
   const [undoToasts, setUndoToasts] = useState<Waiting<{ label: string }>[]>([]);
   const [queueUndo] = useState(() => undoQueue<{ label: string }>(setUndoToasts));
   /** Waits for the undo time from Settings › Deleting messages. Resolves true when the person taps Undo. */
@@ -498,6 +499,14 @@ function App() {
       notify(error instanceof OfflineError ? t("You are offline. Not deleted.") : problem);
       await refresh(signedInId.current, scope).catch(() => undefined);
     });
+  };
+  /** What somebody else deleted, or this person on another device: on an open page it goes with the same animation. */
+  const goneElsewhere = async (kind: "message" | "call", id: number) => {
+    if (isGone(kind, id)) return;
+    const row = kind === "message" ? `.message-row[data-message-id="${id}"]` : `[data-call-id="${id}"]`;
+    if (!document.hidden && document.querySelector<HTMLElement>(row)?.offsetParent) await animateRemoval(row, true);
+    markGone(kind, [id]);
+    setData((current) => current && withoutGone(current));
   };
   const confirmDelete = (message: string, title = t("Delete this item?"), action?: string) => new Promise<boolean>((resolve) => {
     if (!action && !getPrefs().deleteConfirm) { resolve(true); return; }
@@ -802,15 +811,18 @@ function App() {
         typingExpiryTimersRef.current.set(senderId, timer);
       }
     });
-    socket.on("data:changed", (event: { type?: string; source?: string; contactId?: string; messageId?: number; senderId?: string; senderName?: string; recipientId?: string; body?: string; summary?: string; kind?: string; actorId?: string; actorName?: string; authorId?: string }) => {
+    socket.on("data:changed", (event: { type?: string; source?: string; contactId?: string; messageId?: number; callId?: number; senderId?: string; senderName?: string; recipientId?: string; body?: string; summary?: string; kind?: string; actorId?: string; actorName?: string; authorId?: string }) => {
       // Another device of this person changed a setting.
       if (event.type === "prefs") { if (event.source !== prefsSource) void pullPrefs().catch(() => undefined); return; }
       if (event.type === "scheduled") { window.dispatchEvent(new Event("inchat:scheduled")); return; }
-      // Someone deleted a message for everyone: it goes at once, and an older page that still holds it does not bring it back.
-      if (event.type === "message" && !event.senderId && typeof event.messageId === "number") {
-        markGone("message", [event.messageId]);
-        void sealingNow()?.forgetMessages([event.messageId]);
-        setData((current) => current && withoutGone(current));
+      // Someone deleted a message or a call for everyone: it turns to dust here too, and an older page that still holds it
+      // does not bring it back. The chats are read again after that, or the row would vanish in the middle of it.
+      const deleted = event.type === "message" && !event.senderId ? event.messageId : event.type === "call-deleted" ? event.callId : undefined;
+      if (typeof deleted === "number") {
+        const kind = event.type === "message" ? "message" : "call";
+        if (kind === "message") void sealingNow()?.forgetMessages([deleted]);
+        void goneElsewhere(kind, deleted).finally(() => reload("core", 80));
+        return;
       }
       const readHere = event.type === "read" && typeof event.contactId === "string" && Date.now() - (ownReads.current.get(event.contactId) ?? 0) < 4000;
       if (readHere) ownReads.current.delete(event.contactId!);
@@ -1748,10 +1760,18 @@ function App() {
     }, isSupabaseChatMode ? "all" : "core", t("Could not delete. Try again."));
   };
 
-  const deleteCallHistoryEntry = async (callId: number) => {
-    if (!user || !(await confirmDelete(t("This call goes from your history only. The other person keeps theirs.")))) return;
-    const { go } = await removeWithUndo(`[data-call-id="${callId}"]`, t("Call deleted"));
-    if (go) dropNow("call", [callId], () => api.deleteCall(callId, user.id), "core", t("Could not delete this call."));
+  /** Takes a call out of the history: for both people, or on this side only. It has already played its animation. */
+  const dropCall = (callId: number, everyone: boolean) => {
+    if (user) dropNow("call", [callId], () => api.deleteCall(callId, user.id, everyone), "core", t("Could not delete this call."));
+  };
+  const removeCall = async (callId: number, everyone: boolean) => {
+    const { go } = await removeWithUndo(`.calls-page [data-call-id="${callId}"]`, t("Call deleted"));
+    if (go) dropCall(callId, everyone);
+  };
+  const askToRemoveCall = (call: CallEntry) => {
+    const { deleteConfirm, deleteDefault } = getPrefs();
+    if (deleteConfirm || deleteDefault === "ask") setCallToRemove(call);
+    else void removeCall(call.id, deleteDefault === "everyone");
   };
 
   const clearCallHistory = async () => {
@@ -2305,11 +2325,11 @@ function App() {
       {page === "Posts" && postsView && <PostsPage view={postsView} onBack={goBack} />}
       {page === "Chats" && (showNewMessage
         ? <NewMessageModal search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onOpenProfile={openProfile} />
-        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={closeChat} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessages={deleteMessages} onPatchMessage={patchMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not vote in this poll.")))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not update your event response.")))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
+        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={closeChat} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessages={deleteMessages} onDeleteCall={dropCall} onPatchMessage={patchMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not vote in this poll.")))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not update your event response.")))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
       {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} onBack={goBack} />}
       {page === "Explore" && <ExplorePage initialQuery={exploreQuery} />}
       {page === "Reels" && <ReelsPage initialPostId={reelId} onBack={trail.length ? goBack : undefined} />}
-      {page === "Calls" && <CallsPage calls={data.calls} onCall={(contactId, kind) => void startCall(contactId, kind)} onDeleteCall={(callId) => void deleteCallHistoryEntry(callId)} onClearCallHistory={() => void clearCallHistory()} onOpenProfile={openProfile} onBack={goBack} />}
+      {page === "Calls" && <CallsPage calls={data.calls} onCall={(contactId, kind) => void startCall(contactId, kind)} onDeleteCall={askToRemoveCall} onClearCallHistory={() => void clearCallHistory()} onOpenProfile={openProfile} onBack={goBack} />}
       {page === "Profile" && <ProfilePage key={profileOwner.id} user={profileOwner} isOwnProfile={isOwnProfile} connectionStatus={isOwnProfile ? "self" : profileDirectoryUser?.status ?? "available"} connectionsList={isOwnProfile ? data.directory.filter((person) => person.status === "connected") : []} directory={data.directory} darkMode={darkMode} onToggleTheme={revealTheme} onOpenProfile={openProfile} onGoBack={goBack} onOpenSettings={() => openPage("Settings")} onOpenArchive={() => pushPage({ page: "Settings", section: "archive" })} onMessage={() => {
         if (data.chats.some((chat) => chat.id === profileOwner.id)) openChat(profileOwner.id);
         else if (followState(profileOwner.id) === "requested") notify(t("Your request is waiting. You can chat once it is accepted."));
@@ -2351,6 +2371,7 @@ function App() {
       else if (files.length) notify(files.length === 1 ? t("Sending 1 file to {name}.", { name: chat.name }) : t("Sending {count} files to {name}.", { count: files.length, name: chat.name }));
     }} />}
     {confirmation}
+    {callToRemove && <DeleteCallSheet name={callToRemove.name} onClose={() => setCallToRemove(null)} onDelete={(everyone) => void removeCall(callToRemove.id, everyone)} />}
     {toast && <div ref={aboveTheComposer} className={`toast${tellsOfProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={tellsOfProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
   </div></PostSheets></SocialProvider>;
 }

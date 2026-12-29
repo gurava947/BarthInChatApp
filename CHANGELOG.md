@@ -2,6 +2,18 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.26.0 (2026-12-29)
+
+Faces in chats, calls that can be deleted for both, and deletes that look the same on both sides.
+
+- A chat shows the photo of the person who wrote, on both sides. A tap on a photo opens that person's profile.
+- What somebody deletes for everyone turns to dust on the other phone too, in the way that person chose in Settings.
+- Audio and video calls can be deleted, in the chat (tap the call) and on the Calls page, for yourself or for both.
+- A chat with disappearing messages has a small clock by the name in place of a line of words. A tap on it changes the time.
+- End-to-end encryption turns on as soon as a chat is opened, without waiting for a first message or for anyone's yes. Both people need to have opened INChat once.
+- Connect, Requested and Accept: the word changes inside the button, and nothing beside it moves.
+- From a screen recording: the chat list has no blank band, calls are bubbles, menus are never cut off, and a chat no longer jumps while it is read again.
+
 ## 1.25.0 (2026-12-29)
 
 Telugu, sending without a connection, and a faster app.

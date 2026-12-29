@@ -120,6 +120,19 @@ test("clearing the call history clears one's own only", sockets, async () => {
   assert.equal((await boot(bhavya)).calls.length, 2);
   assert.equal((await call(bhavya, "DELETE", "/calls", { userId: bhavya.id })).body.deletedCalls, 2);
   assert.equal((await boot(bhavya)).calls.length, 0);
+  // Deleted for both: it leaves the other person's history too, and that person's open page hears of it.
+  await ring(anil, bhavya);
+  const [both] = (await boot(anil)).calls;
+  assert.equal((await call(chandu, "DELETE", `/calls/${both.id}?userId=${chandu.id}&everyone=1`)).status, 404, "a stranger to the call cannot");
+  assert.equal((await boot(bhavya)).calls.length, 1);
+  const other = await live(bhavya);
+  try {
+    const heard = other.next("data:changed", (event) => event.type === "call-deleted" && event.callId === both.id);
+    assert.equal((await call(anil, "DELETE", `/calls/${both.id}?userId=${anil.id}&everyone=1`)).body.deleted, true);
+    await heard;
+  } finally { other.close(); }
+  assert.equal((await boot(anil)).calls.length, 0);
+  assert.equal((await boot(bhavya)).calls.length, 0);
 });
 
 test("a private account's post that is shared in a chat stays private", async () => {

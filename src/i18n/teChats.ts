@@ -9,7 +9,6 @@ export const teChats: Record<string, string> = {
   "Back to chats": "చాట్‌లకు వెనక్కి",
   "Notes and files only you can see": "మీకు మాత్రమే కనిపించే నోట్స్, ఫైల్స్",
   "Disappearing messages are on": "మాయమయ్యే మెసేజ్‌లు ఆన్‌లో ఉన్నాయి",
-  "Messages disappear after": "మెసేజ్‌లు మాయమయ్యే సమయం:",
   "last seen recently": "ఇటీవల ఆన్‌లైన్‌లో ఉన్నారు",
   "Online": "ఆన్‌లైన్",
   "Chat options": "చాట్ ఆప్షన్లు",
@@ -212,7 +211,9 @@ export const teChats: Record<string, string> = {
   "Connect with someone first, then add them to a group.": "ముందు ఎవరితోనైనా కనెక్ట్ అవ్వండి, తర్వాత గ్రూప్‌లో చేర్చండి.",
   "Create group": "గ్రూప్ తయారుచేయండి",
   // Calls
-  "This call goes from your history only. The other person keeps theirs.": "ఈ కాల్ మీ హిస్టరీ నుంచి మాత్రమే పోతుంది. అవతలి వ్యక్తికి అలాగే ఉంటుంది.",
+  "Call again": "మళ్ళీ కాల్ చేయండి",
+  "Delete call": "కాల్ డిలీట్",
+  "Delete this call from the history?": "ఈ కాల్‌ని హిస్టరీ నుంచి డిలీట్ చేయాలా?",
   "All calls go from your history only. The other people keep theirs.": "కాల్స్ అన్నీ మీ హిస్టరీ నుంచి మాత్రమే పోతాయి. మిగతావాళ్లకు అలాగే ఉంటాయి.",
   "{count} calls deleted from your history.": "మీ హిస్టరీ నుంచి {count} కాల్స్ డిలీట్ అయ్యాయి.",
   "Yesterday": "నిన్న",

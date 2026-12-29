@@ -10,6 +10,7 @@ export function markGone(kind: GoneKind, ids: Iterable<string | number>) {
   for (const id of ids) set.add(id);
   gone.set(kind, set);
 }
+export const isGone = (kind: GoneKind, id: string | number) => gone.get(kind)?.has(id) === true;
 /** The server refused: these may show again. */
 export function bringBack(kind: GoneKind, ids: Iterable<string | number>) {
   const set = gone.get(kind);

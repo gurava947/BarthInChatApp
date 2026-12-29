@@ -95,7 +95,6 @@ html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation
 .app-shell.app-shell .mine-bubble .message-reactions { right: 8px; left: auto; }
 .app-shell.app-shell .message-reactions button { padding: 1px 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 12.5px; box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
 .app-shell.app-shell .message-reactions button.is-mine { border-color: var(--accent); background: var(--accent-soft); }
-.app-shell.app-shell .message-row.theirs:not(.ends-run) .message-avatar-link { visibility: hidden; }
 .app-shell.app-shell .sender-name { margin-bottom: 1px; display: block; color: var(--accent); font-size: 12px; }
 .message-forward { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--field) 88%, transparent); color: var(--muted); cursor: pointer; }
 .message-forward:hover { color: var(--accent); }
@@ -236,8 +235,8 @@ html.theme-dark .conversation-presence-label.is-online { color: #4cd388; }
 
 /* ---------- Chat header ---------- */
 .app-shell.app-shell .conversation-contact-info { gap: 1px; }
-.app-shell.app-shell .conversation-contact-info > strong { font-size: 16px; font-weight: 700; line-height: 1.25; }
-.app-shell.app-shell :is(.conversation-presence-label, .conversation-disappear-label) { font-size: 12.5px; }
+.app-shell.app-shell .conversation-contact-info strong { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.app-shell.app-shell .conversation-presence-label { font-size: 12.5px; }
 .app-shell.app-shell .avatar:has(> .online-dot) { overflow: visible; }
 .app-shell.app-shell .avatar > .avatar-image { border-radius: 50%; }
 

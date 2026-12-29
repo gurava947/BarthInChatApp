@@ -38,15 +38,19 @@
 }
 :root:lang(te) .person-text em { white-space: normal; }
 
-.connect-button { min-width: 92px; height: 38px; padding: 0 16px; flex: 0 0 auto; overflow: hidden; border-radius: 99px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; transition: background-color .3s, color .3s; interpolate-size: allow-keywords; }
-.connect-button > span { height: 100%; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; animation: connect-swap .32s var(--ease); }
+/* The words lie on one another in one cell, which is as wide as the longest of them: a new word fades in where the old one
+   stood, and neither the button nor the name beside it changes its size. */
+.connect-button { height: 38px; padding: 0 14px; display: grid; flex: 0 0 auto; place-items: center; overflow: hidden; border-radius: 99px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; transition: background-color .22s, color .22s, scale .14s var(--ease-out); }
+.connect-button > span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; animation: connect-fade .22s ease-out; }
+.connect-button > .connect-widest { visibility: hidden; animation: none; }
 .connect-button[data-step="requested"] { background: var(--wash); color: var(--muted); cursor: default; }
 .connect-button[data-step="message"] { background: var(--accent-soft); color: var(--accent); }
-.connect-button .spin { width: 18px; height: 18px; flex: 0 0 auto; }
-/* The ring turns in the middle of the button from its first frame; it does not slide in like the words do. */
-.connect-button > span:has(> .spin) { animation-name: connect-fade; }
+/* While it waits for the server the word itself breathes. The dot that other busy buttons get in front of their words would
+   push the word out of this one. */
+.app-shell .connect-button[aria-busy="true"]::before { content: none; }
+.connect-button[aria-busy="true"] > span:not(.connect-widest) { animation: connect-wait .6s ease-in-out infinite alternate; }
 @keyframes connect-fade { from { opacity: 0; } }
-@keyframes connect-swap { from { opacity: 0; transform: translateY(14px) scale(.9); } }
+@keyframes connect-wait { to { opacity: .5; } }
 
 .person-card.is-empty > i { width: 54px; height: 54px; border-radius: 50%; background: var(--wash); }
 .person-card.is-empty > span { display: grid; gap: 8px; }

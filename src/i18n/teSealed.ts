@@ -6,7 +6,7 @@ export const teSealed: Record<string, string> = {
   "Messages before this point are not end-to-end encrypted": "దీనికి ముందు మెసేజ్‌లు ఎండ్-టు-ఎండ్ ఎన్‌క్రిప్ట్ కాలేదు",
   "Encryption is not on in this chat yet. Tap to see why.": "ఈ చాట్‌లో ఎన్‌క్రిప్షన్ ఇంకా ఆన్ కాలేదు. ఎందుకో చూడటానికి నొక్కండి.",
   "Not encrypted yet": "ఇంకా ఎన్‌క్రిప్ట్ కాలేదు",
-  "Everyone in this chat is ready. Send a message from an approved device, and encryption turns on. Until then, the INChat server can read the messages in this chat.": "ఈ చాట్‌లో అందరూ సిద్ధంగా ఉన్నారు. అనుమతించిన పరికరం నుంచి ఒక మెసేజ్ పంపండి, ఎన్‌క్రిప్షన్ ఆన్ అవుతుంది. అప్పటివరకు INChat సర్వర్ ఈ చాట్‌లోని మెసేజ్‌లను చదవగలదు.",
+  "Everyone in this chat is ready. Encryption turns on by itself when this chat is opened on an approved device with a connection. Until then, the INChat server can read the messages in this chat.": "ఈ చాట్‌లో అందరూ సిద్ధంగా ఉన్నారు. అనుమతించిన పరికరంలో, ఇంటర్నెట్ ఉన్నప్పుడు ఈ చాట్ తెరిస్తే ఎన్‌క్రిప్షన్ దానంతట అదే ఆన్ అవుతుంది. అప్పటివరకు INChat సర్వర్ ఈ చాట్‌లోని మెసేజ్‌లను చదవగలదు.",
   "Encryption turns on by itself when everyone in this chat opens the newest INChat on an approved device. Until then, the INChat server can read the messages in this chat.": "ఈ చాట్‌లో అందరూ అనుమతించిన పరికరంలో కొత్త INChat తెరిచినప్పుడు ఎన్‌క్రిప్షన్ దానంతట అదే ఆన్ అవుతుంది. అప్పటివరకు INChat సర్వర్ ఈ చాట్‌లోని మెసేజ్‌లను చదవగలదు.",
   "Approve this device": "ఈ పరికరాన్ని అనుమతించండి",
   "Then your encrypted messages open here.": "ఆ తర్వాత మీ ఎన్‌క్రిప్ట్ అయిన మెసేజ్‌లు ఇక్కడ తెరుచుకుంటాయి.",

@@ -4,7 +4,7 @@ import { ChatSidebar, type ChatListActions } from "./ChatSidebar";
 import { ConversationPanel } from "./ConversationPanel";
 import type { CallEntry, Chat, ChatTheme, EventDraft, Message, User } from "../../types";
 
-export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search, setSearch, mobileOpen, pendingRequestCount, chatTheme, showPresenceStatus, typingUserIds, onTypingChange, onCall, onSelect, onBack, onNewMessage, listActions, allChats, onDeleteMessages, onPatchMessage, onLoadOlderMessages, onRefreshChat, onSend, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onSearchExplore, onOpenProfile }: {
+export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search, setSearch, mobileOpen, pendingRequestCount, chatTheme, showPresenceStatus, typingUserIds, onTypingChange, onCall, onSelect, onBack, onNewMessage, listActions, allChats, onDeleteMessages, onDeleteCall, onPatchMessage, onLoadOlderMessages, onRefreshChat, onSend, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onSearchExplore, onOpenProfile }: {
   user: User;
   chats: Chat[];
   calls: CallEntry[];
@@ -25,6 +25,7 @@ export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search
   listActions: ChatListActions;
   allChats: Chat[];
   onDeleteMessages: (everyone: number[], mineOnly: number[]) => void;
+  onDeleteCall: (callId: number, everyone: boolean) => void;
   onPatchMessage: (messageId: number, change: (message: Message) => Message) => void;
   onLoadOlderMessages: (contactId: string, beforeMessageId: number) => Promise<number>;
   onRefreshChat: () => Promise<void>;
@@ -51,7 +52,7 @@ export function ChatsPage({ user, chats, calls, selectedChat, selectedId, search
   return <section className={`chat-workspace${mobileOpen ? " mobile-chat-open" : ""}`} aria-label={t("Chats")}>
     <ChatSidebar covered={mobileOpen && window.matchMedia("(max-width: 767px)").matches} userId={user.id} actions={listActions} allChats={allChats} onChanged={onRefreshChat} chats={chats} selectedId={selectedId} search={search} setSearch={setSearch} pendingRequestCount={pendingRequestCount} typingUserIds={typingUserIds} showPresenceStatus={showPresenceStatus} onSelect={onSelect} onNewMessage={onNewMessage} onSearchExplore={onSearchExplore} onOpenProfile={onOpenProfile} />
     {selectedChat && (ready || mobileOpen)
-      ? <ConversationPanel user={user} chat={selectedChat} chats={allChats} calls={chatCalls} theme={chatTheme} darkMode={listActions.darkMode} showPresenceStatus={showPresenceStatus} isTyping={typingUserIds.has(selectedChat.id)} onTypingChange={onTypingChange} onCall={onCall} onSend={onSend} onBack={onBack} onDeleteMessages={onDeleteMessages} onPatchMessage={onPatchMessage} onLoadOlderMessages={onLoadOlderMessages} onRefreshChat={onRefreshChat} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onShareLocation={onShareLocation} onCreatePoll={onCreatePoll} onCreateEvent={onCreateEvent} onShareContact={onShareContact} onThemeChange={onThemeChange} onOpenProfile={onOpenProfile} />
+      ? <ConversationPanel user={user} chat={selectedChat} chats={allChats} calls={chatCalls} theme={chatTheme} darkMode={listActions.darkMode} showPresenceStatus={showPresenceStatus} isTyping={typingUserIds.has(selectedChat.id)} onTypingChange={onTypingChange} onCall={onCall} onSend={onSend} onBack={onBack} onDeleteMessages={onDeleteMessages} onDeleteCall={onDeleteCall} onPatchMessage={onPatchMessage} onLoadOlderMessages={onLoadOlderMessages} onRefreshChat={onRefreshChat} onPollVote={onPollVote} onEventRsvp={onEventRsvp} onShareLocation={onShareLocation} onCreatePoll={onCreatePoll} onCreateEvent={onCreateEvent} onShareContact={onShareContact} onThemeChange={onThemeChange} onOpenProfile={onOpenProfile} />
       : null}
   </section>;
 }

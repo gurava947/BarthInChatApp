@@ -6,13 +6,14 @@ import { after, before, test } from "node:test";
 import { startPages } from "./helpers/pages.mjs";
 
 const phrase = "papaya-ladder-9083";
-let pages, world, anna, ravi, meena, a1;
+let pages, world, anna, ravi, meena, kiran, a1;
 before(async () => {
   pages = await startPages();
   world = pages.world;
-  [anna, ravi, meena] = [await pages.person("anna"), await pages.person("ravi"), await pages.person("meena")];
+  [anna, ravi, meena, kiran] = [await pages.person("anna"), await pages.person("ravi"), await pages.person("meena"), await pages.person("kiran")];
   await world.connect(anna, ravi);
   await world.connect(anna, meena);
+  await world.connect(anna, kiran);
   a1 = await pages.open(anna);
 });
 after(() => pages?.stop());
@@ -62,4 +63,16 @@ test("a message sent before the chats are read waits to learn that the chat is r
   const message = await lastFromAnna(meena);
   assert.equal(message.kind, "encrypted");
   assert.ok(!(await world.everything()).includes(text));
+});
+
+test("a chat whose people have keys is encrypted as soon as it is opened, before any message and without anyone's yes", async () => {
+  const stands = async (who, other) => (await world.call(who, "GET", `/bootstrap?userId=${encodeURIComponent(who.id)}`)).body.chats.find((chat) => chat.id === other.id).sealed;
+  // Kiran has never opened INChat: nothing can be sealed for him yet, and opening the chat changes nothing.
+  const open = (id) => a1.do(async ({ app, state }, chatId) => { await app.api.bootstrap(state.me); return app.sealingNow().willSeal(chatId); }, id);
+  assert.equal(await open(kiran.id), false);
+  assert.equal((await stands(anna, kiran)).on, false);
+  await pages.open(kiran);
+  assert.equal(await open(kiran.id), true);
+  assert.equal((await stands(anna, kiran)).on, true);
+  assert.equal((await stands(kiran, anna)).on, true, "for the other person as well");
 });

@@ -14,7 +14,7 @@ const loadEffects = () => import("./effects").catch(() => null);
 export const readyToDissolve = () => { if (mayMove("dust") && !["none", "slide"].includes(getPrefs().deleteAnimation)) void loadEffects(); };
 
 function pieceOf(row: HTMLElement): Piece {
-  const bubble = row.querySelector<HTMLElement>(".message-bubble") ?? row;
+  const bubble = row.querySelector<HTMLElement>(".message-bubble, .call-history-event") ?? row;
   return { row, bubble, box: bubble.getBoundingClientRect(), way: row.classList.contains("mine") ? -1 : 1 };
 }
 
@@ -83,9 +83,9 @@ const sounds = { dust: "dust", slide: "dust", shatter: "glass", crumple: "paper"
 
 /**
  * Plays the chosen delete animation on everything the selector finds, then closes the gap.
- * Returns a function that puts the elements back if the delete fails or is undone.
+ * `quiet`: no sound and no buzz, for what somebody else deleted. Returns a function that puts the elements back if the delete fails or is undone.
  */
-export async function dissolve(selector: string, choice?: DeleteAnimation, keepPlace = false): Promise<Restore> {
+export async function dissolve(selector: string, choice?: DeleteAnimation, keepPlace = false, quiet = false): Promise<Restore> {
   const rows = Array.from(document.querySelectorAll<HTMLElement>(selector));
   if (!rows.length) return () => undefined;
   const style = choice ?? getPrefs().deleteAnimation;
@@ -103,8 +103,9 @@ export async function dissolve(selector: string, choice?: DeleteAnimation, keepP
   if (shown.length) {
     const effects = style === "slide" ? null : await loadEffects();
     const pieces = shown.slice(0, 24).map(pieceOf);
-    playSound(sounds[style]);
-    buzz(14);
+    if (!quiet) { playSound(sounds[style]); buzz(14); }
+    // The photo beside the last message of a run goes with it.
+    for (const { row } of pieces) { const face = row.querySelector(".message-avatar-link"); if (face) moves.push(face.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration.slow, fill: "forwards" })); }
     if (style === "pop") moves.push(...await swell(pieces));
     const hide = () => pieces.forEach((piece) => {
       bubbles.push(piece.bubble);

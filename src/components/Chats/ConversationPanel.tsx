@@ -34,7 +34,7 @@ import { useMessageDrag } from "./useMessageDrag";
 import { sendFiles, sendText } from "../../utils/outbox";
 import { themeById, themeVariables } from "../../theme/themes";
 import { hasHiddenWord, useExtras } from "../../services/extras";
-import { ConfirmSheet, GroupSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
+import { ConfirmSheet, DeleteCallSheet, GroupSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
 import { SealedLabel, SealedNotice, SealLine, UnsealedNote } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
@@ -138,7 +138,7 @@ function LastSeen({ at }: { at?: string | null }) {
   return <>{formatLastActive(at, useNow(), t)}</>;
 }
 
-export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, showPresenceStatus, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessages, onPatchMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
+export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, showPresenceStatus, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessages, onDeleteCall, onPatchMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
   user: User;
   chat: Chat;
   chats: Chat[];
@@ -153,6 +153,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   onBack: () => void;
   /** Deletes messages that have already left the screen. */
   onDeleteMessages: (everyone: number[], mineOnly: number[]) => void;
+  /** Deletes a call that has already left the screen, for both people or from one's own history only. */
+  onDeleteCall: (callId: number, everyone: boolean) => void;
   /** Shows a change of one message before the server has answered. */
   onPatchMessage: (messageId: number, change: (message: Message) => Message) => void;
   onLoadOlderMessages: (contactId: string, beforeMessageId: number) => Promise<number>;
@@ -238,14 +240,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const [forwarding, setForwarding] = useState<Message[] | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [deleteTargets, setDeleteTargets] = useState<Message[] | null>(null);
+  const [callToDelete, setCallToDelete] = useState<CallEntry | null>(null);
   const [confirming, setConfirming] = useState<"" | "clear" | "block" | "leave">("");
   const [reporting, setReporting] = useState(false);
   const [muteOpen, setMuteOpen] = useState(false);
   const [disappearOpen, setDisappearOpen] = useState(false);
   const [mediaTab, setMediaTab] = useState<"" | "media" | "links" | "docs">("");
   const [revealedIds, setRevealedIds] = useState<Set<number>>(() => new Set());
-  const [pendingDeletes, setPendingDeletes] = useState<Waiting<{ count: number }>[]>([]);
-  const [queueUndo] = useState(() => undoQueue<{ count: number }>(setPendingDeletes));
+  const [pendingDeletes, setPendingDeletes] = useState<Waiting<{ count: number; call?: boolean }>[]>([]);
+  const [queueUndo] = useState(() => undoQueue<{ count: number; call?: boolean }>(setPendingDeletes));
   const { hiddenWords } = useExtras();
   const [searchList, setSearchList] = useState(false);
   const { sendWithEnter } = usePrefs();
@@ -475,21 +478,22 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     setSearchIndex(next);
     jumpToMessage(matches[next].id);
   };
-  const openMenu = (messageId: number, anchor: Element) => {
+  const openMenu = (messageId: number | string, anchor: Element) => {
     const area = messageBounds();
     const box = anchor.getBoundingClientRect();
     setMenuOpensDown(Boolean(area && box.top - area.top < area.bottom - box.bottom));
-    setMenuMessageId(messageId);
+    setMenuId(messageId);
     readyToDissolve();
   };
-  const [menuMessageId, setMenuMessageId] = useState<number | null>(null);
+  /** The message whose menu is open, or the call as "call-<number>". */
+  const [menuId, setMenuId] = useState<number | string | null>(null);
   // The message menu (and its reactions) stands by its message, whole between the header and the writing box.
   useLayoutEffect(() => {
-    if (menuMessageId === null) return;
+    if (menuId === null) return;
     const area = messageAreaRef.current;
     const menu = area?.querySelector<HTMLElement>(".message-menu:not([data-leaving])");
-    const row = menu?.closest(".message-row");
-    const bubble = row?.querySelector(".message-bubble");
+    const row = menu?.closest(".message-row, .call-line");
+    const bubble = row?.querySelector(".message-bubble, .call-history-event");
     if (!area || !menu || !row || !bubble) return;
     menu.style.translate = "";
     // Measure at full size: the opening "pop" animation starts scaled down.
@@ -502,7 +506,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     menu.style.translate = `${Math.round(left - box.left)}px ${Math.round(top - box.top)}px`;
     // Only on a very short screen: the menu itself scrolls.
     if (box.height > most) Object.assign(menu.style, { maxHeight: `${Math.floor(most)}px`, overflowY: "auto" });
-  }, [menuMessageId, menuOpensDown]);
+  }, [menuId, menuOpensDown]);
   const [dragging, setDragging] = useState<Message[] | null>(null);
   const forwardTo = (messages: Message[], target: Chat) => {
     setForwarding(null);
@@ -517,7 +521,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     selected,
     messagesOf: (id) => chat.messages.filter((message) => selected.includes(id) ? selected.includes(message.id) : message.id === id),
     label: snippet,
-    onStart: (messages) => { cancelLongPress(); tap.held = false; setMenuMessageId(null); setDragging(messages); },
+    onStart: (messages) => { cancelLongPress(); tap.held = false; setMenuId(null); setDragging(messages); },
     onDrop: (drop, messages) => {
       // The faded message is whole again before anything is drawn from it (a delete without a question turns it to dust at once).
       messageAreaRef.current?.querySelectorAll(".message-row.is-dragged").forEach((row) => row.classList.remove("is-dragged"));
@@ -542,19 +546,19 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     window.clearTimeout(tap.timer);
   }, []);
   useEffect(() => {
-    if (menuMessageId === null) return;
+    if (menuId === null) return;
     const closeOutside = (event: Event) => {
-      if (!(event.target instanceof Element) || !event.target.closest(".message-row.is-menu-open")) setMenuMessageId(null);
+      if (!(event.target instanceof Element) || !event.target.closest(".is-menu-open")) setMenuId(null);
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [menuMessageId]);
+  }, [menuId]);
   // Escape and Back close these one at a time, before they leave the chat.
   useLayer(() => { setSearchQuery(null); setSearchList(false); }, searchQuery !== null);
   useLayer(() => setSelected([]), selected.length > 0);
   useLayer(() => { setEmojiOpen(false); setToolsOpen(false); }, emojiOpen || toolsOpen);
   useLayer(() => setChatMenuOpen(false), chatMenuOpen);
-  useLayer(() => setMenuMessageId(null), menuMessageId !== null);
+  useLayer(() => setMenuId(null), menuId !== null);
   // Settings → Chat settings → Deleting messages decides whether to ask, what Delete does, and the Undo time.
   const requestDelete = (targets: Message[]) => {
     const prefs = getPrefs();
@@ -580,6 +584,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     const everyone = targets.filter((message) => message.author === "me" && (forEveryone || isSaved || isSupabaseChatMode)).map((message) => message.id);
     onDeleteMessages(everyone, isSupabaseChatMode ? [] : ids.filter((id) => !everyone.includes(id)));
     setDeletingMessageIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
+  };
+  const requestDeleteCall = (call: CallEntry) => {
+    const { deleteConfirm, deleteDefault } = getPrefs();
+    if (deleteConfirm || deleteDefault === "ask") setCallToDelete(call);
+    else void deleteCall(call, deleteDefault === "everyone");
+  };
+  const deleteCall = async (call: CallEntry, everyone: boolean) => {
+    const [undoRemoval, undone] = await Promise.all([dissolve(`.message-area .call-line[data-call-id="${call.id}"]`), queueUndo({ count: 1, call: true }, getPrefs().deleteUndoSeconds)]);
+    if (undone) undoRemoval(); else onDeleteCall(call.id, everyone);
   };
   const refreshChat = async () => {
     if (isRefreshingChat) return;
@@ -609,7 +622,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const showFrom = (index: number) => {
     const next = Math.max(0, Math.min(index, timeline.length - 1));
     if (next >= first) return;
-    const row = messageAreaRef.current?.querySelector(":scope > .message-row, :scope > .call-history-event");
+    const row = messageAreaRef.current?.querySelector(":scope > .message-row, :scope > .call-line");
     if (row) pendingHistoryScroll.current = { row, top: row.getBoundingClientRect().top, key: firstKey };
     drawnFrom.current = { chat: chat.id, at: timeline[next].at };
     redraw((turn) => turn + 1);
@@ -646,7 +659,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     toggle: toggleSelected,
     select: (id: number) => setSelected([id]),
     openMenu,
-    closeMenu: () => setMenuMessageId(null),
+    closeMenu: () => setMenuId(null),
     react,
     reply: startReply,
     edit: (message: Message) => { setReplyingTo(null); setEditing(message); setEditText(message.text); composerInputRef.current?.focus(); },
@@ -658,6 +671,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     jump: jumpToMessage,
     openProfile: onOpenProfile,
     call: (kind: "voice" | "video") => onCall(chat.id, kind),
+    removeCall: requestDeleteCall,
     vote: onPollVote,
     rsvp: onEventRsvp,
     holdLater: (id: number, anchor: Element, x: number, y: number) => {
@@ -819,15 +833,15 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
         {item.key === sealedFrom && <SealLine />}
         {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
         {item.type === "call"
-          ? <CallRow call={item.call} timestamp={item.timestamp} name={chat.name} act={act} />
+          ? <CallRow call={item.call} timestamp={item.timestamp} me={user.id} myName={user.name} chatId={chat.id} name={chat.name} chatInitials={chat.initials} menu={menuId === `call-${item.call.id}` ? menuOpensDown ? "down" : "up" : ""} act={act} />
           : item.message.kind === "notice"
             ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? t("You") : item.message.senderName ?? chat.name} {item.message.text}</span></div>
             : <MessageRow
-              message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
+              message={item.message} me={user.id} myName={user.name} faces={!isSaved} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
               starts={item.starts} ends={item.ends}
               seen={item.message.author === "me" && item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId)} seenAt={chat.group ? null : chat.peerLastReadAt}
               delivered={item.message.author === "me" && item.message.id > 0 && item.message.id <= (chat.peerDeliveredMessageId ?? 0)}
-              menu={menuMessageId === item.message.id ? menuOpensDown ? "down" : "up" : ""}
+              menu={menuId === item.message.id ? menuOpensDown ? "down" : "up" : ""}
               selecting={selected.length > 0} chosen={selected.includes(item.message.id)} deleting={deletingMessageIds.has(item.message.id)} dragged={Boolean(dragging?.some((moved) => moved.id === item.message.id))}
               covered={item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)}
               nameTone={isGroup && item.message.author === "them" && item.starts ? lookOf(item.message.senderId).color : ""}
@@ -835,8 +849,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               act={act}
             />}
       </Fragment>), // eslint-disable-line react-hooks/exhaustive-deps
-    [timeline, first, sealedFrom, chat.id, chat.name, chat.initials, chat.group, chat.unavailable, chat.sealed?.on, chat.peerLastReadAt, chat.peerDeliveredMessageId, user.id, isGroup, isSaved, peerLastReadMessageId,
-      menuMessageId, menuOpensDown, selected, deletingMessageIds, dragging, revealedIds, hiddenWords, people, lookKey, act, byId, prefs.language]);
+    [timeline, first, sealedFrom, chat.id, chat.name, chat.initials, chat.group, chat.unavailable, chat.sealed?.on, chat.peerLastReadAt, chat.peerDeliveredMessageId, user.id, user.name, isGroup, isSaved, peerLastReadMessageId,
+      menuId, menuOpensDown, selected, deletingMessageIds, dragging, revealedIds, hiddenWords, people, lookKey, act, byId, prefs.language]);
   return <Skin.Provider value={skin}><section
     ref={panelRef}
     className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper} is-app-theme${skin ? " skin" : ""}${isGroup ? " is-group" : ""}`}
@@ -884,10 +898,12 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       <button className="mobile-back icon-button" aria-label={t("Back to chats")} onClick={onBack}><Icon name="back" /></button>
       <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} online={showPresenceStatus && Boolean(chat.online)} className="conversation-avatar-link" avatarClassName="conversation-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} />
       <div className="conversation-contact-info">
-        <strong title={chat.name}>{chat.name}</strong>
+        <div className="conversation-name">
+          <strong title={chat.name}>{chat.name}</strong>
+          {Boolean(chat.disappearSeconds) && <button type="button" className="conversation-timer" aria-label={`${t("Disappearing messages are on")} · ${t(disappearLabel(chat.disappearSeconds))}`} title={`${t("Disappearing messages are on")} · ${t(disappearLabel(chat.disappearSeconds))}`} onClick={() => { setMuteOpen(false); setDisappearOpen(true); setChatMenuOpen(true); }}><Icon name="timer" size={17} /></button>}
+        </div>
         {isGroup && <span className="conversation-presence-label" title={chat.group!.members.map((member) => member.name).join(", ")}>{chat.group!.members.length} {chat.group!.members.length === 1 ? t("member") : t("members")}</span>}
         {isSaved && <span className="conversation-presence-label">{t("Notes and files only you can see")}</span>}
-        {Boolean(chat.disappearSeconds) && <span className="conversation-disappear-label" title={t("Disappearing messages are on")}><Icon name="calendar" size={12} />{" "}{t("Messages disappear after")}{" "}{t(disappearLabel(chat.disappearSeconds))}</span>}
         {showPresenceStatus && !chat.group && chat.presenceHidden && <span className="conversation-presence-label">{t("last seen recently")}</span>}
         {showPresenceStatus && !chat.group && !chat.presenceHidden && <span className={`conversation-presence-label${chat.online ? " is-online" : " is-offline"}`} role="status" aria-live="polite" aria-atomic="true">
           <span className="presence-indicator" aria-hidden="true" />
@@ -935,7 +951,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               {isGroup && <button type="button" onClick={() => { setChatMenuOpen(false); setGroupOpen(true); }}><Icon name="contact" size={16} />{" "}{t("Group info")}</button>}
               <button type="button" onClick={() => { setChatMenuOpen(false); setSearchQuery(""); setSearchIndex(0); }}><Icon name="search" size={16} />{" "}{t("Search")}</button>
               <button type="button" onClick={() => { setChatMenuOpen(false); setMediaTab("media"); }}><Icon name="image" size={16} />{" "}{t("Media, links and docs")}</button>
-              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="calendar" size={16} />{" "}{t("Disappearing messages")}<small className="menu-value">{t(disappearLabel(chat.disappearSeconds))}</small></button>}
+              {!isSupabaseChatMode && !chat.group && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => setDisappearOpen(true)}><Icon name="timer" size={16} />{" "}{t("Disappearing messages")}<small className="menu-value">{t(disappearLabel(chat.disappearSeconds))}</small></button>}
               <button type="button" onClick={() => { setChatMenuOpen(false); setThemePickerOpen(true); }}><Icon name="palette" size={16} />{" "}{t("Chat theme")}</button>
               <button type="button" onClick={() => setMoreMenu(true)}><Icon name="more" size={16} />{" "}{t("More")}<Icon name="chevron" size={17} className="menu-next" /></button>
             </>}
@@ -1002,7 +1018,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? t("Reply") : undefined}>
       <SealedNotice key={chat.id} chat={chat} onCode={setCodeOf} />
       {pendingDeletes.length > 0 && <div className="undo-stack">{pendingDeletes.map((pending) => <div className="undo-delete-bar" role="status" key={pending.key}>
-        <span>{pending.count > 1 ? t("{count} messages deleted", { count: pending.count }) : t("Message deleted")}</span>
+        <span>{pending.call ? t("Call deleted") : pending.count > 1 ? t("{count} messages deleted", { count: pending.count }) : t("Message deleted")}</span>
         <button type="button" onClick={pending.undo}>{t("Undo")}{" "}<small>{t("{seconds}s", { seconds: pending.left })}</small></button>
       </div>)}</div>}
       {notice && <div className="voice-message-status" role="status">{notice}</div>}
@@ -1089,6 +1105,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       onClose={() => setDeleteTargets(null)}
       onConfirm={(forEveryone) => void deleteMessages(deleteTargets, forEveryone)}
     />}
+    {callToDelete && <DeleteCallSheet name={chat.name} onClose={() => setCallToDelete(null)} onDelete={(everyone) => void deleteCall(callToDelete, everyone)} />}
     {confirming === "clear" && <ConfirmSheet title={t("Clear history")} message={t("Remove all messages in “{name}” from your side? Others keep their copy.", { name: chat.name })} action={t("Clear history")} onClose={() => setConfirming("")} onConfirm={() => {
       void dissolve(".message-area .message-row[data-message-id]").then((restore) => runAction(() => api.clearChatHistory(user.id, chat.id)).then((cleared) => { if (!cleared) restore(); }));
     }} />}

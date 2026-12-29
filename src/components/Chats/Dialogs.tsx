@@ -6,6 +6,7 @@ import { Icon } from "../Icon";
 import { useLayer } from "../../utils/layers";
 import { follow, isFlick, paceOf } from "../../utils/fling";
 import { initials } from "../../utils/initials";
+import { getPrefs } from "../../utils/prefs";
 import type { Chat, IconName } from "../../types";
 
 /** The colours of the chat a dialog was opened from, when they are not the app's own. */
@@ -99,6 +100,11 @@ export function ConfirmSheet({ title, message, action, icon = "delete", option, 
       <button type="button" className={danger ? "is-danger confirm-accept" : "is-primary confirm-accept"} autoFocus aria-busy={busy} disabled={busy} onClick={() => { onClose(); onConfirm(checked); }}>{action}</button>
     </div>
   </Sheet>;
+}
+
+/** Asked before a call leaves the history, in a chat and on the page of calls. */
+export function DeleteCallSheet({ name, onDelete, onClose }: { name: string; onDelete: (everyone: boolean) => void; onClose: () => void }) {
+  return <ConfirmSheet title={t("Delete call")} message={t("Delete this call from the history?")} action={t("Delete")} option={t("Also delete for {name}", { name })} optionDefault={getPrefs().deleteDefault !== "me"} onClose={onClose} onConfirm={onDelete} />;
 }
 
 const reportReasons = ["I don't like it", "Child abuse", "Violence", "Illegal goods and services", "Illegal adult content", "Personal data", "Scam or fraud", "Copyright", "Spam", "Other"];

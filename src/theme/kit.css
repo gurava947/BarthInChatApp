@@ -214,7 +214,7 @@ input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob)
 .app-shell.is-chats-page .conversation-actions { gap: 0; }
 .app-shell.is-chats-page .conversation-actions .icon-button { width: 42px; min-width: 42px; height: 42px; background: transparent; color: var(--chat-accent, var(--ink)); }
 .app-shell.is-chats-page .conversation-panel.is-app-theme .conversation-actions .icon-button { color: var(--ink); }
-.conversation-contact-info > strong { font-size: 16.5px; letter-spacing: -.2px; }
+.conversation-contact-info strong { font-size: 16.5px; letter-spacing: -.2px; }
 @media (max-width: 767px) { .app-shell.is-chats-page .conversation-head { height: 60px; padding: 0 4px 0 6px; gap: 8px; } .app-shell.is-chats-page .conversation-head .mobile-back { width: 40px; min-width: 40px; height: 40px; flex: 0 0 40px; } }
 /* Back belongs to the one-pane view. Beside the chat list, the .icon-button rule above would keep its hidden box as a gap. */
 @media (min-width: 721px) { .app-shell .conversation-head .mobile-back { display: none; } }
@@ -224,10 +224,14 @@ input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob)
 .app-shell .composer textarea { font-size: 16px; line-height: 22px; }
 
 /* A call is a bubble too, on the side and in the colour of the person who made it. */
-.app-shell .call-history-event { width: fit-content; min-width: 184px; max-width: min(84%, 320px); min-height: 52px; margin: 9px auto 0 0; padding: 8px 16px 8px 9px; flex: 0 0 auto; gap: 11px; border: 0; border-radius: var(--bubble-radius, 17px); border-bottom-left-radius: 6px; background: var(--bubble-theirs); color: var(--bubble-theirs-text); box-shadow: 0 1px 1.5px rgba(12, 20, 40, .08); }
-.app-shell .call-history-event.is-mine { margin: 9px 0 0 auto; border-bottom-right-radius: 6px; border-bottom-left-radius: var(--bubble-radius, 17px); background: var(--bubble-mine); color: var(--bubble-mine-text); }
+.call-line { margin-top: 9px; display: flex; align-items: flex-end; gap: 6px; }
+.call-line.mine { justify-content: flex-end; }
+.call-line.is-menu-open { position: relative; z-index: 5; }
+.call-spot { position: relative; min-width: 0; max-width: min(84%, 320px); }
+.app-shell .call-history-event { width: 100%; min-width: 184px; min-height: 52px; margin: 0; padding: 8px 16px 8px 9px; gap: 11px; border: 0; border-radius: var(--bubble-radius, 17px); border-bottom-left-radius: 6px; background: var(--bubble-theirs); color: var(--bubble-theirs-text); box-shadow: 0 1px 1.5px rgba(12, 20, 40, .08); }
+.app-shell .call-line.mine .call-history-event { border-bottom-right-radius: 6px; border-bottom-left-radius: var(--bubble-radius, 17px); background: var(--bubble-mine); color: var(--bubble-mine-text); }
 .app-shell .call-history-event .call-history-icon { width: 34px; height: 34px; flex: 0 0 auto; }
-.app-shell .call-history-event.is-mine .call-history-icon { background: color-mix(in srgb, currentColor 22%, transparent); color: inherit; }
+.app-shell .call-line.mine .call-history-icon { background: color-mix(in srgb, currentColor 22%, transparent); color: inherit; }
 .app-shell .call-history-event .call-history-copy { min-width: 0; gap: 1px; overflow-wrap: anywhere; }
 .app-shell .call-history-event strong { font-size: 14.5px; font-weight: 600; }
 .app-shell .call-history-event small { color: inherit; font-size: 12px; opacity: .78; }
