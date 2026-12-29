@@ -203,6 +203,8 @@ html.no-animations .chat-wall i { animation-play-state: paused; }
 .call-top-end { display: flex; gap: 10px; }
 .call-overlay.is-ringing { inset: max(10px, env(safe-area-inset-top)) 10px auto; width: auto; max-width: 440px; height: auto; margin: 0 auto; padding: 0; overflow: hidden; border: 1px solid rgba(255, 255, 255, .16); border-radius: 22px; background: #111a28; box-shadow: 0 18px 50px rgba(0, 0, 0, .4); animation: call-drop .38s cubic-bezier(.2, .9, .3, 1.15); }
 @keyframes call-drop { from { transform: translateY(-130%); } }
+/* Above a message banner and a toast (1190 and 1200), so Accept and Decline are never covered. */
+.call-overlay.is-ringing { z-index: 1210; }
 .call-overlay.is-ringing .call-window { height: auto; padding: 12px 14px; flex-direction: row; align-items: center; gap: 12px; background: transparent; }
 .call-overlay.is-ringing .call-stage { position: static; min-width: 0; flex: 1; display: block; background: none; cursor: pointer; }
 .call-overlay.is-ringing .call-peer-placeholder { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 1px 11px; text-align: left; }
