@@ -823,7 +823,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
             />}
       </Fragment>), // eslint-disable-line react-hooks/exhaustive-deps
     [timeline, first, sealedFrom, chat.id, chat.name, chat.initials, chat.group, chat.unavailable, chat.sealed?.on, chat.peerLastReadAt, chat.peerDeliveredMessageId, user.id, isGroup, isSaved, peerLastReadMessageId,
-      menuMessageId, menuOpensDown, selected, deletingMessageIds, dragging, revealedIds, hiddenWords, people, lookKey, act, byId]);
+      menuMessageId, menuOpensDown, selected, deletingMessageIds, dragging, revealedIds, hiddenWords, people, lookKey, act, byId, prefs.language]);
   return <Skin.Provider value={skin}><section
     ref={panelRef}
     className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper} is-app-theme${skin ? " skin" : ""}${isGroup ? " is-group" : ""}`}
