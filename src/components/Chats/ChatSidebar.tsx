@@ -7,6 +7,10 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { MiniFace } from "../Avatar/MiniFace";
 import { fileLabel, FileName } from "./share/FileBadge";
+import { useOpenFiles } from "./useOpenFiles";
+import { VideoStill } from "../Social/VideoStill";
+import { photoCopy } from "../../utils/speed";
+import { isCovered } from "../../utils/adult";
 import { Icon } from "../Icon";
 import { Logo } from "../Brand/Logo";
 import { ChatPeek } from "./ChatPeek";
@@ -202,6 +206,18 @@ function searchMessages(chats: Chat[], tab: SearchTab, needle: string) {
   };
   return chats.flatMap((chat) => chat.messages.filter(matches).map((message) => ({ chat, message })))
     .sort((first, second) => second.message.id - first.message.id).slice(0, 60);
+}
+
+/** The first photo or video of a message, beside its search result. The square is there before the picture is. */
+function ResultPicture({ message }: { message: Message }) {
+  const shared = message.payload?.kind === "media" && !message.payload.once ? message.payload.files.find((file) => /^(image|video)\//.test(file.mimeType)) : undefined;
+  const [file] = useOpenFiles(shared ? [shared] : [], () => "small");
+  if (!file) return null;
+  const covered = isCovered(message);
+  return <span className={`tg-result-picture${covered ? " is-covered" : ""}`} aria-hidden="true">
+    {file.mimeType.startsWith("image/") ? <img src={photoCopy(file.url, 52)} alt="" loading="lazy" decoding="async" /> : <><VideoStill url={file.url} still={file.still} /><b><Icon name="play" size={18} /></b></>}
+    {covered && <span className="adult-cover is-small"><Icon name="eyeOff" size={18} /></span>}
+  </span>;
 }
 
 export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyChat, selectedId, search, setSearch, pendingRequestCount, typingUserIds, showPresenceStatus, actions, onChanged, onSelect, onNewMessage, onSearchExplore, onOpenProfile }: {
@@ -510,6 +526,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
           <span className="tg-line"><strong><span className="tg-name">{chat.name}</span></strong><span className="tg-line-end"><time>{listTime(message.createdAt, getPrefs().language, undefined, t("Yesterday"))}</time></span></span>
           <span className="tg-line"><span className="tg-preview">{message.text || (message.payload?.kind === "media" ? message.payload.once ? t("View once photo") : message.payload.files.length === 1 ? <FileName name={fileLabel(message.payload.files[0].name)} /> : message.payload.files.map((file) => fileLabel(file.name)).join(", ") : t(message.kind))}</span></span>
         </span>
+        {tab === "Media" && <ResultPicture message={message} />}
       </button>)}
       {searching && tab !== "Chats" && !results.length && <p className="tg-empty">{t("Nothing here yet.")}</p>}
       {!isSupabaseChatMode && searching && needle && <button className="search-everywhere" type="button" onClick={() => onSearchExplore(search.trim())}><Icon name="search" size={16} /><span>{t("Search people and posts for")}{" "}<strong>“{search.trim()}”</strong></span></button>}
