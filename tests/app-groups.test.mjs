@@ -6,7 +6,7 @@ import { approve, last, startPages, until } from "./helpers/pages.mjs";
 const phrase = "guava-lantern-5582";
 let pages, world, anna, ravi, meena, a1, r1, m1, group;
 before(async () => {
-  pages = await startPages({ port: 3800 + (process.pid % 90) });
+  pages = await startPages();
   world = pages.world;
   [anna, ravi, meena] = [await pages.person("anna"), await pages.person("ravi"), await pages.person("meena")];
   await world.connect(anna, ravi);

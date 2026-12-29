@@ -11,10 +11,10 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { startAuth, tokenFor } from "./helpers/auth.mjs";
+import { freePort } from "./helpers/port.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const port = 3850 + (process.pid % 100);
-const base = `http://127.0.0.1:${port}/api`;
+let base;
 const files = new Map();
 const asked = [];
 let bucket, auth, server, folder, me, log = "";
@@ -44,6 +44,8 @@ before(async () => {
   await new Promise((resolve) => bucket.listen(0, "127.0.0.1", resolve));
   folder = await mkdtemp(join(tmpdir(), "inchat-bucket-"));
   auth = await startAuth();
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}/api`;
   server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", INCHAT_MEDIA: "", INCHAT_RENDITIONS: "off",
     S3_BUCKET: "test", S3_REGION: "auto", S3_ACCESS_KEY_ID: "key", S3_SECRET_ACCESS_KEY: "secret", S3_ENDPOINT: `http://127.0.0.1:${bucket.address().port}` } });
   for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { log += part; });

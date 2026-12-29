@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { turnCredential, turnSeconds, turnServers } from "../server/turn.mjs";
 import { startAuth, tokenFor } from "./helpers/auth.mjs";
+import { freePort } from "./helpers/port.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const secret = "only-for-tests";
@@ -19,7 +20,8 @@ const servers = [];
 let folder, auth, base, userId;
 
 /** The real server on an empty database of its own; `env` decides about sign-in and the relay. Gives back its API address. */
-async function start(name, port, env) {
+async function start(name, env) {
+  const port = await freePort();
   const server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, INCHAT_LIMITS: "off", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, `${name}.sqlite`), INCHAT_UPLOAD_DIR: join(folder, name), INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", ...env } });
   servers.push(server);
   let log = "";
@@ -40,7 +42,7 @@ async function signIn(api) {
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "inchat-turn-"));
   auth = await startAuth();
-  base = await start("relay", 4100 + (process.pid % 100), { TURN_HOST: "turn.example.com", TURN_SECRET: secret });
+  base = await start("relay", { TURN_HOST: "turn.example.com", TURN_SECRET: secret });
   userId = await signIn(base);
 });
 after(async () => {
@@ -85,12 +87,12 @@ test("only a signed-in person is given a relay password, with their own id in it
 });
 
 test("without TURN_HOST and TURN_SECRET there is no relay, and calls keep to STUN", async () => {
-  const api = await start("stun", 4200 + (process.pid % 100), { TURN_HOST: "", TURN_SECRET: "" });
+  const api = await start("stun", { TURN_HOST: "", TURN_SECRET: "" });
   await signIn(api);
   assert.deepEqual(await (await fetch(`${api}/turn`, signedIn)).json(), { iceServers: [], ttl: 0 });
 });
 
 test("where there is no sign-in at all, no password is given out", async () => {
-  const api = await start("open", 4300 + (process.pid % 100), { SUPABASE_URL: "", VITE_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_URL: "", TURN_HOST: "turn.example.com", TURN_SECRET: secret });
+  const api = await start("open", { SUPABASE_URL: "", VITE_SUPABASE_URL: "", NEXT_PUBLIC_SUPABASE_URL: "", TURN_HOST: "turn.example.com", TURN_SECRET: secret });
   assert.equal((await fetch(`${api}/turn`)).status, 401);
 });

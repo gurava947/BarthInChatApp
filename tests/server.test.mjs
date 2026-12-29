@@ -12,10 +12,10 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { pick, wanted } from "../server/renditions.mjs";
 import { startAuth, tokenFor } from "./helpers/auth.mjs";
+import { freePort } from "./helpers/port.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const port = 3400 + (process.pid % 400);
-const base = `http://127.0.0.1:${port}/api`;
+let base;
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0;
 // TEST_DATABASE_URL=postgres://… npm test runs the same tests the way the hosted server runs: on Postgres.
 const onPostgres = process.env.TEST_DATABASE_URL ? { INCHAT_HOSTED: "1", DATABASE_URL: process.env.TEST_DATABASE_URL, INCHAT_DB_SCHEMA: `test_${process.pid}`, INCHAT_MEDIA: "disk", INCHAT_REALTIME_SECRET: "only-for-tests" } : {};
@@ -46,6 +46,8 @@ before(async () => {
     request.on("end", () => { pushed.push({ headers: request.headers, body: Buffer.concat(parts) }); response.writeHead(201).end(); });
   });
   await new Promise((resolve) => pushService.listen(0, "127.0.0.1", resolve));
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}/api`;
   server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, INCHAT_LIMITS: "off", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_PUSH_TEST_ORIGIN: `http://127.0.0.1:${pushService.address().port}`, INCHAT_HOSTED: "", DATABASE_URL: "", VERCEL: "", ...onPostgres } });
   for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { log += part; });
   for (let tries = 0; ; tries += 1) {
@@ -59,7 +61,13 @@ before(async () => {
   const accepted = await call(bhavya, "POST", `/connection-requests/${asked.body.id}/accept`, { userId: bhavya.id });
   assert.ok(accepted.status < 300, JSON.stringify(accepted.body));
 });
-after(async () => { server?.kill(); auth?.close(); pushService?.close(); await rm(folder, { recursive: true, force: true }); });
+// Windows does not let a database go while its server still runs, so the folder goes after the server has exited.
+after(async () => {
+  const gone = server && server.exitCode === null ? new Promise((resolve) => server.once("exit", resolve)) : null;
+  server?.kill(); auth?.close(); pushService?.close();
+  await gone;
+  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 const chatOf = async (who, other, extra = "") => (await call(who, "GET", `/bootstrap?userId=${who.id}${extra}`)).body.chats.find((chat) => chat.id === other.id);
 const say = async (from, to, body) => { const { status, body: answer } = await call(from, "POST", "/messages", { senderId: from.id, recipientId: to.id, body, kind: "text" }); assert.equal(status, 201, JSON.stringify(answer)); return Number(answer.id); };

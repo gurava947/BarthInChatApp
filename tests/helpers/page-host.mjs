@@ -81,6 +81,9 @@ const page = {
     workers.clear();
     for (const store of stores) store.close();
     stores.clear();
+    // A real reload also drops what the old page had timed, such as the 60 ms before it asks for the chats to be read again.
+    // Here the old code stays in memory, so its short timers run out before anyone listens to the new page.
+    await new Promise((resolve) => setTimeout(resolve, 200));
     // Every file is loaded anew, also those that the app fetches on demand: a copy of the bundle has addresses of its own.
     const copy = `${bundle}-again-${process.pid}-${++instance}`;
     await cp(bundle, copy, { recursive: true });
