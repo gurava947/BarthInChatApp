@@ -481,6 +481,10 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const rank = (item: (typeof sections)[number]) => Math.min(...[item.title, t(item.title)].map((title) => title.toLowerCase()).map((title) => title === needle ? 0 : title.startsWith(needle) ? 1 : title.includes(needle) ? 2 : 3));
   const found = sections.filter((item) => (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
   const listed = needle ? [...found].sort((one, other) => rank(one) - rank(other)) : found;
+  // The two things under the list are searched like the rows in it.
+  const says = (...words: string[]) => words.join(" ").toLowerCase().includes(needle);
+  const signOutRow = says("Sign out", "You can sign in again at any time", t("Sign out"), t("You can sign in again at any time"), "log out logout");
+  const buildRow = says("INChat", "Messages, stories and reels", t("Messages, stories and reels"), "Version", t("Version {version}", { version: import.meta.env.VITE_APP_VERSION }));
   const { username: handle } = useSocial();
   const [goesBefore, goesAfter] = t("Everything in {address} goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files.").split("{address}");
 
@@ -500,19 +504,19 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         <strong className="settings-hero-name" title={user.name}>{user.name}</strong>
         <span className="settings-hero-meta"><small title={addressOf(user.email)}>{addressOf(user.email)}</small><small>@{handle}</small></span>
       </div>}
-      <div className="settings-group surface-card">
+      {(listed.length > 0 || !(signOutRow || buildRow)) && <div className="settings-group surface-card">
         {listed.map((item) => <button type="button" className="setting-row setting-row-action" key={item.id} aria-current={wide && (section === item.id || current?.parent === item.id) ? "true" : undefined} onClick={() => { setCameFrom(null); setSection(item.id); }}>
           <span className="setting-icon is-tinted" style={{ background: item.color }}><Icon name={item.icon} size={18} /></span>
           <span className="setting-copy"><strong>{t(item.title)}</strong><small>{t(item.description)}</small></span>
           <Icon name="chevron" size={18} className="setting-chevron" />
         </button>)}
         {!listed.length && <p className="tg-empty">{t("No setting matches that.")}</p>}
-      </div>
+      </div>}
       {!needle && !isSupabaseChatMode && <AccountsGroup user={user} avatarUrl={avatarUrl} />}
-      <div className="settings-group surface-card">
-        <SettingRow icon="user" title={t("Sign out")} description={t("You can sign in again at any time")} onClick={onSignOut} />
-        <div className="settings-build"><Logo height={44} /><span><strong>INChat</strong><small>{t("Messages, stories and reels")}</small></span><small className="build-version">{t("Version {version}", { version: import.meta.env.VITE_APP_VERSION })}</small></div>
-      </div>
+      {(signOutRow || buildRow) && <div className="settings-group surface-card">
+        {signOutRow && <SettingRow icon="user" title={t("Sign out")} description={t("You can sign in again at any time")} onClick={onSignOut} />}
+        {buildRow && <div className="settings-build"><Logo height={44} /><span><strong>INChat</strong><small>{t("Messages, stories and reels")}</small></span><small className="build-version">{t("Version {version}", { version: import.meta.env.VITE_APP_VERSION })}</small></div>}
+      </div>}
     </div>}
     {wide && !current && <div className="settings-empty"><Logo height={84} /><p>{t("Choose a setting")}</p></div>}
     {current && <div className="settings-screen" key={current.id}>
