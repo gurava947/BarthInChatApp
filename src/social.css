@@ -445,6 +445,15 @@ button.so-note-bubble { min-height: 32px; cursor: pointer; }
   .so-accounts .so-row > .connect-button { grid-area: join; justify-self: start; }
   .so-accounts .so-row > .so-icon { grid-area: hide; }
 }
+/* Telugu "Accept" is half as wide again: the button goes under the name on wider lists too, and a long name takes a second line. */
+@container suggestions (max-width: 440px) {
+  :root:lang(te) .so-accounts .so-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "face name hide" "face join hide"; row-gap: 4px; }
+  :root:lang(te) .so-accounts .so-row > .so-face-button { grid-area: face; }
+  :root:lang(te) .so-accounts .so-row > .so-row-main { grid-area: name; min-height: 0; }
+  :root:lang(te) .so-accounts .so-row > .connect-button { grid-area: join; justify-self: start; }
+  :root:lang(te) .so-accounts .so-row > .so-icon { grid-area: hide; }
+}
+:root:lang(te) .so-accounts .so-row-main strong { white-space: normal; }
 .so-note-sheet form { display: grid; gap: 8px; padding: 0 6px; }
 /* A request among the notifications, in Telugu on a phone: the button goes under the name, so "wants to connect" shows whole. */
 @media (max-width: 480px) {
