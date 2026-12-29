@@ -8,6 +8,7 @@ import { batteryLow } from "./battery";
 import type { FolderKind, folderIcons } from "./folders";
 import { isSlow } from "./frames";
 import { setLiquid } from "./liquid";
+import { prefsKey as storageKey, unsavedKey } from "./keptPrefs";
 import type { ChatWallpaperTheme } from "../types";
 
 export const nameColors = ["#e0793c", "#d4588a", "#8b6ce0", "#3a86c8", "#2f9c86", "#4c9a52"];
@@ -232,7 +233,6 @@ export const chatLookDefaults = (): Partial<Prefs> => ({
   colorTheme: defaults.colorTheme, textSize: defaults.textSize, bubbleRadius: defaults.bubbleRadius, nameColor: defaults.nameColor,
   wallpaper: defaults.wallpaper, wallpaperBlur: defaults.wallpaperBlur, wallpaperMotion: defaults.wallpaperMotion, wallpaperDim: defaults.wallpaperDim,
 });
-const storageKey = "inchat-prefs";
 const ownerKey = "inchat-prefs-owner";
 const listeners = new Set<() => void>();
 
@@ -370,7 +370,6 @@ export function setPrefs(update: Partial<Prefs>) {
 const deviceOnly = new Set<keyof Prefs>(["microphoneId", "powerSaving", "saveBelow", "mediaCacheMB", "autoRemove", "roaming", "autoDownload", "saveToGallery"]);
 /** Changes that have not reached the account yet, and when each was made here. They are also written to this device, so closing or reloading the page inside the half second before the save does not lose them. */
 const unsaved = new Map<keyof Prefs, number>();
-const unsavedKey = "inchat-prefs-unsaved";
 const syncedKey = "inchat-prefs-synced";
 function rememberUnsaved() {
   try {

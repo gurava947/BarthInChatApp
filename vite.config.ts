@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
+import { themeById, themeVariables } from "./src/theme/themes.ts";
 
 /**
  * The sign-in library loads only when this device may hold a sign-in (App.tsx, mayBeSignedIn). The page names its file
@@ -16,6 +18,19 @@ const nameSignInFile = (): Plugin => ({
       const chunk = Object.values(context.bundle ?? {}).find((item) => item.type === "chunk" && /[\\/]src[\\/]services[\\/]supabase\.ts$/.test(item.facadeModuleId ?? ""));
       if (!chunk) return html;
       return [{ tag: "meta", attrs: { name: "inchat-sign-in", content: `/${chunk.fileName}` }, injectTo: "head-prepend" }];
+    },
+  },
+});
+
+/** The install page is painted in the app's own day and night colours before any of its scripts has run. */
+const paintInstallPage = (): Plugin => ({
+  name: "inchat-install-colours",
+  transformIndexHtml: {
+    order: "pre",
+    handler(_html, context) {
+      if (!/[\\/]get[\\/]index\.html$/.test(context.filename)) return;
+      const rules = (night: boolean) => Object.entries(themeVariables(themeById("normal"), night)).map(([name, value]) => `${name}:${value}`).join(";");
+      return [{ tag: "style", children: `:root{${rules(false)}}:root.theme-dark{${rules(true)}}`, injectTo: "head-prepend" }];
     },
   },
 });
@@ -61,11 +76,12 @@ export default defineConfig(({ mode }) => {
   if (supabaseKey) define["import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"] = JSON.stringify(supabaseKey);
 
   return {
-    plugins: [react(), nameSignInFile()],
+    plugins: [react(), nameSignInFile(), paintInstallPage()],
     define,
     // Not "assets": until 1.13.1 a missing file there was answered with something else to be kept for a year, and phones
     // that asked at the wrong moment still hold that answer under the name of a real file.
-    build: { assetsDir: "app" },
+    // Two pages: the app, and the page that puts it on a phone (/get).
+    build: { assetsDir: "app", rolldownOptions: { input: ["index.html", "get/index.html"].map((page) => fileURLToPath(new URL(page, import.meta.url))) } },
     // The encryption library runs in a module worker and finds its .wasm file next to itself.
     worker: { format: "es" },
     optimizeDeps: { exclude: ["@matrix-org/matrix-sdk-crypto-wasm"] },
