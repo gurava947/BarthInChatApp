@@ -66,6 +66,11 @@ test("pop-ups are short", () => {
   assert.ok(long.length <= 72 && long.endsWith("…"), long);
   assert.equal(shortText("Could not send this. Check your connection and then try the whole thing again from the start of the list."), "Could not send this.");
   assert.equal(shortText("https://example.com/?post=abc"), "https://example.com/?post=abc");
+  // A Telugu line is longer in the file than on the screen, so it stays whole where the English one does.
+  const told = "ప్రస్తుతం మీ ఖాతా సృష్టించలేకపోయాం. కొన్ని నిమిషాల తర్వాత మళ్లీ ప్రయత్నించండి.";
+  assert.ok(told.length > 72);
+  assert.equal(shortText(told), told);
+  assert.ok(shortText("ఇది చాలా పొడవైన మాట ".repeat(12)).endsWith("…"));
   assert.ok(isProblem("Could not delete. Try again.") && isProblem("You are offline. Not deleted.") && !isProblem("Reel shared.") && !isProblem("Sent to Anil."));
 });
 

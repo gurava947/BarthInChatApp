@@ -6,19 +6,22 @@ const technical = /[{}<>]|\b(TypeError|ReferenceError|SyntaxError|NetworkError|A
 let say = (text: string) => text;
 export const speakShortly = (words: (text: string) => string) => { say = words; };
 
+/** How long a line reads. Telugu vowel signs and joiners sit on the letter before them, so they take no room. */
+const wide = (line: string) => /[\u0C00-\u0C7F]/.test(line) ? line.replace(/[\u0C00-\u0C04\u0C3C\u0C3E-\u0C56\u0C62\u0C63\u200C\u200D]/g, "").length : line.length;
+
 /** The first sentence that says something, at most 72 characters. Browser and server jargon becomes one plain sentence. */
 export function shortText(message: string): string {
   const text = message.replace(/\s+/g, " ").trim();
   // A link shown so that it can be copied by hand stays whole.
   if (/^https?:\/\/\S+$/.test(text)) return text;
   if (technical.test(text)) return say(/fetch|network|ECONN/i.test(text) ? "No connection. Try again." : "Something went wrong. Try again.");
-  if (text.length <= longest) return text;
+  if (wide(text) <= longest) return text;
   let short = "";
   for (const sentence of text.split(/(?<=[.!?…])\s+/)) {
-    if (short && short.length + sentence.length + 1 > longest) break;
+    if (short && wide(short) + wide(sentence) + 1 > longest) break;
     short = short ? `${short} ${sentence}` : sentence;
   }
-  if (short.length <= longest) return short;
+  if (wide(short) <= longest) return short;
   const cut = short.slice(0, longest - 1);
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).replace(/[\s,;:.]+$/, "")}…`;
 }
