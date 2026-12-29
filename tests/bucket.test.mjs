@@ -50,7 +50,13 @@ before(async () => {
   await soon(() => fetch(`${base}/health`).then((answer) => answer.ok, () => false), "The server did not start");
   me = (await call("POST", "/login", { name: "anil", email: "anil@test.app" })).body.user;
 });
-after(async () => { server?.kill(); auth?.close(); bucket?.close(); await rm(folder, { recursive: true, force: true }); });
+// Windows keeps the database file locked until the server has exited, so the folder goes after that.
+after(async () => {
+  const gone = server && server.exitCode === null ? new Promise((resolve) => server.once("exit", resolve)) : null;
+  server?.kill(); auth?.close(); bucket?.close();
+  await gone;
+  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 test("a photo has small copies, made once, that go with it", async () => {
   const photo = await sharp(randomBytes(400 * 300 * 3), { raw: { width: 400, height: 300, channels: 3 } }).resize(1600, 1200).jpeg({ quality: 90 }).toBuffer();
