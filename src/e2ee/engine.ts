@@ -174,12 +174,14 @@ export class Engine {
     if (this.closed) return;
     const before = JSON.stringify(this.status());
     let ack: number[] = [];
+    let keysMoved = false;
     for (let turn = 0; turn < 50; turn += 1) {
       const answer = await this.net<SyncAnswer>("POST", "/sync", { ack });
       this.seen = { identity: answer.identity, backup: answer.backup };
       const changed = [...new Set(answer.events.filter(({ event }) => event.type === "inchat.keys_changed" && event.user).map(({ event }) => event.user!))];
       // Whoever writes to this device must be known to it, so that their message can be checked against their keys.
       const writers = [...new Set(answer.events.map(({ event }) => event.sender).filter((id): id is string => typeof id === "string"))];
+      keysMoved ||= changed.length > 0;
       if (changed.length) await this.machine.receiveSyncChanges("[]", new DeviceLists(changed.map((id) => new UserId(id))), new Map(Object.entries(answer.counts)), new Set(answer.unusedFallback));
       if (writers.length) await this.machine.updateTrackedUsers(writers.map((id) => new UserId(id)));
       if (changed.length || writers.length) await this.pump();
@@ -196,6 +198,8 @@ export class Engine {
     await this.pump();
     if (this.state === "ready") { await this.backUp(); await this.tellRooms(); }
     if (JSON.stringify(this.status()) !== before) this.onChange("status");
+    // Someone's keys came or went. A chat may be ready for encryption now, and only reading the chats again says so.
+    if (keysMoved) this.onChange("keys");
   }
 
   /** The account's other devices learn which chats are encrypted from this one, so that the server cannot hide it from them. */

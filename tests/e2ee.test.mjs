@@ -189,6 +189,24 @@ test("Saved Messages are sealed for this account alone", async () => {
   assert.deepEqual(textOf((await world.read(anil, id)).opened), ["mango-phrase-saved"]);
 });
 
+test("a device is told to read its chats again when a contact's keys arrive, and then learns the chat can be sealed", async () => {
+  // Farida is a contact who has not yet opened an INChat that can encrypt.
+  const farida = { email: "farida@test.app", session: "" };
+  farida.id = (await world.call(farida, "POST", "/login", { name: "farida", email: farida.email })).body.user.id;
+  await world.connect(anil, farida);
+  await anil.engine.sync();
+  assert.equal((await world.members(anil, farida.id)).chat.sealed.ready, false);
+  const told = [];
+  anil.engine.onChange = (what) => told.push(what);
+  await anil.engine.sync();
+  assert.ok(!told.includes("keys"), "nothing has changed yet");
+  await world.device("farida");
+  await anil.engine.sync();
+  assert.ok(told.includes("keys"), "the app is told to read again");
+  assert.equal((await world.members(anil, farida.id)).chat.sealed.ready, true);
+  anil.engine.onChange = () => undefined;
+});
+
 test("the recovery key brings everything back on a new device; nothing else does", async () => {
   const { chandu } = world;
   await world.send(anil, chandu.id, { text: "keep this" });
