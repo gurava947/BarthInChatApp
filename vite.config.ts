@@ -1,6 +1,24 @@
 import { readFileSync } from "node:fs";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import type { Plugin } from "vite";
+
+/**
+ * The sign-in library loads only when this device may hold a sign-in (App.tsx, mayBeSignedIn). The page names its file
+ * in a meta tag, so boot.js can ask for it next to the app's own file in that case, and not after it.
+ */
+const nameSignInFile = (): Plugin => ({
+  name: "inchat-sign-in-file",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler(html, context) {
+      const chunk = Object.values(context.bundle ?? {}).find((item) => item.type === "chunk" && /[\\/]src[\\/]services[\\/]supabase\.ts$/.test(item.facadeModuleId ?? ""));
+      if (!chunk) return html;
+      return [{ tag: "meta", attrs: { name: "inchat-sign-in", content: `/${chunk.fileName}` }, injectTo: "head-prepend" }];
+    },
+  },
+});
 
 // Hosts such as Vercel are often set up with Next.js-style or plain names for the Supabase
 // settings. Accept the common names, but pass only these two public values to the browser.
@@ -43,7 +61,7 @@ export default defineConfig(({ mode }) => {
   if (supabaseKey) define["import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"] = JSON.stringify(supabaseKey);
 
   return {
-    plugins: [react()],
+    plugins: [react(), nameSignInFile()],
     define,
     // Not "assets": until 1.13.1 a missing file there was answered with something else to be kept for a year, and phones
     // that asked at the wrong moment still hold that answer under the name of a real file.

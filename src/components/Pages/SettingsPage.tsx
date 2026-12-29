@@ -38,6 +38,7 @@ import { onAndroid, onHomeScreen, openPhoneSetup, pushState, type PushState } fr
 import { MuteAll } from "../Layout/MessageAlerts";
 import { TwoFactorSettings } from "./TwoFactor";
 import type { IconName } from "../../types";
+import { initials } from "../../utils/initials";
 
 type TotpSetup = { factorId: string; qrCode: string; secret: string };
 const loadSupabase = async () => (await import("../../services/supabase")).supabase;
@@ -222,10 +223,6 @@ function AccountsGroup({ user, avatarUrl }: { user: User; avatarUrl: string }) {
     {list.length < maxAccounts && <button type="button" className="setting-row setting-row-action account-row" disabled={Boolean(busy)} onClick={() => go("add", () => addAccount(user.id))}><span className="setting-icon is-tinted" style={{ background: "#2f8fe0" }}><Icon name="plus" size={18} /></span><span className="setting-copy"><strong>{t("Add account")}</strong><small>{t("Up to {count} on this device; switch with one tap", { count: maxAccounts })}</small></span></button>}
     {problem && <p className="feed-error" role="alert">{problem}</p>}
   </div>;
-}
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
 export type Section = "account" | "appearance" | "privacy" | "deleting" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "folders" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "calls" | "drafts" | "stickers" | "language" | "help";

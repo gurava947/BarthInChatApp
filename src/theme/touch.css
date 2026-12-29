@@ -51,6 +51,8 @@ html.is-carrying, html.is-carrying * { cursor: grabbing !important; user-select:
 .photo-viewer { background: rgba(0, 0, 0, calc(.94 * var(--veil-left, 1))); touch-action: none; user-select: none; -webkit-user-select: none; }
 .photo-stage { display: grid; place-items: center; width: 100vw; height: 100dvh; }
 .photo-stage img { will-change: transform; cursor: zoom-in; }
+/* Grown out of its thumbnail (utils/motion.ts), so it does not pop in as well. */
+.photo-viewer.is-grown .photo-stage img { animation: none; }
 .photo-viewer.is-zoomed .photo-stage img { cursor: grab; }
 .photo-viewer-bar { transition: opacity .2s; }
 .photo-viewer.is-zoomed .photo-viewer-bar { opacity: .35; }

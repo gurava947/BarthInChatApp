@@ -47,4 +47,15 @@
     if (tried) ask(file); else again();
   }, true);
   setTimeout(function () { ask(); }, 15000);
+  // A sign-in kept on this device: the sign-in library is asked for now, with the app, because the app needs it first.
+  try {
+    var signIn = document.querySelector("meta[name=inchat-sign-in]");
+    var kept = Object.keys(localStorage).some(function (key) { return /^sb-.+-auth-token(-code-verifier)?$/.test(key); });
+    if (signIn && (kept || /access_token|refresh_token|[?&#]code=|type=recovery/.test(location.href))) {
+      var early = document.createElement("link");
+      early.rel = "modulepreload";
+      early.href = signIn.content;
+      document.head.appendChild(early);
+    }
+  } catch (e) {}
 })();

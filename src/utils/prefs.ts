@@ -500,14 +500,18 @@ function withSound(play: (context: AudioContext) => void) {
 
 /** Browsers keep a page silent until it is touched, and phones again after a call or a while away: every touch makes sure sound is on. */
 export function keepSoundReady() {
+  let making = 0;
   const wake = () => {
     if (audioContext?.state === "running") return;
-    try {
-      audioContext ??= new AudioContext();
-      void audioContext.resume().catch(() => undefined);
-    } catch {
-      // No sound then.
+    // Making the sound system takes about 6 ms of a phone's time (37 ms at a 6x slower one), so the first touch only
+    // asks for it, a moment after its own answer is on the screen. The page counts as touched from then on.
+    if (!audioContext) {
+      if (!making) making = window.setTimeout(() => {
+        try { audioContext ??= new AudioContext(); void audioContext.resume().catch(() => undefined); } catch { /* No sound then. */ }
+      }, 250);
+      return;
     }
+    void audioContext.resume().catch(() => undefined);
   };
   const touches = ["pointerup", "touchend", "keydown"] as const;
   touches.forEach((name) => window.addEventListener(name, wake, { capture: true, passive: true }));

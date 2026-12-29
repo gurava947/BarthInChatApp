@@ -20,8 +20,10 @@ export function watchKeyboard() {
     tallest = Math.max(tallest, window.innerHeight, view.height);
     const typing = document.activeElement?.matches("input, textarea, select, [contenteditable=true]");
     const open = Boolean(typing) && width < 768 && tallest - view.height > 140;
-    root.classList.toggle("has-keyboard", open);
-    root.style.setProperty("--keyboard", open ? `${Math.max(0, Math.round(window.innerHeight - view.height))}px` : "0px");
+    // Every element inherits the variable, so it is written only when the keyboard's height is new.
+    const height = open ? `${Math.max(0, Math.round(window.innerHeight - view.height))}px` : "0px";
+    if (root.classList.contains("has-keyboard") !== open) root.classList.toggle("has-keyboard", open);
+    if (root.style.getPropertyValue("--keyboard") !== height) root.style.setProperty("--keyboard", height);
     if (open && view.offsetTop > 0) window.scrollTo(0, 0);
   };
   view.addEventListener("resize", update);

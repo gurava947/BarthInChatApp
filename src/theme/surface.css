@@ -12,6 +12,13 @@
 /* ---------- Bars: the glass is a layer behind the bar's own contents, so a menu inside a bar can have its own ---------- */
 :is(.so-bar, .so-tabs, .side-top, .chat-top, .so-nav) { background: none; }
 :is(.so-bar, .so-tabs, .side-top, .chat-top)::before, .so-nav::after { content: ""; position: absolute; z-index: -1; inset: 0; width: auto; height: auto; border-radius: inherit; background: var(--bar-bg); -webkit-backdrop-filter: var(--bar-fx); backdrop-filter: var(--bar-fx); box-shadow: var(--bar-edge); transform: none; pointer-events: none; }
+/* The heights of the floating bars (utils/useBars.ts). They do not pass to every element inside: a new height would
+   then restyle every message. Only the elements that use them take them from their parent. */
+@property --side-top { syntax: "<length>"; inherits: false; initial-value: 108px; }
+@property --chat-top { syntax: "<length>"; inherits: false; initial-value: 60px; }
+@property --chat-bottom { syntax: "<length>"; inherits: false; initial-value: 66px; }
+.chat-list { --side-top: inherit; }
+:is(.chat-body, .message-area, .jump-end, .drag-dock, .drag-bin) { --chat-top: inherit; --chat-bottom: inherit; }
 .app-shell .side-top { position: absolute; z-index: 8; top: 0; right: 0; left: 0; }
 .app-shell .side-top .tg-head { min-height: 56px; }
 .app-shell.app-shell.is-chats-page .chat-list { padding-top: calc(var(--side-top, 108px) + 4px); scroll-padding-top: var(--side-top, 108px); }
@@ -43,7 +50,7 @@
 @keyframes nav-hop { 40% { transform: scale(.82); } }
 .app-shell.is-reels-page .so-nav { --bar-bg: #000; --wash: rgba(255, 255, 255, .14); --hair: #1f1f1f; }
 @media (min-width: 768px) {
-  .app-shell .so-nav::before { top: calc(18px + var(--at) * 68px); bottom: auto; left: 8px; width: calc(100% - 16px); height: 56px; clip-path: none; border-radius: 18px; transform: none; transition: top .42s var(--spring); }
+  .app-shell .so-nav::before { top: 18px; bottom: auto; left: 8px; width: calc(100% - 16px); height: 56px; clip-path: none; border-radius: 18px; transform: translateY(calc(var(--at) * 68px)); transition: transform .3s var(--spring); }
   .app-shell .so-nav::after { box-shadow: 1px 0 0 var(--hair); }
   .app-shell.app-shell .so-nav .nav-item:hover { background: none; }
 }

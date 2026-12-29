@@ -5,10 +5,10 @@ import { isPaused, setPrefs, usePrefs } from "../../utils/prefs";
 import { onAndroid, onHomeScreen, onIphone, pushState } from "../../utils/push";
 import { Avatar } from "../Avatar";
 import { Icon } from "../Icon";
+import { initials } from "../../utils/initials";
 
 export type Banner = { key: number; chatId: string; title: string; text: string };
 
-const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
 /** Slides in like a notification of the phone. It leaves by itself, on the cross, or when it is pushed up. */
 export function MessageBanner({ banner, avatarUrl, onOpen, onClose }: { banner: Banner; avatarUrl?: string; onOpen: () => void; onClose: () => void }) {
@@ -27,7 +27,7 @@ export function MessageBanner({ banner, avatarUrl, onOpen, onClose }: { banner: 
     onPointerUp={() => { from.current = null; pushedAway.current = lift < -24; if (pushedAway.current) onClose(); else setLift(0); }}
     onPointerCancel={() => { from.current = null; setLift(0); }}>
     <button type="button" className="message-banner-open" onClick={() => { if (!pushedAway.current) onOpen(); }}>
-      <span className="message-banner-face"><Avatar id={banner.chatId} initials={initialsOf(banner.title)} imageUrl={avatarUrl} /><i><Icon name="chat" size={11} /></i></span>
+      <span className="message-banner-face"><Avatar id={banner.chatId} initials={initials(banner.title)} imageUrl={avatarUrl} /><i><Icon name="chat" size={11} /></i></span>
       <span className="message-banner-words"><span><strong>{banner.title}</strong><time>{t("now")}</time></span><small>{banner.text}</small></span>
     </button>
     <button type="button" className="message-banner-close" aria-label={t("Close")} onClick={onClose}><Icon name="close" size={18} /></button>

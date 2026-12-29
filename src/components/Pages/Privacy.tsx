@@ -9,6 +9,7 @@ import { api } from "../../services/api";
 import { useLock } from "../../utils/lock";
 import { setPrefs, usePrefs } from "../../utils/prefs";
 import type { DirectoryUser, IconName, PrivacyChoice, PrivacyRule, PrivacySettings } from "../../types";
+import { initials } from "../../utils/initials";
 
 const names: Record<PrivacyChoice, string> = { everyone: "Everyone", contacts: "My contacts", common: "Friends of friends", nobody: "Nobody" };
 const everyone: PrivacyChoice[] = ["everyone", "contacts", "nobody"];
@@ -25,7 +26,6 @@ const rules: { id: PrivacyRule; icon: IconName; title: string; ask: string; hint
   { id: "email", icon: "at", title: "Find me by email", ask: "Who can find me by typing my whole email?", hint: "Your email itself is never shown.", choices: ["everyone", "nobody"] },
   { id: "findByPhone", icon: "phone", title: "Find me by phone number", ask: "Who can find me from the contacts on their phone?", hint: "Your number itself is never shown. It is only used if you add it to your profile.", choices: ["everyone", "nobody"] },
 ];
-const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 
 /** Settings › Privacy and security. The server applies every rule here; the app only asks for them. */
 /** The timer that new chats start with, in seconds (the same four as a chat's own menu). */

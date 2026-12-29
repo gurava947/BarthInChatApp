@@ -1,6 +1,7 @@
 import { fittingVideo, nearest, photoCopy, stillOf } from "../../utils/speed";
 import { t } from "../../i18n";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { growFrom } from "../../utils/motion";
 import { createPortal } from "react-dom";
 import { usePrefs } from "../../utils/prefs";
 import { useLayer } from "../../utils/layers";
@@ -14,7 +15,7 @@ const most = 5;
 
 /** Full-screen photos and videos. Two fingers or a double tap zoom, a pull up or down closes, a pull to the
     side goes on. With "tap to show next media", the side thirds move between them too. */
-export function PhotoViewer({ files: given, start, onClose }: { files: MediaFile[]; start: number; onClose: () => void }) {
+export function PhotoViewer({ files: given, start, from, onClose }: { files: MediaFile[]; start: number; /** The thumbnail it was opened from: the photo grows out of it. */ from?: DOMRect; onClose: () => void }) {
   const [index, setIndex] = useState(start);
   // An encrypted photo or video is opened when its turn comes; its lighter copy shows until then.
   const files = useOpenFiles(given, (_, place) => place === index ? "whole" : "none");
@@ -58,6 +59,17 @@ export function PhotoViewer({ files: given, start, onClose }: { files: MediaFile
     setIndex((current) => (current + by + files.length) % files.length);
   };
   useEffect(() => { show(still); drag(0, 0); }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The first photo grows out of the thumbnail that was tapped, once its size is known.
+  useLayoutEffect(() => {
+    const image = picture.current;
+    const stage = screen.current?.querySelector<HTMLElement>(".photo-stage");
+    if (!from || !image || !stage) return;
+    screen.current?.classList.add("is-grown");
+    const grow = () => { growFrom(stage, from, image.getBoundingClientRect()); };
+    if (image.complete && image.naturalWidth) grow();
+    else image.addEventListener("load", grow, { once: true });
+    return () => image.removeEventListener("load", grow);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "ArrowRight") step(1);

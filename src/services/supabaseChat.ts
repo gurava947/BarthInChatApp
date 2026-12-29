@@ -1,6 +1,7 @@
 import type { BootstrapData, Chat, ChatTheme, ConnectionRequest, DirectoryUser, Message, User } from "../types";
 import { t } from "../i18n";
 import { supabase } from "./supabase";
+import { initials } from "../utils/initials";
 
 type ProfileRow = {
   id: string;
@@ -28,10 +29,6 @@ const avatarPalette = [
 const bubbleThemeValues = new Set(["featured-1", "featured-2", "featured-3", "featured-4", "nature-1", "nature-2", "nature-3", "nature-4", "live-1", "live-2", "live-3", "live-4", "minimal-1", "minimal-2", "minimal-3", "minimal-4", "doodle-1", "doodle-2", "doodle-3", "doodle-4"]);
 const wallpaperThemeValues = new Set(["none", "featured-1", "featured-2", "featured-3", "featured-4", "nature-1", "nature-2", "nature-3", "nature-4", "live-1", "live-2", "live-3", "live-4", "vibrant-1", "vibrant-2", "vibrant-3", "vibrant-4", "gradient-1", "gradient-2", "gradient-3", "gradient-4", "colour-1", "colour-2", "colour-3"]);
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
-}
 
 function colors(name: string) {
   const index = [...name].reduce((value, character) => value + character.charCodeAt(0), 0) % avatarPalette.length;

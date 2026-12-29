@@ -106,7 +106,7 @@ export const PostCard = memo(function PostCard({ post, askInterest = false, onAn
       <button type="button" className="so-icon" aria-label={t("More options for this {kind}", { kind: t(post.kind) })} onClick={() => sheets.more(post)}><Glyph name="lines" /></button>
     </header>
     <div className={`so-media${post.media ? "" : " is-text"}`} {...taps}>
-      {post.gallery ? <Gallery files={post.gallery} label={post.caption || t("{authorName}'s post", { authorName: post.authorName })} /> : post.media?.mimeType.startsWith("image/") && <img src={photoCopy(post.media.url, 420)} alt={post.caption || t("{authorName}'s post", { authorName: post.authorName })} loading="lazy" decoding="async" draggable={false} />}
+      {post.gallery ? <Gallery files={post.gallery} label={post.caption || t("{authorName}'s post", { authorName: post.authorName })} /> : post.media?.mimeType.startsWith("image/") && <img src={photoCopy(post.media.url, 420)} width={post.media.width} height={post.media.height} alt={post.caption || t("{authorName}'s post", { authorName: post.authorName })} loading="lazy" decoding="async" draggable={false} />}
       {post.media && isVideo && <FeedVideo url={post.media.url} label={t(post.kind === "reel" ? "{authorName}'s reel" : "{authorName}'s post", { authorName: post.authorName })} />}
       {!post.media && <p><Caption text={post.caption} /></p>}
       {heart > 0 && <span className="so-heart" key={heart} aria-hidden="true"><Glyph name="heart" size={96} filled /></span>}

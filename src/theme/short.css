@@ -1,0 +1,16 @@
+/* The rules that depend on the height of the screen. The phone's keyboard changes that height. When one of these
+   rules starts or stops to apply, Chrome lays out every line of text again (about 400 ms in a long chat on a slow
+   phone). So this sheet is on only while the sign-in or passcode screen is open (utils/shortScreens.ts). Same layer
+   as before, so the same rules win. */
+@layer kit {
+/* The sign-in screen on short screens. */
+@media (max-height: 700px) { .login-screen { place-items: start center; } .login-card .login-logo { height: 76px !important; } .login-view { gap: 11px; } }
+/* The passcode screen on short screens. */
+@media (max-height: 640px) {
+  .lock-screen { gap: 10px; }
+  .lock-logo { display: none; }
+  .passcode { gap: 8px; }
+  .passcode-keys { gap: 6px 22px; }
+  .passcode-keys button { width: 60px; height: 60px; }
+}
+}

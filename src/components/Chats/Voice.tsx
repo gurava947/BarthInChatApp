@@ -6,11 +6,11 @@ import { buzz, getPrefs, usePrefs } from "../../utils/prefs";
 import { loadsByItself } from "../../utils/autoDownload";
 import { useLayer } from "../../utils/layers";
 import { ShareIcon } from "./share/ShareIcons";
+import { clock } from "../../utils/initials";
 
 const maximumSeconds = 300;
 const barCount = 36;
 
-const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 /** Over the composer while recording: slide up to lock, left to cancel, pause to listen, then send. */
 export function VoiceRecorder({ onSend, onClose, onError, hold }: {
@@ -192,7 +192,7 @@ export function VoiceRecorder({ onSend, onClose, onError, hold }: {
         {locked && <span className="voice-recording-dot" aria-hidden="true" />}
         <span className="voice-clock" role="timer">{clock(seconds)}</span>
         {locked
-          ? <span className="voice-levels" aria-hidden="true">{levels.map((level, index) => <i key={index} style={{ height: `${Math.max(10, Math.min(100, level * 220))}%` }} />)}</span>
+          ? <span className="voice-levels" aria-hidden="true">{levels.map((level, index) => <i key={index} style={{ transform: `scaleY(${Math.max(10, Math.min(100, level * 220)) / 100})` }} />)}</span>
           : <span className="voice-slide" style={{ transform: `translateX(${pull.x * 0.6}px)`, opacity: 1 + pull.x / 120 }}><Icon name="back" size={17} /> {t("Slide to cancel")}</span>}
       </>}
     {locked && <button type="button" className="composer-tool voice-pause" aria-label={draft ? t("Continue recording") : t("Pause recording")} disabled={!ready} onClick={pause}><Icon name={draft ? "mic" : "pause"} size={21} /></button>}
@@ -278,7 +278,7 @@ export function VoicePlayer({ url, name, bars: given, seconds, size = 0 }: { url
           event.preventDefault();
           seek(Math.min(1, Math.max(0, (position + (event.key === "ArrowRight" ? 5 : -5)) / duration)));
         }}>
-        {bars.map((bar, index) => <i key={index} className={duration && index / barCount < position / duration ? "is-played" : ""} style={{ height: `${bar * 100}%` }} />)}
+        {bars.map((bar, index) => <i key={index} className={duration && index / barCount < position / duration ? "is-played" : ""} style={{ transform: `scaleY(${bar})` }} />)}
       </span>
       <small>{clock(playing || position ? position : duration)}</small>
     </span>

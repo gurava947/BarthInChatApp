@@ -12,6 +12,7 @@ import { usePrefs } from "../../utils/prefs";
 import type { ChatTheme } from "../../types";
 import { useLayer } from "../../utils/layers";
 import { ringBack } from "../../utils/callSounds";
+import { initials } from "../../utils/initials";
 
 type CallOverlayProps = {
   peerOnline: boolean;
@@ -56,10 +57,6 @@ type CallOverlayProps = {
 
 function formatDuration(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
 function ControlButton({ icon, label, active = false, danger = false, onClick, disabled = false }: {

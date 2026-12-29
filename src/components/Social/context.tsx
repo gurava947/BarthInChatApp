@@ -8,6 +8,7 @@ import type { Ring } from "../../utils/progress";
 import { Glyph } from "./Glyph";
 import { photoCopy } from "../../utils/speed";
 import type { Chat, ConnectionRequest, DirectoryUser, FeedComment, FeedPost, FollowRelation, Page, StoryUpdate, User, UserNote } from "../../types";
+import { initials } from "../../utils/initials";
 
 export type FollowState = "self" | "following" | "requested" | "incoming" | "none";
 export type CreateMode = "post" | "story" | "reel" | "templates";
@@ -113,9 +114,7 @@ export function useSocial(): Social {
 
 export const errorText = (cause: unknown, fallback = t("Something went wrong. Try again.")) => shortText(cause instanceof Error ? cause.message : fallback);
 
-export function initialsOf(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
-}
+export { initials as initialsOf };
 
 export function compact(count: number) {
   return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(count);
@@ -143,7 +142,7 @@ export function postDate(value: string) {
 export function Face({ id, name, size = 40 }: { id: string; name: string; size?: number }) {
   const image = useFace(id);
   return <span className="so-face" data-tone={image ? undefined : toneOf(id)} style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
-    {image ? <img src={photoCopy(image, size)} alt="" decoding="async" /> : toneOf(id) === "saved" ? <Glyph name="save" size={Math.round(size * 0.44)} /> : initialsOf(name)}
+    {image ? <img src={photoCopy(image, size)} alt="" decoding="async" /> : toneOf(id) === "saved" ? <Glyph name="save" size={Math.round(size * 0.44)} /> : initials(name)}
   </span>;
 }
 

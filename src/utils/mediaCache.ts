@@ -1,7 +1,6 @@
 // Photos and voice messages kept on this device by the service worker, up to the size chosen in Data and storage.
 export const mediaCacheName = "inchat-media";
 export const mediaLimits = [0, 100, 500, 1000, 5000] as const;
-export type MediaLimit = typeof mediaLimits[number];
 
 /** Tells the service worker the limit in megabytes (0: keep nothing) and trims what is kept to fit. */
 export async function applyMediaLimit(megabytes: number) {

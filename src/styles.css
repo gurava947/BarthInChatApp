@@ -1,5 +1,6 @@
 /* Every style of the app, in order. A rule in "kit" wins over any rule in "base", however it is written. */
 @layer base, kit, smooth;
+@import "./theme/motion.css" layer(base);
 @import "./components/Chats/Chats.css" layer(base);
 @import "./index.css" layer(base);
 @import "./polish.css" layer(base);

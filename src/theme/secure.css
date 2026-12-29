@@ -170,13 +170,6 @@ a.primary-button { text-decoration: none; }
 .passcode-keys button:active { scale: .92; background: var(--accent); color: var(--on-accent); transition-duration: 0s; }
 .passcode-keys button:disabled { opacity: .35; }
 .passcode-keys .is-plain { background: transparent; }
-@media (max-height: 640px) {
-  .lock-screen { gap: 10px; }
-  .lock-logo { display: none; }
-  .passcode { gap: 8px; }
-  .passcode-keys { gap: 6px 22px; }
-  .passcode-keys button { width: 60px; height: 60px; }
-}
 
 /* ---------- Who can see ---------- */
 .rule-choice > i { width: 22px; height: 22px; flex: 0 0 auto; border: 2px solid color-mix(in srgb, var(--ink) 28%, transparent); border-radius: 50%; box-sizing: border-box; transition: border .18s; }

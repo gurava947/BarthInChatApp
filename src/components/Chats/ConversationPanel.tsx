@@ -42,6 +42,7 @@ import { fileLabel, fileSize } from "./share/FileBadge";
 import { api, canSend, isSupabaseChatMode } from "../../services/api";
 import { photoCopy } from "../../utils/speed";
 import type { CallEntry, Chat, ChatTheme, EventDraft, MediaFile, Message, User } from "../../types";
+import { initials } from "../../utils/initials";
 
 const ChatCamera = part(() => import("./share/ChatCamera").then((file) => file.ChatCamera));
 const MediaReview = part(() => import("./share/MediaReview").then((file) => file.MediaReview));
@@ -127,10 +128,6 @@ const dayKey = (value: string) => {
 /** "Active 5 minutes ago", kept true while the chat stays open. */
 function LastSeen({ at }: { at?: string | null }) {
   return <>{formatLastActive(at, useNow(), t)}</>;
-}
-
-function initials(name: string) {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
 export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, showPresenceStatus, isTyping, onTypingChange, onCall, onSend, onBack, onDeleteMessages, onPatchMessage, onLoadOlderMessages, onRefreshChat, onPollVote, onEventRsvp, onShareLocation, onCreatePoll, onCreateEvent, onShareContact, onThemeChange, onOpenProfile }: {
@@ -269,13 +266,22 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const [menuOpensDown, setMenuOpensDown] = useState(false);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   /** The writing box is as tall as its words. While the chat waits hidden behind the list (phones) it cannot be measured. */
-  const fitComposer = useCallback(() => {
+  const fittedLength = useRef(0);
+  const fitComposer = useCallback((again = false) => {
     const field = composerInputRef.current;
     if (!field) return;
+    // More words can only make the box taller: it is measured as it stands, without first shrinking it, so the
+    // page around it is not laid out twice for every key.
+    const longer = !again && field.value.length >= fittedLength.current && field.style.height !== "";
+    fittedLength.current = field.value.length;
+    if (longer) {
+      if (field.scrollHeight > field.clientHeight && field.offsetHeight < 130) field.style.height = `${Math.min(field.scrollHeight + 2, 130)}px`;
+      return;
+    }
     field.style.height = "auto";
     if (field.value && field.scrollHeight) field.style.height = `${Math.min(field.scrollHeight + 2, 130)}px`;
   }, []);
-  useLayoutEffect(fitComposer, [written, fitComposer]);
+  useLayoutEffect(() => fitComposer(), [written, fitComposer]);
   // It is measured again once it shows, and when its width changes.
   const composerWatch = useRef<ResizeObserver | null>(null);
   const composerRef = useCallback((field: HTMLTextAreaElement | null) => {
@@ -284,7 +290,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     if (!field) return;
     let width = field.clientWidth;
     composerWatch.current = new ResizeObserver(() => {
-      if (field.clientWidth !== width) { width = field.clientWidth; fitComposer(); }
+      if (field.clientWidth !== width) { width = field.clientWidth; fitComposer(true); }
     });
     composerWatch.current.observe(field);
   }, [fitComposer]);
@@ -794,6 +800,30 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     typingActiveRef.current = false;
   }, [chat.id, onTypingChange]);
 
+  // The rows are made again only when something they show changes; typing in the box leaves them as they are.
+  const lookKey = `${ownLook.nameColor}|${user.replyIcon ?? ""}`;
+  const rows = useMemo(() => timeline.slice(first).map((item, index) => <Fragment key={item.key}>
+        {item.key === sealedFrom && <SealLine />}
+        {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
+        {item.type === "call"
+          ? <CallRow call={item.call} phase={item.phase} timestamp={item.timestamp} name={chat.name} act={act} />
+          : item.message.kind === "notice"
+            ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? t("You") : item.message.senderName ?? chat.name} {item.message.text}</span></div>
+            : <MessageRow
+              message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
+              starts={item.starts} ends={item.ends}
+              seen={item.message.author === "me" && item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId)} seenAt={chat.group ? null : chat.peerLastReadAt}
+              delivered={item.message.author === "me" && item.message.id > 0 && item.message.id <= (chat.peerDeliveredMessageId ?? 0)}
+              menu={menuMessageId === item.message.id ? menuOpensDown ? "down" : "up" : ""}
+              selecting={selected.length > 0} chosen={selected.includes(item.message.id)} deleting={deletingMessageIds.has(item.message.id)} dragged={Boolean(dragging?.some((moved) => moved.id === item.message.id))}
+              covered={item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)}
+              nameTone={isGroup && item.message.author === "them" && item.starts ? lookOf(item.message.senderId).color : ""}
+              quoteText={item.message.replyTo ? quoteWords(item.message.replyTo, byId.get(item.message.replyTo.id)) : ""} quoteTone={item.message.replyTo ? lookOf(item.message.replyTo.authorId).color : ""} quoteIcon={item.message.replyTo ? lookOf(item.message.replyTo.authorId).icon : ""}
+              act={act}
+            />}
+      </Fragment>), // eslint-disable-line react-hooks/exhaustive-deps
+    [timeline, first, sealedFrom, chat.id, chat.name, chat.initials, chat.group, chat.unavailable, chat.sealed?.on, chat.peerLastReadAt, chat.peerDeliveredMessageId, user.id, isGroup, isSaved, peerLastReadMessageId,
+      menuMessageId, menuOpensDown, selected, deletingMessageIds, dragging, revealedIds, hiddenWords, people, lookKey, act, byId]);
   return <Skin.Provider value={skin}><section
     ref={panelRef}
     className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper} is-app-theme${skin ? " skin" : ""}${isGroup ? " is-group" : ""}`}
@@ -945,26 +975,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       {isRefreshingChat && <div className="chat-refresh-indicator" role="status" aria-label={t("Refreshing")}><i /><i /><i /></div>}
       {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? t("Loading older messages…") : t("Load older messages")}</button>}
       {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? t("Send yourself notes, links and files.") : isGroup ? `${t("Group")} · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? t("member") : t("members")}` : t("You’re connected on INChat")}</span>{!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}</div>}
-      {timeline.slice(first).map((item, index) => <Fragment key={item.key}>
-        {item.key === sealedFrom && <SealLine />}
-        {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
-        {item.type === "call"
-          ? <CallRow call={item.call} phase={item.phase} timestamp={item.timestamp} name={chat.name} act={act} />
-          : item.message.kind === "notice"
-            ? <div className="day-divider chat-notice" data-message-id={item.message.id}><span>{item.message.author === "me" ? t("You") : item.message.senderName ?? chat.name} {item.message.text}</span></div>
-            : <MessageRow
-              message={item.message} me={user.id} chatId={chat.id} chatName={chat.name} chatInitials={chat.initials} isGroup={isGroup} canCall={!chat.group && !chat.unavailable} inSealed={chat.sealed?.on === true}
-              starts={item.starts} ends={item.ends}
-              seen={item.message.author === "me" && item.message.id > 0 && (isSaved || item.message.id <= peerLastReadMessageId)} seenAt={chat.group ? null : chat.peerLastReadAt}
-              delivered={item.message.author === "me" && item.message.id > 0 && item.message.id <= (chat.peerDeliveredMessageId ?? 0)}
-              menu={menuMessageId === item.message.id ? menuOpensDown ? "down" : "up" : ""}
-              selecting={selected.length > 0} chosen={selected.includes(item.message.id)} deleting={deletingMessageIds.has(item.message.id)} dragged={Boolean(dragging?.some((moved) => moved.id === item.message.id))}
-              covered={item.message.author === "them" && !revealedIds.has(item.message.id) && hasHiddenWord(item.message.text, hiddenWords)}
-              nameTone={isGroup && item.message.author === "them" && item.starts ? lookOf(item.message.senderId).color : ""}
-              quoteText={item.message.replyTo ? quoteWords(item.message.replyTo, byId.get(item.message.replyTo.id)) : ""} quoteTone={item.message.replyTo ? lookOf(item.message.replyTo.authorId).color : ""} quoteIcon={item.message.replyTo ? lookOf(item.message.replyTo.authorId).icon : ""}
-              act={act}
-            />}
-      </Fragment>)}
+      {rows}
       {chat.sealed?.on && !sealedFrom && chat.sealed.after > 0 && <SealLine />}
       {isTyping && <div className="message-row theirs typing-row">
         <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />

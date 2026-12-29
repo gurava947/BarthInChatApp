@@ -163,7 +163,7 @@ html.no-animations .chat-sticker img { animation: none; }
 .mine-bubble .shared-poll-option.selected .poll-mark { background: #fff; }
 .mine-bubble .shared-poll-option.selected .poll-mark .material-icon { color: #222; }
 .poll-bar { position: absolute; right: 6px; bottom: 4px; left: 35px; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, currentColor 16%, transparent); }
-.poll-bar i { height: 100%; display: block; border-radius: 2px; background: currentColor; transition: width .45s cubic-bezier(.2, .8, .2, 1); }
+.poll-bar i { height: 100%; display: block; border-radius: 2px; background: currentColor; transform-origin: left center; transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
 .their-bubble .poll-bar i { background: var(--accent); }
 .people-list { padding: 4px 0 10px; }
 .people-list h3 { margin: 6px 0; display: flex; justify-content: space-between; font-size: 14px; }
