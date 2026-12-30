@@ -129,7 +129,7 @@ export function StoryViewer({ authorId, onClose }: { authorId: string; onClose: 
   return <div className="so-story-viewer theme-dark" role="dialog" aria-modal="true" aria-label={t("{authorName}'s story", { authorName: story.authorName })}>
     <div className="so-story-card" ref={card} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={settle} onContextMenu={(event) => event.preventDefault()}>
       <div className={`so-story-body${story.media ? "" : " is-text"}`} key={story.id}>
-        {story.media && isVideo && <video ref={video} src={shownVideo} playsInline autoPlay poster={stillOf(story.media.url)} onEnded={() => go(1)} />}
+        {story.media && isVideo && <video ref={video} src={shownVideo} playsInline autoPlay data-goes-on="" poster={stillOf(story.media.url)} onEnded={() => go(1)} />}
         {story.media?.mimeType.startsWith("image/") && <img src={photoCopy(story.media.url, 420)} alt={story.caption || t("{authorName}'s story", { authorName: story.authorName })} draggable={false} />}
         {story.caption && <p>{story.caption}</p>}
       </div>

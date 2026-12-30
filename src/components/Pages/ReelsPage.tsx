@@ -97,18 +97,6 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
     const timer = window.setTimeout(() => watched(user.id, post.id), 2000);
     return () => window.clearTimeout(timer);
   }, [isActive, isPlaying, user.id, post.id]);
-  // Another app or tab in front: the reel waits, sound too, and goes on when INChat is back.
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !isActive) return;
-    let stopped = false;
-    const follow = () => {
-      if (document.hidden) { if (!video.paused) { stopped = true; video.pause(); } }
-      else if (stopped) { stopped = false; void video.play().catch(() => undefined); }
-    };
-    document.addEventListener("visibilitychange", follow);
-    return () => document.removeEventListener("visibilitychange", follow);
-  }, [isActive]);
   // A status, the create page or a call over the reel stops it, sound too; one that was playing goes on afterwards.
   const covered = useCovered();
   useEffect(() => {
@@ -264,6 +252,7 @@ const ReelCard = memo(function ReelCard({ post, isActive, near, autoplayReels, l
       <div className="reel-viewer-media-area" onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={() => { pointerStart.current = null; lastTap.current = null; endHold(); }} onContextMenu={(event) => event.preventDefault()}>
         {post.media && isVideo && <video
           ref={videoRef}
+          data-goes-on="page"
           className={`reel-viewer-media${tall ? " is-tall" : ""}`}
           src={source.src}
           poster={stillOf(post.media.url)}

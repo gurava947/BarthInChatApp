@@ -21,7 +21,7 @@ export function NewMessageModal({ search, setSearch, onClose, onOpenProfile }: {
       <h1 id="new-message-title">{t("Find people")}</h1>
       <button type="button" className="icon-button" aria-label={t("Scan a profile code")} onClick={() => setScanning(true)}><Icon name="scan" /></button>
     </div>
-    <label className="search-box modal-search is-big"><Icon name="search" size={22} /><input autoFocus type="search" value={search} aria-label={t("Search people")} placeholder={isSupabaseChatMode ? t("Search by name") : t("Name, @username or full email")} onChange={(event) => setSearch(event.target.value)} /></label>
+    <div className="find-top"><label className="search-box modal-search is-big"><Icon name="search" size={22} /><input autoFocus type="search" value={search} aria-label={t("Search people")} placeholder={isSupabaseChatMode ? t("Search by name") : t("Name, @username or full email")} onChange={(event) => setSearch(event.target.value)} /></label></div>
     {typed ? <>
       {found.map((person) => <PersonCard key={person.id} person={person} onOpen={onOpenProfile} />)}
       {looking && <PeopleSkeleton />}

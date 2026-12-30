@@ -27,12 +27,15 @@ const ownRing = () => every(3200, () => {
 
 const notices = async (callId: string) => (await (await navigator.serviceWorker?.getRegistration())?.getNotifications() ?? []).filter(({ tag }) => tag.split("~")[0] === `call-${callId}`);
 
+/** The notice of the ringing before this one is on its way out; a new one waits for that, or it would go with it. */
+let cleared: Promise<unknown> = Promise.resolve();
 /** Rings for a call that comes in while INChat is open, until the returned function is called. */
 export function ringFor(call: { id: string; name: string; kind: string }) {
   let over = false;
   let stopOwn = () => {};
   const phone = async () => {
     if (!phoneCanRing()) return false;
+    await cleared;
     const registration = await navigator.serviceWorker.getRegistration();
     if (!registration) return false;
     // Out of sight, the notice that was pushed to the phone rings already.
@@ -45,6 +48,6 @@ export function ringFor(call: { id: string; name: string; kind: string }) {
     if (!rings && !over) stopOwn = ownRing();
     if (over) void silence();
   });
-  const silence = () => notices(call.id).then((list) => list.forEach((notice) => notice.close())).catch(() => undefined);
+  const silence = () => cleared = notices(call.id).then((list) => list.forEach((notice) => notice.close())).catch(() => undefined);
   return () => { over = true; stopOwn(); navigator.vibrate?.(0); void silence(); };
 }

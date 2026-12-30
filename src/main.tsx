@@ -13,9 +13,14 @@ import { watchSpeed } from "./utils/speedLog";
 import { watchDialogs } from "./utils/ghosts";
 import { watchKeyboard, watchTabKey } from "./utils/keyboard";
 import { noteAndroidApp, onAndroid, onHomeScreen } from "./utils/androidApp";
+import { keepWhole } from "./utils/noCopy";
+import { watchPlayers } from "./utils/players";
+import { isCovered } from "./utils/playing";
 
 applyPrefs();
 watchDialogs();
+keepWhole(document);
+watchPlayers(document, { session: "mediaSession" in navigator ? navigator.mediaSession : null, oneAtATime: () => getPrefs().pauseOthersWhilePlaying, covered: isCovered });
 watchKeyboard();
 watchTabKey();
 noteAndroidApp();

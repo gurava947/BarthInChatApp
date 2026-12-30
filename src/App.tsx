@@ -88,6 +88,8 @@ import { sealingNow, wipeAccount } from "./services/sealing";
 import { applyMediaLimit, forgetMedia } from "./utils/mediaCache";
 import { forgetKept } from "./services/keptChats";
 import { useCover } from "./utils/playing";
+import { comeBackTo } from "./utils/chatPlace";
+import { ringsNow, type RingChoice } from "./utils/ring";
 import { markStarted } from "./utils/speedLog";
 import { follow, isFlick, paceOf, settleTime } from "./utils/fling";
 import { afterSignOut, cancelAdd, rememberAccount, waitingAccounts } from "./services/accounts";
@@ -156,7 +158,7 @@ async function clearSession() {
 }
 type ActiveLocationShare = { id: string; contactId: string; contactName: string; senderId: string; expiresAt: string; watchId: number | null };
 /** Somewhere the person was, so Back can return there. */
-type Place = { page: Page; profileId: string; selectedId: string; reelId: string | null; posts: PostsView | null; section: SettingsSection | null };
+type Place = { page: Page; profileId: string; selectedId: string; /** On a phone: the chat itself was open, not the list. */ chatOpen: boolean; reelId: string | null; posts: PostsView | null; section: SettingsSection | null };
 const startPage: Page = isSupabaseChatMode ? "Chats" : "Home";
 /** Pages in the bottom bar; every other page opens on top of one of these. */
 const rootPages: Page[] = isSupabaseChatMode ? ["Chats", "Settings"] : ["Home", "Reels", "Chats", "Explore", "Profile"];
@@ -986,7 +988,7 @@ function App() {
       window.removeEventListener("wheel", stop);
     };
   }, [screenKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const here: Place = { page, profileId: profileTargetId, selectedId, reelId, posts: postsView, section: settingsSection };
+  const here: Place = { page, profileId: profileTargetId, selectedId, chatOpen: page === "Chats" && mobileChatOpen, reelId, posts: postsView, section: settingsSection };
   const moveTo = (place: Partial<Place> & { page: Page }, nextTrail: Place[]) => {
     scrollMemory.current.set(screenKey, scroller()?.scrollTop ?? 0);
     setTrail(nextTrail);
@@ -997,7 +999,7 @@ function App() {
     setSettingsSection(place.section ?? null);
     if (place.selectedId) setSelectedId(place.selectedId);
     setSearch("");
-    setMobileChatOpen(false);
+    setMobileChatOpen(Boolean(place.chatOpen));
     setShowNewMessage(false);
   };
   /** Opens a page on top of the current one. */
@@ -1055,6 +1057,7 @@ function App() {
     }
     const last = trail[trail.length - 1];
     if (!last) return false;
+    if (last.page === "Chats") comeBackTo(last.selectedId);
     slideScreen("out", () => { resetSwipe(false); moveTo(last, trail.slice(0, -1)); });
     return true;
   };
@@ -1075,6 +1078,24 @@ function App() {
   const openSearchResults = (query: string) => { openPage("Explore"); setExploreQuery(query); };
   const openPosts = (title: string, ids: string[], startId?: string) => pushPage({ page: "Posts", posts: { title, ids, startId } });
   const openReel = (id: string) => pushPage({ page: "Reels", reelId: id });
+  /** What someone sent in a chat can be older than the posts that are loaded; then it is fetched first. */
+  const openShared: Social["openShared"] = async ({ id, kind }) => {
+    const gone = () => { notify(kind === "reel" ? t("This reel is no longer available.") : t("This post is no longer available.")); if (user) void refresh(user.id); };
+    const show = () => { if (kind === "reel") openReel(id); else openPosts("Post", [id], id); };
+    if (user && data?.feed.some((post) => post.id === id)) {
+      show();
+      // Its author may have deleted it since; that is asked while it opens, so that nobody waits for the answer.
+      void api.olderPosts(user.id, { postId: id }).then(({ posts }) => {
+        if (posts.length) return;
+        setData((current) => current && { ...current, feed: current.feed.filter((post) => post.id !== id) });
+        gone();
+      }).catch(() => undefined);
+      return;
+    }
+    try {
+      if (await loadPost(id)) show(); else gone();
+    } catch { notify(t("It could not be opened. Check your connection.")); }
+  };
   const openChat = (id: string) => {
     if (!data?.chats.some((chat) => chat.id === id)) { notify(t("Follow each other to start a chat.")); return; }
     slideScreen("in", () => {
@@ -1214,13 +1235,14 @@ function App() {
     document.title = user && badgeCount && unreadMessageCount ? `(${unreadMessageCount}) INChat` : "INChat";
   }, [badgeCount, unreadMessageCount, user]);
   const ringing = callSession.activeCall?.status === "incoming";
-  /** The incoming call whose ringing was muted; it can still be answered. */
-  const [hushedCall, setHushedCall] = useState("");
+  /** What was chosen with the sound button of an incoming call; the call can be answered either way. */
+  const [ringChoice, setRingChoice] = useState<RingChoice>(null);
+  const rings = ringsNow(ringChoice, callSession.activeCall?.id ?? "", callSound);
   useEffect(() => {
     const call = callSession.activeCall;
-    if (!ringing || !callSound || !call || hushedCall === call.id) return;
+    if (!ringing || !rings || !call) return;
     return ringFor({ id: call.id, name: call.peerName, kind: call.kind });
-  }, [callSound, ringing, hushedCall, callSession.activeCall?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rings, ringing, callSession.activeCall?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => {
     const active = liveLocationRef.current;
@@ -2268,8 +2290,8 @@ function App() {
       loudSpeaker={callSession.loudSpeaker}
       sinkId={callSession.sinkId}
       onToggleSpeaker={callSession.toggleSpeaker}
-      ringMuted={!callSound || hushedCall === callSession.activeCall.id}
-      onMuteRing={() => setHushedCall(callSession.activeCall?.id ?? "")}
+      rings={rings}
+      onToggleRing={() => setRingChoice({ id: callSession.activeCall?.id ?? "", on: !rings })}
       onToggleNoiseSuppression={callSession.toggleNoiseSuppression}
       onToggleAudioTouchUp={callSession.toggleAudioTouchUp}
       onError={notify}
@@ -2311,7 +2333,7 @@ function App() {
     toggleFollow: (id) => toggleProfileFollow(id, acceptedFollows.current.has(id)),
     connect: sendConnectionRequest,
     answerRequest: (id, accept) => accept ? acceptConnectionRequest(id, false) : declineConnectionRequest(id),
-    openPage, openProfile, openPosts, openReel, openChat, openSearch: openSearchResults,
+    openPage, openProfile, openPosts, openReel, openShared, openChat, openSearch: openSearchResults,
     feedEnd: data.feedNext?.before ?? "", loadOlderPosts, loadPost, loadHistory, clearHistory,
     openCreate: (mode, options) => { if (isSupabaseChatMode) notify(t("Sharing posts is not available in hosted Supabase chat.")); else setCreating({ mode, options }); },
     openStory: setStoryAuthor,

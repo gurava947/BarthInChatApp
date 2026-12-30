@@ -1,6 +1,6 @@
 import { listen } from "../../utils/speech";
 import { t } from "../../i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Icon } from "../Icon";
 import { buzz, getPrefs, usePrefs } from "../../utils/prefs";
 import { loadsByItself } from "../../utils/autoDownload";
@@ -251,7 +251,6 @@ export function VoicePlayer({ url, name, bars: given, seconds, size = 0 }: { url
     const audio = audioRef.current;
     if (!audio) return;
     if (!audio.paused) return audio.pause();
-    if (getPrefs().pauseOthersWhilePlaying) document.querySelectorAll<HTMLMediaElement>("audio, video:not([autoplay])").forEach((other) => { if (other !== audio) other.pause(); });
     audio.playbackRate = rate;
     void audio.play().catch(() => setPlaying(false));
   };
@@ -265,14 +264,20 @@ export function VoicePlayer({ url, name, bars: given, seconds, size = 0 }: { url
     setPosition(fraction * duration);
   };
 
+  /** The finger draws the place along the wave; a finger that scrolls the chat does not. */
+  const drawn = useRef<{ x: number; on: boolean } | null>(null);
+  const seekTo = (event: ReactPointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (box.width) seek(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)));
+  };
+
   return <div className={`voice-player${playing ? " is-playing" : ""}`}>
     <button type="button" className="voice-play" aria-label={playing ? t("Pause voice message") : t("Play {name}", { name })} onClick={toggle}><Icon name={playing ? "pause" : "play"} size={22} /></button>
     <span className="voice-body">
       <span className="voice-wave" role="slider" tabIndex={0} aria-label={t("Seek voice message")} aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(position)}
-        onClick={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          seek(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)));
-        }}
+        onPointerDown={(event) => { event.stopPropagation(); drawn.current = { x: event.clientX, on: false }; event.currentTarget.setPointerCapture(event.pointerId); }}
+        onPointerMove={(event) => { const from = drawn.current; if (!from || (!from.on && Math.abs(event.clientX - from.x) < 5)) return; from.on = true; seekTo(event); }}
+        onPointerUp={(event) => { if (drawn.current) seekTo(event); drawn.current = null; }} onPointerCancel={() => { drawn.current = null; }}
         onKeyDown={(event) => {
           if (!duration || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
           event.preventDefault();
@@ -283,7 +288,7 @@ export function VoicePlayer({ url, name, bars: given, seconds, size = 0 }: { url
       <small>{clock(playing || position ? position : duration)}</small>
     </span>
     <button type="button" className="voice-rate" aria-label={t("Playback speed {rate}x", { rate })} onClick={nextRate}>{rate}×</button>
-    <audio ref={audioRef} className="voice-audio" preload={early ? "metadata" : "none"} src={url}
+    <audio ref={audioRef} className="voice-audio" data-title={given || name.startsWith("voice-") ? t("Voice message") : name} preload={early ? "metadata" : "none"} src={url}
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
       onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
       onEnded={() => { setPlaying(false); setPosition(0); }} />

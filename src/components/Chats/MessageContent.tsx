@@ -3,7 +3,7 @@ import { t } from "../../i18n";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { VoicePlayer } from "./Voice";
 import { VideoStill } from "../Social/VideoStill";
-import { fittingVideo, photoCopy, stillOf } from "../../utils/speed";
+import { photoCopy } from "../../utils/speed";
 import { getPrefs, mayMove, usePrefs } from "../../utils/prefs";
 import { clockTime, dateText } from "../../utils/listTime";
 import { isCovered, isVisualFile } from "../../utils/adult";
@@ -12,7 +12,8 @@ import { saveToGallery, type GalleryKind } from "../../utils/gallery";
 import { discardMessage } from "../../utils/outbox";
 import { MiniFace } from "../Avatar/MiniFace";
 import { Icon } from "../Icon";
-import { initialsOf, useSocial } from "../Social/context";
+import { initialsOf, useSocial, useSocialCore } from "../Social/context";
+import { Glyph } from "../Social/Glyph";
 import { personName } from "../../utils/kindWords";
 import { Sheet } from "./Dialogs";
 import { OncePhoto } from "./OncePhoto";
@@ -27,6 +28,7 @@ import type { EventPayload, MediaFile, Message, Person, PollPayload, SharedConta
 const PhotoViewer = part(() => import("./PhotoViewer").then((file) => file.PhotoViewer));
 
 const isVisual = isVisualFile;
+type SharedFeed = Extract<NonNullable<Message["payload"]>, { kind: "feed" }>["post"];
 
 /** A file on its way: light runs over it, a small figure says how much has gone, and a cross stops it. No ring. */
 function Going({ message }: { message: Message }) {
@@ -50,7 +52,7 @@ function RoundVideo({ file }: { file: MediaFile }) {
     void player.play().catch(() => undefined);
     setLoud(!loud);
   }}>
-    <video ref={video} src={starts ? file.url : `${file.url}#t=0.1`} muted loop autoPlay={starts} playsInline preload="metadata" onTimeUpdate={(event) => { const { currentTime, duration } = event.currentTarget; if (duration) setAt(currentTime / duration); }} onEnded={(event) => { const player = event.currentTarget; player.muted = true; player.loop = true; setLoud(false); void player.play().catch(() => undefined); }} />
+    <video ref={video} src={starts ? file.url : `${file.url}#t=0.1`} muted loop autoPlay={starts} playsInline data-goes-on="" preload="metadata" onTimeUpdate={(event) => { const { currentTime, duration } = event.currentTarget; if (duration) setAt(currentTime / duration); }} onEnded={(event) => { const player = event.currentTarget; player.muted = true; player.loop = true; setLoud(false); void player.play().catch(() => undefined); }} />
     <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48.5" pathLength="100" strokeDasharray={`${at * 100} 100`} /></svg>
     {!loud && <span><Icon name="volumeOff" size={16} /></span>}
   </button>;
@@ -247,6 +249,23 @@ function Place({ sealed, spot, label, accuracy, live, expiresAt }: { sealed?: bo
   </div>;
 }
 
+/** A post or a reel someone sent: its picture, and a tap opens it where it is watched, commented and liked. */
+export function SharedPost({ post }: { post: SharedFeed }) {
+  const { openShared } = useSocialCore();
+  const [opening, setOpening] = useState(false);
+  if (!post) return <div className="shared-feed-card"><span className="shared-feed-copy"><strong>{t("Post removed")}</strong><small>{t("It was taken down, or its author shares it with fewer people.")}</small></span></div>;
+  const { media, authorName, caption } = post;
+  const film = media?.mimeType.startsWith("video/");
+  const open = () => { if (opening) return; setOpening(true); void openShared(post).finally(() => setOpening(false)); };
+  return <button type="button" className={`shared-post${post.kind === "reel" ? " is-reel" : ""}${media ? "" : " is-words"}${opening ? " is-opening" : ""}`} aria-busy={opening}
+    aria-label={post.kind === "reel" ? t("Open the reel by {name}", { name: authorName }) : t("Open the post by {name}", { name: authorName })} onClick={(event) => { event.stopPropagation(); open(); }}>
+    {media && (film ? <VideoStill url={media.url} /> : <img src={photoCopy(media.url, 280)} alt="" loading="lazy" decoding="async" draggable={false} />)}
+    {post.kind === "reel" && <span className="shared-post-mark"><Glyph name="reels" size={20} /></span>}
+    {film && <span className="shared-post-play"><Icon name="play" size={26} /></span>}
+    <span className="shared-post-copy"><strong>{authorName}</strong>{caption && <small>{caption}</small>}</span>
+  </button>;
+}
+
 export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp, onOpenProfile, onCall }: {
   message: Message;
   me: string;
@@ -272,17 +291,6 @@ export function MessageContent({ message, me, chatKind, onPollVote, onEventRsvp,
     const spot = typeof latitude === "number" && typeof longitude === "number" && Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null;
     return <Place sealed={message.sealed} spot={spot} label={payload.label} accuracy={payload.accuracy ?? null} live={Boolean(payload.liveShareId)} expiresAt={payload.expiresAt} />;
   }
-  if (payload.kind === "feed") return <div className="shared-feed-card">
-    {payload.post
-      ? <>
-        {payload.post.media?.mimeType.startsWith("video/") && <video className="shared-feed-media" src={fittingVideo(payload.post.media.url)} poster={stillOf(payload.post.media.url)} controls playsInline preload="none" aria-label={t("{authorName}'s shared {kind}", { authorName: payload.post.authorName, kind: t(payload.post.kind) })} />}
-        {payload.post.media?.mimeType.startsWith("image/") && <img className="shared-feed-media" src={photoCopy(payload.post.media.url, 280)} alt={payload.post.caption || t("{authorName}'s shared post", { authorName: payload.post.authorName })} loading="lazy" />}
-        <span className="shared-feed-copy">
-          <strong>{payload.post.kind === "reel" ? t("Reel") : t("Post")} · {payload.post.authorName}</strong>
-          {payload.post.caption && <small>{payload.post.caption}</small>}
-        </span>
-      </>
-      : <span className="shared-feed-copy"><strong>{t("Post removed")}</strong><small>{t("It was taken down, or its author shares it with fewer people.")}</small></span>}
-  </div>;
+  if (payload.kind === "feed") return <SharedPost post={payload.post} />;
   return null;
 }

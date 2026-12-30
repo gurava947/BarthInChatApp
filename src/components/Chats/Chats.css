@@ -15,7 +15,6 @@
 .shared-media-image { width: min(280px, 100%); max-height: 270px; object-fit: cover; border-radius: 10px; }
 .shared-media-video { width: min(280px, 100%); max-height: 270px; border-radius: 10px; background: #101610; }
 .shared-feed-card { width: min(280px, 100%); overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); }
-.shared-feed-media { width: 100%; max-height: 270px; display: block; object-fit: cover; background: #101610; }
 .shared-feed-copy { padding: 8px 10px; display: grid; gap: 4px; }
 .shared-feed-copy strong { font-size: 11px; }
 .shared-feed-copy small { color: var(--muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }

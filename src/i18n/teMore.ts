@@ -214,7 +214,6 @@ export const teMore: Record<string, string> = {
   "Their video is paused. You can still talk.": "అవతలివారి వీడియో ఆగింది. మాట్లాడవచ్చు.",
   "Weak signal: only your voice is sent for now": "సిగ్నల్ బలహీనంగా ఉంది: ప్రస్తుతం మీ మాట మాత్రమే వెళ్తోంది",
   "Return to call": "కాల్‌కు తిరిగి వెళ్లండి",
-  "Ringing is muted": "రింగ్ మ్యూట్ అయింది",
   "Mute ringing": "రింగ్ మ్యూట్ చేయండి",
   "Decline call": "కాల్ తిరస్కరించండి",
   "Unmute microphone": "మైక్ ఆన్ చేయండి",

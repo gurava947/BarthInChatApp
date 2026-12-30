@@ -24,6 +24,9 @@ body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; bac
 html[lang="te"] body { line-height: 1.65; }
 button { font: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+/* Nothing here is selected, dragged or saved by the browser (src/utils/noCopy.ts). */
+html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+img, svg, a { -webkit-user-drag: none; }
 
 /* One column in the middle, with the same room on both sides. */
 .bar, main { width: 100%; max-width: 480px; margin-left: auto; margin-right: auto; padding-right: max(20px, env(safe-area-inset-right)); padding-left: max(20px, env(safe-area-inset-left)); }

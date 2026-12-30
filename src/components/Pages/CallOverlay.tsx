@@ -54,8 +54,9 @@ type CallOverlayProps = {
   /** Where the sound comes out, for browsers that let a page choose it. */
   sinkId: string;
   onToggleSpeaker: () => Promise<void>;
-  ringMuted: boolean;
-  onMuteRing: () => void;
+  /** An incoming call: whether it is heard now. */
+  rings: boolean;
+  onToggleRing: () => void;
   onToggleNoiseSuppression: () => Promise<void>;
   onToggleAudioTouchUp: () => Promise<void>;
   onError: (message: string) => void;
@@ -132,8 +133,8 @@ export function CallOverlay({
   loudSpeaker,
   sinkId,
   onToggleSpeaker,
-  ringMuted,
-  onMuteRing,
+  rings,
+  onToggleRing,
   onToggleNoiseSuppression,
   onToggleAudioTouchUp,
   onError,
@@ -322,7 +323,7 @@ export function CallOverlay({
       {pictured && <span className="float-corner" aria-hidden="true" {...floating.corner} />}
       <div className="call-controls">
         {call.status === "incoming" ? <>
-          <ControlButton icon={ringMuted ? "volumeOff" : "volumeUp"} label={ringMuted ? t("Ringing is muted") : t("Mute ringing")} active={ringMuted} disabled={ringMuted} onClick={onMuteRing} />
+          <ControlButton icon={rings ? "volumeUp" : "volumeOff"} label={rings ? t("Mute ringing") : t("Turn ringing on")} active={!rings} onClick={onToggleRing} />
           <ControlButton icon="callEnd" label={t("Decline call")} danger onClick={onFinish} />
           <ControlButton icon="call" label={t(call.kind === "video" ? "Accept video call" : "Accept voice call")} onClick={accept} />
         </> : <>

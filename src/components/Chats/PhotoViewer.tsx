@@ -8,6 +8,7 @@ import { useLayer } from "../../utils/layers";
 import { Icon } from "../Icon";
 import type { MediaFile } from "../../types";
 import { useOpenFiles } from "./useOpenFiles";
+import { VideoPlayer, type VideoPlayerHandle } from "./VideoPlayer";
 
 type View = { zoom: number; x: number; y: number };
 const still: View = { zoom: 1, x: 0, y: 0 };
@@ -19,9 +20,12 @@ export function PhotoViewer({ files: given, start, from, onClose }: { files: Med
   const [index, setIndex] = useState(start);
   // An encrypted photo or video is opened when its turn comes; its lighter copy shows until then.
   const files = useOpenFiles(given, (_, place) => place === index ? "whole" : "none");
+  const file = files[index];
+  const video = file.mimeType.startsWith("video/");
   const { tapNextMedia } = usePrefs();
   const screen = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
+  const film = useRef<VideoPlayerHandle>(null);
   const view = useRef<View>(still);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const pull = useRef({ x: 0, y: 0, dx: 0, dy: 0, at: 0, moved: false, pinched: false });
@@ -58,7 +62,7 @@ export function PhotoViewer({ files: given, start, from, onClose }: { files: Med
     if (files.length < 2) return;
     setIndex((current) => (current + by + files.length) % files.length);
   };
-  useEffect(() => { show(still); drag(0, 0); }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { show(still); drag(0, 0); if (!video) screen.current?.classList.remove("is-resting"); }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
   // The first photo grows out of the thumbnail that was tapped, once its size is known.
   useLayoutEffect(() => {
     const image = picture.current;
@@ -92,8 +96,6 @@ export function PhotoViewer({ files: given, start, from, onClose }: { files: Med
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const file = files[index];
-  const video = file.mimeType.startsWith("video/");
   // The copy that the chat already shows is there at once; the whole photo takes its place when it has arrived.
   const [whole, setWhole] = useState("");
   useEffect(() => {
@@ -109,7 +111,7 @@ export function PhotoViewer({ files: given, start, from, onClose }: { files: Med
     return { size: Math.hypot(one.x - two.x, one.y - two.y), x: (one.x + two.x) / 2, y: (one.y + two.y) / 2 };
   };
   const down = (event: ReactPointerEvent) => {
-    if ((event.target as Element).closest(".photo-viewer-bar, video")) return;
+    if ((event.target as Element).closest(".photo-viewer-bar, .film button, .film-bar")) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     if (!fingers.current.size) pull.current = { x: event.clientX, y: event.clientY, dx: 0, dy: 0, at: Date.now(), moved: false, pinched: false };
     fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -152,9 +154,11 @@ export function PhotoViewer({ files: given, start, from, onClose }: { files: Med
     }
     if (event.type === "pointercancel") return;
     const { clientX: x, clientY: y } = event;
+    // A film reads its own taps: play and pause, or ten seconds on. It closes with a pull, the cross or Back.
+    if (video) { film.current?.tap(x); return; }
     const tap = lastTap.current;
     window.clearTimeout(tap.timer);
-    if (!video && Date.now() - tap.at < 300 && Math.hypot(x - tap.x, y - tap.y) < 40) {
+    if (Date.now() - tap.at < 300 && Math.hypot(x - tap.x, y - tap.y) < 40) {
       tap.at = 0;
       zoomAt(view.current.zoom > 1.01 ? 1 : 2.5, x, y, true);
       return;
@@ -168,13 +172,12 @@ export function PhotoViewer({ files: given, start, from, onClose }: { files: Med
       else onClose();
     };
     // Wait a moment: the next tap may make it a double one.
-    if (video) act();
-    else tap.timer = window.setTimeout(act, 310);
+    tap.timer = window.setTimeout(act, 310);
   };
   return createPortal(<div ref={screen} className="photo-viewer" role="dialog" aria-modal="true" aria-label={file.name}
     onClick={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-    <div className="photo-stage">{video ? <video key={file.url} src={fittingVideo(file.url)} poster={stillOf(file.url)} controls autoPlay playsInline /> : <img key={file.url} ref={picture} src={whole === file.url ? nearest(file.url) : photoCopy(file.url, files.length === 1 ? 300 : 190)} alt={file.name} draggable={false} />}</div>
+    <div className="photo-stage">{video ? <VideoPlayer key={file.url} ref={film} src={fittingVideo(file.url)} poster={file.still ?? stillOf(file.url)} label={file.name} autoPlay tapsGiven onButtons={(shown) => screen.current?.classList.toggle("is-resting", !shown)} /> : <img key={file.url} ref={picture} src={whole === file.url ? nearest(file.url) : photoCopy(file.url, files.length === 1 ? 300 : 190)} alt={file.name} draggable={false} />}</div>
     <div className="photo-viewer-bar" onClick={(event) => event.stopPropagation()}>
       <button type="button" aria-label={t("Close photo")} onClick={onClose}><Icon name="close" /></button>
       <span>{files.length > 1 ? t("{at} of {total}", { at: index + 1, total: files.length }) : file.name}</span>

@@ -18,6 +18,7 @@ import { useLayer } from "../../utils/layers";
 import { part } from "../../utils/part";
 import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
+import { arrived, keepPlace, placeOf } from "../../utils/chatPlace";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
 import { isCovered } from "../../utils/adult";
 import { buzz, getPrefs, mayMove, nameColors, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
@@ -199,7 +200,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const refreshTouchStart = useRef<{ x: number; y: number } | null>(null);
   const previousChatId = useRef(chat.id);
-  const followLatestMessage = useRef(true);
+  /** Coming back from a page that was opened in this chat, such as a reel: the chat stands where it was. */
+  const leftAt = useRef(placeOf(chat.id));
+  const followLatestMessage = useRef(!leftAt.current);
   /** The newest message and where it stood, so the list can glide when another one comes. */
   const lastRow = useRef<{ row: Element; top: number } | null>(null);
   /** Older rows are about to come in front of this one, which must not move on the screen. */
@@ -623,7 +626,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const [codeOf, setCodeOf] = useState("");
   // Only the end of the chat is drawn; more rows come in as the top gets near. The place is kept as a time, so it holds
   // while messages come and go on either side of it.
-  const drawnFrom = useRef({ chat: "", at: 0 });
+  const drawnFrom = useRef(leftAt.current ? { chat: chat.id, at: leftAt.current.at } : { chat: "", at: 0 });
   const [, redraw] = useState(0);
   let first = drawnFrom.current.chat === chat.id ? indexAt(timeline, drawnFrom.current.at) : timeline.length;
   if (first > Math.max(0, timeline.length - firstRows)) first = Math.max(0, timeline.length - firstRows);
@@ -730,6 +733,36 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     }
     lastRow.current = newest && { row: newest, top };
   }, [timeline, firstKey, isTyping, chat.id]);
+  useLayoutEffect(() => {
+    const area = messageAreaRef.current;
+    const back = leftAt.current;
+    leftAt.current = null;
+    arrived();
+    const row = back && area?.querySelector(`:scope > [data-message-id="${back.message}"]`);
+    if (!area || !row) return;
+    const settle = () => { area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top - back.top; };
+    settle();
+    // Photos above it take their height a moment later; the first touch ends the holding.
+    const resized = new ResizeObserver(settle);
+    for (const child of area.children) resized.observe(child);
+    const stop = () => { resized.disconnect(); window.clearTimeout(timer); };
+    const timer = window.setTimeout(stop, 1500);
+    area.addEventListener("pointerdown", stop, { once: true, passive: true });
+    area.addEventListener("wheel", stop, { once: true, passive: true });
+    return stop;
+  }, []);
+  // Kept when the chat goes off the screen, whatever took its place.
+  const chatShown = useRef(chat.id);
+  chatShown.current = chat.id;
+  useLayoutEffect(() => {
+    const area = messageAreaRef.current;
+    return () => {
+      if (!area) return;
+      const top = area.getBoundingClientRect().top;
+      const row = followLatestMessage.current ? null : [...area.querySelectorAll<HTMLElement>(":scope > [data-message-id]")].find((item) => item.getBoundingClientRect().bottom > top + 60);
+      keepPlace(chatShown.current, row ? { at: drawnFrom.current.at, message: row.dataset.messageId!, top: row.getBoundingClientRect().top - top } : null);
+    };
+  }, []);
   // A photo or a video takes its height when it arrives, and the list gets shorter under the offline line: the newest
   // message stays in sight then too.
   useEffect(() => {

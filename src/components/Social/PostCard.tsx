@@ -70,7 +70,7 @@ function FeedVideo({ url, label, onWatched }: { url: string; label: string; onWa
     return () => { observer.disconnect(); leavesNow(video); };
   }, [autoplay, url, close]);
   return <>
-    <video ref={ref} src={close ? source.src : undefined} poster={stillOf(url)} muted={muted} loop playsInline preload="metadata" aria-label={label} onLoadedMetadata={source.onReady} onWaiting={source.onWaiting} onPlaying={() => { source.onPlaying(); window.clearTimeout(watching.current); watching.current = window.setTimeout(onWatched, 3000); }} onPause={() => window.clearTimeout(watching.current)} />
+    <video ref={ref} src={close ? source.src : undefined} poster={stillOf(url)} muted={muted} loop playsInline data-goes-on="page" preload="metadata" aria-label={label} onLoadedMetadata={source.onReady} onWaiting={source.onWaiting} onPlaying={() => { source.onPlaying(); window.clearTimeout(watching.current); watching.current = window.setTimeout(onWatched, 3000); }} onPause={() => window.clearTimeout(watching.current)} />
     <button type="button" className="so-sound" aria-label={muted ? t("Turn sound on") : t("Turn sound off")} onClick={() => setMuted(!muted)}><Glyph name={muted ? "mute" : "sound"} size={14} /></button>
   </>;
 }

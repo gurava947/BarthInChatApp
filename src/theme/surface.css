@@ -2,7 +2,8 @@
    blurred. Liquid glass also bends it at the edges (utils/liquid.ts). Chosen in Settings › Chat settings. */
 
 :root, .app-shell, .login-screen, .theme-dark, .skin {
-  --bar-bg: var(--app-bg); --bar-fx: none; --bar-edge: none;
+  /* No edge is a shadow of nothing, not "none": in a list of shadows "none" would take the others away too. */
+  --bar-bg: var(--app-bg); --bar-fx: none; --bar-edge: 0 0 transparent;
   --pop-bg: var(--sheet); --card-bg: var(--sheet); --pop-fx: none; --pop-edge: 0 0 0 .5px var(--hair);
   --box-bg: var(--field); --box-fx: none; --box-edge: none;
   --veil: rgba(6, 8, 14, .5);
@@ -59,7 +60,13 @@ html.float-bar .app-shell.app-shell { --nav: calc(78px + env(safe-area-inset-bot
 html.float-bar .app-shell.app-shell .so-nav { right: 16px; bottom: calc(10px + env(safe-area-inset-bottom)); left: 16px; width: auto; max-width: 460px; height: 60px; min-height: 60px; margin: 0 auto; padding: 0 8px; border-radius: 30px; transform: none; }
 html.float-bar .app-shell .so-nav::before { bottom: 0; left: 8px; width: calc((100% - 16px) / var(--count)); clip-path: inset(calc(50% - 22px) calc(50% - 32px) round 22px); }
 html.float-bar .app-shell .so-nav::after { box-shadow: var(--lift-2), var(--pop-edge), var(--bar-edge); }
+/* A row that scrolls by fades out before it reaches the hanging bar: nothing shows around it or below it. */
+html.float-bar .app-shell:not(.is-reels-page, .is-mobile-chat, .is-whole-page):has(> .so-nav)::after { content: ""; position: fixed; z-index: 19; inset: auto 0 0; height: calc(var(--nav) + 14px); background: linear-gradient(transparent, color-mix(in srgb, var(--app-bg) 82%, transparent) 34%, var(--app-bg) 62%); pointer-events: none; }
+html.has-keyboard.float-bar .app-shell.app-shell::after { display: none; }
+/* Every page leaves room for the bar, also above the home line of an iPhone. */
+@media (max-width: 767.98px) { .app-shell.app-shell:not(.is-chats-page, .is-reels-page) > .main-content { padding-bottom: calc(var(--nav) + 18px); } }
 @media (min-width: 768px) {
+  html.float-bar .app-shell.app-shell::after { display: none; }
   html.float-bar .app-shell.app-shell { --nav: 0px; }
   html.float-bar .app-shell.app-shell .so-nav { top: 10px; right: auto; bottom: 10px; left: 8px; width: 62px; height: auto; max-width: none; margin: 0; padding: 18px 4px 20px; border-radius: 31px; }
   /* The rail rule above moves the pill with transform. A top that also follows --at would move it twice. */

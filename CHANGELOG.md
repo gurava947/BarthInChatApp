@@ -2,6 +2,19 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.38.0 (2026-12-30)
+
+Films, reels and sounds behave like in an app, and nothing on the screen is there to be copied.
+
+- A reel or post sent in a chat shows as a picture with its author. A tap opens it in Reels or Posts and plays it; Back returns to the same place in the chat. One that was deleted says so.
+- INChat has its own film player, in chats and in the preview before sending: a tap plays and pauses, two taps on a side skip ten seconds, a line to any moment, the time, sound and full screen. The buttons rest after three seconds and wear the theme's accent. The browser's own player is used nowhere any more.
+- When INChat is left, every film stops at once: reels, stories, chats, the create page. Reels and stories go on when it is back. A voice message goes on in the background, with its buttons on the lock screen and in the notification. Only one thing is heard at a time. Calls are not touched.
+- A finger draws the place along the wave of a voice message.
+- Words, names, icons, the logo, photos and videos are not selected, copied, dragged or saved by the browser, and a long press opens no browser menu. Where a person writes, everything works as before; Copy in the message menu and the copy buttons for codes and links stay.
+- The sound button of an incoming call turns the ringing off and on again, as often as wanted. It could be pressed only once.
+- The last row of every list stands above the bottom bar, and rows fade out before they reach it. The search box of "Find people" stands on a ground of its own.
+- The hanging bottom bar has its edge and shadow without glass too, also during a call. The word "none" in a list of shadows had taken all of them away.
+
 ## 1.37.0 (2026-12-30)
 
 Groups are out of INChat for now.

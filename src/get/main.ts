@@ -5,9 +5,11 @@ import { currentThemeId, dressApp, themeById } from "../theme/themes";
 import { keepPrefs, keptPrefs } from "../utils/keptPrefs";
 import { gradients, patterns, scenes, wallOf } from "../data/wallpapers";
 import { pickWall, suits } from "../utils/pickWall";
+import { keepWhole } from "../utils/noCopy";
 
 const version = "1.7"; // versionName in android/app/build.gradle
 const root = document.documentElement;
+keepWhole(document);
 const find = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const kept = keptPrefs();
 const phoneIsDark = window.matchMedia("(prefers-color-scheme: dark)");

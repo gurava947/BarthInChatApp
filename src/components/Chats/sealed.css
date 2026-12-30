@@ -32,7 +32,7 @@
 .code-card { margin: 0 0 14px; padding: 18px 12px; border: 1px solid var(--hair, var(--line)); border-radius: 20px; }
 .code-card .gradient-qr { width: min(180px, 56vw); max-width: none; aspect-ratio: 1; margin: 0 auto 16px; padding: 12px; border-radius: 16px; box-shadow: none; }
 .code-card .gradient-qr::before { content: none; }
-.sealed-digits { display: grid; grid-template-columns: repeat(4, 5ch); justify-content: center; gap: 8px clamp(8px, 3.4vw, 16px); margin: 0; font: 600 clamp(13px, 4vw, 16px)/1.3 ui-monospace, monospace; letter-spacing: .06em; user-select: text; }
+.sealed-digits { display: grid; grid-template-columns: repeat(4, 5ch); justify-content: center; gap: 8px clamp(8px, 3.4vw, 16px); margin: 0; font: 600 clamp(13px, 4vw, 16px)/1.3 ui-monospace, monospace; letter-spacing: .06em; }
 .sealed-digits span { min-height: 1.3em; border-radius: 6px; }
 .sealed-digits.is-coming span { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .seal-switch { margin: 14px 0 0; }
@@ -65,7 +65,7 @@
 .sealed-ways { display: grid; gap: 8px; }
 .sealed-ways button:not(.primary-button) { min-height: 44px; border: 0; border-radius: 12px; background: var(--green-faint); color: inherit; font-weight: 600; cursor: pointer; }
 .sealed-ways .is-danger { color: #d92d20 !important; }
-.sealed-key, .sealed-key-input { display: block; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--line, rgba(128, 128, 128, .35)); border-radius: 12px; background: transparent; color: inherit; font: 600 15px/1.7 ui-monospace, monospace; word-break: break-word; user-select: all; }
+.sealed-key, .sealed-key-input { display: block; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--line, rgba(128, 128, 128, .35)); border-radius: 12px; background: transparent; color: inherit; font: 600 15px/1.7 ui-monospace, monospace; word-break: break-word; }
 .sealed-key-input { margin-bottom: 12px; text-transform: uppercase; }
 .sealed-check { display: flex; align-items: center; gap: 8px; margin: 14px 0; font-size: 14px; }
 .sealed-sheet .tg-sheet-actions button { white-space: nowrap; }

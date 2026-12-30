@@ -41,6 +41,8 @@ export type Social = {
   openProfile: (id: string) => void;
   openPosts: (title: string, ids: string[], startId?: string) => void;
   openReel: (id: string) => void;
+  /** Opens a post or reel that was sent in a chat; Back returns to that place in the chat. */
+  openShared: (post: { id: string; kind: "post" | "reel" }) => Promise<void>;
   /** Opens Explore with these words, such as a #tag. */
   openSearch: (words: string) => void;
   /** When the oldest post is from that is loaded without a gap; "" when there are no older ones. */

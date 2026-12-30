@@ -1,9 +1,14 @@
 /* Finding people. */
 
 .find-people { width: min(100%, 720px); min-height: 0; margin: 0 auto; padding: 0 8px 28px; flex: 1 1 auto; overflow-y: auto; color: var(--ink); box-sizing: border-box; }
+/* On a phone the list goes on behind the bottom bar; its last person stands above it. */
+@media (max-width: 720px) { .find-people { padding-bottom: calc(var(--nav, 0px) + 18px); } }
 .find-bar { min-height: 56px; padding: 0 4px; display: flex; align-items: center; gap: 6px; }
 .find-bar h1 { margin: 0; flex: 1; font-size: 20px; font-weight: 700; letter-spacing: -.3px; }
-.app-shell .search-box.is-big { position: sticky; z-index: 4; top: 0; min-height: 54px; margin: 0 4px 10px; padding: 0 20px; display: flex; align-items: center; gap: 12px; }
+/* The search box stays at the top on a ground of its own: no row shows beside it. */
+.find-top { position: sticky; z-index: 4; top: 0; margin: 0 -8px; padding: 2px 12px 10px; background: var(--app-bg); }
+.find-top::after { content: ""; position: absolute; top: 100%; right: 0; left: 0; height: 12px; background: linear-gradient(var(--app-bg), transparent); pointer-events: none; }
+.app-shell .search-box.is-big { min-height: 54px; margin: 0; padding: 0 20px; display: flex; align-items: center; gap: 12px; }
 .search-box.is-big input { width: 100%; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 17px; }
 .so-explore .so-search-bar .so-field { min-height: 50px; }
 .so-explore .so-search-bar .so-field input { font-size: 16.5px; }

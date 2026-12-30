@@ -1,0 +1,47 @@
+/* INChat's own player for films (components/Chats/VideoPlayer.tsx). It stands on black in every theme; the line and its
+   knob wear the accent of the theme. Only opacity and transform move, so a film at 120 pictures a second keeps its pace. */
+.film { --wash-deep: rgba(255, 255, 255, .34); position: relative; width: 100%; height: 100%; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; color: #fff; -webkit-tap-highlight-color: transparent; }
+.film > video { grid-area: 1 / 1; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.film.is-whole { background: #000; }
+.film.is-whole > video { width: 100%; height: 100%; }
+.film-middle { z-index: 1; grid-area: 1 / 1; display: flex; align-items: center; gap: clamp(14px, 7vw, 34px); }
+.film-bar { position: absolute; z-index: 1; inset: auto 0 0; padding: 34px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 2px; background: linear-gradient(transparent, rgba(0, 0, 0, .62)); }
+.film-bar input[type="range"] { grid-column: 1 / -1; height: 44px; touch-action: none; }
+.film-bar input[type="range"]:disabled { opacity: .4; }
+.film-time { padding-left: 4px; font-size: 13.5px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+:is(.film-middle, .film-bar) { opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+.film.is-awake .film-bar { opacity: 1; pointer-events: auto; }
+.film.is-awake .film-middle { opacity: 1; }
+.film.is-awake .film-middle > button { pointer-events: auto; }
+.film button { padding: 0; display: grid; place-items: center; border: 0; color: #fff; cursor: pointer; transition: transform .14s ease; }
+.film button:active { transform: scale(.9); }
+.film-button { width: 48px; height: 48px; border-radius: 50%; background: transparent; }
+.film-middle .film-button { background: rgba(0, 0, 0, .42); }
+.film-play { width: 68px; height: 68px; border-radius: 50%; background: rgba(0, 0, 0, .52); }
+.film-skipped { position: absolute; z-index: 1; top: 50%; width: 76px; height: 76px; margin-top: -38px; display: grid; place-content: center; justify-items: center; border-radius: 50%; background: rgba(0, 0, 0, .52); font-size: 13px; font-weight: 700; pointer-events: none; opacity: 0; animation: film-skipped .7s ease-out; }
+.film-skipped.is-back { left: 9%; }
+.film-skipped.is-forward { right: 9%; }
+@keyframes film-skipped { 0% { opacity: 0; transform: scale(.8); } 18%, 65% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* In the viewer the film takes the whole screen; its top bar goes and comes with the film's own buttons. */
+.photo-viewer .film { width: 100vw; height: 100dvh; }
+.photo-viewer.is-resting .photo-viewer-bar { opacity: 0; pointer-events: none; }
+.media-review-stage > .film { border-radius: 10px; }
+
+/* ---------- A post or a reel someone sent in a chat ---------- */
+.shared-post { position: relative; width: min(230px, 58vw); padding: 0; display: block; overflow: hidden; border: 0; border-radius: 14px; background: #101214; color: #fff; font: inherit; text-align: start; cursor: pointer; transition: transform .16s ease, opacity .16s ease; }
+.shared-post:active { transform: scale(.985); }
+.shared-post.is-opening { opacity: .72; }
+.shared-post > :is(img, canvas) { width: 100%; display: block; aspect-ratio: 1; object-fit: cover; }
+.shared-post.is-reel { width: min(200px, 52vw); }
+.shared-post.is-reel > :is(img, canvas) { aspect-ratio: 9 / 14; }
+.shared-post::after { content: ""; position: absolute; inset: 40% 0 0; background: linear-gradient(transparent, rgba(0, 0, 0, .72)); pointer-events: none; }
+.shared-post-mark { position: absolute; z-index: 1; top: 10px; right: 10px; display: grid; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+.shared-post-play { position: absolute; z-index: 1; top: 50%; left: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; display: grid; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, .46); }
+.shared-post-copy { position: absolute; z-index: 1; inset: auto 12px 10px; display: grid; gap: 2px; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+.shared-post-copy strong { overflow: hidden; font-size: 13.5px; font-weight: 650; white-space: nowrap; text-overflow: ellipsis; }
+.shared-post-copy small { display: -webkit-box; overflow: hidden; color: rgba(255, 255, 255, .86); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.shared-post.is-words { background: color-mix(in srgb, currentColor 9%, transparent); color: inherit; padding: 12px; }
+.shared-post.is-words::after { content: none; }
+.shared-post.is-words .shared-post-copy { position: static; text-shadow: none; }
+.shared-post.is-words .shared-post-copy small { color: inherit; opacity: .8; -webkit-line-clamp: 5; }

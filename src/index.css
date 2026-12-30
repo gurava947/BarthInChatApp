@@ -27,7 +27,11 @@ button { color: inherit; }
 html { -webkit-tap-highlight-color: transparent; }
 :where(:focus, :focus-visible) { outline: none; }
 html.by-tab :focus-visible { outline: 2px solid color-mix(in srgb, var(--ink) 50%, transparent); outline-offset: 2px; }
-:where(button, [role="button"], label, nav, summary, img, svg) { -webkit-user-select: none; user-select: none; }
+/* INChat is an app: its words, icons, photos and logo are not selected, dragged or saved by the browser (utils/noCopy.ts).
+   Only where a person writes everything works as usual. */
+html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+:where(input, textarea, [contenteditable]) { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+:where(img, a, video, svg, canvas) { -webkit-user-drag: none; }
 :where(input, textarea) { caret-color: var(--accent); }
 button:disabled { cursor: not-allowed; }
 

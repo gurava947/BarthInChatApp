@@ -9,6 +9,7 @@ import { useLayer } from "../../../utils/layers";
 import { getPrefs, setPrefs } from "../../../utils/prefs";
 import { FileBadge, fileKind, fileSize, isPhoto, mostFiles } from "./FileBadge";
 import { PhotoEditor } from "./PhotoEditor";
+import { VideoPlayer } from "../VideoPlayer";
 
 const isVisual = (file: File) => /^(image|video)\//.test(file.type);
 
@@ -121,7 +122,7 @@ export function MediaReview({ files: first, to, asDocument = false, mayOnce = fa
         if (Math.abs(moved) > 60) setIndex(Math.max(0, Math.min(files.length - 1, at + (moved < 0 ? 1 : -1))));
       }}>
         {!asDocument && file.type.startsWith("image/") ? <img key={links[at]} src={links[at]} alt={file.name} />
-          : !asDocument && file.type.startsWith("video/") ? <video key={links[at]} src={links[at]} controls={!round} autoPlay={round} loop={round} playsInline />
+          : !asDocument && file.type.startsWith("video/") ? round ? <video key={links[at]} src={links[at]} autoPlay loop playsInline data-goes-on="" /> : <VideoPlayer key={links[at]} src={links[at]} label={file.name} />
             : <div className="document-preview" key={links[at]}><FileBadge name={file.name} /><strong>{file.name}</strong><small>{fileSize(file.size)}</small>{fileKind(file.name) === "pdf" && <a href={links[at]} target="_blank" rel="noreferrer">{t("Open to check")}</a>}</div>}
       </div>
       {!round && (files.length > 1 || files.length < mostFiles) && <div className="media-review-strip">

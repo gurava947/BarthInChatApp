@@ -61,7 +61,7 @@
 .app-shell.app-shell .message-bubble .voice-player { width: min(264px, 66vw); padding: 4px 0 0; }
 .app-shell.app-shell .voice-play { background: color-mix(in srgb, currentColor 16%, transparent); color: inherit; }
 .app-shell.app-shell .voice-body small { font-size: 11.5px; }
-.app-shell.app-shell .voice-rate { min-width: 34px; font-size: 12px; font-weight: 650; }
+.app-shell.app-shell .voice-rate { font-size: 12px; font-weight: 650; }
 
 /* ---------- Message cards ---------- */
 .app-shell.app-shell .message-bubble.has-card { padding: 5px 5px 7px; }

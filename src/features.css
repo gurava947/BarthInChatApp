@@ -49,13 +49,14 @@ html.no-animations *, html.no-animations *::before, html.no-animations *::after 
 .voice-levels { display: flex; flex: 1; min-width: 0; height: 28px; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
 .voice-levels i { width: 3px; height: 100%; flex: 0 0 auto; border-radius: 3px; background: #e5484d; transform-origin: center; transition: transform .1s linear; }
 .voice-player { display: flex; align-items: center; gap: 9px; width: min(260px, 62vw); }
-.voice-play { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(127, 127, 127, .25); color: inherit; cursor: pointer; }
+.voice-play { display: grid; width: 44px; height: 44px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(127, 127, 127, .25); color: inherit; cursor: pointer; }
 .voice-body { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .voice-body small { font-size: 11.5px; opacity: .75; }
-.voice-wave { display: flex; height: 26px; align-items: center; gap: 2px; cursor: pointer; }
+.voice-wave { position: relative; display: flex; height: 26px; align-items: center; gap: 2px; cursor: pointer; touch-action: pan-y; }
+.voice-wave::after, .voice-rate::after { content: ""; position: absolute; inset: -9px 0; }
 .voice-wave i { min-width: 1px; height: 100%; flex: 1; border-radius: 2px; background: currentColor; opacity: .35; transition: transform .3s ease, opacity .12s linear; }
 .voice-wave i.is-played { opacity: 1; }
-.voice-rate { flex: 0 0 auto; padding: 3px 6px; border: 0; border-radius: 8px; background: rgba(127, 127, 127, .22); color: inherit; font-size: 11.5px; cursor: pointer; }
+.voice-rate { position: relative; min-width: 44px; flex: 0 0 auto; padding: 5px 6px; border: 0; border-radius: 8px; background: rgba(127, 127, 127, .22); color: inherit; font-size: 11.5px; cursor: pointer; }
 
 .local-video.is-mirrored { transform: scaleX(-1); }
 

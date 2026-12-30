@@ -275,9 +275,9 @@ export function CreatePage({ mode: firstMode, options, onClose }: { mode: Create
       <button type="button" className="so-icon so-flip" aria-label={t("Switch camera")} disabled={recording} onClick={() => setFacing(facing === "user" ? "environment" : "user")}><Glyph name="flip" size={26} /></button>
     </div>}
     {editing && <div className="so-review">
-      {captured?.video && <video src={captured.url} style={{ filter: filterCss(filter) }} autoPlay loop playsInline muted={Boolean(track)} ref={(element) => { if (element) element.playbackRate = speed; }} onLoadedMetadata={(event) => { event.currentTarget.playbackRate = speed; }} aria-label={t("Your video")} />}
+      {captured?.video && <video src={captured.url} style={{ filter: filterCss(filter) }} autoPlay loop playsInline data-goes-on="" muted={Boolean(track)} ref={(element) => { if (element) element.playbackRate = speed; }} onLoadedMetadata={(event) => { event.currentTarget.playbackRate = speed; }} aria-label={t("Your video")} />}
       {captured && !captured.video && <img src={captured.url} style={{ filter: filterCss(filter) }} alt={t("Your photo")} />}
-      {captured?.video && track && <audio ref={music} src={track.url} autoPlay loop />}
+      {captured?.video && track && <audio ref={music} src={track.url} autoPlay loop data-goes-on="" />}
       {textStory !== null && <textarea className="so-story-text" autoFocus value={textStory} maxLength={1000} placeholder={t("Type something…")} aria-label={t("Story text")} onChange={(event) => setTextStory(event.target.value)} />}
       <header>
         <button type="button" className="so-icon" aria-label={t("Back to camera")} disabled={Boolean(busy)} onClick={reset}><Glyph name="back" size={26} /></button>
@@ -329,7 +329,7 @@ function Templates({ reels, opened, onOpen, onUse, onClose }: { reels: FeedPost[
   if (opened) {
     const post = feed.find((item) => item.id === opened.id) ?? opened;
     return <div className="so-template-view">
-      <video src={post.media ? fittingVideo(post.media.url) : undefined} autoPlay loop playsInline onLoadedMetadata={(event) => setSeconds(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} aria-label={t("Template by {name}", { name: post.authorName })} />
+      <video src={post.media ? fittingVideo(post.media.url) : undefined} autoPlay loop playsInline data-goes-on="" onLoadedMetadata={(event) => setSeconds(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)} aria-label={t("Template by {name}", { name: post.authorName })} />
       <header><button type="button" className="so-icon" aria-label={t("Back to templates")} onClick={onClose}><Glyph name="back" size={26} /></button></header>
       <aside>
         <button type="button" className={`so-reel-action${post.liked ? " is-liked" : ""}`} aria-label={post.liked ? t("Unlike") : t("Like")} onClick={() => void react(post.id, "like", !post.liked).catch((cause: unknown) => notify(errorText(cause)))}><Glyph name="heart" size={28} filled={post.liked} /><span>{compact(post.likeCount)}</span></button>
