@@ -39,7 +39,7 @@ export function watchPlayers(doc: Document, { session, oneAtATime, covered }: Op
   const show = (player: Player) => {
     if (!session || player.tagName !== "AUDIO" || !player.dataset.title || inCall()) return;
     shown = player;
-    session.metadata = new MediaMetadata({ title: player.dataset.title, artist: "INChat", artwork: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] });
+    session.metadata = new MediaMetadata({ title: (player as Partial<Element>).closest?.("[data-secret]") ? "INChat" : player.dataset.title, artist: "INChat", artwork: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] });
     session.playbackState = "playing";
     for (const [action, work] of actions) set(action, work);
     tellPlace();

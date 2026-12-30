@@ -118,6 +118,7 @@ html.no-animations *, html.no-animations *::before, html.no-animations *::after 
 .tg-line-end { display: flex; flex: 0 0 auto; align-items: center; gap: 3px; margin-left: auto; color: var(--muted); }
 .tg-preview { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
 .tg-preview b { color: var(--ink); font-weight: 600; }
+.tg-preview.is-secret { display: flex; align-items: center; gap: 4px; }
 .tg-preview.is-typing { color: var(--accent); }
 .lines-3 { min-height: 82px; }
 .lines-3 .tg-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }

@@ -8,6 +8,7 @@ import { useSocial } from "../Social/context";
 import { Choices, SettingRow, ToggleRow } from "./SettingsSections";
 import { api } from "../../services/api";
 import { useLock } from "../../utils/lock";
+import { useLocks } from "../../utils/locks";
 import { setPrefs, usePrefs } from "../../utils/prefs";
 import type { DirectoryUser, IconName, PrivacyChoice, PrivacyRule, PrivacySettings } from "../../types";
 import { initials } from "../../utils/initials";
@@ -34,9 +35,10 @@ const deleteChoices: readonly (readonly [number, string])[] = [[0, "Off"], [86_4
 
 export function PrivacySection({ userId, privacy, showPresence, onPresence, onPrivacy, onError, onOpen }: {
   userId: string; privacy: PrivacySettings | null; showPresence: boolean; onPresence: () => void;
-  onPrivacy: (privacy: PrivacySettings) => void; onError: (message: string) => void; onOpen: (section: "twoStep" | "passcode" | "devices" | "blocked") => void;
+  onPrivacy: (privacy: PrivacySettings) => void; onError: (message: string) => void; onOpen: (section: "twoStep" | "passcode" | "locks" | "devices" | "blocked") => void;
 }) {
   const lock = useLock();
+  const locks = useLocks();
   const prefs = usePrefs();
   const [twoStep, setTwoStep] = useState("");
   const [open, setOpen] = useState<PrivacyRule | "">("");
@@ -56,6 +58,7 @@ export function PrivacySection({ userId, privacy, showPresence, onPresence, onPr
     <h2 className="settings-subheading">{t("Security")}</h2>
     <SettingRow icon="shield" title={t("Two-step sign-in")} description={t("A code from your phone after your password")} trailing={<em className="row-value">{t(twoStep)}</em>} onClick={() => onOpen("twoStep")} />
     <SettingRow icon="fingerprint" title={t("Passcode lock")} description={t("Lock INChat on this device")} trailing={<em className="row-value">{lock.on ? t("On") : t("Off")}</em>} onClick={() => onOpen("passcode")} />
+    <SettingRow icon="lock" title={t("Chat and page locks")} description={t("Lock a single chat or page")} trailing={<em className="row-value">{locks.items.size || t("Off")}</em>} onClick={() => onOpen("locks")} />
     <SettingRow icon="devices" title={t("Devices")} description={t("Where your account is signed in")} onClick={() => onOpen("devices")} />
     <SettingRow icon="block" title={t("Blocked people")} description={t("They cannot write to you or call you")} onClick={() => onOpen("blocked")} />
     {privacy && <>

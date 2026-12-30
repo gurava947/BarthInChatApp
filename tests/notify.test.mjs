@@ -76,6 +76,20 @@ test("the notification has a reply and Mark as read, in the person's language", 
   assert.equal((await locked.push(telugu))[0].actions.length, 0, "behind a passcode nothing can be sent");
 });
 
+test("a chat with a lock of its own says only that something came", async () => {
+  await say(anil, bhavya, "a surprise for amma");
+  const note = await next();
+  const phone = openWorker();
+  phone.kept.set("/locks", new Response(JSON.stringify({ [bhavya.id]: { chats: [anil.id], all: false } })));
+  const [shown] = await phone.push(note);
+  assert.doesNotMatch(JSON.stringify([shown.title, shown.body]), /surprise|Anil/i);
+  assert.equal(shown.actions.length, 0);
+  assert.equal(shown.icon, "/icon-192.png");
+  const other = openWorker();
+  other.kept.set("/locks", new Response(JSON.stringify({ [bhavya.id]: { chats: ["someone"], all: false } })));
+  assert.match(JSON.stringify([(await other.push(note))[0].title, (await other.push(note))[0].body]), /surprise/);
+});
+
 test("a reply from the notification reaches the chat, and Mark as read marks it", async () => {
   await say(anil, bhavya, "are you coming?");
   const note = await next();

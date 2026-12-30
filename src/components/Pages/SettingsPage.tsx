@@ -21,6 +21,7 @@ import { PermissionsPage } from "./PermissionsPage";
 import { PrivacySection } from "./Privacy";
 import { EncryptionSettings } from "../Chats/SealedSheets";
 import { PasscodeSettings } from "./PasscodeSettings";
+import { LocksSettings } from "./LocksSettings";
 import { DeviceSettings } from "./Devices";
 import { ProfileLookCard } from "./ProfileLook";
 import { ChannelCard } from "./PersonalChannel";
@@ -224,7 +225,7 @@ function AccountsGroup({ user, avatarUrl }: { user: User; avatarUrl: string }) {
   </div>;
 }
 
-export type Section = "account" | "appearance" | "privacy" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "devices" | "twoStep" | "passcode" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "stickers" | "language" | "help";
+export type Section = "account" | "appearance" | "privacy" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "devices" | "twoStep" | "passcode" | "locks" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "stickers" | "language" | "help";
 /** `hidden`: works as before, but has no row and is not found by searching. */
 const sections: { id: Section | "history"; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; hidden?: boolean; parent?: Section }[] = [
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
@@ -244,6 +245,7 @@ const sections: { id: Section | "history"; icon: IconName; title: string; descri
   { id: "devices", icon: "devices", title: "Devices", description: "Signed-in browsers", color: "#7a5af8", words: "sessions qr link sign in phone computer", local: true },
   { id: "twoStep", icon: "shield", title: "Two-step sign-in", description: "A code from your phone after your password", color: "#1f9d55", words: "verification authenticator backup codes security", local: true, parent: "privacy" },
   { id: "passcode", icon: "fingerprint", title: "Passcode lock", description: "Lock INChat on this device", color: "#1f9d55", words: "pin fingerprint face security", parent: "privacy" },
+  { id: "locks", icon: "lock", title: "Chat and page locks", description: "Lock a single chat or page", color: "#1f9d55", words: "pin password fingerprint face security secret hide", parent: "privacy" },
   { id: "blocked", icon: "block", title: "Blocked people", description: "They cannot write to you or call you", color: "#d14343", words: "block unblock", local: true, parent: "privacy" },
   { id: "power", icon: "power", title: "Power saving options", description: "What may move, low battery", color: "#d9822b", words: "animation battery effects glass blur frames smooth", parent: "data" },
   { id: "storage", icon: "storage", title: "Storage usage", description: "What this device keeps, by kind and by chat", color: "#17935f", words: "cache clear files photos videos voice stickers remove old auto-remove space", parent: "data" },
@@ -547,6 +549,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         {section === "twoStep" && isPhoneAccount(user.email) && <p className="settings-hint">{t("Two-step sign-in is not ready for accounts that sign in with a phone number. The text message code is the lock for now.")}</p>}
         {section === "twoStep" && !isPhoneAccount(user.email) && <TwoFactorSettings user={user} older={linkedKey() ? <p className="settings-hint">{t("This account uses an earlier kind of two-step sign-in. Change it on a device where you signed in with your password.")}</p> : <OlderTwoFactor />} />}
         {section === "passcode" && <PasscodeSettings name={user.name} />}
+        {section === "locks" && <LocksSettings name={user.name} chats={chats} />}
         {section === "blocked" && <BlockedUsers userId={user.id} onChanged={onChanged} />}
         {section === "data" && <>
           {usage && <UsageChart usage={usage} />}

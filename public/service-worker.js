@@ -215,7 +215,10 @@ async function notify(note) {
   const say = (words) => (note.lang === "te" && telugu[words]) || words;
   // Behind a passcode, a notification says that something came but not what.
   const lock = await caches.open("inchat-state").then((cache) => cache.match("/lock")).then((found) => found?.json()).catch(() => null);
-  if (lock?.hide && (lock.locked || !(await appWindows()).length) && note.kind !== "security") note = { ...note, title: "INChat", body: say(ringing ? "Incoming call" : note.kind === "call" ? "Missed call" : "New message"), face: "", token: "", from: "" };
+  // A chat with a lock of its own (src/utils/locks.ts) says no more than that, whether INChat is open or not.
+  const locks = await caches.open("inchat-state").then((cache) => cache.match("/locks")).then((found) => found?.json()).catch(() => null);
+  const own = note.kind === "messages" && locks && (note.userId ? [locks[note.userId]] : Object.values(locks)).some((mine) => mine && (mine.all || mine.chats.includes(note.chatId)));
+  if (own || lock?.hide && (lock.locked || !(await appWindows()).length) && note.kind !== "security") note = { ...note, title: "INChat", body: say(ringing ? "Incoming call" : note.kind === "call" ? "Missed call" : "New message"), face: "", token: "", from: "" };
   const buttons = ringing ? [{ action: "accept", title: say("Accept") }, { action: "decline", title: say("Decline") }]
     : note.kind === "messages" && note.token ? [{ action: "reply", type: "text", title: say("Reply"), placeholder: say("Reply") }, { action: "read", title: say("Mark as read") }] : [];
   await self.registration.showNotification(note.from || note.title || "INChat", {

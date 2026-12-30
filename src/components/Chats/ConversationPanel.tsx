@@ -19,6 +19,9 @@ import { part } from "../../utils/part";
 import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
 import { arrived, keepPlace, placeOf } from "../../utils/chatPlace";
+import { chatKey, lockItem, openItem, unlockItem, useLocks } from "../../utils/locks";
+import { LockAsk, LockSetup } from "../Security/Locks";
+import { PasscodePage } from "../Security/Passcode";
 import { inFolder, putIn, takeOut } from "../../utils/folders";
 import { isCovered } from "../../utils/adult";
 import { buzz, getPrefs, mayMove, nameColors, setPrefs, usePrefs, useThemeOnTrial } from "../../utils/prefs";
@@ -330,6 +333,11 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   }, [chat.id]);
   // Everyone's name shows in the colour they chose, with their reply icon behind quotes of their messages.
   const { people, notify } = useSocialCore();
+  const locks = useLocks();
+  const isLockedChat = locks.items.has(chatKey(chat.id));
+  const [lockStep, setLockStep] = useState<"" | "setup" | "remove">("");
+  /** It stays open now, for whoever has just locked it, and shuts when INChat is left. */
+  const keepLocked = () => { openItem(chatKey(chat.id)); lockItem(chatKey(chat.id)); notify(t("This chat is locked. It shuts when you leave INChat.")); };
   const ownLook = usePrefs();
   const lookOf = (id?: string | null) => {
     if (!id) return { color: "", icon: "" };
@@ -896,6 +904,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       menuId, menuOpensDown, selected, deletingMessageIds, dragging, revealedIds, hiddenWords, people, lookKey, act, byId, prefs.language]);
   return <Skin.Provider value={skin}><section
     ref={panelRef}
+    data-secret={isLockedChat || undefined}
     className={`conversation-panel chat-theme-bubble-${theme.bubble} chat-theme-wallpaper-${theme.wallpaper} is-app-theme${skin ? " skin" : ""}${isGroup ? " is-group" : ""}`}
     style={skin}
     aria-label={t("Conversation with {name}", { name: chat.name })}
@@ -984,6 +993,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
               {!isSupabaseChatMode && !isSaved && !chat.blocked && !chat.unavailable && <button type="button" onClick={() => { setChatMenuOpen(false); void runAction(() => onShareContact([user.id])); }}><Icon name="contact" size={16} />{" "}{t("Send my contact")}</button>}
               <button type="button" onClick={() => { setChatMenuOpen(false); exportChat(chat, user.name); setNotice(t("Chat saved as a text file.")); }}><Icon name="document" size={16} />{" "}{t("Export chat")}</button>
               <button type="button" onClick={() => { setChatMenuOpen(false); setListOpen(true); }}><Icon name="folder" size={16} />{" "}{t("Add to list")}</button>
+              <button type="button" onClick={() => { setChatMenuOpen(false); if (isLockedChat) setLockStep("remove"); else if (locks.on) keepLocked(); else setLockStep("setup"); }}><Icon name={isLockedChat ? "lockOpen" : "lock"} size={16} />{" "}{isLockedChat ? t("Remove lock") : t("Lock chat")}</button>
               {!isSupabaseChatMode && <>
                 <button type="button" onClick={() => { setChatMenuOpen(false); setConfirming("clear"); }}><Icon name="clear" size={16} />{" "}{t("Clear chat")}</button>
                 {!isSaved && <button type="button" onClick={() => { setChatMenuOpen(false); setReporting(true); }}><Icon name="report" size={16} />{" "}{t("Report")}</button>}
@@ -1055,6 +1065,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       </div>}
     </div>
     {isRefreshingChat && <div className="chat-refresh-indicator" role="status" aria-label={t("Refreshing")}><i /><i /><i /></div>}
+    {lockStep === "setup" && <LockSetup name={user.name} onClose={() => setLockStep("")} onDone={() => { setLockStep(""); keepLocked(); }} />}
+    {lockStep === "remove" && <PasscodePage onClose={() => setLockStep("")}><LockAsk title={t("Remove the lock of this chat")} asks onPass={() => { setLockStep(""); unlockItem(chatKey(chat.id)); notify(t("The lock is gone.")); }} /></PasscodePage>}
     {farFromEnd && <button type="button" className="jump-end" aria-label={missed ? t("{missed} new messages, go to the last one", { missed }) : t("Go to the last message")} onClick={() => messageAreaRef.current?.scrollTo({ top: messageAreaRef.current.scrollHeight, behavior: "smooth" })}><Icon name="down" size={24} />{missed > 0 && <b>{missed}</b>}</button>}
     </div>
     <div className="composer-wrap" data-drop="reply" data-drop-hint={dragging ? t("Reply") : undefined}>

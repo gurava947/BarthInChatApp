@@ -78,6 +78,8 @@ test("a voice message shows on the lock screen, with buttons that work; a call k
   session.handlers.seekforward({}); assert.equal(voice.currentTime, 10);
   session.handlers.seekto({ seekTime: 42 }); assert.equal(voice.currentTime, 42);
   doc.tell("ended", voice); assert.deepEqual([session.metadata, session.playbackState], [null, "none"]);
+  const secret = new Player(doc, "AUDIO", { dataset: { title: "wedding song.mp3" }, closest: (what) => what === "[data-secret]" ? {} : null });
+  secret.play(); assert.equal(session.metadata.title, "INChat", "a locked chat does not name its files"); secret.pause(); doc.tell("ended", secret);
   doc.calling = true; voice.play(); assert.equal(session.metadata, null, "during a call the phone shows the call");
 });
 

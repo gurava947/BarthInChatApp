@@ -2,6 +2,17 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.39.0 (2026-12-30)
+
+Single chats and pages have a lock of their own.
+
+- A chat is locked from its menu, More, Lock chat. Home, Reels, Messages, Search, Profile and Settings are locked in Settings, Privacy and security, Chat and page locks.
+- They open with the fingerprint or face of the device, a number of four or six digits, or a password. The number or password works always. One opens all of them, each by itself.
+- What is locked is not drawn before it opens. The words of a locked chat stand neither in the list, nor in the search, nor in a notification or the banner at the top, and nobody is told that a message was read while only the lock shows.
+- Everything shuts again when INChat is left. Choosing a photo and a call are not leaving. A voice message plays on, and its chat is covered meanwhile.
+- After five wrong tries the next one waits, longer each time. Forgotten: sign out from the locked screen and sign in again; that removes the locks. Only a hash of the number or password is kept, on this device.
+- The passcode for the whole app works as before.
+
 ## 1.38.0 (2026-12-30)
 
 Films, reels and sounds behave like in an app, and nothing on the screen is there to be copied.

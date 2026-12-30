@@ -171,6 +171,27 @@ a.primary-button { text-decoration: none; }
 .passcode-keys button:disabled { opacity: .35; }
 .passcode-keys .is-plain { background: transparent; }
 
+/* ---------- The lock in front of a chat or a page: it comes and goes with opacity and transform only ---------- */
+.lock-gate { position: relative; min-height: calc(100dvh - var(--nav, 0px) - 40px); display: grid; place-items: center; padding: 20px 16px; color: var(--ink); box-sizing: border-box; }
+.lock-gate.conversation-panel { min-height: 0; height: 100%; overflow-y: auto; }
+.lock-gate.is-inside { min-height: 0; padding: 26px 0; background: none; }
+.lock-gate-body { width: 100%; display: grid; justify-items: center; gap: 18px; animation: gate-in .22s var(--ease) backwards; will-change: transform, opacity; transition: opacity .16s ease, transform .16s ease; }
+.lock-gate.is-leaving .lock-gate-body { opacity: 0; transform: scale(1.05); pointer-events: none; }
+@keyframes gate-in { from { opacity: 0; transform: translateY(12px); } }
+.lock-gate-back { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; }
+.lock-gate-mark { width: 64px; height: 64px; display: grid; place-items: center; border-radius: 50%; background: var(--wash); color: var(--accent); }
+.lock-gate .passcode > strong, .lock-word > strong { max-width: 300px; text-align: center; overflow-wrap: anywhere; }
+.lock-word { width: min(320px, 100%); display: grid; justify-items: center; gap: 14px; }
+.lock-word > strong { font-size: 19px; font-weight: 700; letter-spacing: -.3px; }
+.lock-word > p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.45; text-align: center; }
+.lock-word > :is(.field-password, .primary-button, .soft-button) { width: 100%; justify-content: center; }
+.lock-screen .lock-kinds { width: min(280px, 100%); margin: 0; }
+.lock-screen > .settings-hint { max-width: 320px; margin: 0; text-align: center; }
+.lock-row > .soft-button { margin-left: auto; flex: 0 0 auto; }
+.lock-row > span:not(.mini-face) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* INChat is left while a voice message of a locked chat plays on: nothing of the chat is seen meanwhile. */
+html.is-veiled .main-content { visibility: hidden; }
+
 /* ---------- Who can see ---------- */
 .rule-choice > i { width: 22px; height: 22px; flex: 0 0 auto; border: 2px solid color-mix(in srgb, var(--ink) 28%, transparent); border-radius: 50%; box-sizing: border-box; transition: border .18s; }
 .rule-choice[aria-checked="true"] > i { border: 7px solid var(--accent); }

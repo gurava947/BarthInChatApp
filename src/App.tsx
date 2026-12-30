@@ -65,6 +65,8 @@ import { closeTopLayer } from "./utils/layers";
 import { ConfirmSheet, DeleteCallSheet } from "./components/Chats/Dialogs";
 import { LockScreen } from "./components/Security/Passcode";
 import { isLocked, keepOpenWhile, removePasscode, useLock } from "./utils/lock";
+import { chatKey, dropLocks, hides, isLockedPage, isShut, locksFor, pageKey, useLocks } from "./utils/locks";
+import { LockGate } from "./components/Security/Locks";
 import { supabaseChatTopic } from "./services/chatBackend";
 import { useCallSession } from "./hooks/useCallSession";
 import { defaultChatTheme } from "./data/chatThemes";
@@ -232,6 +234,9 @@ function peopleOf(directory: DirectoryUser[]) {
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
+  // Known before anything of the account is drawn: what is locked must not show for a moment.
+  locksFor(user?.id ?? "");
+  useLocks();
   const [profileAvatarUrl, setProfileAvatarUrl] = useState("");
   const [authReady, setAuthReady] = useState(false);
   const [mfaChallenge, setMfaChallenge] = useState<{ factorId: string; challengeId: string } | null>(null);
@@ -859,8 +864,9 @@ function App() {
       }
       const group = chatId === event.recipientId ? chatNames.current.get(chatId) : undefined;
       const sealed = event.kind === "encrypted";
-      const title = isLocked() || sealed ? "INChat" : [event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat", group].filter(Boolean).join(" · ");
-      const text = isLocked() || !prefs.messagePreview ? t("New message") : sealed ? t("New message from {name}", { name: event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat" }) : (event.kind === "text" ? event.summary || event.body : kindWords(event.summary || event.body || "", t)) || t("New message");
+      const secret = isLocked() || hides(chatId);
+      const title = secret || sealed ? "INChat" : [event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat", group].filter(Boolean).join(" · ");
+      const text = secret || !prefs.messagePreview ? t("New message") : sealed ? t("New message from {name}", { name: event.senderName ?? chatNames.current.get(event.senderId) ?? "INChat" }) : (event.kind === "text" ? event.summary || event.body : kindWords(event.summary || event.body || "", t)) || t("New message");
       if (plan.banner) setBanner({ key: event.messageId ?? Date.now(), chatId, title, text });
       if (plan.notice) void showNotice(title, { body: text, tag: `chat-${chatId}`, url: `/?chat=${encodeURIComponent(chatId)}`, silent: !prefs.messageSound });
     });
@@ -1204,11 +1210,14 @@ function App() {
   const selectedChat = shownChats.find((chat) => chat.id === selectedId);
   const selectedChatLastMessageId = selectedChat?.messages[selectedChat.messages.length - 1]?.id;
   const selectedChatTheme: ChatTheme = data?.chatPreferences.find((preference) => preference.contactId === selectedId)?.theme ?? defaultChatTheme;
-  openChatId.current = page === "Chats" && selectedChat && (mobileChatOpen || !window.matchMedia("(max-width: 767px)").matches) ? selectedChat.id : "";
+  // What is locked and not opened yet: the page itself, or the chat on it.
+  const pageLock = isLockedPage(page) && (page !== "Profile" || profileTargetId === user?.id) && isShut(pageKey(page)) ? page : null;
+  const chatShut = Boolean(pageLock || (selectedChat && isShut(chatKey(selectedChat.id))));
+  openChatId.current = page === "Chats" && selectedChat && !chatShut && (mobileChatOpen || !window.matchMedia("(max-width: 767px)").matches) ? selectedChat.id : "";
   const unreadMessageCount = data?.chats.reduce((total, chat) => total + chat.unread, 0) ?? 0;
   useEffect(() => {
     // On narrow screens the conversation is only visible once it has been opened.
-    if (!user || page !== "Chats" || !selectedChat || (!mobileChatOpen && window.matchMedia("(max-width: 767px)").matches)) return;
+    if (!user || page !== "Chats" || !selectedChat || chatShut || (!mobileChatOpen && window.matchMedia("(max-width: 767px)").matches)) return;
     void closeChatNotices(selectedChat.id);
     // Nothing unread, for example right after sending: the server has nothing to change, and nobody has to be told.
     if (!selectedChat.unread && !isSupabaseChatMode) return;
@@ -1229,7 +1238,7 @@ function App() {
     saying.now();
     window.addEventListener("online", saying.hurry);
     return () => { saying.stop(); window.removeEventListener("online", saying.hurry); };
-  }, [mobileChatOpen, notify, page, refresh, selectedChat?.id, selectedChatLastMessageId, user?.id]);
+  }, [mobileChatOpen, notify, page, refresh, selectedChat?.id, selectedChatLastMessageId, user?.id, chatShut]);
 
   useEffect(() => {
     document.title = user && badgeCount && unreadMessageCount ? `(${unreadMessageCount}) INChat` : "INChat";
@@ -1252,7 +1261,7 @@ function App() {
 
   const filteredChats = shownChats.filter((chat) => {
     const needle = search.trim().toLowerCase();
-    return !needle || `${chat.name} ${chat.preview} ${chat.messages.map((message) => message.text).join(" ")}`.toLowerCase().includes(needle);
+    return !needle || (isShut(chatKey(chat.id)) ? chat.name : `${chat.name} ${chat.preview} ${chat.messages.map((message) => message.text).join(" ")}`).toLowerCase().includes(needle);
   });
   const selectChat = (chat: Chat) => slideScreen("in", () => { setSelectedId(chat.id); setMobileChatOpen(true); });
   const chooseNewMessage = (chat: Chat) => { setSelectedId(chat.id); setShowNewMessage(false); setNewMessageSearch(""); setMobileChatOpen(true); };
@@ -2057,6 +2066,7 @@ function App() {
   useCover(Boolean(storyAuthor || creating || callSession.activeCall));
   useEffect(() => keepOpenWhile(() => onCall.current), []);
   const leaveDevice = (why = "") => {
+    if (user) dropLocks(user.id);
     // Another account waiting on this device comes in instead.
     if (user && afterSignOut(user.id)) return;
     removePasscode();
@@ -2358,12 +2368,12 @@ function App() {
   };
   const isOwnProfile = profileOwner.id === user.id;
   const navPage = goingTo ?? trail[0]?.page ?? page;
-  const isMobileChat = page === "Chats" && mobileChatOpen;
+  const isMobileChat = page === "Chats" && mobileChatOpen && !pageLock;
 
   const [sharingBefore, sharingAfter = ""] = t("Sharing live location with {name}").split("{name}");
   const [sharedBefore, sharedAfter = ""] = t("{name} is sharing live location with you").split("{name}");
   const [untilBefore, untilAfter = ""] = t("until {time}").split("{time}");
-  return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${page === "History" ? " is-whole-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
+  return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" && !pageLock ? " is-reels-page" : ""}${page === "History" ? " is-whole-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
     {/* "Tap to return to the call" stands here while a call is small (CallOverlay.tsx). */}
     <div id="call-strip" className="call-strip-place" />
     <ApprovalDesk />
@@ -2371,18 +2381,18 @@ function App() {
     {undoToasts.map((toast, index) => <div className="undo-delete-bar is-floating" role="status" key={toast.key} style={{ "--undo-at": undoToasts.length - 1 - index } as CSSProperties}><span>{toast.label}</span><button type="button" onClick={toast.undo}>{t("Undo")} <small>{t("{count}s", { count: toast.left })}</small></button></div>)}
     {!isSupabaseChatMode && !notificationsOn && !isMobileChat && page !== "Reels" && <AskForAlerts key={`ask-${user.id}`} userId={user.id} onTurnOn={turnOnNotifications} />}
     {!isSupabaseChatMode && notificationsOn && !isMobileChat && page !== "Reels" && <GetTheApp />}
-    {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}
+    {banner && banner.chatId !== openChatId.current && <MessageBanner key={banner.key} banner={banner} avatarUrl={hides(banner.chatId) ? undefined : data.chats.find((chat) => chat.id === banner.chatId)?.avatarUrl} onOpen={() => { setBanner(null); openLinkRef.current(`/?chat=${encodeURIComponent(banner.chatId)}`); }} onClose={() => setBanner(null)} />}
     <ProgressHost />
     {liveLocation && <div className="live-location-bar" role="status"><Icon name="location" size={17} /><span>{liveLocation.senderId === user.id ? <>{sharingBefore}<strong>{liveLocation.contactName}</strong>{sharingAfter}</> : <>{sharedBefore}<strong>{liveLocation.contactName}</strong>{sharedAfter}</>} {untilBefore}{clockTime(new Date(liveLocation.expiresAt), language)}{untilAfter}</span>{liveLocation.senderId === user.id && <button type="button" onClick={() => void stopLiveLocationShare().then(() => notify(t("Live location sharing stopped."))).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not stop live location sharing.")))}>{t("Stop sharing")}</button>}</div>}
     <main ref={mainRef} key={screenKey} className={`main-content${slideFrom ? ` slide-from-${slideFrom}` : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSlideFrom(""); }} onTouchStart={startPageSwipe} onTouchMove={movePageSwipe} onTouchEnd={finishPageSwipe} onTouchCancel={() => { pageSwipeStart.current = null; resetSwipe(true); }}>
-      <Suspense fallback={<div className="page-skeleton" aria-busy="true" aria-label={t("Loading")}><span /><span /><span /><span /></div>}>
+      {pageLock ? <LockGate key={pageLock} item={pageKey(pageLock)} title={t("{page} is locked", { page: t({ Home: "Home", Reels: "Reels", Chats: "Messages", Explore: "Search page", Profile: "Profile", Settings: "Settings" }[pageLock]) })} asks onBack={trail.length ? goBack : undefined} onForgot={() => void signOut()} /> : <Suspense fallback={<div className="page-skeleton" aria-busy="true" aria-label={t("Loading")}><span /><span /><span /><span /></div>}>
       {page === "Home" && <HomePage hasNews={hasNews || data.incomingRequests.some((request) => request.createdAt > (localStorage.getItem(seenKey(user.id)) ?? ""))} />}
       {page === "Notifications" && <NotificationsPage load={openNotifications} onBack={goBack} deviceAlerts={notificationsOn} onToggleDeviceAlerts={() => void toggleNotifications()} />}
       {page === "Posts" && postsView && <PostsPage view={postsView} onBack={goBack} />}
       {page === "History" && <HistoryPage onBack={goBack} />}
       {page === "Chats" && (showNewMessage
         ? <NewMessageModal search={newMessageSearch} setSearch={setNewMessageSearch} onClose={() => { setShowNewMessage(false); setNewMessageSearch(""); }} onOpenProfile={openProfile} />
-        : <ChatsPage user={user} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={closeChat} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessages={deleteMessages} onDeleteCall={dropCall} onPatchMessage={patchMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not vote in this poll.")))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not update your event response.")))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
+        : <ChatsPage user={user} onForgotLock={() => void signOut()} chats={filteredChats} calls={data.calls} selectedChat={selectedChat} selectedId={selectedId} search={search} setSearch={setSearch} mobileOpen={mobileChatOpen} pendingRequestCount={data.incomingRequests.length} chatTheme={selectedChatTheme} showPresenceStatus={showPresenceStatus} typingUserIds={typingUserIds} onTypingChange={emitTyping} onCall={(contactId, kind) => startCall(contactId, kind)} onSelect={selectChat} onBack={closeChat} onNewMessage={() => { setNewMessageSearch(""); setShowNewMessage(true); }} allChats={shownChats} listActions={{ darkMode, onToggleTheme: revealTheme, onOpenContacts: () => openPage("Contacts"), onOpenCalls: () => openPage("Calls") }} onDeleteMessages={deleteMessages} onDeleteCall={dropCall} onPatchMessage={patchMessage} onLoadOlderMessages={loadOlderMessages} onRefreshChat={refreshChat} onSend={sendMessage} onPollVote={(pollId, optionId, selected) => void votePoll(pollId, optionId, selected).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not vote in this poll.")))} onEventRsvp={(eventId, response) => void rsvpEvent(eventId, response).catch((error: unknown) => notify(error instanceof Error ? error.message : t("Could not update your event response.")))} onShareLocation={shareLocation} onCreatePoll={createPoll} onCreateEvent={createEvent} onShareContact={shareContact} onThemeChange={changeChatTheme} onSearchExplore={openSearchResults} onOpenProfile={openProfile} />)}
       {page === "Contacts" && <ContactsPage contacts={data.chats} showPresenceStatus={showPresenceStatus} onOpenChat={(chat) => { openPage("Chats"); chooseNewMessage(chat); }} onOpenCalls={() => openPage("Calls")} onAdd={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} notify={notify} onOpenProfile={openProfile} onBack={goBack} />}
       {page === "Explore" && <ExplorePage initialQuery={exploreQuery} />}
       {page === "Reels" && <ReelsPage initialPostId={reelId} onBack={trail.length ? goBack : undefined} />}
@@ -2398,7 +2408,7 @@ function App() {
         setDarkMode(mode === "dark");
         localStorage.setItem(`inchat-theme-${user.id}`, mode);
       }} onRenamed={(renamed) => { localStorage.setItem(userStorageKey, JSON.stringify(renamed)); setUser(renamed); }} onTogglePresenceStatus={togglePresenceStatus} onToggleReelsAutoplay={toggleReelsAutoplay} onToggleLoopReels={toggleLoopReels} onClearStorage={() => void clearStorage()} onSignOut={signOut} onOpenProfile={() => openProfile(user.id)} onDeleteAccount={deleteAccount} chats={data.chats} onToggleTheme={revealTheme} onChanged={() => void refreshCurrentUser()} />}
-      </Suspense>
+      </Suspense>}
     </main>
     <Shortcuts onPage={openPage} onNewMessage={() => { openPage("Chats"); setNewMessageSearch(""); setShowNewMessage(true); }} onStep={(by) => {
       const order = shownChats.filter((chat) => !chat.archived);

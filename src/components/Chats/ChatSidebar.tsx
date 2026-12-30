@@ -3,6 +3,7 @@ import { listTime } from "../../utils/listTime";
 import { kindWords, looksLikeKindWords } from "../../utils/kindWords";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
+import { chatKey, isShut, useLocks } from "../../utils/locks";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { MiniFace } from "../Avatar/MiniFace";
@@ -54,7 +55,7 @@ const swipeLabels: Record<Exclude<SwipeAction, "off">, { label: string; icon: Ic
   folder: { label: "Add to folder", icon: "folder" },
 };
 
-const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, tags, swipeAction, onOpen, onToggle, onSwipe, onPeek, onDrag, onOpenProfile }: {
+const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typing, showPresenceStatus, lines, tags, swipeAction, secret, onOpen, onToggle, onSwipe, onPeek, onDrag, onOpenProfile }: {
   chat: Chat;
   selected: boolean;
   checked: boolean;
@@ -69,6 +70,8 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
   onToggle: (chatId: string) => void;
   onSwipe: (chat: Chat) => void;
   /** Holding the photo shows the chat without opening it. */
+  /** Locked: its words do not stand in the list. */
+  secret: boolean;
   onPeek: (chat: Chat) => void;
   /** The chat is pulled out of its place. */
   onDrag: (chat: Chat, x: number, y: number) => void;
@@ -184,7 +187,7 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
           </span>
         </span>
         <span className="tg-line">
-          <span className={`tg-preview${typing ? " is-typing" : file ? " is-file" : ""}`}>{typing ? t("typing…") : draftText ? <><b className="tg-draft">{t("Draft: ")}</b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{file ? <><span aria-hidden="true">📄</span><FileName name={file} /></> : preview}</>}</span>
+          <span className={`tg-preview${secret ? " is-secret" : typing ? " is-typing" : file ? " is-file" : ""}`}>{secret ? <><Icon name="lock" size={13} />{t("Locked chat")}</> : typing ? t("typing…") : draftText ? <><b className="tg-draft">{t("Draft: ")}</b>{draftText.replace(/\s+/g, " ")}</> : <>{sender && <b>{sender}: </b>}{file ? <><span aria-hidden="true">📄</span><FileName name={file} /></> : preview}</>}</span>
           {chat.pinned && !chat.unread && <Icon name="pin" size={13} />}
           {chat.unread > 0 && <span className={`tg-unread${chat.muted ? " is-muted" : ""}`} key={chat.unread}>{chat.unread}</span>}
         </span>
@@ -261,6 +264,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [undo, setUndo] = useState<Undo | null>(null);
   const [error, setError] = useState("");
+  const locks = useLocks();
   const [peeking, setPeeking] = useState<Chat | null>(null);
   const undoRef = useRef<Undo | null>(null);
   undoRef.current = undo;
@@ -452,14 +456,14 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
     open,
     toggle: (id: string) => { if (!isSupabaseChatMode) setChecked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]); },
     swipe,
-    peek: (chat: Chat) => { if (!isSupabaseChatMode) { buzz(14); setPeeking(chat); } },
+    peek: (chat: Chat) => { if (isShut(chatKey(chat.id))) open(chat); else if (!isSupabaseChatMode) { buzz(14); setPeeking(chat); } },
     drag: dragChat,
     profile: onOpenProfile,
   });
-  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} tags={tagsOf.get(chat.id) ?? noTags} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={rowActs.open} onToggle={rowActs.toggle} onSwipe={rowActs.swipe} onPeek={rowActs.peek} onDrag={rowActs.drag} onOpenProfile={rowActs.profile} />;
+  const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} secret={locks.items.has(chatKey(chat.id))} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} tags={tagsOf.get(chat.id) ?? noTags} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={rowActs.open} onToggle={rowActs.toggle} onSwipe={rowActs.swipe} onPeek={rowActs.peek} onDrag={rowActs.drag} onOpenProfile={rowActs.profile} />;
   const lock = useLock();
   const recent = prefs.recentChats.flatMap((id) => everyChat.filter((chat) => chat.id === id));
-  const results = useMemo(() => searching ? searchMessages(everyChat, tab, needle) : [], [searching, everyChat, tab, needle]);
+  const results = useMemo(() => searching ? searchMessages(everyChat.filter((chat) => !isShut(chatKey(chat.id))), tab, needle) : [], [searching, everyChat, tab, needle, locks]);
 
   return <aside className="chat-sidebar tg-sidebar" ref={sideRef}>
     <div className="side-top">
@@ -554,7 +558,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       <span className="tg-countdown">{undo.seconds}</span><span>{undo.text}</span>
       <button type="button" onClick={() => { undo.undo(); setUndo(null); }}>{t("Undo")}</button>
     </div>}
-    {peeking && <ChatPeek chat={everyChat.find((chat) => chat.id === peeking.id) ?? peeking} onClose={() => setPeeking(null)} onOpen={() => open(peeking)} onRead={() => markRead([peeking])} onMute={() => void setFlags([peeking], { muted: !peeking.muted })} onPin={() => void setFlags([peeking], { pinned: !peeking.pinned })} />}
+    {peeking && !isShut(chatKey(peeking.id)) && <ChatPeek chat={everyChat.find((chat) => chat.id === peeking.id) ?? peeking} onClose={() => setPeeking(null)} onOpen={() => open(peeking)} onRead={() => markRead([peeking])} onMute={() => void setFlags([peeking], { muted: !peeking.muted })} onPin={() => void setFlags([peeking], { pinned: !peeking.pinned })} />}
     {groupsOn && newGroup && <NewGroupSheet contacts={everyChat.filter((chat) => !chat.group)} onClose={() => setNewGroup(false)} onCreate={(name, members) => {
       api.createGroup(userId, name, members).then(async ({ id }) => {
         await onChanged();
