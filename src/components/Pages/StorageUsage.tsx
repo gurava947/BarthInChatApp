@@ -1,4 +1,5 @@
 // Settings › Data and storage › Storage usage: what this device keeps by kind of file and by chat, one button that clears it, and when old files go by themselves.
+import { groupsOn } from "../../utils/groupsOn";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { t } from "../../i18n";
 import { MiniFace } from "../Avatar/MiniFace";
@@ -13,7 +14,7 @@ import { Choices, Heading } from "./SettingsSections";
 type Tab = "chats" | "media" | "files";
 const tabs: readonly (readonly [Tab, string])[] = [["chats", "Chats"], ["media", "Media"], ["files", "Files"]];
 const keepOptions: readonly (readonly [number, string])[] = [[0, "Never"], [2, "After 2 days"], [7, "After 1 week"], [30, "After 1 month"], [90, "After 3 months"]];
-const rules: readonly (readonly [keyof AutoRemove, string])[] = [["private", "Private chats"], ["group", "Groups"], ["story", "Posts and stories"]];
+const rules: readonly (readonly [keyof AutoRemove, string])[] = [["private", "Private chats"], ...(groupsOn ? [["group", "Groups"] as const] : []), ["story", "Posts and stories"]];
 /** How many chats the list shows before "Show all". */
 const firstRows = 10;
 

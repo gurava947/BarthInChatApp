@@ -2,6 +2,15 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.37.0 (2026-12-30)
+
+Groups are out of INChat for now.
+
+- New group, group chats, group settings, folder invite links and every setting and help text about groups are gone from the app. The + in Chats opens "find people" at once.
+- The server makes no groups, takes no messages for them and tells nobody about them. It no longer reads their messages for the chat list either.
+- Nothing was deleted. One setting, INCHAT_GROUPS=1 for the build and the server, brings groups back with everything that was in them.
+- Saved Messages, which is kept the same way, works as before. An account that is deleted still leaves its hidden groups properly.
+
 ## 1.36.0 (2026-12-30)
 
 What goes wrong behind the screens stays there.

@@ -1,4 +1,5 @@
 // Settings › Data and storage › Auto-download media: for each kind of network, how big a photo, video or file may be to load by itself, and which received photos are saved to the device.
+import { groupsOn } from "../../utils/groupsOn";
 import { useState } from "react";
 import { t } from "../../i18n";
 import { ConfirmSheet } from "../Chats/Dialogs";
@@ -25,7 +26,7 @@ export function AutoDownloadScreen() {
     </div>
     <Heading>{t("Save to gallery")}</Heading>
     <ToggleRow icon="download" title={t("Private chats")} description={t("Photos and videos you receive are saved to this device when you open them")} checked={prefs.saveToGallery.private} onClick={() => setPrefs({ saveToGallery: { ...prefs.saveToGallery, private: !prefs.saveToGallery.private } })} />
-    <ToggleRow icon="download" title={t("Groups")} description={t("The same for photos and videos in groups")} checked={prefs.saveToGallery.group} onClick={() => setPrefs({ saveToGallery: { ...prefs.saveToGallery, group: !prefs.saveToGallery.group } })} />
+    {groupsOn && <ToggleRow icon="download" title={t("Groups")} description={t("The same for photos and videos in groups")} checked={prefs.saveToGallery.group} onClick={() => setPrefs({ saveToGallery: { ...prefs.saveToGallery, group: !prefs.saveToGallery.group } })} />}
     <p className="settings-hint">{t("Each file is saved once. This browser puts it in your downloads folder.")}</p>
     {asking && <ConfirmSheet title={t("Reset auto-download")} message={t("Photos, videos and files go back to the sizes a new install has for mobile data, Wi-Fi and roaming.")} action={t("Reset")} icon="refresh" danger={false} onConfirm={() => { setPrefs({ autoDownload: JSON.parse(JSON.stringify(autoDownloadDefaults)) }); setAsking(false); }} onClose={() => setAsking(false)} />}
   </>;

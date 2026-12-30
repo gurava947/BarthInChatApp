@@ -24,6 +24,7 @@ import { inFolder, putIn } from "../../utils/folders";
 import { part } from "../../utils/part";
 import { animateRemoval } from "../../utils/animateRemoval";
 import { shortText } from "../../utils/shortText";
+import { groupsOn } from "../../utils/groupsOn";
 import { useStable } from "../../utils/useStable";
 import { useLayer } from "../../utils/layers";
 import { Glyph } from "../Social/Glyph";
@@ -498,7 +499,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
           <button type="button" role="menuitem" onClick={(event) => { setMenuOpen(""); actions.onToggleTheme(event.clientX, event.clientY); }}><Icon name={actions.darkMode ? "sun" : "moon"} size={17} />{actions.darkMode ? t("Day mode") : t("Night mode")}</button>
           <button type="button" role="menuitem" onClick={actions.onOpenContacts}><Icon name="contacts" size={17} />{t("Contacts")}</button>
           <button type="button" role="menuitem" onClick={actions.onOpenCalls}><Icon name="call" size={17} />{t("Calls")}</button>
-          <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setNewGroup(true); }}><Icon name="group" size={17} />{t("New group")}</button>
+          {groupsOn && <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setNewGroup(true); }}><Icon name="group" size={17} />{t("New group")}</button>}
           <button type="button" role="menuitem" onClick={openSaved}><Icon name="bookmark" size={17} />{t("Saved Messages")}</button>
           <button type="button" role="menuitem" onClick={() => { setMenuOpen(""); setEditFolders([]); }}><Icon name="folder" size={17} />{t("Chat folders")}</button>
         </> : <>
@@ -546,7 +547,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       <button type="button" role="menuitem" style={{ animationDelay: "40ms" }} onClick={() => { setFabOpen(false); setNewGroup(true); }}><span className="fab-dial-label">{t("New group")}</span><span className="fab-dial-icon is-group"><Icon name="group" size={21} /></span></button>
       <button type="button" role="menuitem" style={{ animationDelay: "0ms" }} onClick={() => { setFabOpen(false); onNewMessage(); }}><span className="fab-dial-label">{t("New contact")}{pendingRequestCount > 0 ? ` · ${t(pendingRequestCount === 1 ? "{count} request" : "{count} requests", { count: pendingRequestCount })}` : ""}</span><span className="fab-dial-icon is-contact"><Icon name="invite" size={21} /></span></button>
     </div>}
-    <button className={`icon-button new-chat-button${fabOpen ? " is-dial-open" : ""}`} aria-haspopup="menu" aria-expanded={fabOpen} aria-label={fabOpen ? t("Close new chat menu") : `${t("New contact or group")}${pendingRequestCount ? `, ${t("{count} pending requests", { count: pendingRequestCount })}` : ""}`} onClick={() => setFabOpen((open) => !open)}>
+    <button className={`icon-button new-chat-button${fabOpen ? " is-dial-open" : ""}`} {...(groupsOn && { "aria-haspopup": "menu" as const, "aria-expanded": fabOpen })} aria-label={fabOpen ? t("Close new chat menu") : `${groupsOn ? t("New contact or group") : t("New contact")}${pendingRequestCount ? `, ${t("{count} pending requests", { count: pendingRequestCount })}` : ""}`} onClick={() => { if (groupsOn) setFabOpen((open) => !open); else onNewMessage(); }}>
       <Icon name="plus" />{pendingRequestCount > 0 && !fabOpen && <span className="request-count-badge">{pendingRequestCount}</span>}
     </button>
     {undo && <div className="tg-undo" role="status">
@@ -554,14 +555,14 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       <button type="button" onClick={() => { undo.undo(); setUndo(null); }}>{t("Undo")}</button>
     </div>}
     {peeking && <ChatPeek chat={everyChat.find((chat) => chat.id === peeking.id) ?? peeking} onClose={() => setPeeking(null)} onOpen={() => open(peeking)} onRead={() => markRead([peeking])} onMute={() => void setFlags([peeking], { muted: !peeking.muted })} onPin={() => void setFlags([peeking], { pinned: !peeking.pinned })} />}
-    {newGroup && <NewGroupSheet contacts={everyChat.filter((chat) => !chat.group)} onClose={() => setNewGroup(false)} onCreate={(name, members) => {
+    {groupsOn && newGroup && <NewGroupSheet contacts={everyChat.filter((chat) => !chat.group)} onClose={() => setNewGroup(false)} onCreate={(name, members) => {
       api.createGroup(userId, name, members).then(async ({ id }) => {
         await onChanged();
         onSelect({ id } as Chat);
       }).catch(fail);
     }} />}
     {deleting && <ConfirmSheet title={deleting.length > 1 ? t("Delete {length} chats", { length: deleting.length }) : t("Delete chat")}
-      message={deleting.length > 1 ? t("Delete the selected chats? Groups are left; other chats are removed for both people.") : deleting[0].group ? t("Leave and delete “{name}”?", { name: deleting[0].name }) : t("Delete the chat with {name}? Messages and calls are removed for both of you.", { name: deleting[0].name })}
+      message={deleting.length > 1 ? groupsOn ? t("Delete the selected chats? Groups are left; other chats are removed for both people.") : t("Delete the selected chats? They are removed for both people.") : deleting[0].group ? t("Leave and delete “{name}”?", { name: deleting[0].name }) : t("Delete the chat with {name}? Messages and calls are removed for both of you.", { name: deleting[0].name })}
       action={t("Delete chat")} option={deleting.some((chat) => !chat.group) ? t("Block this person") : undefined}
       onClose={() => setDeleting(null)} onConfirm={(block) => void confirmDelete(deleting, block)} />}
     {folderChats && <Sheet title={t("Add to folder")} onClose={() => setFolderChats(null)}>

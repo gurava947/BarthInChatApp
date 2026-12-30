@@ -51,6 +51,7 @@ An item is ticked only after its test passes.
 - [x] `supabaseChat.ts` is off when encryption is on
 
 ## Phase 2: groups and saved messages
+Groups are out of INChat since 1.37.0 (server setting and build setting `INCHAT_GROUPS=1` brings them back, with what was in them). What follows about groups holds when they are on.
 - [x] Groups use the library's group sessions
 - [x] New members cannot read older messages; a new member must be accepted before anything is sent to them
 - [x] Saved Messages

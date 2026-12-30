@@ -394,7 +394,7 @@ const mediaStore = !s3Missing.length && !forceDisk ? await createS3Store({ ...s3
 database.exec("INSERT OR IGNORE INTO poll_choices (message_id, user_id, option_index) SELECT message_id, user_id, option_index FROM poll_votes");
 const renditions = createRenditions({ database, mediaStore });
 const photos = createPhotoCopies({ database, mediaStore, keepAlive });
-const groups = createGroups({ database });
+const groups = createGroups({ database, enabled: process.env.INCHAT_GROUPS === "1" });
 const features = createFeatures({ database, mediaStore });
 const gifs = createGifs();
 const account = createAccount({ database, keepAlive });
@@ -785,7 +785,7 @@ function connectionsOf(userId) {
 const nearSql = `
   SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?
   UNION SELECT theirs.user_id FROM group_members AS mine JOIN group_members AS theirs ON theirs.group_id = mine.group_id
-    WHERE mine.user_id = ? AND theirs.user_id != ?
+    WHERE mine.user_id = ? AND theirs.user_id != ?${groups.enabled ? "" : " AND 1 = 0"}
 `;
 const nearValues = (userId) => Array(5).fill(userId);
 function peopleNear(userId) {
@@ -837,7 +837,7 @@ function storageQuery(userId) {
   return [`
     SELECT (SELECT COALESCE(SUM(byte_size), 0) FROM media_files WHERE owner_id = ?) AS mediaBytes,
       (SELECT COUNT(*) FROM media_files WHERE owner_id = ?) AS mediaFiles,
-      (SELECT COUNT(*) FROM messages WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
+      (SELECT COUNT(*) FROM messages WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (${groups.mineSql}))
         AND NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)) AS messages,
       (SELECT COUNT(*) FROM calls WHERE (caller_id = ? OR recipient_id = ?)
         AND NOT EXISTS (SELECT 1 FROM hidden_calls WHERE hidden_calls.user_id = ? AND hidden_calls.call_id = calls.id)) AS calls,
@@ -1515,7 +1515,7 @@ const unreadSql = {
   group: `
     SELECT messages.recipient_id AS peerId, COUNT(*) AS count FROM messages
     LEFT JOIN chat_reads ON chat_reads.user_id = ? AND chat_reads.peer_id = messages.recipient_id
-    WHERE messages.recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?) AND messages.sender_id != ?
+    WHERE messages.recipient_id IN (${groups.mineSql}) AND messages.sender_id != ?
       AND messages.id > COALESCE(chat_reads.last_read_message_id, 0) AND messages.content_type != 'notice' AND NOT EXISTS (SELECT 1 FROM hidden_messages WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id)
     GROUP BY messages.recipient_id
   `,
@@ -1633,7 +1633,7 @@ app.get("/api/bootstrap", (request, response) => {
               PARTITION BY CASE WHEN recipient_id IN (SELECT id FROM chat_groups) OR sender_id = ? THEN recipient_id ELSE sender_id END
             ) AS conversationCount
           FROM messages
-          WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?))
+          WHERE (sender_id = ? OR recipient_id = ? OR recipient_id IN (${groups.mineSql}))
             AND NOT EXISTS (
               SELECT 1 FROM hidden_messages
               WHERE hidden_messages.user_id = ? AND hidden_messages.message_id = messages.id
@@ -3278,7 +3278,7 @@ app.post("/api/messages/read-all", (request, response) => {
   `).all(userId);
   for (const row of database.prepare(`
     SELECT recipient_id AS peerId, MAX(id) AS lastReadMessageId FROM messages
-    WHERE recipient_id IN (SELECT group_id FROM group_members WHERE user_id = ?) GROUP BY recipient_id
+    WHERE recipient_id IN (${groups.mineSql}) GROUP BY recipient_id
   `).all(userId)) incoming.push({ ...row, isGroup: true });
   const updatedAt = new Date().toISOString();
   for (const row of incoming) {

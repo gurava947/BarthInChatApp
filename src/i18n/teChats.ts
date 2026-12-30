@@ -188,6 +188,7 @@ export const teChats: Record<string, string> = {
   "Close new chat menu": "కొత్త చాట్ మెనూ మూసివేయండి",
   "Delete {length} chats": "{length} చాట్‌లు డిలీట్ చేయండి",
   "Delete chat": "చాట్ డిలీట్ చేయండి",
+  "Delete the selected chats? They are removed for both people.": "ఎంచుకున్న చాట్‌లు తొలగించాలా? ఇద్దరికీ తొలగిపోతాయి.",
   "Delete the selected chats? Groups are left; other chats are removed for both people.": "ఎంచుకున్న చాట్‌లు డిలీట్ చేయాలా? గ్రూప్‌ల నుంచి బయటకు వస్తారు; మిగతా చాట్‌లు ఇద్దరికీ పోతాయి.",
   "Leave and delete “{name}”?": "“{name}” నుంచి బయటకు వచ్చి డిలీట్ చేయాలా?",
   "Delete the chat with {name}? Messages and calls are removed for both of you.": "{name}తో చాట్ డిలీట్ చేయాలా? మెసేజ్‌లు, కాల్స్ ఇద్దరికీ పోతాయి.",

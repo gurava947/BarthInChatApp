@@ -72,6 +72,8 @@ export default defineConfig(({ mode }) => {
   // The version shown in Settings is the one in package.json.
   const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
   const define: Record<string, string> = { "import.meta.env.VITE_APP_VERSION": JSON.stringify(version) };
+  // Groups are out of the app unless this is set, here and for the server (groups.mjs).
+  define["import.meta.env.VITE_GROUPS"] = JSON.stringify(env.INCHAT_GROUPS === "1" ? "1" : "");
   if (supabaseUrl) define["import.meta.env.VITE_SUPABASE_URL"] = JSON.stringify(supabaseUrl);
   if (supabaseKey) define["import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY"] = JSON.stringify(supabaseKey);
 

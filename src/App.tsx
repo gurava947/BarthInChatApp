@@ -58,6 +58,7 @@ import { keepMine } from "./utils/speed";
 import { bringBack, isGone, markGone, withoutGone, type GoneKind } from "./utils/gone";
 import { dueNow } from "./utils/expiry";
 import { shortText } from "./utils/shortText";
+import { groupsOn } from "./utils/groupsOn";
 import { ProgressHost } from "./components/ProgressRing";
 import { slideScreen } from "./utils/screens";
 import { closeTopLayer } from "./utils/layers";
@@ -2133,7 +2134,7 @@ function App() {
       return;
     }
     if (asked.get("folder")) {
-      setFolderCode(asked.get("folder")!.slice(0, 40));
+      if (groupsOn) setFolderCode(asked.get("folder")!.slice(0, 40));
       window.history.replaceState(window.history.state, "", "/");
       return;
     }

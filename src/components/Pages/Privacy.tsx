@@ -1,3 +1,4 @@
+import { groupsOn } from "../../utils/groupsOn";
 import { useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { Sheet } from "../Chats/Dialogs";
@@ -59,7 +60,7 @@ export function PrivacySection({ userId, privacy, showPresence, onPresence, onPr
     <SettingRow icon="block" title={t("Blocked people")} description={t("They cannot write to you or call you")} onClick={() => onOpen("blocked")} />
     {privacy && <>
       <h2 className="settings-subheading">{t("Who can see or do this")}</h2>
-      {rules.map((item) => {
+      {rules.filter((item) => groupsOn || item.id !== "groups").map((item) => {
         const mine = privacy.who[item.id];
         const extra = [mine.always.length && `+${mine.always.length}`, mine.never.length && `−${mine.never.length}`].filter(Boolean).join(" ");
         return <SettingRow key={item.id} icon={item.icon} title={t(item.title)} description={`${t(names[mine.to])}${extra ? ` (${extra})` : ""}`} onClick={() => setOpen(item.id)} />;

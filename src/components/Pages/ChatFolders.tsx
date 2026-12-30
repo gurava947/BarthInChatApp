@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { Icon } from "../Icon";
 import { Sheet } from "../Chats/Dialogs";
 import { folderEmoji, folderEmojis, folderIcons, folderKinds, inFolder, putIn, takeOut } from "../../utils/folders";
+import { groupsOn } from "../../utils/groupsOn";
 import { nameColors, setPrefs, usePrefs, type ChatFolder } from "../../utils/prefs";
 import type { Chat } from "../../types";
 import { FolderLinkSection } from "./FolderLink";
@@ -49,7 +50,7 @@ function Folders({ chats, chosen }: { chats: Chat[]; chosen: string[] }) {
         {nameColors.map((color, index) => <button type="button" key={color} aria-label={t("Folder colour {number}", { number: index + 1 })} aria-pressed={editing.color === color} style={{ background: color }} onClick={() => update({ ...editing, color: editing.color === color ? "" : color })} />)}
       </div>
       <h3 className="settings-subheading">{t("Always include")}</h3>
-      <div className="folder-kinds">{folderKinds.map(([kind, label]) => {
+      <div className="folder-kinds">{folderKinds.filter(([kind]) => groupsOn || kind !== "groups").map(([kind, label]) => {
         const on = Boolean(editing.kinds?.includes(kind));
         return <button type="button" key={kind} aria-pressed={on} onClick={() => update({ ...editing, kinds: on ? editing.kinds?.filter((item) => item !== kind) : [...editing.kinds ?? [], kind] })}>{t(label)}</button>;
       })}</div>
@@ -58,7 +59,7 @@ function Folders({ chats, chosen }: { chats: Chat[]; chosen: string[] }) {
         const on = inFolder(editing, chat);
         return <label className="tg-row" key={chat.id}><span>{chat.name}{editing.without?.includes(chat.id) && <small className="folder-out"> {t("Kept out")}</small>}</span><input type="checkbox" checked={on} onChange={() => update(on ? takeOut(editing, chat.id) : putIn(editing, [chat.id]))} /></label>;
       })}
-      <FolderLinkSection folder={editing} chats={chats} onChange={update} />
+      {groupsOn && <FolderLinkSection folder={editing} chats={chats} onChange={update} />}
       <div className="tg-sheet-actions">
         <button type="button" className="is-danger" onClick={() => { setPrefs({ folders: folders.filter((folder) => folder.id !== editing.id) }); setEditingId(""); }}>{t("Delete folder")}</button>
         <button type="button" className="is-primary" onClick={() => setEditingId("")}>{t("Done")}</button>

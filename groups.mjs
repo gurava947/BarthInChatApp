@@ -1,4 +1,6 @@
 // Group chats, Saved Messages, blocking and reports.
+// Groups are out of INChat for now: without `enabled` nothing of them is shown, made, joined or written to. What they hold
+// stays in the database and is there again once they are turned on (INCHAT_GROUPS=1 for the server and for the build).
 // A group is stored as a placeholder row in `users`, so messages, media, reactions, replies,
 // pins and chat settings work for it without a second set of tables.
 import { randomUUID } from "node:crypto";
@@ -11,7 +13,9 @@ const usualRules = { write: "everyone", media: "everyone", add: "admins" };
 const parse = (json, fallback) => { try { return JSON.parse(json) ?? fallback; } catch { return fallback; } };
 const reportReasons = ["I don't like it", "Child abuse", "Violence", "Illegal goods and services", "Illegal adult content", "Personal data", "Scam or fraud", "Copyright", "Spam", "Other"];
 
-export function createGroups({ database }) {
+const gone = { error: "Groups are not a part of INChat now.", code: "groups_off" };
+
+export function createGroups({ database, enabled = true }) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS chat_groups (
       id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -83,8 +87,10 @@ export function createGroups({ database }) {
   const hasBlocked = (userId, otherId) => box ? box.blocks.has(`${userId} ${otherId}`) : Boolean(blockRow.get(userId, otherId));
   // A conversation that exists, whether or not either side has since blocked the other.
   const isLinked = (first, second) => {
-    if (groupOf(second)) return isMember(second, first);
-    if (groupOf(first)) return isMember(first, second);
+    for (const [id, other] of [[second, first], [first, second]]) {
+      const group = groupOf(id);
+      if (group) return (enabled || group.kind === "saved") && isMember(id, other);
+    }
     return Boolean(connectionRow.get(...[first, second].sort()));
   };
   const canTalk = (first, second) => isLinked(first, second) && !hasBlocked(first, second) && !hasBlocked(second, first);
@@ -108,15 +114,18 @@ export function createGroups({ database }) {
   };
   const audience = (id) => groupOf(id) ? memberRows.all(id).map((member) => member.id) : [id];
 
-  const chatsQuery = (userId) => [`
+  const chatsQuery = (userId, hiddenToo = false) => [`
     SELECT users.id, users.name, users.created_at AS createdAt, NULL AS lastSeenAt
     FROM group_members JOIN users ON users.id = group_members.group_id
-    WHERE group_members.user_id = ? ORDER BY users.name COLLATE NOCASE
+    WHERE group_members.user_id = ? ${enabled || hiddenToo ? "" : "AND users.id IN (SELECT id FROM chat_groups WHERE kind = 'saved')"} ORDER BY users.name COLLATE NOCASE
   `, [userId]];
+  /** Every group of an account, also while groups are out of sight: an account that goes leaves them all. */
   const chatsOf = (userId) => {
-    const [sql, values] = chatsQuery(userId);
+    const [sql, values] = chatsQuery(userId, true);
     return database.prepare(sql).all(...values);
   };
+  /** The ids of a person's groups, for use inside another query; it takes that person's id. */
+  const mineSql = `SELECT group_id FROM group_members WHERE user_id = ?${enabled ? "" : " AND group_id IN (SELECT id FROM chat_groups WHERE kind = 'saved')"}`;
 
   const decorateChat = (chat, userId) => {
     const group = groupOf(chat.id);
@@ -158,6 +167,7 @@ export function createGroups({ database }) {
       ?? (authEnabled ? "" : request.body?.userId ?? request.query.userId ?? "");
     const known = (id) => Boolean(id && database.prepare("SELECT 1 FROM users WHERE id = ?").get(id));
 
+    if (!enabled) app.use(["/api/groups", "/api/folder-links"], (_request, response) => response.status(410).json(gone));
     // ---------- Folder invite links: a folder's groups, which anyone with the link may join ----------
     const linkRow = database.prepare("SELECT code, owner_id AS ownerId, name, icon, color, group_ids AS groupIds FROM folder_links WHERE code = ?");
     const groupName = database.prepare("SELECT name FROM users WHERE id = ?");
@@ -361,5 +371,5 @@ export function createGroups({ database }) {
     });
   };
 
-  return { register, boxQueries, openBox, closeBox, groupOf, isMember, isLinked, canTalk, may, refusal, hasBlocked, audience, chatsQuery, chatsOf, decorateChat, leave, removeOrphans };
+  return { register, enabled, mineSql, boxQueries, openBox, closeBox, groupOf, isMember, isLinked, canTalk, may, refusal, hasBlocked, audience, chatsQuery, chatsOf, decorateChat, leave, removeOrphans };
 }

@@ -1,3 +1,4 @@
+import { groupsOn } from "../utils/groupsOn";
 import type { DeleteAnimation } from "../utils/prefs";
 import type { GroupRules } from "../utils/groupRights";
 import type { AskOptions, Credential, MakeOptions } from "./passkey";
@@ -684,6 +685,8 @@ export const api = {
   keptBootstrap: async (userId: string): Promise<BootstrapPart | null> => {
     if (isSupabaseChatMode) return null;
     const kept = await keptAnswer(userId);
+    // Kept from a time when there were groups: the server does not send them now, so they are not shown for a moment first.
+    if (kept?.chats && !groupsOn) kept.chats = kept.chats.filter((chat) => chat.group?.kind !== "group");
     return kept && opened(userId, normalizeBootstrap(kept), 0);
   },
   loadOlderMessages: async (contactId: string, beforeMessageId: number) => {

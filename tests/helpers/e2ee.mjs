@@ -26,13 +26,20 @@ export async function startWorld({ env = {}, port } = {}) {
   });
   await new Promise((resolve) => pushService.listen(0, "127.0.0.1", resolve));
   world.pushOrigin = `http://127.0.0.1:${pushService.address().port}`;
-  const server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, INCHAT_E2EE: "1", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_PUSH_TEST_ORIGIN: world.pushOrigin, ...(process.env.INCHAT_TEST_DATABASE_URL ? { INCHAT_HOSTED: "1", DATABASE_URL: process.env.INCHAT_TEST_DATABASE_URL } : { INCHAT_HOSTED: "", DATABASE_URL: "" }), VERCEL: "", ...env } });
-  for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { world.log += part; });
-  for (let tries = 0; ; tries += 1) {
-    if (await fetch(`${base}/health`).then((answer) => answer.ok, () => false)) break;
-    assert.ok(tries < 60, `The server did not start:\n${world.log}`);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
+  let server;
+  const start = async (extra = {}) => {
+    server = spawn(process.execPath, ["server.mjs"], { cwd: root, env: { ...process.env, INCHAT_E2EE: "1", INCHAT_GROUPS: "1", SUPABASE_URL: auth.url, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test", INCHAT_PORT: String(port), HOST: "127.0.0.1", INCHAT_DB_PATH: join(folder, "db.sqlite"), INCHAT_UPLOAD_DIR: join(folder, "uploads"), INCHAT_PUSH_TEST_ORIGIN: world.pushOrigin, ...(process.env.INCHAT_TEST_DATABASE_URL ? { INCHAT_HOSTED: "1", DATABASE_URL: process.env.INCHAT_TEST_DATABASE_URL } : { INCHAT_HOSTED: "", DATABASE_URL: "" }), VERCEL: "", ...env, ...extra } });
+    for (const stream of [server.stdout, server.stderr]) stream.on("data", (part) => { world.log += part; });
+    for (let tries = 0; ; tries += 1) {
+      if (await fetch(`${base}/health`).then((answer) => answer.ok, () => false)) break;
+      assert.ok(tries < 60, `The server did not start:\n${world.log}`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  };
+  const end = () => new Promise((resolve) => { server.once("exit", resolve); server.kill(); });
+  await start();
+  /** The same server with the same data, and other settings. */
+  world.restart = async (extra) => { await end(); await start(extra); };
 
   world.call = async (who, method, path, body, headers = {}) => {
     const raw = Buffer.isBuffer(body);
@@ -109,8 +116,8 @@ export async function startWorld({ env = {}, port } = {}) {
     return parts.join("\n");
   };
   world.stop = async () => {
-    server.kill(); auth.close(); pushService.close();
-    await new Promise((resolve) => server.once("exit", resolve));
+    auth.close(); pushService.close();
+    await end();
     await rm(folder, { recursive: true, force: true });
   };
   return world;
