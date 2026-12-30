@@ -1,6 +1,6 @@
 // Pop-up messages say one short thing. A long answer from the server, or a browser's own error text, would cover the page.
 const longest = 72;
-const technical = /[{}<>]|\b(TypeError|ReferenceError|SyntaxError|NetworkError|AbortError|undefined|null|ECONN\w*|SQL\w*|JSON|HTTP|stack|Failed to (fetch|execute|load)|status(?: code)? \d{3})\b/;
+const technical = /[{}<>]|\b(TypeError|ReferenceError|SyntaxError|NetworkError|AbortError|undefined|null|ECONN\w*|SQL\w*|JSON|HTTP|stack|Failed to (fetch|execute|load)|status(?: code)? \d{3}|[Ss]upabase|Realtime|[Ww]eb ?[Ss]ocket|JWT|(?:access|refresh) token|schema|migration|Internal Server Error|Bad Gateway)\b/;
 
 /** The chosen language's words for the two plain sentences. i18n puts its `t` here; on its own they stay English. */
 let say = (text: string) => text;

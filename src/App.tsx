@@ -48,6 +48,7 @@ import { Icon } from "./components/Icon";
 import { api, canSend, coreKeys, isSupabaseChatMode, mergeBootstrap, scopeOfEvent, socialKeys } from "./services/api";
 import type { BootstrapScope } from "./services/api";
 import { openLive, type LiveConnection } from "./services/live";
+import { keepTrying } from "./utils/keepTrying";
 import { alertAllowed, buzz, getPrefs, keepSoundReady, playMessageSound, revealThemeChange, setPrefs, usePrefs, type NotificationKind } from "./utils/prefs";
 import { animateRemoval } from "./utils/animateRemoval";
 import { historyAt } from "./utils/history";
@@ -256,7 +257,8 @@ function App() {
   const [newMessageSearch, setNewMessageSearch] = useState("");
   const [toast, setToast] = useState("");
   const [deleteConfirmation, setDeleteConfirmation] = useState<{ title: string; message: string; action?: string } | null>(null);
-  const [serverError, setServerError] = useState(linkProblem);
+  /** Why the sign-in page is shown. What goes wrong behind the screens of the app is not told: it is tried again. */
+  const [signInProblem, setSignInProblem] = useState(linkProblem);
   const [data, setData] = useState<BootstrapData | null>(null);
   /** For what listens for long and must see the newest. */
   const dataRef = useRef(data);
@@ -368,7 +370,7 @@ function App() {
       unsubscribe = () => subscription.unsubscribe();
     }).catch((error: unknown) => {
       if (active) {
-        setServerError(error instanceof Error ? error.message : t("Sign-in could not start. Check your connection and reload."));
+        setSignInProblem(error instanceof OfflineError ? error.message : t("Sign-in could not start. Check your connection and reload."));
         setAuthReady(true);
       }
     });
@@ -550,39 +552,30 @@ function App() {
     }
     return next;
   }, []);
+  /** Reads everything again after a pause, and again until it works. */
+  const readLater = useRef<() => void>(() => undefined);
   const refresh = useCallback(async (accountId: string, scope: BootstrapScope = "all", recent = 0) => {
-    const next = await readData(accountId, scope, recent);
+    let next: Awaited<ReturnType<typeof readData>>;
+    // What a person did has worked by now, or was never theirs to hear about: a missed look at the news is made up for later.
+    try { next = await readData(accountId, scope, recent); } catch { readLater.current(); return; }
     if (!next) return;
     setData((current) => mergeBootstrap(current, next));
     const chats = next.chats;
     if (chats) setSelectedId((current) => chats.some((chat) => chat.id === current) ? current : (chats[0]?.id ?? ""));
-    setServerError("");
   }, [readData]);
   /** After something was saved: brings the news without holding anything up. The next live update brings what was missed. */
-  const catchUp = () => { if (user) void refresh(user.id).catch(() => undefined); };
+  const catchUp = () => { if (user) void refresh(user.id); };
   const retryInitialLoad = async () => {
     if (!user) return;
-    setServerError("");
     setIsInitialLoading(true);
-    try {
-      await refresh(user.id);
-    } catch (error) {
-      setServerError(error instanceof Error ? error.message : t("Your chats could not be loaded. Try again."));
-    } finally {
-      setIsInitialLoading(false);
-    }
+    await refresh(user.id);
+    setIsInitialLoading(false);
   };
   const refreshCurrentUser = useCallback(() => {
     if (user) void refresh(user.id);
   }, [refresh, user]);
   const refreshChat = async () => {
-    if (!user) return;
-    try {
-      await refresh(user.id, "core");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : t("Could not refresh this conversation."));
-      throw error;
-    }
+    if (user) await refresh(user.id, "core");
   };
   const loadOlderMessages = async (contactId: string, beforeMessageId: number): Promise<number> => {
     if (!user) return 0;
@@ -603,7 +596,8 @@ function App() {
       } : current);
       return result.messages.length;
     } catch (error) {
-      notify(error instanceof Error ? error.message : t("Could not load older messages."));
+      // Scrolling asks for them by itself, and asks again; the button for it stays.
+      if (error instanceof ApiError && error.status < 500) notify(t("Could not load older messages."));
       throw error;
     }
   };
@@ -632,8 +626,6 @@ function App() {
         type: "broadcast",
         event: "typing",
         payload: { senderId: user.id, recipientId, typing },
-      }).then((status) => {
-        if (status !== "ok") setServerError(t("Could not send the chat typing update. Check the Supabase Realtime configuration."));
       });
       return;
     }
@@ -649,17 +641,16 @@ function App() {
 
     let active = true;
     let initialDataLoaded = data !== null;
-    let pendingInitialLoads = 0;
     /** The page shows what this device kept; the first answer of the server takes its place whole. */
     let showsKept = false;
+    if (!initialDataLoaded) setIsInitialLoading(true);
+    // Nothing to show after this long: the page says so and offers to try now. Behind it the tries go on.
+    const slowTimer = window.setTimeout(() => { if (!initialDataLoaded) setIsInitialLoading(false); }, 20_000);
+    let turnedAway = 0;
     // The first read brings everything; after that only the half a change touches.
-    const load = (scope?: BootstrapScope, recent = 0) => {
+    const read = (scope?: BootstrapScope, recent = 0) => {
       const isInitialLoad = !initialDataLoaded;
-      if (isInitialLoad) {
-        pendingInitialLoads += 1;
-        if (!showsKept) setIsInitialLoading(true);
-      }
-      void readData(user.id, isInitialLoad || (scope !== "core" && scope !== "social") ? "all" : scope, isInitialLoad ? 0 : recent).then((next) => {
+      return readData(user.id, isInitialLoad || (scope !== "core" && scope !== "social") ? "all" : scope, isInitialLoad ? 0 : recent).then((next) => {
         if (!active) return;
         initialDataLoaded = true;
         if (!next) return;
@@ -689,16 +680,19 @@ function App() {
         }
         const chats = next.chats;
         if (chats) setSelectedId((current) => chats.some((chat) => chat.id === current) ? current : (chats[0]?.id ?? ""));
-        setServerError("");
+        if (isInitialLoad) setIsInitialLoading(false);
+        turnedAway = 0;
       }).catch((error: unknown) => {
-        if (active) setServerError(error instanceof Error ? error.message : t("Your chats could not be loaded. Try again."));
-      }).finally(() => {
-        if (isInitialLoad) openStartup();
-        if (!active || !isInitialLoad) return;
-        pendingInitialLoads -= 1;
-        if (pendingInitialLoads === 0) setIsInitialLoading(false);
-      });
+        // The one thing only the person can put right. A single no can be a mistake of the moment.
+        if (active && error instanceof ApiError && error.status === 401 && ++turnedAway === 3) notify(t("Your session has expired. Sign in again."));
+        throw error;
+      }).finally(() => { if (isInitialLoad) openStartup(); });
     };
+    // A read that fails is not told: everything is read again a little later, until it works.
+    const reading = keepTrying(() => read());
+    readLater.current = reading.later;
+    const load = (scope?: BootstrapScope, recent = 0) => void read(scope, recent).then(() => { if (!scope || scope === "all") reading.done(); }, reading.later);
+    window.addEventListener("online", reading.hurry);
 
     load();
     if (!initialDataLoaded) void api.keptBootstrap(user.id).then((kept) => {
@@ -754,15 +748,13 @@ function App() {
           .subscribe((status) => {
             if (!active) return;
             if (status === "SUBSCRIBED") load();
-            else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-              setServerError(t("Could not connect to Supabase Realtime. Check that the messages table is in the Realtime publication."));
-            }
           });
-      }).catch((error: unknown) => {
-        if (active) setServerError(error instanceof Error ? error.message : t("Could not connect to Supabase Realtime."));
-      });
+      }).catch(() => undefined);
       return () => {
         active = false;
+        reading.stop();
+        window.clearTimeout(slowTimer);
+        window.removeEventListener("online", reading.hurry);
         const activeChannel = channel;
         if (activeChannel) void loadSupabase().then((supabase) => supabase.removeChannel(activeChannel));
         for (const timer of typingExpiryTimersRef.current.values()) window.clearTimeout(timer);
@@ -772,7 +764,10 @@ function App() {
     }
     const socket = openLive(user.id);
     liveRef.current = socket;
+    // Heard after every break too: what was said meanwhile is read then.
     socket.on("connect", () => reload());
+    // While the live connection is away, somebody who looks at the app still gets the news, only a little later.
+    const standIn = window.setInterval(() => { if (!document.hidden && !socket.connected) reload("core", 0, true); }, 15_000);
     // Keys came in, or a chat became encrypted: what could not be read a moment ago can be read now.
     const opened = () => reload("core", 0);
     window.addEventListener("inchat:sealed", opened);
@@ -887,11 +882,12 @@ function App() {
     socket.on("location:update", () => reload("core"));
     socket.on("location:expired", () => reload("core"));
     socket.on("location:revoked", () => reload("core"));
-    socket.on("connect_error", (error?: unknown) => setServerError(error instanceof Error && error.message && !/xhr poll|websocket/i.test(error.message)
-      ? t("Live updates are unavailable: {error}", { error: error.message })
-      : t("You are offline. Messages will come in once you are connected again.")));
     return () => {
       active = false;
+      reading.stop();
+      window.clearTimeout(slowTimer);
+      window.clearInterval(standIn);
+      window.removeEventListener("online", reading.hurry);
       window.clearTimeout(reloadTimer);
       window.clearTimeout(presenceTimer);
       window.removeEventListener("inchat:sealed", opened);
@@ -940,21 +936,13 @@ function App() {
         })
         .on("broadcast", { event: "message-deleted" }, ({ payload }) => {
           if (!active || typeof payload.messageId !== "number" || !Number.isSafeInteger(payload.messageId)) return;
-          void refresh(user.id).catch((error: unknown) => {
-            if (active) setServerError(error instanceof Error ? error.message : t("Could not refresh the deleted message."));
-          });
+          void refresh(user.id);
         })
         .subscribe((status) => {
           if (!active) return;
-          if (status === "SUBSCRIBED") {
-            chatChannelRef.current = channel;
-          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-            setServerError(t("Could not join this Supabase chat channel. Check its Realtime access policy."));
-          }
+          if (status === "SUBSCRIBED") chatChannelRef.current = channel;
         });
-    }).catch((error: unknown) => {
-      if (active) setServerError(error instanceof Error ? error.message : t("Could not connect to the chat channel."));
-    });
+    }).catch(() => undefined);
     return () => {
       active = false;
       const activeChannel = channel;
@@ -1203,7 +1191,8 @@ function App() {
     // Nothing unread, for example right after sending: the server has nothing to change, and nobody has to be told.
     if (!selectedChat.unread && !isSupabaseChatMode) return;
     const chatId = selectedChat.id;
-    const read = () => { ownReads.current.set(chatId, Date.now()); void api.markChatRead(user.id, chatId, shownUpTo(selectedChat.messages))
+    // Said again by itself until the server has it; nobody has to be told.
+    const saying = keepTrying(() => { ownReads.current.set(chatId, Date.now()); return api.markChatRead(user.id, chatId, shownUpTo(selectedChat.messages))
       .then((answer) => {
         if (isSupabaseChatMode) return refresh(user.id);
         // The count goes to nothing here, so the live note about this read does not have to read the chats again.
@@ -1212,14 +1201,12 @@ function App() {
           && chat.messages.every((message) => message.author === "me" || message.id <= upTo) ? { ...chat, unread: 0 } : chat) });
       })
       .catch((error: unknown) => {
-        // Without a connection it is said again when there is one; nobody has to be told.
-        if (error instanceof OfflineError) return;
-        if (error instanceof Error && /not (found|connected|a member)|forbidden|blocked|accepted connection/i.test(error.message)) return;
-        notify(error instanceof Error ? error.message : t("Could not mark this conversation as read."));
-      }); };
-    read();
-    window.addEventListener("online", read);
-    return () => window.removeEventListener("online", read);
+        // This chat is not there any more, or not for this person.
+        if (!(error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 429)) throw error;
+      }); });
+    saying.now();
+    window.addEventListener("online", saying.hurry);
+    return () => { saying.stop(); window.removeEventListener("online", saying.hurry); };
   }, [mobileChatOpen, notify, page, refresh, selectedChat?.id, selectedChatLastMessageId, user?.id]);
 
   useEffect(() => {
@@ -1270,7 +1257,7 @@ function App() {
     setProfileAvatarUrl(storedProfileAvatar(authenticatedUser.id));
     setPage(startPage);
     setTrail([]);
-    setServerError("");
+    setSignInProblem("");
   };
 
   const activateUser = async (name: string, email: string) => {
@@ -1399,12 +1386,7 @@ function App() {
     setMfaChallenge(null);
     setSecondStep(false);
     // The sign-in of the emailed link goes first, or leaving this page would use it to come in.
-    void loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(({ error }) => {
-      setPasswordRecovery(false);
-      if (error) setServerError(t("Could not clear the pending sign-in: {error}", { error: error.message }));
-    }).catch((error: unknown) => {
-      setServerError(error instanceof Error ? error.message : t("Could not clear the pending sign-in."));
-    });
+    void loadSupabase().then((supabase) => supabase.auth.signOut({ scope: "local" })).then(() => setPasswordRecovery(false), () => undefined);
   };
 
   const updatePassword = async (password: string): Promise<string> => {
@@ -1463,7 +1445,7 @@ function App() {
       localStorage.removeItem(userStorageKey);
       setUser(null);
       setData(null);
-      setServerError(error instanceof Error ? error.message : t("Could not restore the sign-in session."));
+      setSignInProblem(shortText(error instanceof Error ? error.message : t("Sign in again.")));
     };
     // INChat opened without a connection: the sign-in is checked once there is one.
     const checkAgain = () => {
@@ -1608,12 +1590,16 @@ function App() {
         lastLocationUpdate.current = now;
         void api.updateLiveLocation(user.id, share.shareId, nextPosition.coords.latitude, nextPosition.coords.longitude, nextPosition.coords.accuracy)
           .catch((error: unknown) => {
-            notify(error instanceof Error ? error.message : t("Could not update your live location."));
-            void stopLiveLocationShare().catch((stopError: unknown) => notify(stopError instanceof Error ? stopError.message : t("Could not stop the live location share.")));
+            // One place that did not arrive: the next one goes in a few seconds. Only an ended share ends here too.
+            if (!(error instanceof ApiError && [403, 404, 410].includes(error.status))) return;
+            void stopLiveLocationShare().catch(() => undefined);
+            notify(t("Live location sharing expired."));
           });
       }, (error) => {
+        // No place for a moment (a tunnel, a lift) is not the end of it. A permission taken back is.
+        if (error.code !== 1) return;
         notify(locationError(error).message);
-        void stopLiveLocationShare().catch((stopError: unknown) => notify(stopError instanceof Error ? stopError.message : t("Could not stop the live location share.")));
+        void stopLiveLocationShare().catch(() => undefined);
       }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
     } catch (error) {
       await api.stopLiveLocation(user.id, share.shareId);
@@ -1752,12 +1738,11 @@ function App() {
     try {
       await api.deleteMessage(messageId, user.id);
       if (isSupabaseChatMode && chatChannelRef.current) {
-        const status = await chatChannelRef.current.send({
+        await chatChannelRef.current.send({
           type: "broadcast",
           event: "message-deleted",
           payload: { messageId },
         });
-        if (status !== "ok") setServerError(t("The message was deleted, but the other participant may need to refresh."));
       }
     } catch (error) {
       notify(error instanceof Error ? error.message : t("Could not delete this message."));
@@ -2065,7 +2050,7 @@ function App() {
     setSelectedId("");
     setNewDevice(null);
     setLinking("");
-    setServerError(why);
+    setSignInProblem(why);
     setPage(startPage);
     setTrail([]);
     setCreating(null);
@@ -2254,7 +2239,7 @@ function App() {
   }, [data, user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!authReady) return <div className="app-shell loading-shell"><section className="loading-card" role="status">{t("Checking your secure session…")}</section></div>;
-  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />{t("Back to {name}", { name: waitingAccounts("")[0].name })}</button>}<Suspense fallback={null}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onPasskey={enterByPasskey} onCancelMfa={cancelMfaLogin} error={serverError} darkMode={darkMode} onToggleTheme={revealTheme} /></Suspense></div>;
+  if (!user) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}>{waitingAccounts("").length > 0 && <button type="button" className="login-back-account" onClick={() => cancelAdd()}><Icon name="back" size={18} />{t("Back to {name}", { name: waitingAccounts("")[0].name })}</button>}<Suspense fallback={null}><LoginPage onLogin={handleLogin} onProvider={(provider) => signInWith(provider)} onPhone={signInByPhone} onSendCode={sendPhoneCode} onVerifyCode={verifyPhone} onResetPassword={resetPassword} onResend={resendConfirmation} passwordRecovery={passwordRecovery} onUpdatePassword={updatePassword} mfaPending={secondStep || Boolean(mfaChallenge)} mfaByApp={secondStep} onLostPhone={api.startRecovery} onVerifyMfa={verifyMfaLogin} onPasskey={enterByPasskey} onCancelMfa={cancelMfaLogin} error={signInProblem} darkMode={darkMode} onToggleTheme={revealTheme} /></Suspense></div>;
   const callScreen = callSession.activeCall && <CallOverlay
       theme={data?.chatPreferences.find((preference) => preference.contactId === callSession.activeCall?.peerId)?.theme ?? defaultChatTheme}
       darkMode={darkMode}
@@ -2293,11 +2278,11 @@ function App() {
   if (locked) return <div className={`app-shell${darkMode ? " theme-dark" : ""}`}><LockScreen onForgot={() => void signOut()} />{callScreen}{confirmation}</div>;
   if (!data && !isInitialLoading) return <div className="app-shell loading-shell">
     <main className="loading-error-main">
-      <section className="loading-error-card" role="alert">
-        <strong>{t("Could not load your account")}</strong>
-        <p>{serverError ? t(serverError) : t("Your chats could not be loaded. Try again.")}</p>
+      <section className="loading-error-card" role="status">
+        <strong>{t("INChat is taking longer than usual")}</strong>
+        <p>{t("Check your connection. Your chats open here by themselves as soon as they arrive.")}</p>
         <div className="loading-error-actions">
-          <button className="primary-button" type="button" onClick={() => void retryInitialLoad()}>{t("Retry connection")}</button>
+          <button className="primary-button" type="button" onClick={() => void retryInitialLoad()}>{t("Try again")}</button>
           <button className="text-button" type="button" onClick={signOut}>{t("Sign out")}</button>
         </div>
       </section>
@@ -2358,7 +2343,6 @@ function App() {
   return <SocialProvider value={social}><PostSheets key={user.id}><div className={`app-shell is-authenticated${darkMode || page === "Reels" ? " theme-dark" : ""}${page === "Chats" ? " is-chats-page" : ""}${page === "Reels" ? " is-reels-page" : ""}${page === "History" ? " is-whole-page" : ""}${isMobileChat ? " is-mobile-chat" : ""}`}>
     {/* "Tap to return to the call" stands here while a call is small (CallOverlay.tsx). */}
     <div id="call-strip" className="call-strip-place" />
-    {serverError && <div className="connection-banner" role="alert">{shortText(t(serverError))}</div>}
     <ApprovalDesk />
     {newDevice && <NewSignIn key={newDevice.id} device={newDevice} onClose={() => setNewDevice(null)} />}
     {undoToasts.map((toast, index) => <div className="undo-delete-bar is-floating" role="status" key={toast.key} style={{ "--undo-at": undoToasts.length - 1 - index } as CSSProperties}><span>{toast.label}</span><button type="button" onClick={toast.undo}>{t("Undo")} <small>{t("{count}s", { count: toast.left })}</small></button></div>)}
@@ -2422,7 +2406,7 @@ function App() {
     }} />}
     {confirmation}
     {callToRemove && <DeleteCallSheet name={callToRemove.name} onClose={() => setCallToRemove(null)} onDelete={(everyone) => void removeCall(callToRemove.id, everyone)} />}
-    {toast && <div ref={aboveTheComposer} className={`toast${tellsOfProblem(toast) ? " is-problem" : ""}`} key={toast} role="status"><span className="toast-check"><Icon name={tellsOfProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
+    {toast && <div ref={aboveTheComposer} className="toast" key={toast} role="status"><span className="toast-check"><Icon name={tellsOfProblem(toast) ? "close" : "check"} size={15} /></span><span className="toast-text">{toast}</span></div>}
   </div></PostSheets></SocialProvider>;
 }
 

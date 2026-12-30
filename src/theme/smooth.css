@@ -21,8 +21,7 @@
 /* ---------- Pop-ups: one short line or two, never the whole screen ---------- */
 .app-shell .toast { width: max-content; max-width: min(380px, calc(100vw - 32px)); min-height: 44px; will-change: transform, opacity; }
 .app-shell .toast .toast-text { min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
-.app-shell .toast.is-problem .toast-check { background: color-mix(in srgb, var(--danger) 88%, transparent); color: #fff; }
-:is(.connection-banner, .voice-message-status, .call-error, .feed-error) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+:is(.voice-message-status, .call-error, .feed-error) { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 :is(.tg-undo, .undo-delete-bar) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-failed { max-width: 240px; overflow-wrap: anywhere; }
 

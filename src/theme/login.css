@@ -85,7 +85,7 @@
 @keyframes code-wave { 40% { transform: translateY(-6px); } }
 
 /* Messages, links and the small print */
-.login-error, .login-note { padding: 12px 16px; border-radius: 16px; background: color-mix(in srgb, var(--danger) 10%, transparent); color: color-mix(in srgb, var(--danger) 82%, var(--ink)); font-size: 14.5px; line-height: 1.4; text-align: left; }
+.login-error, .login-note { padding: 12px 16px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); font-size: 14.5px; line-height: 1.4; text-align: left; }
 .login-note { background: color-mix(in srgb, #1f9d55 12%, transparent); color: color-mix(in srgb, #1f9d55 74%, var(--ink)); }
 .login-submit { width: 100%; height: 52px; font-size: 16px; }
 .login-submit.is-soft { background: var(--wash); color: var(--ink); }

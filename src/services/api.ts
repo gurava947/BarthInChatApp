@@ -68,7 +68,7 @@ export async function authorizationHeaders(headers?: HeadersInit): Promise<Heade
   }
   const { supabase } = await import("./supabase");
   const { data, error } = await supabase.auth.getSession();
-  if (error) throw new OfflineError(t("Could not read the sign-in session: {error}", { error: error.message }));
+  if (error) throw new OfflineError(t("You are offline. Check your connection and try again."));
   if (!data.session?.access_token) throw new Error(t("Your session has expired. Sign in again."));
   result.set("Authorization", `Bearer ${data.session.access_token}`);
   lastAuthorization = `Bearer ${data.session.access_token}`;

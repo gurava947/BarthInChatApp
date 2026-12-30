@@ -2,6 +2,17 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.36.0 (2026-12-30)
+
+What goes wrong behind the screens stays there.
+
+- The red bar at the top is gone. A lost connection, a read that failed, a read mark or a live place that did not arrive are not told any more: INChat tries again by itself, after 1, 2, 4 and up to 30 seconds, and at once when the network is back.
+- The live connection repairs itself. When the app is looked at again after the screen was off or another app was in front, a lost line is made anew at once, and what was said meanwhile is read. A first try that failed was never repeated before; now it is. While the line is away, an open app still asks for new messages every 15 seconds.
+- INChat opened during a break shows its resting picture and opens by itself. Only after twenty seconds without anything does it say, calmly, that it is taking longer, with "Try again".
+- A call started while the connection is just coming back waits for it, up to 15 seconds, instead of failing at the first no.
+- A live location goes on when one place did not arrive or could not be found for a moment. It ended there before.
+- What a person has to know stays, in calm colours instead of red: a message that was not sent, a wrong password or code, a file that is too big, a permission that is missing, something they pressed that did not work. A changed security code keeps its warning. Technical words (Supabase, Realtime, tokens) never reach the screen.
+
 ## 1.35.0 (2026-12-30)
 
 The lock at the top of a chat turns encryption on and off.

@@ -115,7 +115,7 @@ html.theme-dark .share-sheet input:is([type="date"], [type="time"]) { color-sche
 .app-shell.app-shell .share-pick button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 650; }
 .app-shell.app-shell .share-send { display: flex; align-items: center; justify-content: center; gap: 10px; font: inherit; cursor: pointer; }
 .app-shell.app-shell .share-send:disabled { cursor: default; }
-.share-error { margin: 0; color: #e5383b; font-size: 13.5px; }
+.share-error { margin: 0; color: var(--muted); font-size: 13.5px; }
 .share-empty { color: var(--muted); text-align: center; }
 .cover-row { display: flex; gap: 7px; margin: -3px; padding: 3px; overflow-x: auto; }
 .share-scroll > .event-cover { border-radius: 16px; }
@@ -157,7 +157,7 @@ html.theme-dark .share-sheet input:is([type="date"], [type="time"]) { color-sche
 .once-toggle { width: 46px; height: 46px; flex: 0 0 auto; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #1f242d; color: #fff; cursor: pointer; }
 .once-toggle[aria-pressed="true"] { background: #fff; color: #15171c; }
 .once-note { margin: 8px 16px 0; color: #c6cad0; font-size: 13px; text-align: center; }
-.too-big-note { margin: 8px 16px 0; color: #ffb4ab; font-size: 13.5px; text-align: center; overflow-wrap: anywhere; }
+.too-big-note { margin: 8px 16px 0; color: rgba(255, 255, 255, .82); font-size: 13.5px; text-align: center; overflow-wrap: anywhere; }
 .once-viewer { position: fixed; z-index: 96; inset: 0; display: flex; flex-direction: column; background: #000; color: #fff; animation: review-in .22s ease-out; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .once-viewer .material-icon { color: inherit; }
 .once-viewer > header { padding: calc(10px + env(safe-area-inset-top)) 12px 8px 16px; display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 650; }
@@ -182,7 +182,7 @@ html.theme-dark .share-sheet input:is([type="date"], [type="time"]) { color-sche
 .schedule-actions { padding: 6px 4px 2px; display: grid; gap: 6px; }
 .schedule-actions button { min-height: 50px; border-radius: 999px; font-size: 16px; font-weight: 650; }
 .schedule-cancel { border: 0; background: none; color: var(--ink); font-family: inherit; cursor: pointer; }
-.schedule-error { margin: 4px 10px 8px; color: var(--danger, #d43c4c); font-size: 13.5px; }
+.schedule-error { margin: 4px 10px 8px; color: var(--muted); font-size: 13.5px; }
 .scheduled-item { margin: 0 4px 10px; padding: 12px 14px; border-radius: 18px; background: var(--wash, var(--green-faint)); }
 .scheduled-item small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .scheduled-item small.is-failed { color: var(--danger, #d43c4c); }

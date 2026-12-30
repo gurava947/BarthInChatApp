@@ -127,6 +127,7 @@ test("pop-ups are short", () => {
   assert.equal(shortText("Post shared."), "Post shared.");
   assert.equal(shortText("TypeError: Failed to fetch"), "No connection. Try again.");
   assert.equal(shortText("Cannot read properties of undefined (reading 'x')"), "Something went wrong. Try again.");
+  for (const inside of ["Supabase could not check the sign-in.", "Could not connect to Supabase Realtime.", "JWT expired", "websocket error", "invalid refresh token", "Internal Server Error"]) assert.equal(shortText(inside), "Something went wrong. Try again.", inside);
   const long = shortText("The other person is not taking requests from people they do not know at the moment because of their settings. You can ask them to change it. Then try again later.");
   assert.ok(long.length <= 72 && long.endsWith("…"), long);
   assert.equal(shortText("Could not send this. Check your connection and then try the whole thing again from the start of the list."), "Could not send this.");

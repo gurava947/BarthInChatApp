@@ -12,7 +12,7 @@
 .feed-image-crop-window img { position: absolute; max-width: none; display: block; object-fit: fill; pointer-events: none; }
 .feed-image-crop-window.is-static { cursor: default; }
 .feed-image-crop-window.is-static img { position: relative; width: 100%; height: 100%; object-fit: contain; }
-.feed-error { color: #b64242; font-size: 11.5px; }
+.feed-error { color: var(--muted); font-size: 11.5px; }
 .reel-viewer-backdrop { position: fixed; z-index: 75; inset: 0; overflow: hidden; background: #050706; color: #fff; animation: fade-in .16s ease-out; }
 .reel-viewer-feed { width: 100%; height: 100dvh; overflow-y: auto; overscroll-behavior-y: contain; scroll-snap-type: y mandatory; scrollbar-width: none; }
 .reel-viewer-feed::-webkit-scrollbar { display: none; }

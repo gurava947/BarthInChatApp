@@ -245,18 +245,16 @@ export function useCallSession(user: User | null, onHistoryChanged: () => void, 
 
   const waitForSocket = useCallback(async () => {
     const socket = socketRef.current;
-    if (!socket) throw new Error(t("The call service is not ready yet."));
+    if (!socket) throw new Error(t("The call could not start. Try again."));
     if (socket.connected) return;
     await new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => reject(new Error(t("Could not connect to the call service."))), 15_000);
+      const timeout = window.setTimeout(() => reject(new Error(t("The call could not start. Try again."))), 15_000);
       socket.once("connect", () => {
         window.clearTimeout(timeout);
         resolve();
       });
-      socket.once("connect_error", () => {
-        window.clearTimeout(timeout);
-        reject(new Error(t("Could not connect to the call service.")));
-      });
+      // One try that fails is no reason to give up: the connection is made again by itself within these seconds.
+      socket.hurry();
     });
   }, []);
 
