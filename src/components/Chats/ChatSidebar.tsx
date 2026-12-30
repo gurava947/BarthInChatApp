@@ -4,6 +4,8 @@ import { kindWords, looksLikeKindWords } from "../../utils/kindWords";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { lockNow, useLock } from "../../utils/lock";
 import { chatKey, isShut, useLocks } from "../../utils/locks";
+import { isComing } from "../../utils/chatPlace";
+import { useInSteps } from "../../utils/inSteps";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
 import { MiniFace } from "../Avatar/MiniFace";
@@ -265,6 +267,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   const [undo, setUndo] = useState<Undo | null>(null);
   const [error, setError] = useState("");
   const locks = useLocks();
+  const [comingBack] = useState(isComing);
   const [peeking, setPeeking] = useState<Chat | null>(null);
   const undoRef = useRef<Undo | null>(null);
   undoRef.current = undo;
@@ -462,6 +465,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
   });
   const row = (chat: Chat) => <ChatRow key={chat.id} chat={chat} secret={locks.items.has(chatKey(chat.id))} selected={selectedId === chat.id} checked={checked.includes(chat.id)} selecting={checked.length > 0} typing={typingUserIds.has(chat.id)} showPresenceStatus={showPresenceStatus} lines={prefs.chatListLines} tags={tagsOf.get(chat.id) ?? noTags} swipeAction={isSupabaseChatMode ? "off" : prefs.swipeAction} onOpen={rowActs.open} onToggle={rowActs.toggle} onSwipe={rowActs.swipe} onPeek={rowActs.peek} onDrag={rowActs.drag} onOpenProfile={rowActs.profile} />;
   const lock = useLock();
+  const drawn = useInSteps(visible.length, 14, 14, comingBack);
   const recent = prefs.recentChats.flatMap((id) => everyChat.filter((chat) => chat.id === id));
   const results = useMemo(() => searching ? searchMessages(everyChat.filter((chat) => !isShut(chatKey(chat.id))), tab, needle) : [], [searching, everyChat, tab, needle, locks]);
 
@@ -530,7 +534,7 @@ export function ChatSidebar({ userId, covered, chats: allChats, allChats: everyC
       </>}
       {/* A person can be found by name and by a message: each list says which it is. */}
       {searching && needle && tab === "Chats" && visible.length > 0 && <div className="tg-caption"><span>{t("Chats")}</span></div>}
-      {(!searching || (needle && tab === "Chats")) && visible.map(row)}
+      {(!searching || (needle && tab === "Chats")) && (drawn < visible.length ? visible.slice(0, drawn) : visible).map(row)}
       {searching && tab === "Chats" && results.length > 0 && <div className="tg-caption"><span>{t("Messages")}</span></div>}
       {searching && results.map(({ chat, message }) => <button type="button" className="tg-result" key={`${chat.id}-${message.id}`} onClick={() => open(chat)}>
         <MiniFace id={chat.id} initials={chat.initials} className="tg-mini-avatar tg-result-avatar" />

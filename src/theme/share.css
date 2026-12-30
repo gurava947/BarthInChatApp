@@ -117,7 +117,7 @@
 .moves-party { --move: sticker-party 1.4s ease-in-out 3; }
 .moves-float { --move: sticker-float 2.4s ease-in-out 3; }
 .moves-spin { --move: sticker-spin 2s cubic-bezier(.4, 0, .2, 1) 2; }
-.chat-sticker[class*="moves-"] img { animation: var(--move); }
+.chat-sticker:is(.moves-wave, .moves-bounce, .moves-shake, .moves-beat, .moves-party, .moves-float, .moves-spin) img { animation: var(--move); }
 .chat-sticker.moves-wave img, .emoji-move.moves-wave { transform-origin: 50% 90%; }
 .emoji-move { display: inline-block; animation: var(--move); cursor: pointer; }
 .emoji-move + .emoji-move { margin-left: .08em; }

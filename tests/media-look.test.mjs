@@ -60,3 +60,13 @@ test("a list of shadows never gets the word none, which would take all of them a
   assert.ok(inLists.has("--bar-edge"));
   for (const name of inLists) assert.doesNotMatch(css, new RegExp(`${name}:\\s*none`), name);
 });
+
+test("chats that are chosen stand 3 px apart, above and below", async () => {
+  const kit = await readFile(join(root, "src/theme/kit.css"), "utf8");
+  assert.match(kit, /\.is-chats-page \.chat-list \{[^}]*gap: 3px/);
+});
+
+test("no rule reads a part of a class name: each class that changed would restyle the whole page", async () => {
+  const files = (await readdir(join(root, "src"), { recursive: true })).filter((name) => name.endsWith(".css"));
+  for (const name of files) assert.doesNotMatch((await readFile(join(root, "src", name), "utf8")).replace(/\/\*[\s\S]*?\*\//g, ""), /\[class[*^$|~]=/, name);
+});

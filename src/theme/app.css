@@ -54,7 +54,9 @@ html:not(.no-animations) :is(.app-shell, .login-screen) button:active:not(:disab
 @media (max-width: 640px) {
   :is(.tg-backdrop) > :first-child { animation: dialog-rise .28s cubic-bezier(.2, .85, .25, 1); }
 }
-html.no-animations :is([class*="backdrop"], [class*="backdrop"] > *) { animation: none !important; }
+/* By their names, not by a part of the name: a rule that reads every class makes the browser look at the whole page again
+   each time any class changes. */
+html.no-animations :is(.tg-backdrop, .reel-viewer-backdrop, .tg-backdrop > *, .reel-viewer-backdrop > *) { animation: none !important; }
 
 /* ---------- Messages ---------- */
 .app-shell.app-shell .chat-body { min-height: 0; flex: 1 1 0; display: flex; overflow: hidden; }

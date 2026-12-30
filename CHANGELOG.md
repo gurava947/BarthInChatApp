@@ -2,6 +2,17 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.40.0 (2026-12-30)
+
+Lists and pages come up sooner, and chosen chats stand apart.
+
+- Chats that are chosen in the list stand 3 px apart, above and below. They touched each other before.
+- The list of chats goes on behind the hanging bottom bar and fades out there. It ended in a hard line above the bar.
+- The list draws what fills the screen first and the rest a moment later. A chat opens with its last 24 messages, and up to 80 are made ready above them while nothing moves, so that scrolling up finds them there. Before, 50 were drawn at once and 40 more in the middle of a scroll.
+- The tabs of a profile that are not shown are not laid out.
+- Whenever anything on the page changed its state, the browser looked at the style of the whole page again. One rule that matched a part of a class name was the cause; it names its classes now, and a test holds to that. Such a change took 6 ms on a computer and takes none now.
+- Measured with 71 chats and 420 messages in a browser on a computer, the longest single frame, the middle of two runs: going back to Chats 20.5 to 9.5 ms, a profile 15.6 to 7 ms, scrolling up in a chat 18.2 to 11.9 ms, Settings 10.5 to 6.5 ms. Opening a chat stayed at about 15 ms.
+
 ## 1.39.0 (2026-12-30)
 
 Single chats and pages have a lock of their own.

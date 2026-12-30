@@ -185,7 +185,7 @@ input[type="range"]:not(.reel-time-range)::-moz-range-thumb { width: var(--knob)
 .app-shell.is-chats-page .tg-sidebar .search-box { margin: 2px 16px 10px; }
 /* The list reaches the bottom bar and the + button floats over it. The room below the last row lets that row scroll up
    clear of the button, so its unread count can always be read. */
-.app-shell.app-shell.is-chats-page .chat-list { padding: 4px 6px 88px; gap: 0; }
+.app-shell.app-shell.is-chats-page .chat-list { padding: 4px 6px 88px; gap: 3px; }
 /* With the rail at the side no bar stands under the list: no room is kept for one, and the + sits at the bottom. */
 @media (min-width: 768px) {
   .app-shell.app-shell.is-chats-page .chat-sidebar { padding-bottom: 0; }

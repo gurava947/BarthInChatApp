@@ -19,6 +19,7 @@ import { part } from "../../utils/part";
 import { glideFrom } from "../../utils/screens";
 import { useBars } from "../../utils/useBars";
 import { arrived, keepPlace, placeOf } from "../../utils/chatPlace";
+import { whenIdle } from "../../utils/inSteps";
 import { chatKey, lockItem, openItem, unlockItem, useLocks } from "../../utils/locks";
 import { LockAsk, LockSetup } from "../Security/Locks";
 import { PasscodePage } from "../Security/Passcode";
@@ -64,8 +65,10 @@ const SecurityCode = part(() => import("./SealedSheets").then((file) => file.Sec
 const EmojiPanel = part(() => import("./EmojiPanel").then((file) => file.EmojiPanel));
 
 /** How many rows of a chat are drawn at first, and how many more each time the top comes near. */
-const firstRows = 50;
-const moreRows = 40;
+const firstRows = 24;
+const moreRows = 10;
+/** So many stand ready above the screen; they are drawn a few at a time after the chat has opened. */
+const readyRows = 80;
 /** A message in a few words. The words that go out with a reply stay English (`fill`); what this screen shows is translated. */
 const snippet = (message: Message, say: typeof t = t) => {
   const payload = message.payload;
@@ -648,6 +651,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     drawnFrom.current = { chat: chat.id, at: timeline[next].at };
     redraw((turn) => turn + 1);
   };
+  /** Opening a chat sets the list to its end; that is not somebody scrolling to older messages. */
+  const openedAt = useRef(Date.now());
   /** Older messages are on their way from the server; draw some of them as soon as they are here. */
   const wantOlder = useRef(false);
   /** After a failure the server is left alone for a few seconds, however much the list is scrolled. */
@@ -676,6 +681,14 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
     wantOlder.current = false;
     showFrom(first - moreRows);
   }, [timeline]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once the chat stands still, more rows are drawn above the screen, a few at a time, so that scrolling up finds them there.
+  useEffect(() => whenIdle(() => {
+    const area = messageAreaRef.current;
+    // Behind the list of chats nothing is made ready: the less stands there, the sooner the chat opens.
+    if (!area?.clientHeight || pendingHistoryScroll.current) return;
+    if (first > 0 && timeline.length - first < readyRows) showFrom(first - 10);
+    else if (area.scrollTop < 900) showOlder();
+  }, Date.now() - openedAt.current < 500 ? 520 : 60), [first, chat.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = useStable({
     toggle: toggleSelected,
     select: (id: number) => setSelected([id]),
@@ -714,6 +727,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   useLayoutEffect(() => {
     if (previousChatId.current !== chat.id) {
       previousChatId.current = chat.id;
+      openedAt.current = Date.now();
       followLatestMessage.current = true;
       pendingHistoryScroll.current = null;
       wantOlder.current = false;
@@ -1051,7 +1065,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       const below = area.scrollHeight - area.scrollTop - area.clientHeight;
       followLatestMessage.current = below < 80;
       setFarFromEnd(below > 260);
-      if (area.scrollTop < 900 && !pendingHistoryScroll.current) showOlder();
+      if (area.scrollTop < 900 && !pendingHistoryScroll.current && Date.now() - openedAt.current > 500) showOlder();
     }}>
       {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? t("Loading older messages…") : t("Load older messages")}</button>}
       {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? t("Send yourself notes, links and files.") : isGroup ? `${t("Group")} · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? t("member") : t("members")}` : t("You’re connected on INChat")}</span>{sealWords === "start" && <SealMark onOpen={() => setCodeOf(chat.id)} />}</div>}

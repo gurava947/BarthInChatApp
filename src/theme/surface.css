@@ -63,6 +63,11 @@ html.float-bar .app-shell .so-nav::after { box-shadow: var(--lift-2), var(--pop-
 /* A row that scrolls by fades out before it reaches the hanging bar: nothing shows around it or below it. */
 html.float-bar .app-shell:not(.is-reels-page, .is-mobile-chat, .is-whole-page):has(> .so-nav)::after { content: ""; position: fixed; z-index: 19; inset: auto 0 0; height: calc(var(--nav) + 14px); background: linear-gradient(transparent, color-mix(in srgb, var(--app-bg) 82%, transparent) 34%, var(--app-bg) 62%); pointer-events: none; }
 html.has-keyboard.float-bar .app-shell.app-shell::after { display: none; }
+/* The list of chats goes on behind the hanging bar too, instead of ending in a hard line above it. */
+@media (max-width: 720px) {
+  html.float-bar .app-shell.app-shell.is-chats-page .chat-sidebar { padding-bottom: 0; }
+  html.float-bar .app-shell.app-shell.is-chats-page .chat-list { padding-bottom: calc(var(--nav) + 88px); }
+}
 /* Every page leaves room for the bar, also above the home line of an iPhone. */
 @media (max-width: 767.98px) { .app-shell.app-shell:not(.is-chats-page, .is-reels-page) > .main-content { padding-bottom: calc(var(--nav) + 18px); } }
 @media (min-width: 768px) {

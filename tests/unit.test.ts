@@ -26,6 +26,7 @@ import { isOn, joinMarks, marksIn, sealedAt } from "../src/e2ee/marks.ts";
 import { bigEmoji, moveOf } from "../src/utils/bigEmoji.ts";
 import { brightnessOf, pickWall } from "../src/utils/pickWall.ts";
 import { chooseHeight, lighter, speedOf } from "../src/utils/videoChoice.ts";
+import { nextCount } from "../src/utils/inSteps.ts";
 
 test("keepSame gives back the old objects where nothing changed", () => {
   const before = { user: { id: "me" }, chats: [{ id: "a", messages: [{ id: 1, text: "hi" }, { id: 2, text: "ok" }] }, { id: "b", messages: [{ id: 3, text: "yo" }] }] };
@@ -527,4 +528,11 @@ test("the authenticator app can be opened from a phone, not from a computer", ()
   for (const { link } of android) assert.match(link, /^intent:#Intent;package=[a-z0-9.]+;end$/);
   assert.deepEqual(authenticatorApps("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1").map(({ link }) => link), ["googleauthenticator://"]);
   assert.deepEqual(authenticatorApps("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/143 Safari/537.36"), []);
+});
+
+test("a long list is drawn in parts, and never more than it has", () => {
+  const parts = [14];
+  while (parts[parts.length - 1] < 71) parts.push(nextCount(parts[parts.length - 1], 71, 14));
+  assert.deepEqual(parts, [14, 28, 42, 56, 70, 71]);
+  assert.equal(nextCount(14, 9, 14), 9);
 });
