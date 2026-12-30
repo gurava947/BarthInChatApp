@@ -18,4 +18,5 @@ const font = Buffer.from(await (await fetch(fontUrl)).arrayBuffer());
 
 await mkdir(new URL("public/fonts/", root), { recursive: true });
 await writeFile(new URL("public/fonts/material-symbols-rounded.woff2", root), font);
+await import("./icon-font-address.mjs");
 console.log(`Saved ${names.length} icons, ${Math.round(font.length / 1024)} KB.`);

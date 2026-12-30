@@ -6,6 +6,7 @@ import type { Chat, Message } from "../../types";
 import { Icon } from "../Icon";
 import { ConfirmSheet, Sheet } from "./Dialogs";
 import { part } from "../../utils/part";
+import { lockTap, maySwitch, waitsForOthers } from "../../utils/sealLock";
 import { plainBefore } from "../../utils/timeline";
 import "./sealed.css";
 
@@ -41,15 +42,19 @@ export const SealMark = ({ onOpen }: { onOpen: () => void }) => <div className="
 /** On the page of the code: the server could read a part of this chat. */
 export const PlainNote = ({ chat }: { chat: Chat }) => plainBefore(chat.sealed) ? <p className="sealed-text is-quiet">{t("Messages sent while it was off are not encrypted.")}</p> : null;
 /**
- * The small lock in the top bar: closed on an encrypted chat, where it opens the security code; open on one that is not
- * encrypted yet, where it says why. Encryption needs no yes from anyone: when everyone in a chat has keys, it turns on as
- * soon as the chat is open, before a first message, and until that is known nothing is shown. Nothing either where the
- * server has no encryption.
+ * The small lock in the top bar turns encryption on and off. Open: one tap turns it on. Closed: a tap opens a small box with
+ * the switch and the way to the security code. Encryption also needs no yes from anyone: when everyone in a chat has keys,
+ * it turns on as soon as the chat is open, before a first message, and until that is known nothing is shown. Nothing either
+ * where the server has no encryption.
  */
 export function SealedLock({ chat, onOpen }: { chat: Chat; onOpen: () => void }) {
-  const [why, setWhy] = useState(false);
+  const [box, setBox] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [no, setNo] = useState<{ code: string; words: string } | null>(null);
+  const [entering, setEntering] = useState(false);
   const [refused, setRefused] = useState(false);
   const view = useSealingView();
+  const on = isCoveredChat(chat);
   const off = chat.sealed?.off === true;
   const possible = chat.sealed?.on === false && chat.sealed.ready && !off;
   useEffect(() => {
@@ -59,15 +64,44 @@ export function SealedLock({ chat, onOpen }: { chat: Chat; onOpen: () => void })
     void loadSealing().then((sealing) => sealing.willSeal(chat.id)).catch(() => false).then((on) => { if (live) setRefused(!on); });
     return () => { live = false; };
   }, [possible, chat.id, view?.me, view?.status.state]);
-  if (isCoveredChat(chat)) return <button type="button" className="icon-button sealed-lock" aria-label={t("End-to-end encrypted")} title={t("End-to-end encrypted")} onClick={onOpen}><Icon name="lock" size={18} /></button>;
-  if (!chat.sealed || (possible && !refused)) return null;
-  const title = off ? t("Encryption is off") : t("Not encrypted yet");
+  // It turned on or off, here or on the other side: what the box said is over.
+  useEffect(() => { setBox(false); setNo(null); }, [on]);
+  if (!chat.sealed || (possible && !refused && !busy)) return null;
+  const tap = async () => {
+    if (busy) return;
+    if (lockTap(chat, view?.me ?? "") === "box") { setBox(true); return; }
+    setBusy(true);
+    setNo(null);
+    // Somebody was not there yet when this chat was last read: the box says so at once, and they are asked for once more.
+    if (!chat.sealed!.ready && !off) { setNo({ code: "no-devices", words: "" }); setBox(true); }
+    try {
+      const sealing = await loadSealing();
+      await sealing.turnOn(chat.id);
+      if (sealing.isSealedChat(chat.id)) setBox(false);
+      else { setNo({ code: "", words: t("That did not work. Try again.") }); setBox(true); }
+    } catch (cause) {
+      setNo({ code: (cause as { code?: string }).code ?? "", words: said(cause) });
+      setBox(true);
+    } finally { setBusy(false); }
+  };
+  const title = on ? t("Encryption") : off ? t("Encryption is off") : t("Not encrypted yet");
+  const waits = waitsForOthers(chat, no?.code ?? "");
+  const approve = no?.code === "not-approved" && (view?.status.state === "approve" || view?.status.state === "replaced");
   return <>
-    <button type="button" className="icon-button sealed-lock is-open" aria-haspopup="dialog" aria-label={title} title={title} onClick={() => setWhy(true)}><Icon name="lockOpen" size={18} /></button>
-    {why && <Sheet title={title} className="sealed-sheet" onClose={() => setWhy(false)}>
-      {off ? <><p className="sealed-text">{t("Somebody in this chat turned it off. The INChat server can read what has been sent since. What was sent before stays encrypted.")}</p><SealSwitch chat={chat} onDone={() => setWhy(false)} /><PlainNote chat={chat} /></>
-      : <p className="sealed-text">{chat.sealed.ready ? t("Everyone in this chat is ready. Encryption turns on by itself when this chat is opened on an approved device with a connection. Until then, the INChat server can read the messages in this chat.") : t("Encryption turns on by itself when everyone in this chat opens the newest INChat on an approved device. Until then, the INChat server can read the messages in this chat.")}</p>}
+    <button type="button" className={`icon-button sealed-lock${on ? "" : " is-open"}`} aria-label={on ? t("End-to-end encrypted") : t("Turn encryption on")} title={title} aria-busy={busy} onClick={() => void tap()}><Icon name={on ? "lock" : "lockOpen"} size={18} /></button>
+    {box && <Sheet title={title} className="sealed-sheet" onClose={() => setBox(false)}>
+      {on ? <>
+        <SealSwitch chat={chat} onDone={() => setBox(false)} />
+        <button type="button" className="tg-row seal-code" onClick={() => { setBox(false); onOpen(); }}><Icon name="key" size={20} /><span>{t("Security code")}</span><Icon name="chevron" size={18} /></button>
+      </> : <>
+        <p className="sealed-text" role="status">{!no ? t("Only the owner of the group can turn encryption on or off.")
+          : !waits ? no.words
+          : chat.group ? t("It turns on by itself once everyone here has opened INChat.") : t("It turns on by itself once {name} opens INChat.", { name: chat.name })}</p>
+        <p className="sealed-text is-quiet">{t("Until then, the INChat server can read what is sent.")}</p>
+        {approve && <div className="tg-sheet-actions"><button type="button" className="is-primary" onClick={() => { setBox(false); setEntering(true); }}>{t("Approve this device")}</button></div>}
+      </>}
     </Sheet>}
+    {entering && <EnterDevice onClose={() => setEntering(false)} />}
   </>;
 }
 /** The whole row is the button; the switch in it stays small. */
@@ -82,7 +116,7 @@ export function SealSwitch({ chat, onDone }: { chat: Chat; onDone: () => void })
   const { busy, error, go } = useStep();
   const [asking, setAsking] = useState(false);
   const on = chat.sealed?.on === true;
-  if (chat.group && chat.group.ownerId !== view?.me) return <p className="sealed-text is-quiet">{t("Only the owner of the group can turn encryption on or off.")}</p>;
+  if (!maySwitch(chat, view?.me ?? "")) return <p className="sealed-text is-quiet">{t("Only the owner of the group can turn encryption on or off.")}</p>;
   const turn = (work: (sealing: Sealing) => Promise<unknown>) => void go(work).then((done) => { if (done) onDone(); });
   return <div className="seal-switch" aria-busy={busy}>
     <SealButton on={on} onClick={() => { if (busy) return; if (on) setAsking(true); else turn((sealing) => sealing.turnOn(chat.id)); }} />

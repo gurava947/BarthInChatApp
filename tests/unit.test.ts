@@ -1,5 +1,6 @@
 // The parts of the app that only calculate: npm test runs them in a second, without a browser.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { firstRung, ladder, nextPlace, savingRung, soundOnly, type Place, type Reading } from "../src/services/callLadder.ts";
@@ -16,6 +17,7 @@ import { isProblem, shortText, speakShortly } from "../src/utils/shortText.ts";
 import { menuPlace } from "../src/utils/menuPlace.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
+import { lockTap, maySwitch, waitsForOthers } from "../src/utils/sealLock.ts";
 import { buildTimeline, firstSealed, indexAt, plainBefore, sealPlace } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
 import { authenticatorApps } from "../src/utils/authenticatorApps.ts";
@@ -94,6 +96,31 @@ test("an encrypted chat says so once, and never while it is off", () => {
   assert.equal(plainBefore({ on: true, after: 12 }), true);
   assert.equal(plainBefore({ on: true, after: 0, offs: [{}] }), true, "it was off for a while");
   assert.equal(plainBefore(undefined), false);
+});
+
+test("one tap on the open lock turns encryption on; the closed lock opens the small box", () => {
+  const pair = (sealed: object) => ({ sealed: { after: 0, ready: true, ...sealed } }) as Parameters<typeof lockTap>[0];
+  const group = (sealed: object) => ({ ...pair(sealed), group: { kind: "group", ownerId: "anna", members: [] } }) as Parameters<typeof lockTap>[0];
+  assert.equal(lockTap(pair({ on: false }), "ravi"), "on");
+  assert.equal(lockTap(pair({ on: false, off: true }), "ravi"), "on");
+  assert.equal(lockTap(pair({ on: false, ready: false }), "ravi"), "on", "it is tried: they may have come in the meantime");
+  assert.equal(lockTap(pair({ on: true }), "ravi"), "box");
+  // In a group its owner decides. One that never had it can be turned on by anyone in it.
+  assert.equal(lockTap(group({ on: false, off: true }), "ravi"), "box");
+  assert.equal(lockTap(group({ on: false, off: true }), "anna"), "on");
+  assert.equal(lockTap(group({ on: false }), "ravi"), "on");
+  assert.deepEqual([maySwitch(group({ on: true }), "ravi"), maySwitch(group({ on: true }), "anna")], [false, true]);
+  // Somebody without keys: it comes by itself later, unless a person turned it off.
+  assert.equal(waitsForOthers(pair({ on: false }), "no-devices"), true);
+  assert.equal(waitsForOthers(pair({ on: false }), "not_ready"), true);
+  assert.equal(waitsForOthers(pair({ on: false, off: true }), "no-devices"), false);
+  assert.equal(waitsForOthers(pair({ on: false }), "not-approved"), false);
+});
+
+test("a changed icon font has a new address, or phones go on with the old one", () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url));
+  const address = `/fonts/material-symbols-rounded.woff2?v=${createHash("sha256").update(read("public/fonts/material-symbols-rounded.woff2")).digest("hex").slice(0, 8)}`;
+  for (const path of ["index.html", "src/index.css", "public/service-worker.js"]) assert.ok(read(path).toString().includes(address), `${path}: run node scripts/icon-font-address.mjs`);
 });
 
 test("pop-ups are short", () => {

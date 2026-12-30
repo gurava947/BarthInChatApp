@@ -92,6 +92,22 @@ test("the page is loaded again while it is off: it stays off, and a call goes pl
   assert.equal((await last(a1, ravi.id)).text, `${open} after loading`);
 });
 
+test("asked for before the other one has opened INChat: it says who is missing, and later it turns on", async () => {
+  const kiran = await pages.person("kiran");
+  await world.connect(anna, kiran);
+  await a1.read();
+  assert.deepEqual((({ on, ready }) => [on, ready])((await a1.chat(kiran.id)).sealed), [false, false]);
+  await assert.rejects(turn(a1, kiran.id, true), { code: "no-devices" });
+  const k1 = await pages.open(kiran);
+  await k1.read();
+  // The list on this device still says "not ready"; the tap asks again and does not wait for the next one.
+  await turn(a1, kiran.id, true);
+  assert.equal((await a1.chat(kiran.id)).sealed.on, true);
+  await a1.send(kiran.id, `${secret} for kiran`);
+  assert.equal((await last(k1, anna.id)).text, `${secret} for kiran`);
+  assert.ok(!(await world.everything()).includes(secret));
+});
+
 test("the server: nobody turns a chat on again by accident, and only the owner decides for a group", async () => {
   const [device] = [await world.device("anna", "older-app")];
   assert.equal((await world.call(device, "POST", "/e2ee/chats", { chatId: ravi.id })).body.code, "turned_off", "an older app that opens the chat");

@@ -2,6 +2,16 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.35.0 (2026-12-30)
+
+The lock at the top of a chat turns encryption on and off.
+
+- An open lock: one tap turns encryption on, without a page in between. The lock closes and the gold mark shows in the chat.
+- A closed lock: a tap opens a small box with the switch and the way to the security code. Turning it off is still asked once, because the server can read what is sent from then on.
+- Somebody in the chat has not opened INChat with encryption yet: the tap asks for their keys once more, and the box says that it turns on by itself once they open INChat. On a device that is not approved yet, the box leads to approving it.
+- In a group that somebody turned off, the owner turns it on again; the others are told so.
+- The open lock no longer shows as a cut piece of its name. The icon font had changed in 1.30.0 under its old address, so phones went on with the old one. Its address now comes from what is in it, and a test holds to that.
+
 ## 1.34.1 (2026-12-30)
 
 Encryption takes little room in a chat.
