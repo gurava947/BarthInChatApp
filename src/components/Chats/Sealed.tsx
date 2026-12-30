@@ -5,8 +5,8 @@ import { loadSealing, sealingNow, useSealingView, type Sealing } from "../../ser
 import type { Chat, Message } from "../../types";
 import { Icon } from "../Icon";
 import { ConfirmSheet, Sheet } from "./Dialogs";
-import { ToggleRow } from "../Form/Toggle";
 import { part } from "../../utils/part";
+import { plainBefore } from "../../utils/timeline";
 import "./sealed.css";
 
 const EnterDevice = part(() => import("./SealedSheets").then((file) => file.EnterDevice));
@@ -36,10 +36,10 @@ export function MessageProblem({ message }: { message: Message }) {
 
 /** Every kind of message in an encrypted chat is sealed, so the chat itself is what decides. */
 export const isCoveredChat = (chat: Chat) => chat.sealed?.on === true;
-/** At the start of a chat, where there is room for the words. */
-export function SealedLabel({ chat, onOpen }: { chat: Chat; onOpen: () => void }) {
-  return isCoveredChat(chat) ? <button type="button" className="sealed-label" onClick={onOpen}><Icon name="lock" size={13} /><span>{t("End-to-end encrypted")}</span></button> : null;
-}
+/** The one place in a chat with the words (sealPlace says where). It opens the security code. */
+export const SealMark = ({ onOpen }: { onOpen: () => void }) => <div className="seal-place"><button type="button" className="seal-mark" onClick={onOpen}><Icon name="lock" size={12} />{t("End-to-end encryption on")}</button></div>;
+/** On the page of the code: the server could read a part of this chat. */
+export const PlainNote = ({ chat }: { chat: Chat }) => plainBefore(chat.sealed) ? <p className="sealed-text is-quiet">{t("Messages sent while it was off are not encrypted.")}</p> : null;
 /**
  * The small lock in the top bar: closed on an encrypted chat, where it opens the security code; open on one that is not
  * encrypted yet, where it says why. Encryption needs no yes from anyone: when everyone in a chat has keys, it turns on as
@@ -65,11 +65,17 @@ export function SealedLock({ chat, onOpen }: { chat: Chat; onOpen: () => void })
   return <>
     <button type="button" className="icon-button sealed-lock is-open" aria-haspopup="dialog" aria-label={title} title={title} onClick={() => setWhy(true)}><Icon name="lockOpen" size={18} /></button>
     {why && <Sheet title={title} className="sealed-sheet" onClose={() => setWhy(false)}>
-      {off ? <><p className="sealed-text">{t("Somebody in this chat turned it off. The INChat server can read what has been sent since. What was sent before stays encrypted.")}</p><SealSwitch chat={chat} onDone={() => setWhy(false)} /></>
+      {off ? <><p className="sealed-text">{t("Somebody in this chat turned it off. The INChat server can read what has been sent since. What was sent before stays encrypted.")}</p><SealSwitch chat={chat} onDone={() => setWhy(false)} /><PlainNote chat={chat} /></>
       : <p className="sealed-text">{chat.sealed.ready ? t("Everyone in this chat is ready. Encryption turns on by itself when this chat is opened on an approved device with a connection. Until then, the INChat server can read the messages in this chat.") : t("Encryption turns on by itself when everyone in this chat opens the newest INChat on an approved device. Until then, the INChat server can read the messages in this chat.")}</p>}
     </Sheet>}
   </>;
 }
+/** The whole row is the button; the switch in it stays small. */
+export const SealButton = ({ on, onClick }: { on: boolean; onClick: () => void }) => <button type="button" role="switch" aria-checked={on} aria-label={t("End-to-end encryption")} className="seal-row" onClick={onClick}>
+  <Icon name="shield" size={20} />
+  <span className="seal-words"><strong>{t("End-to-end encryption")}</strong><small>{on ? t("Only people in this chat can read it.") : t("The INChat server can read what is sent.")}</small></span>
+  <span className="seal-toggle"><Icon name={on ? "lock" : "lockOpen"} size={11} /></span>
+</button>;
 /** Encryption of one chat, on unless somebody turns it off: either of two people, and in a group its owner. */
 export function SealSwitch({ chat, onDone }: { chat: Chat; onDone: () => void }) {
   const view = useSealingView();
@@ -79,13 +85,12 @@ export function SealSwitch({ chat, onDone }: { chat: Chat; onDone: () => void })
   if (chat.group && chat.group.ownerId !== view?.me) return <p className="sealed-text is-quiet">{t("Only the owner of the group can turn encryption on or off.")}</p>;
   const turn = (work: (sealing: Sealing) => Promise<unknown>) => void go(work).then((done) => { if (done) onDone(); });
   return <div className="seal-switch" aria-busy={busy}>
-    <ToggleRow icon={on ? "lock" : "lockOpen"} title={t("End-to-end encryption")} description={on ? t("On: only the people in this chat can open what is sent.") : t("Off: the INChat server can read what is sent.")} checked={on} onClick={() => { if (busy) return; if (on) setAsking(true); else turn((sealing) => sealing.turnOn(chat.id)); }} />
+    <SealButton on={on} onClick={() => { if (busy) return; if (on) setAsking(true); else turn((sealing) => sealing.turnOn(chat.id)); }} />
     <Problem>{error}</Problem>
     {asking && <ConfirmSheet title={t("Turn encryption off?")} icon="lockOpen" action={t("Turn off")} onClose={() => setAsking(false)} onConfirm={() => turn((sealing) => sealing.turnOff(chat.id))}
       message={chat.group ? t("The INChat server can read what is sent here from then on. Everyone in the group sees that you turned it off. What was sent before stays encrypted.") : t("The INChat server can read what is sent here from then on. {name} sees that you turned it off. What was sent before stays encrypted.", { name: chat.name })} />}
   </div>;
 }
-export const SealLine = () => <div className="day-divider sealed-line"><span><Icon name="lock" size={12} /> {t("Messages before this point are not end-to-end encrypted")}</span></div>;
 
 /** Above the writing box: why nothing can be sent now, and the way on. */
 export function SealedNotice({ chat, onCode }: { chat: Chat; onCode: (userId: string) => void }) {

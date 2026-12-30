@@ -37,6 +37,12 @@ export function buildTimeline<M extends TimelineMessage, C extends TimelineCall>
   return items;
 }
 
+type SealedState = { on: boolean; after: number; off?: boolean; offs?: readonly unknown[] };
+/** Where a chat says that it is encrypted, once: under its name at the start, or in the place where it turned encrypted. */
+export const sealPlace = (sealed: SealedState | undefined): "start" | "line" | "" => !sealed?.on ? "" : sealed.after > 0 ? "line" : "start";
+/** Some of its messages went without encryption: before it began, or while somebody had it off. */
+export const plainBefore = (sealed: SealedState | undefined) => Boolean(sealed && (sealed.after > 0 || sealed.offs?.length));
+
 /** The key of the first row below the line of an encrypted chat, or "" when nothing stands below it yet. The chat turned
  *  encrypted after the message `after`, at the time `since`: a call that was over by then stays above the line. */
 export function firstSealed(items: readonly TimelineItem<{ id: number }, { createdAt: string; endedAt?: string | null }>[], after: number, since?: string): string {

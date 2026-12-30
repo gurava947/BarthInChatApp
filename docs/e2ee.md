@@ -67,7 +67,7 @@ An item is ticked only after its test passes.
 - [x] Encrypted key backup that only the recovery key opens
 - [ ] Security code screen for each chat, with QR compare (the codes are tested and the screen was seen; scanning with a camera is not checked)
 - [x] Notice when a contact's keys change, as soon as the open chat hears of it
-- [x] Line in each chat: "Messages before this point are not end-to-end encrypted"
+- [x] One gold mark in each encrypted chat, "End-to-end encryption on": at its start, or where it turned encrypted. The page of the security code says when some messages went without encryption
 - [x] "End-to-end encrypted" label only where every message type is covered
 
 ## Tests

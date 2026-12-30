@@ -1,5 +1,10 @@
-.sealed-label { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 11.5px; line-height: 1.3; cursor: pointer; }
-.sealed-line span { display: inline-flex; align-items: center; gap: 5px; max-width: min(90%, 420px); white-space: normal; text-align: center; }
+/* Encryption in a chat: one small gold mark, and the same gold on the switch. */
+.seal-mark, .seal-row { --seal-gold: #f2d27c; --seal-gold-deep: #dcae45; --seal-ink: #1f1706; }
+.seal-place { width: 100%; display: flex; justify-content: center; margin: 10px 0 6px; }
+.seal-mark { position: relative; max-width: calc(100% - 24px); min-height: 24px; padding: 3px 11px 3px 8px; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 999px; background: linear-gradient(100deg, var(--seal-gold), var(--seal-gold-deep)); color: var(--seal-ink); font: inherit; font-size: 11.5px; font-weight: 650; line-height: 1.35; letter-spacing: 0; white-space: nowrap; cursor: pointer; }
+/* The finger has more room than the eye sees. */
+.seal-mark::before { content: ""; position: absolute; inset: -10px -6px; }
+.seal-mark .material-icon { flex: 0 0 auto; color: inherit; }
 .app-shell.is-chats-page .conversation-actions .sealed-lock { width: 34px; min-width: 34px; color: var(--muted); }
 .app-shell.is-chats-page .conversation-actions .sealed-lock.is-open { color: #c26a12; }
 .theme-dark .app-shell.is-chats-page .conversation-actions .sealed-lock.is-open { color: #f0a24a; }
@@ -24,16 +29,30 @@
 .code-state.is-checked { background: color-mix(in srgb, #1f9d55 15%, transparent); color: #1f8a4c; }
 .theme-dark .code-state.is-checked { color: #5fd08d; }
 .code-text { margin: 0; font-size: 14.5px; line-height: 1.45; }
-.code-card { margin: 0 4px 14px; padding: 16px 12px; border-radius: 22px; background: var(--wash); }
-.code-card .gradient-qr { width: min(196px, 60vw); max-width: none; aspect-ratio: 1; margin: 0 auto 14px; }
-.sealed-digits { display: grid; grid-template-columns: repeat(4, 5ch); justify-content: center; gap: 8px 16px; margin: 0; font: 600 16px/1.3 ui-monospace, monospace; letter-spacing: .06em; user-select: text; }
+.code-card { margin: 0 0 14px; padding: 18px 12px; border: 1px solid var(--hair, var(--line)); border-radius: 20px; }
+.code-card .gradient-qr { width: min(180px, 56vw); max-width: none; aspect-ratio: 1; margin: 0 auto 16px; padding: 12px; border-radius: 16px; box-shadow: none; }
+.code-card .gradient-qr::before { content: none; }
+.sealed-digits { display: grid; grid-template-columns: repeat(4, 5ch); justify-content: center; gap: 8px clamp(8px, 3.4vw, 16px); margin: 0; font: 600 clamp(13px, 4vw, 16px)/1.3 ui-monospace, monospace; letter-spacing: .06em; user-select: text; }
 .sealed-digits span { min-height: 1.3em; border-radius: 6px; }
 .sealed-digits.is-coming span { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.seal-switch { margin: 12px 0 0; }
-.seal-switch .setting-row { border-radius: 18px; background: var(--wash); }
+.seal-switch { margin: 14px 0 0; }
+.seal-row { width: 100%; min-height: 56px; padding: 10px 14px; display: flex; align-items: center; gap: 12px; box-sizing: border-box; border: 1px solid var(--hair, var(--line)); border-radius: 20px; background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.seal-row > .material-icon { flex: 0 0 auto; color: var(--muted); }
+.seal-words { min-width: 0; flex: 1 1 auto; display: grid; gap: 1px; overflow-wrap: anywhere; }
+.seal-words strong { font-size: 14.5px; font-weight: 600; line-height: 1.35; }
+.seal-words small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.seal-toggle { width: 38px; height: 22px; padding: 2px; flex: 0 0 auto; display: block; box-sizing: border-box; border-radius: 999px; background: color-mix(in srgb, var(--ink) 24%, transparent); transition: background-color .22s ease; }
+.seal-toggle > .material-icon { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: #1f1706; transition: transform .22s ease; }
+[aria-checked="true"] > .seal-toggle { background: linear-gradient(100deg, var(--seal-gold), var(--seal-gold-deep)); }
+[aria-checked="true"] > .seal-toggle > .material-icon { transform: translateX(16px); }
+.no-animations .seal-toggle, .no-animations .seal-toggle > .material-icon { transition: none; }
+@media (prefers-reduced-motion: reduce) { .seal-toggle, .seal-toggle > .material-icon { transition: none; } }
+.seal-switch + .sealed-text:not(.is-quiet) { margin-top: 14px; }
 .seal-switch[aria-busy="true"] { opacity: .6; pointer-events: none; }
-.sealed-text.is-quiet { padding: 0 10px; color: var(--muted); font-size: 13px; }
 .sealed-text { margin: 0 0 12px; font-size: 14px; line-height: 1.5; }
+/* The words stand under the title, not at the edge of the sheet. */
+.sealed-sheet .sealed-text { padding: 0 10px; }
+.sealed-text.is-quiet { margin-top: 8px; color: var(--muted); font-size: 12.5px; }
 .sealed-error { margin: 0 0 12px; color: #d92d20; font-size: 13.5px; }
 .sealed-emoji { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 8px; margin-bottom: 14px; }
 .sealed-emoji span { display: grid; justify-items: center; gap: 2px; width: 72px; }
@@ -45,9 +64,8 @@
 .sealed-key, .sealed-key-input { display: block; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--line, rgba(128, 128, 128, .35)); border-radius: 12px; background: transparent; color: inherit; font: 600 15px/1.7 ui-monospace, monospace; word-break: break-word; user-select: all; }
 .sealed-key-input { margin-bottom: 12px; text-transform: uppercase; }
 .sealed-check { display: flex; align-items: center; gap: 8px; margin: 14px 0; font-size: 14px; }
-.chat-welcome .sealed-label { margin: 6px auto 0; font-size: 12.5px; }
 .sealed-sheet .tg-sheet-actions button { white-space: nowrap; }
-.sealed-sheet .tg-sheet-actions:has(button + button) { grid-auto-columns: auto; }
+.sealed-sheet .tg-sheet-actions:has(button + button) { grid-auto-columns: auto; justify-content: stretch; }
 .sealed-settings { padding: 18px 16px; }
 .sealed-settings header { display: flex; align-items: flex-start; gap: 14px; margin: 0 0 10px; }
 .sealed-settings header h2 { margin: 0 0 2px; font-size: 16px; font-weight: 650; line-height: 1.35; }

@@ -16,7 +16,7 @@ import { isProblem, shortText, speakShortly } from "../src/utils/shortText.ts";
 import { menuPlace } from "../src/utils/menuPlace.ts";
 import { alertPlan } from "../src/utils/messageAlert.ts";
 import { kindNames, kindWords, looksLikeKindWords, personName } from "../src/utils/kindWords.ts";
-import { buildTimeline, firstSealed, indexAt } from "../src/utils/timeline.ts";
+import { buildTimeline, firstSealed, indexAt, plainBefore, sealPlace } from "../src/utils/timeline.ts";
 import { undoQueue, type Waiting } from "../src/utils/undoQueue.ts";
 import { authenticatorApps } from "../src/utils/authenticatorApps.ts";
 import { mayIn, mayWrite, maySendFiles } from "../src/utils/groupRights.ts";
@@ -81,6 +81,19 @@ test("the line of an encrypted chat stands where it turned encrypted, above the 
   // Without the time, as before: above the first newer message.
   assert.equal(below([message(1, 0), message(2, 8)], [call(7, 9, 9)], 1), "message-2");
   assert.equal(below([message(1, 0)], [call(7, 2, 3)], 1, at(6)), "");
+});
+
+test("an encrypted chat says so once, and never while it is off", () => {
+  assert.equal(sealPlace({ on: true, after: 0 }), "start", "encrypted from the first message");
+  assert.equal(sealPlace({ on: true, after: 12 }), "line", "where it turned encrypted");
+  assert.equal(sealPlace({ on: false, off: true, after: 12 }), "");
+  assert.equal(sealPlace({ on: false, after: 0 }), "");
+  assert.equal(sealPlace(undefined), "");
+  // The code page tells that the server could read a part of the chat.
+  assert.equal(plainBefore({ on: true, after: 0 }), false);
+  assert.equal(plainBefore({ on: true, after: 12 }), true);
+  assert.equal(plainBefore({ on: true, after: 0, offs: [{}] }), true, "it was off for a while");
+  assert.equal(plainBefore(undefined), false);
 });
 
 test("pop-ups are short", () => {

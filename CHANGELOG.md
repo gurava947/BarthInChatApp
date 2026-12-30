@@ -2,6 +2,16 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.34.1 (2026-12-30)
+
+Encryption takes little room in a chat.
+
+- A chat says "End-to-end encryption on" once, in one small gold mark: under its name, or in the place where it turned encrypted. The wide "Messages before this point are not end-to-end encrypted" and the second label are gone. A tap on the mark opens the security code.
+- The security code page says when some messages went without encryption, in one small line. A chat that is off shows no mark, only the open lock at the top.
+- The switch for encryption is a small gold one with a lock on it, and the whole row turns it. Icon, words and switch stand inside their box: before, they touched its edges.
+- The code stands on a plain card with a thin line, without the grey ground and the purple shadow. The two buttons under it fill the row, and the digits stay inside the card on a narrow phone.
+- In a group's list of codes the faces are round again.
+
 ## 1.34.0 (2026-12-30)
 
 A fingerprint or face in the place of the code on a new phone.

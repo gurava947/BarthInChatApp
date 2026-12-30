@@ -8,7 +8,7 @@ import { Icon } from "../Icon";
 import { MiniFace } from "../Avatar/MiniFace";
 import { GradientQr } from "../Form/GradientQr";
 import { ConfirmSheet, Sheet } from "./Dialogs";
-import { Problem, SealSwitch, useStep } from "./Sealed";
+import { PlainNote, Problem, SealSwitch, useStep } from "./Sealed";
 
 const initialsOf = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 
@@ -47,7 +47,7 @@ export function SecurityCode({ userId, name, me, chat, onClose }: { userId: stri
       <button type="button" disabled={!code} onClick={() => { setResult(""); setScanning(true); }}><Icon name="scan" size={17} /> {t("Scan")}</button>
       {!code?.verified && <button type="button" className="is-primary" disabled={busy || !code} onClick={confirm}>{t("They are the same")}</button>}
     </div>
-    {chat && <SealSwitch chat={chat} onDone={onClose} />}
+    {chat && <><SealSwitch chat={chat} onDone={onClose} /><PlainNote chat={chat} /></>}
   </Sheet>;
 }
 /** In a group each person has a code of their own. */
@@ -56,8 +56,9 @@ export function GroupCodes({ chat, me, onClose }: { chat: Chat; me: Me; onClose:
   if (one) return <SecurityCode userId={one.id} name={one.name} me={me} onClose={() => setOne(null)} />;
   return <Sheet title={t("Security code")} className="sealed-sheet" onClose={onClose}>
     <SealSwitch chat={chat} onDone={onClose} />
+    <PlainNote chat={chat} />
     <p className="sealed-text">{t("Each person has a code of their own. Choose whose to compare.")}</p>
-    {chat.group!.members.filter((member) => member.id !== me.id).map((member) => <button type="button" className="tg-row" key={member.id} onClick={() => setOne(member)}><MiniFace id={member.id} initials={initialsOf(member.name)} /><span>{member.name}</span><Icon name="chevron" size={18} className="setting-chevron" /></button>)}
+    {chat.group!.members.filter((member) => member.id !== me.id).map((member) => <button type="button" className="tg-row" key={member.id} onClick={() => setOne(member)}><MiniFace id={member.id} initials={initialsOf(member.name)} className="tg-mini-avatar" /><span>{member.name}</span><Icon name="chevron" size={18} className="setting-chevron" /></button>)}
   </Sheet>;
 }
 

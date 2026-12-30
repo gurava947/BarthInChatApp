@@ -24,7 +24,7 @@ import { buzz, getPrefs, mayMove, nameColors, setPrefs, usePrefs, useThemeOnTria
 import { dateText, dayAndTime } from "../../utils/listTime";
 import { setDraftText, useDraft } from "../../utils/drafts";
 import { shortText } from "../../utils/shortText";
-import { buildTimeline, firstSealed, indexAt } from "../../utils/timeline";
+import { buildTimeline, firstSealed, indexAt, sealPlace } from "../../utils/timeline";
 import { useStable } from "../../utils/useStable";
 import { undoQueue, type Waiting } from "../../utils/undoQueue";
 import { useSocialCore } from "../Social/context";
@@ -37,7 +37,7 @@ import { hasHiddenWord, useExtras } from "../../services/extras";
 import { ConfirmSheet, DeleteCallSheet, ReportSheet, Sheet, Skin } from "./Dialogs";
 import { mayIn, maySendFiles, mayWrite } from "../../utils/groupRights";
 import { ScheduledList, ScheduleSheet, useScheduled, whenName } from "./Scheduled";
-import { SealedLabel, SealedLock, SealedNotice, SealLine } from "./Sealed";
+import { SealedLock, SealedNotice, SealMark } from "./Sealed";
 import { saveSealed, useOpenFiles } from "./useOpenFiles";
 import { WebLink } from "./WebLink";
 import { VoiceRecorder } from "./Voice";
@@ -617,7 +617,8 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   const timeline = useMemo(() => buildTimeline(chat.messages, calls), [chat.messages, calls]);
   const byId = useMemo(() => new Map(chat.messages.map((message) => [message.id, message])), [chat.messages]);
   // The first row that is encrypted, when older ones stand above it.
-  const sealedAfter = chat.sealed?.on || chat.sealed?.off ? chat.sealed.after : 0;
+  const sealWords = isSaved ? "" : sealPlace(chat.sealed);
+  const sealedAfter = sealWords === "line" ? chat.sealed!.after : 0;
   const sealedFrom = useMemo(() => sealedAfter ? firstSealed(timeline, sealedAfter, chat.sealed?.since) : "", [timeline, sealedAfter, chat.sealed?.since]);
   const [codeOf, setCodeOf] = useState("");
   // Only the end of the chat is drawn; more rows come in as the top gets near. The place is kept as a time, so it holds
@@ -839,7 +840,7 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
   // The rows are made again only when something they show changes; typing in the box leaves them as they are.
   const lookKey = `${ownLook.nameColor}|${user.replyIcon ?? ""}`;
   const rows = useMemo(() => timeline.slice(first).map((item, index) => <Fragment key={item.key}>
-        {item.key === sealedFrom && <SealLine />}
+        {item.key === sealedFrom && <SealMark onOpen={() => setCodeOf(chat.id)} />}
         {(item.newDay || index === 0) && <div className="day-divider"><span>{dayLabel(item.timestamp)}</span></div>}
         {item.type === "call"
           ? <CallRow call={item.call} timestamp={item.timestamp} me={user.id} myName={user.name} chatId={chat.id} name={chat.name} chatInitials={chat.initials} menu={menuId === `call-${item.call.id}` ? menuOpensDown ? "down" : "up" : ""} act={act} />
@@ -1010,9 +1011,9 @@ export function ConversationPanel({ user, chat, chats, calls, theme, darkMode, s
       if (area.scrollTop < 900 && !pendingHistoryScroll.current) showOlder();
     }}>
       {first === 0 && chat.hasMoreMessages && <button className="load-older-messages" type="button" disabled={isLoadingOlderMessages || loadingOlderMessages.current === chat.id} onClick={() => void loadOlderHistory()}>{isLoadingOlderMessages || loadingOlderMessages.current === chat.id ? t("Loading older messages…") : t("Load older messages")}</button>}
-      {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? t("Send yourself notes, links and files.") : isGroup ? `${t("Group")} · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? t("member") : t("members")}` : t("You’re connected on INChat")}</span>{!isSaved && <SealedLabel chat={chat} onOpen={() => setCodeOf(chat.id)} />}</div>}
+      {first === 0 && !chat.hasMoreMessages && <div className="chat-welcome"><ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="welcome-avatar-link" avatarClassName="welcome-avatar" onOpenProfile={isGroup ? () => setGroupOpen(true) : chat.group ? () => undefined : onOpenProfile} /><strong>{chat.name}</strong><span>{isSaved ? t("Send yourself notes, links and files.") : isGroup ? `${t("Group")} · ${chat.group!.members.length} ${chat.group!.members.length === 1 ? t("member") : t("members")}` : t("You’re connected on INChat")}</span>{sealWords === "start" && <SealMark onOpen={() => setCodeOf(chat.id)} />}</div>}
       {rows}
-      {sealedAfter > 0 && !sealedFrom && <SealLine />}
+      {sealedAfter > 0 && !sealedFrom && <SealMark onOpen={() => setCodeOf(chat.id)} />}
       {isTyping && <div className="message-row theirs typing-row">
         <ProfileAvatarButton userId={chat.id} name={chat.name} initials={chat.initials} className="message-avatar-link" avatarClassName="message-avatar" onOpenProfile={onOpenProfile} />
         <div className="typing-bubble" role="status" aria-label={t("{name} is typing", { name: chat.name })}>
