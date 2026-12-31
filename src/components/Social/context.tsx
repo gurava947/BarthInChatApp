@@ -18,6 +18,8 @@ export type CreateMode = "post" | "story" | "reel" | "templates";
 
 export type Social = {
   user: User;
+  /** This account runs INChat. */
+  admin: boolean;
   username: string;
   /** The number on one's own profile; "" when there is none. */
   phone: string;

@@ -28,6 +28,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY   public; also built into the web app
 DATABASE_URL, DATABASE_URL_UNPOOLED    added by connecting the Neon database (the server uses the unpooled one)
 BLOB_STORE_ID, BLOB_WEBHOOK_PUBLIC_KEY added by connecting the private Blob store (the function signs in with Vercel OIDC)
 INCHAT_REALTIME_SECRET                 random secret; each account's private broadcast topic is derived from it
+INCHAT_ADMIN_EMAIL                     optional; the account that signs in with this email runs the app (Settings, Admin). It never gets into other people's chats
 INCHAT_HEALTH_TOKEN                    random secret; /api/health with header x-health-token also tests Blob and Realtime
 GIPHY_KEY                              optional; a GIPHY API key turns on GIF search in the chat's GIF tab. It stays on the server (/api/gifs); without it the GIF tab holds only GIFs from the device
 ```

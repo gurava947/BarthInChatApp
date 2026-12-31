@@ -49,6 +49,14 @@ export function createGroups({ database, enabled = true }) {
       details TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+    -- Chats the admin opened with someone who was not asked (server/admin.mjs). They carry messages and nothing else:
+    -- no stories, no posts of a private account, no calls. The two ids stand in order, like in connections.
+    CREATE TABLE IF NOT EXISTS admin_chats (
+      user_a_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      user_b_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_a_id, user_b_id)
+    );
     CREATE INDEX IF NOT EXISTS messages_recipient_idx ON messages(recipient_id, id);
   `);
 
@@ -62,6 +70,7 @@ export function createGroups({ database, enabled = true }) {
   const memberRows = database.prepare("SELECT users.id, users.name, group_members.rights_json AS rights FROM group_members JOIN users ON users.id = group_members.user_id WHERE group_id = ? ORDER BY users.name COLLATE NOCASE");
   const blockRow = database.prepare("SELECT 1 FROM blocks WHERE user_id = ? AND blocked_id = ?");
   const connectionRow = database.prepare("SELECT 1 FROM connections WHERE user_a_id = ? AND user_b_id = ?");
+  const adminChatRow = database.prepare("SELECT 1 FROM admin_chats WHERE user_a_id = ? AND user_b_id = ?");
 
   // While one page of chats is put together, its groups and blocks are read once (see features.mjs).
   let box = null;
@@ -91,9 +100,12 @@ export function createGroups({ database, enabled = true }) {
       const group = groupOf(id);
       if (group) return (enabled || group.kind === "saved") && isMember(id, other);
     }
-    return Boolean(connectionRow.get(...[first, second].sort()));
+    const pair = [first, second].sort();
+    return Boolean(connectionRow.get(...pair) ?? adminChatRow.get(...pair));
   };
   const canTalk = (first, second) => isLinked(first, second) && !hasBlocked(first, second) && !hasBlocked(second, first);
+  /** Both said yes to each other, and neither has blocked the other since. A chat the admin opened alone is not that. */
+  const areFriends = (first, second) => Boolean(connectionRow.get(...[first, second].sort())) && !hasBlocked(first, second) && !hasBlocked(second, first);
   const rulesOf = (group) => ({ ...usualRules, ...parse(group.rules, {}) });
   /** Whether this person may do this in this group. */
   const may = (userId, groupId, right) => {
@@ -371,5 +383,5 @@ export function createGroups({ database, enabled = true }) {
     });
   };
 
-  return { register, enabled, mineSql, boxQueries, openBox, closeBox, groupOf, isMember, isLinked, canTalk, may, refusal, hasBlocked, audience, chatsQuery, chatsOf, decorateChat, leave, removeOrphans };
+  return { register, enabled, mineSql, boxQueries, openBox, closeBox, groupOf, isMember, isLinked, canTalk, areFriends, may, refusal, hasBlocked, audience, chatsQuery, chatsOf, decorateChat, leave, removeOrphans };
 }

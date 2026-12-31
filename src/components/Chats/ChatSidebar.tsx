@@ -180,7 +180,7 @@ const ChatRow = memo(function ChatRow({ chat, selected, checked, selecting, typi
           else onOpen(chat);
         }}>
         <span className="tg-line">
-          <strong title={chat.name}>{chat.group?.kind === "group" && <Icon name="group" size={14} />}<span className="tg-name">{chat.name}</span>{tags.slice(0, 2).map((tag) => <i className="folder-tag" key={tag.id} title={tag.name} style={tag.color ? { "--tag": tag.color } as CSSProperties : undefined}>{tag.emoji}{tag.name}</i>)}{tags.length > 2 && <i className="folder-tag is-more">+{tags.length - 2}</i>}</strong>
+          <strong title={chat.name}>{chat.group?.kind === "group" && <Icon name="group" size={14} />}<span className="tg-name">{chat.name}</span>{chat.admin && <em className="admin-mark">{t("Admin")}</em>}{tags.slice(0, 2).map((tag) => <i className="folder-tag" key={tag.id} title={tag.name} style={tag.color ? { "--tag": tag.color } as CSSProperties : undefined}>{tag.emoji}{tag.name}</i>)}{tags.length > 2 && <i className="folder-tag is-more">+{tags.length - 2}</i>}</strong>
           {chat.muted && <Icon name="mute" size={13} />}
           <span className="tg-line-end">
             {/* One tick sent, two grey delivered, two coloured read; a message still on its way has none. */}

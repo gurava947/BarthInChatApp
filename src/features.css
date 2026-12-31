@@ -677,3 +677,27 @@ html[data-theme-change] *:not(.theme-toggle, .theme-toggle *), html[data-theme-c
 .voice-transcript { margin-top: 4px; font-size: 13px; }
 .voice-transcript-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 0; border-radius: 999px; background: rgba(127, 127, 127, .16); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
 .voice-transcript p { margin: 6px 2px 0; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+
+/* ---- The admin: a small mark at the name, and Settings › Admin ---- */
+.admin-mark, .admin-stopped { flex: 0 0 auto; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-size: 10.5px; font-style: normal; font-weight: 700; line-height: 1.5; }
+.admin-stopped { background: color-mix(in srgb, #e5484d 14%, transparent); color: #e5484d; }
+.tg-line strong .admin-mark { margin-left: 5px; }
+.admin-panel { display: flex; flex-direction: column; padding: 4px 0 12px; }
+.admin-panel .setting-row .avatar { flex: 0 0 auto; width: 38px; height: 38px; }
+.admin-panel .setting-row:disabled { opacity: 1; cursor: default; }
+.admin-panel .search-box { margin: 8px 16px; }
+.admin-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 16px 10px; }
+.admin-counts > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.admin-counts dt { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.admin-counts dd { margin: 0; color: var(--ink); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.admin-report { display: flex; flex-direction: column; gap: 6px; margin: 8px 16px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.admin-report header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.admin-report header strong { color: var(--ink); font-size: 14px; }
+.admin-report small { color: var(--muted); font-size: 12px; }
+.admin-report p, .admin-report blockquote { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.admin-report blockquote { padding-left: 10px; border-left: 3px solid var(--line); }
+.admin-report-post { display: flex; align-items: flex-start; gap: 10px; color: var(--ink); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.admin-report-post img, .admin-report-post video { flex: 0 0 auto; width: 72px; height: 72px; border-radius: 10px; object-fit: cover; background: #000; }
+.admin-report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.admin-report-actions button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.admin-report-actions button.is-danger { color: #e5484d; }

@@ -1,5 +1,5 @@
 import { t } from "../../i18n";
-import { useEffect, useState, useLayoutEffect, useRef } from "react";
+import { Suspense, lazy, useEffect, useState, useLayoutEffect, useRef } from "react";
 import type { FormEvent } from "react";
 import { Avatar } from "../Avatar/Avatar";
 import { ProfileAvatarButton } from "../Avatar/ProfileAvatarButton";
@@ -39,6 +39,9 @@ import { MuteAll } from "../Layout/MessageAlerts";
 import { TwoFactorSettings } from "./TwoFactor";
 import type { IconName } from "../../types";
 import { initials } from "../../utils/initials";
+
+// Only one account ever opens it, so only that one fetches it.
+const AdminPanel = lazy(() => import("./AdminPanel"));
 
 type TotpSetup = { factorId: string; qrCode: string; secret: string };
 const loadSupabase = async () => (await import("../../services/supabase")).supabase;
@@ -225,9 +228,10 @@ function AccountsGroup({ user, avatarUrl }: { user: User; avatarUrl: string }) {
   </div>;
 }
 
-export type Section = "account" | "appearance" | "privacy" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "devices" | "twoStep" | "passcode" | "locks" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "stickers" | "language" | "help";
+export type Section = "admin" | "account" | "appearance" | "privacy" | "lists" | "hiddenWords" | "archive" | "collections" | "notifications" | "permissions" | "data" | "devices" | "twoStep" | "passcode" | "locks" | "blocked" | "power" | "storage" | "dataUsage" | "autoDownload" | "stickers" | "language" | "help";
 /** `hidden`: works as before, but has no row and is not found by searching. */
 const sections: { id: Section | "history"; icon: IconName; title: string; description: string; color: string; words: string; local?: boolean; hidden?: boolean; parent?: Section }[] = [
+  { id: "admin", icon: "shield", title: "Admin", description: "People, reports, stopped accounts", color: "#b45309", words: "block ban suspend moderate", local: true },
   { id: "account", icon: "user", title: "My account", description: "Name, username, bio, password", color: "#2f8fe0", words: "delete sign out" },
   { id: "appearance", icon: "chat", title: "Chat settings", description: "Theme, wallpaper, text size, gestures", color: "#e8913a", words: "night day colour color corners icon swipe animations microphone enter distance list media delete undo remove everyone confirm" },
   { id: "privacy", icon: "lock", title: "Privacy and security", description: "Last seen, blocked users, two-step verification", color: "#8e8e93", words: "read receipts typing presence block" },
@@ -396,6 +400,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   onBack?: () => void;
 }) {
   const prefs = usePrefs();
+  const social = useSocial();
   const [section, setSection] = useState<Section | null>(startSection);
   // Tablets on their side and computers show the list and the chosen setting together.
   const [wide, setWide] = useState(() => window.matchMedia("(min-width: 768px)").matches);
@@ -479,13 +484,13 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
   const needle = query.trim().toLowerCase();
   // A search puts a screen named by what was typed first, above the ones that only mention it.
   const rank = (item: (typeof sections)[number]) => Math.min(...[item.title, t(item.title)].map((title) => title.toLowerCase()).map((title) => title === needle ? 0 : title.startsWith(needle) ? 1 : title.includes(needle) ? 2 : 3));
-  const found = sections.filter((item) => !item.hidden && (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
+  const found = sections.filter((item) => !item.hidden && (item.id !== "admin" || social.admin) && (needle || !item.parent) && !(isSupabaseChatMode && item.local) && `${item.title} ${item.description} ${t(item.title)} ${t(item.description)} ${item.words}`.toLowerCase().includes(needle));
   const listed = needle ? [...found].sort((one, other) => rank(one) - rank(other)) : found;
   // The two things under the list are searched like the rows in it.
   const says = (...words: string[]) => words.join(" ").toLowerCase().includes(needle);
   const signOutRow = says("Sign out", "You can sign in again at any time", t("Sign out"), t("You can sign in again at any time"), "log out logout");
   const buildRow = says("INChat", "Messages, stories and reels", t("Messages, stories and reels"), "Version", t("Version {version}", { version: import.meta.env.VITE_APP_VERSION }));
-  const { username: handle, openPage } = useSocial();
+  const { username: handle, openPage } = social;
   const [goesBefore, goesAfter] = t("Everything in {address} goes for good: posts, reels, stories, notes, messages, calls, contacts, settings and files.").split("{address}");
 
   return <section ref={pageRef} className={`page-section settings-page tg-settings${wide ? " is-wide" : ""}`}>
@@ -525,6 +530,7 @@ export function SettingsPage({ user, avatarUrl = "", storage, notificationsOn, d
         <h1>{t(current.title)}</h1>
       </div>
       <div className="settings-group surface-card">
+        {section === "admin" && social.admin && <Suspense fallback={null}><AdminPanel /></Suspense>}
         {section === "account" && <>
           <AccountSection user={user} avatarUrl={avatarUrl} onRenamed={onRenamed} onSaved={onChanged} />
           {/* Off when any card was closed with its cross; turning it on brings every card back. */}

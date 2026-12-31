@@ -9,6 +9,7 @@ import { Server } from "socket.io";
 import { createAccount, phoneEmailDomain } from "./account.mjs";
 import { createFeatures } from "./features.mjs";
 import { createGroups, groupEmailDomain } from "./groups.mjs";
+import { createAdmin } from "./server/admin.mjs";
 import { createGifs } from "./server/gifs.mjs";
 import { createDeleting } from "./server/deleting.mjs";
 import { createStickers } from "./server/stickers.mjs";
@@ -398,6 +399,8 @@ const groups = createGroups({ database, enabled: process.env.INCHAT_GROUPS === "
 const features = createFeatures({ database, mediaStore });
 const gifs = createGifs();
 const account = createAccount({ database, keepAlive });
+// Without the sign-in check anyone could say they are that account, so there is no admin then.
+const admin = createAdmin({ database, email: supabaseAuth ? process.env.INCHAT_ADMIN_EMAIL : "" });
 const devices = createDevices({ database });
 const limits = createLimits({ database });
 const app = express();
@@ -561,6 +564,8 @@ async function supabaseUser(token) {
   }
   throw new AuthUnavailable(failure);
 }
+/** What an account that the admin stopped hears, whatever it asks for. */
+const stoppedAnswer = { error: "This account was stopped by INChat.", code: "stopped" };
 const accountByEmail = database.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE");
 // Everything the check on each request needs about the account, its second step and this sign-in, in one statement:
 // with a far-away database it is one round trip where three in a row took three.
@@ -568,8 +573,10 @@ const requestContext = database.prepare(`
   SELECT users.id AS id, two_factor.user_id AS factorUser, two_factor.secret AS secret, two_factor.pending_secret AS pendingSecret,
     two_factor.enabled_at AS enabledAt, two_factor.last_step AS lastStep, two_factor.failures AS failures, two_factor.locked_until AS lockedUntil,
     two_factor.code_salt AS codeSalt, two_factor.skipped_factors AS skippedFactors, two_factor.recovery_at AS recoveryAt,
-    sign_ins.id AS signInId, sign_ins.seen_at AS seenAt, sign_ins.ended_at AS endedAt, sign_ins.confirmed AS confirmed, sign_ins.calls AS calls
+    sign_ins.id AS signInId, sign_ins.seen_at AS seenAt, sign_ins.ended_at AS endedAt, sign_ins.confirmed AS confirmed, sign_ins.calls AS calls,
+    stopped_accounts.created_at AS stoppedAt
   FROM users
+  LEFT JOIN stopped_accounts ON stopped_accounts.user_id = users.id
   LEFT JOIN two_factor ON two_factor.user_id = users.id
   LEFT JOIN sign_ins ON sign_ins.user_id = users.id AND sign_ins.session_id = ?
   WHERE users.email = ? COLLATE NOCASE
@@ -631,6 +638,7 @@ app.use("/api", async (request, response, next) => {
     }
     return response.status(403).json({ error: "Enter your two-factor code to continue.", code: "mfa_required", method: account.secondStep(localUser?.id, authUser, factor) });
   }
+  if (known?.stoppedAt) return response.status(403).json(stoppedAnswer);
   const device = localUser && devices.use(localUser.id, sessionId, request, signedInAt(tokenClaims(token)),
     known.signInId ? { id: known.signInId, seenAt: known.seenAt, endedAt: known.endedAt, confirmed: known.confirmed, calls: known.calls } : null);
   if (device === null) {
@@ -705,7 +713,7 @@ const { findMessage } = features.register({ app, authEnabled: Boolean(supabaseAu
 e2ee.register({
   app,
   emitTo: (userId, event, data) => io.to(`user:${userId}`).emit(event, data),
-  connections: (userId) => connectionsOf(userId),
+  connections: (userId) => peopleNear(userId),
   chatGroups: groups,
   canTalk: (a, b) => isConnected(a, b),
   findMessage,
@@ -770,6 +778,7 @@ devices.register({
     for (const socket of io.sockets?.sockets?.values() ?? []) if (ids.includes(socket.data.deviceId)) setTimeout(() => socket.disconnect(true), 400);
   },
 });
+/** They may write to each other. */
 function isConnected(firstId, secondId) {
   return groups.canTalk(firstId, secondId);
 }
@@ -781,13 +790,14 @@ function connectionsOf(userId) {
   `).all(userId, userId, userId).map((row) => row.id);
 }
 
-// The people who share a chat with someone: their connections and the members of their groups.
+// The people who share a chat with someone: their connections, those the admin wrote to, and the members of their groups.
 const nearSql = `
   SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END AS id FROM connections WHERE user_a_id = ? OR user_b_id = ?
+  UNION SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END FROM admin_chats WHERE user_a_id = ? OR user_b_id = ?
   UNION SELECT theirs.user_id FROM group_members AS mine JOIN group_members AS theirs ON theirs.group_id = mine.group_id
     WHERE mine.user_id = ? AND theirs.user_id != ?${groups.enabled ? "" : " AND 1 = 0"}
 `;
-const nearValues = (userId) => Array(5).fill(userId);
+const nearValues = (userId) => Array(8).fill(userId);
 function peopleNear(userId) {
   return database.prepare(nearSql).all(...nearValues(userId)).map((row) => row.id);
 }
@@ -1061,7 +1071,7 @@ function publicMedia(media, viewerId = media.owner_id) {
 /** A private account's posts are only for its connections and accepted followers. A block hides the posts of both from each other. */
 function canSeePosts(authorId, viewerId, privacy = authorId === viewerId ? null : features.privacyOf(authorId)) {
   if (authorId !== viewerId && features.blockBetween(authorId, viewerId)) return false;
-  return authorId === viewerId || !privacy.privateAccount || isConnected(authorId, viewerId)
+  return authorId === viewerId || !privacy.privateAccount || groups.areFriends(authorId, viewerId)
     || Boolean(database.prepare("SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ? AND status = 'accepted'").get(viewerId, authorId));
 }
 function canSeePost(postId, viewerId) {
@@ -1598,13 +1608,13 @@ app.get("/api/bootstrap", (request, response) => {
     contacts: [[`
       SELECT users.id, users.name, users.created_at AS createdAt, users.last_seen_at AS lastSeenAt
       FROM users
-      JOIN connections ON (
-        (connections.user_a_id = users.id AND connections.user_b_id = ?) OR
-        (connections.user_b_id = users.id AND connections.user_a_id = ?)
+      WHERE users.id != ? AND users.id IN (
+        SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END FROM connections WHERE user_a_id = ? OR user_b_id = ?
+        UNION SELECT CASE WHEN user_a_id = ? THEN user_b_id ELSE user_a_id END FROM admin_chats WHERE user_a_id = ? OR user_b_id = ?
       )
-      WHERE users.id != ?
       ORDER BY users.name COLLATE NOCASE
-    `, [userId, userId, userId]]],
+    `, Array(7).fill(userId)]],
+    adminRows: [admin.whoQuery()],
     groupChats: [groups.chatsQuery(userId)],
     incoming: [[`
       SELECT requests.id, requests.sender_id AS senderId, users.name AS senderName, requests.created_at AS createdAt
@@ -1751,6 +1761,9 @@ app.get("/api/bootstrap", (request, response) => {
   for (const [id, profile] of profiles) profiles.set(id, features.trimProfile(id, userId, profile));
 
   const result = { user: { ...user, ...(profiles.get(userId) ?? { username: "", bio: "", pronouns: "", avatarUrl: "" }) } };
+  const adminId = first.adminRows[0]?.id;
+  if (adminId === userId) result.user.admin = true;
+  const friendIds = new Set(first.boxContacts.map((row) => row.id));
   const contacts = [...first.contacts, ...first.groupChats];
   const incomingRequests = first.incoming.map((entry) => ({ ...entry, senderUsername: profiles.get(entry.senderId)?.username ?? "" }));
 
@@ -1806,6 +1819,9 @@ app.get("/api/bootstrap", (request, response) => {
         online: isOnline(contact.id),
         lastSeenAt: contact.lastSeenAt,
         hasMoreMessages: Boolean(contactMessages.length && contactMessages[0].conversationCount > contactMessages.length),
+        ...(contact.id === adminId ? { admin: true } : {}),
+        // The admin opened this chat without asking: it takes messages, and no calls.
+        ...([userId, contact.id].includes(adminId) && !friendIds.has(contact.id) && !groups.groupOf(contact.id) ? { messagesOnly: true } : {}),
         messages,
       };
     });
@@ -1849,7 +1865,7 @@ app.get("/api/bootstrap", (request, response) => {
   }
 
   if (withSocial) {
-    const connectedIds = new Set(first.boxContacts.map((row) => row.id));
+    const connectedIds = friendIds;
     const incomingIds = new Set(incomingRequests.map((entry) => entry.senderId));
     const outgoingIds = new Set(first.outgoing.map((entry) => entry.contactId));
     // How many friends each person shares with this one.
@@ -1893,7 +1909,7 @@ app.get("/api/bootstrap", (request, response) => {
     const connectionStatusFor = (authorId) => authorId === userId ? "self" : directoryById.get(authorId)?.status ?? "available";
     const galleries = galleriesOf(second.gallery ?? []);
     const feed = feedRows.filter((post) => canSeePostsOf(post.authorId) && !features.blockBetween(post.authorId, userId)).map((post) => publicPost(post, userId, galleries, connectionStatusFor(post.authorId)));
-    const visibleIds = new Set([userId, ...contacts.map((contact) => contact.id)]);
+    const visibleIds = new Set([userId, ...connectedIds]);
     const updates = storyRows.filter((story) => visibleIds.has(story.authorId) && !features.blockBetween(story.authorId, userId) && features.canSeeStory(story.authorId, userId, story.audience)).map((story) => ({
       audience: story.audience === "close" ? "close" : "all",
       id: story.id,
@@ -2009,7 +2025,7 @@ app.post("/api/connection-requests", (request, response) => {
   if (groups.groupOf(recipientId) || groups.hasBlocked(senderId, recipientId) || groups.hasBlocked(recipientId, senderId)) {
     return response.status(403).json({ error: "This account is not available for connection." });
   }
-  if (groups.isLinked(senderId, recipientId)) {
+  if (groups.areFriends(senderId, recipientId)) {
     return response.status(409).json({ error: "You are already connected to this account." });
   }
   if (!features.allows(recipientId, senderId, "messages") && !hasAsked(recipientId, senderId)) return response.status(403).json({ error: notTakingRequests });
@@ -2031,7 +2047,7 @@ app.post("/api/follows", (request, response) => {
   if (!isValidUser(followerId) || !isValidUser(followeeId) || followerId === followeeId) {
     return response.status(400).json({ error: "Choose two different existing accounts." });
   }
-  if (isConnected(followerId, followeeId)) {
+  if (groups.areFriends(followerId, followeeId)) {
     const createdAt = new Date().toISOString();
     database.prepare(`
       INSERT INTO follows (follower_id, followee_id, status, created_at, handled_at)
@@ -2328,11 +2344,13 @@ app.get("/api/media/:mediaId", async (request, response) => {
   const isPublicPostMedia = () => isValidUser(userId) && Boolean(database.prepare("SELECT 1 FROM posts WHERE media_id = ? UNION SELECT 1 FROM post_media WHERE media_id = ?").get(media.id, media.id)) && canSeePosts(media.owner_id, userId);
   const isConnectedStoryMedia = () => userId &&
     database.prepare("SELECT author_id AS authorId, audience FROM stories WHERE media_id = ? AND expires_at > ?").all(media.id, new Date().toISOString())
-      .some((story) => isConnected(media.owner_id, userId) && !features.blockBetween(story.authorId, userId) && features.canSeeStory(story.authorId, userId, story.audience));
+      .some((story) => groups.areFriends(media.owner_id, userId) && !features.blockBetween(story.authorId, userId) && features.canSeeStory(story.authorId, userId, story.audience));
   const mayRead = viewOnce || media.owner_id === userId ||
     (media.recipient_id === userId && isConnected(media.owner_id, userId)) ||
     (media.recipient_id && groups.isMember(media.recipient_id, userId)) ||
-    isPublicPostMedia() || isConnectedStoryMedia() || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId)));
+    isPublicPostMedia() || isConnectedStoryMedia() || (isValidUser(userId) && (maySeePhoto(media.id, userId) || wearsPhoto(`photo-${media.id}`, userId))) ||
+    // What was reported is looked at by the admin, also when the account is private.
+    (admin.isAdmin(userId) && admin.inReportedPost(media.id));
   if (!mayRead) return response.status(403).json({ error: "This file is not shared with this account." });
   // ?h=240, 480 or 720 asks for a lighter copy of a video and ?h=0 for one still picture of it (server/renditions.mjs);
   // ?w=160, 480 or 1080 asks for a smaller copy of a photo (server/photos.mjs).
@@ -2439,7 +2457,7 @@ function postsFor(userId, rows) {
   prepared = { media: new Map(rowsFor(mediaSql, ids).map((row) => [row.id, row])) };
   try {
     const galleries = galleriesOf(galleryRows);
-    return shown.map((post) => publicPost(post, userId, galleries, post.authorId === userId ? "self" : isConnected(post.authorId, userId) ? "connected" : "available"));
+    return shown.map((post) => publicPost(post, userId, galleries, post.authorId === userId ? "self" : groups.areFriends(post.authorId, userId) ? "connected" : "available"));
   } finally {
     prepared = null;
   }
@@ -2749,11 +2767,31 @@ app.delete("/api/feed/:postId", (request, response) => {
   const userId = typeof request.query.userId === "string" ? request.query.userId : "";
   const post = database.prepare("SELECT media_id AS mediaId FROM posts WHERE id = ? AND author_id = ?").get(request.params.postId, userId);
   if (!post) return response.status(404).json({ error: "Post not found for this account." });
-  const files = new Set([post.mediaId, ...database.prepare("SELECT media_id AS mediaId FROM post_media WHERE post_id = ?").all(request.params.postId).map((row) => row.mediaId)].filter(Boolean));
-  database.prepare("DELETE FROM posts WHERE id = ?").run(request.params.postId);
-  for (const mediaId of files) cleanupMediaIfUnreferenced(mediaId, userId);
+  removePost(request.params.postId, userId, post.mediaId);
   emitUserChange([userId], "feed", { postId: request.params.postId });
   response.json({ deleted: true });
+});
+/** Takes a post away with its files, as far as nothing else shows them. */
+function removePost(postId, authorId, mediaId) {
+  const files = new Set([mediaId, ...database.prepare("SELECT media_id AS mediaId FROM post_media WHERE post_id = ?").all(postId).map((row) => row.mediaId)].filter(Boolean));
+  database.prepare("DELETE FROM posts WHERE id = ?").run(postId);
+  for (const file of files) cleanupMediaIfUnreferenced(file, authorId);
+}
+admin.register({
+  app,
+  known: (id) => isValidUser(id) && !groups.groupOf(id),
+  blocked: (first, second) => groups.hasBlocked(first, second) || groups.hasBlocked(second, first),
+  isPrivate: (id) => features.privacyOf(id).privateAccount,
+  canSeePosts: (authorId, viewerId) => canSeePosts(authorId, viewerId),
+  mediaById: (mediaId, viewerId) => mediaById(mediaId, viewerId),
+  removePost,
+  emitUserChange: (...args) => emitUserChange(...args),
+  emitConnectionChanged: (...args) => emitConnectionChanged(...args),
+  shutOut: (userId) => {
+    for (const [callId, call] of [...activeCalls.entries()]) if ([call.callerId, call.recipientId].includes(userId)) finishCall(callId, "failed");
+    realtime?.changeTopic(userId);
+    io.in(`user:${userId}`).disconnectSockets(true);
+  },
 });
 
 app.post("/api/updates", (request, response) => {
@@ -2783,7 +2821,7 @@ app.post("/api/updates/:id/view", (request, response) => {
     .get(request.params.id, new Date().toISOString());
   if (!story) return response.status(404).json({ error: "This story has expired or does not exist." });
   if (story.authorId === viewerId) return response.json({ viewed: false });
-  if (!isConnected(story.authorId, viewerId) || !features.canSeeStory(story.authorId, viewerId, story.audience)) return response.status(403).json({ error: "Only an accepted connection can view this story." });
+  if (!groups.areFriends(story.authorId, viewerId) || !features.canSeeStory(story.authorId, viewerId, story.audience)) return response.status(403).json({ error: "Only an accepted connection can view this story." });
   database.prepare(`
     INSERT INTO story_views (story_id, viewer_id, viewed_at) VALUES (?, ?, ?)
     ON CONFLICT (story_id, viewer_id) DO NOTHING
@@ -3247,7 +3285,7 @@ const answersFor = 86_400_000;
 function answering(request, response) {
   const who = account.whoAnswers(request.body);
   const message = who && database.prepare("SELECT created_at AS createdAt FROM messages WHERE id = ?").get(who.messageId);
-  if (who && message && Date.now() - Date.parse(message.createdAt) < answersFor && groups.canTalk(who.userId, who.chatId)) return who;
+  if (who && message && !admin.isStopped(who.userId) && Date.now() - Date.parse(message.createdAt) < answersFor && groups.canTalk(who.userId, who.chatId)) return who;
   response.status(403).json({ error: "This can only be answered in INChat." });
   return null;
 }
@@ -3379,6 +3417,7 @@ app.delete("/api/chats/:contactId", (request, response) => {
     database.prepare("DELETE FROM connection_requests WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)")
       .run(userId, peerId, peerId, userId);
     database.prepare("DELETE FROM connections WHERE user_a_id = ? AND user_b_id = ?").run(userAId, userBId);
+    database.prepare("DELETE FROM admin_chats WHERE user_a_id = ? AND user_b_id = ?").run(userAId, userBId);
     database.prepare(`
       UPDATE live_location_shares SET revoked_at = ?, latitude = NULL, longitude = NULL, accuracy = NULL
       WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
@@ -3488,6 +3527,7 @@ io.use(async (socket, next) => {
     if (!localUser || socket.handshake.query.userId !== localUser.id) {
       return next(new Error("This connection does not match the signed-in account."));
     }
+    if (admin.isStopped(localUser.id)) return next(new Error(stoppedAnswer.error));
     const headers = { get: (name) => socket.handshake.headers[name.toLowerCase()] };
     const device = devices.use(localUser.id, account.sessionKey(tokenClaims(token), token), headers, signedInAt(tokenClaims(token)));
     if (!device) return next(new Error("You were signed out on this device."));
@@ -3575,7 +3615,7 @@ function registerSocketHandlers(socket, userId) {
       acknowledge?.({ error: "Choose a valid connected account and call type." });
       return;
     }
-    if (!isConnected(userId, recipientId)) {
+    if (!groups.areFriends(userId, recipientId)) {
       acknowledge?.({ error: "Accept this account's connection request before calling." });
       return;
     }

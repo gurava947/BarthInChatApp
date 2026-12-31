@@ -235,7 +235,8 @@ function SaveSheet({ post, onClose }: { post: FeedPost; onClose: () => void }) {
 }
 
 function MoreSheet({ post, onClose, onVisit, onEdit }: { post: FeedPost; onClose: () => void; onVisit: (id: string) => void; onEdit: () => void }) {
-  const { user, react, notify, deletePost } = useSocial();
+  const { user, admin, react, notify, deletePost, refresh } = useSocial();
+  const [taking, setTaking] = useState(false);
   const extras = useExtras();
   const prefs = usePrefs();
   const [reporting, setReporting] = useState(false);
@@ -250,6 +251,8 @@ function MoreSheet({ post, onClose, onVisit, onEdit }: { post: FeedPost; onClose
     void api.report(user.id, `post:${post.id}`, reason, "").then(() => notify(t("Thanks for reporting. We'll review this {what}.", { what: t(what) }))).catch((cause: unknown) => notify(errorText(cause, t("Could not send the report."))));
   };
   const run = (action: "save" | "repost", active: boolean) => { onClose(); void react(post.id, action, active).catch((cause: unknown) => notify(errorText(cause))); };
+  const takeAway = () => { onClose(); void api.admin.removePost(post.id).then(refresh).then(() => notify(t("Taken away."))).catch((cause: unknown) => notify(errorText(cause))); };
+  if (taking) return <ConfirmSheet title={t("Take away")} message={t(post.kind === "reel" ? "This reel by {name} goes for good." : "This post by {name} goes for good.", { name: post.authorName })} action={t("Take away")} onConfirm={takeAway} onClose={onClose} />;
   return <Sheet title={reporting ? t("Why are you reporting this {what}?", { what: t(what) }) : post.kind === "reel" ? t("Reel options") : t("Post options")} onClose={onClose} className="so-sheet so-more">
     {reporting ? reportReasons.map((reason) => <button type="button" className="tg-row" key={reason} onClick={() => report(reason)}><span>{t(reason)}</span></button>) : <>
       <div className="so-more-top">
@@ -263,6 +266,7 @@ function MoreSheet({ post, onClose, onVisit, onEdit }: { post: FeedPost; onClose
       {post.kind === "reel" && row("down", t("Auto scroll"), () => setPrefs({ reelsAutoScroll: !prefs.reelsAutoScroll }), { on: prefs.reelsAutoScroll, note: prefs.reelsAutoScroll ? t("On") : t("Off") })}
       {row("person", mine ? t("Your profile") : t("About this account"), () => onVisit(post.authorId))}
       {!mine && row("report", t("Report"), () => setReporting(true), { danger: true })}
+      {admin && !mine && row("trash", t("Take away as admin"), () => setTaking(true), { danger: true })}
       {mine && row("trash", t("Delete"), () => { onClose(); void deletePost(post.id); }, { danger: true })}
     </>}
   </Sheet>;

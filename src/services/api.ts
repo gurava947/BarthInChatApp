@@ -34,6 +34,8 @@ export const secondStepEvent = "inchat:second-step";
 
 /** Fired on window when this device has been signed out from another one. */
 export const signedOutEvent = "inchat:signed-out";
+/** Fired on window when the admin has stopped this account. */
+export const stoppedEvent = "inchat:stopped";
 
 // A device let in by scanning its picture with a phone holds INChat's own key instead of a Supabase session.
 const linkedName = "inchat-linked-key";
@@ -53,6 +55,7 @@ function refusal(status: number, body: { error?: string; code?: string; field?: 
   const error = new ApiError(body.error ?? fallback, status, body.code, body.field, body.method);
   if (error.code === "mfa_required") window.dispatchEvent(new CustomEvent(secondStepEvent, { detail: error.method }));
   if (error.code === "signed_out") window.dispatchEvent(new Event(signedOutEvent));
+  if (error.code === "stopped") window.dispatchEvent(new Event(stoppedEvent));
   return error;
 }
 
@@ -90,6 +93,13 @@ export interface ServerInfo {
   /** "device": the server cannot make lighter copies of videos, so the phone that sent one does. */
   copies?: "device";
 }
+/** Settings › Admin (server/admin.mjs). */
+export type AdminCounts = { people: number; newPeople: number; activePeople: number; stopped: number; posts: number; reels: number; reports: number };
+export type AdminPerson = { id: string; name: string; username: string; createdAt: string; posts: number; stopped: boolean };
+export type AdminReport = {
+  id: number; reason: string; details: string; createdAt: string; reporter: { id: string; name: string };
+  target: { kind: "person" | "post" | "reel"; id: string; personId: string; name: string; stopped: boolean; gone: boolean; text: string; media: MediaFile | null };
+};
 /** One online GIF: a small moving picture to look at, a still of it, and the file to send. */
 export type GifResult = { id: string; title: string; preview: string; still: string; file: string; width: number; height: number };
 /** What an upload is doing now: shrinking a video on this device, or sending bytes. */
@@ -796,6 +806,17 @@ export const api = {
   setAdmin: (userId: string, groupId: string, memberId: string, rights: string[]) => request<{ rights: string[] }>(`/groups/${encodeURIComponent(groupId)}/admins/${encodeURIComponent(memberId)}`, { method: "PUT", body: JSON.stringify({ userId, rights }) }),
   dropAdmin: (userId: string, groupId: string, memberId: string) => request<{ rights: null }>(`/groups/${encodeURIComponent(groupId)}/admins/${encodeURIComponent(memberId)}?userId=${encodeURIComponent(userId)}`, { method: "DELETE" }),
   setGroupRules: (userId: string, groupId: string, rules: Partial<GroupRules>) => request<{ rules: GroupRules }>(`/groups/${encodeURIComponent(groupId)}/rules`, { method: "PUT", body: JSON.stringify({ userId, ...rules }) }),
+  /** For the one account that runs INChat; everyone else is told there is nothing there. */
+  admin: {
+    overview: () => request<AdminCounts>("/admin/overview"),
+    people: (words: string, skip: number) => request<{ people: AdminPerson[]; more: boolean }>(`/admin/people?q=${encodeURIComponent(words)}&skip=${skip}`),
+    setStopped: (id: string, stopped: boolean) => request<{ stopped: boolean }>(`/admin/people/${encodeURIComponent(id)}/stopped`, { method: "PUT", body: JSON.stringify({ stopped }) }),
+    /** Opens a chat with someone who was not asked first. */
+    openChat: (personId: string) => request<{ chatId: string }>("/admin/chats", { method: "POST", body: JSON.stringify({ personId }) }),
+    removePost: (id: string) => request<{ deleted: boolean }>(`/admin/posts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    reports: () => request<{ reports: AdminReport[] }>("/admin/reports"),
+    setHandled: (id: number, handled: boolean) => request<{ handled: boolean }>(`/admin/reports/${id}`, { method: "PUT", body: JSON.stringify({ handled }) }),
+  },
   presence: (userId: string) => request<{ people: Presence[] }>(`/presence?userId=${encodeURIComponent(userId)}`),
   /** Messages and calls. `everyone`: from both sides of a chat of two, and `effect` is the animation the other side sees. */
   clearChatHistory: (userId: string, contactId: string, everyone = false, effect?: DeleteAnimation) => forgotten(request<{ hidden: number }>(`/chats/${encodeURIComponent(contactId)}/history`, { method: "DELETE", body: JSON.stringify({ userId, everyone, effect }) }), (sealing) => sealing.forgetChat(contactId)),

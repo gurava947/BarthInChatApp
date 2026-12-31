@@ -353,7 +353,8 @@ test("every sentence put through t has its Telugu", async () => {
   const { teSealed } = await import("../src/i18n/teSealed.ts");
   const { teMore } = await import("../src/i18n/teMore.ts");
   const { te } = await import("../src/i18n/te.ts");
-  const words = { ...teGet, ...teChats, ...teSealed, ...teMore, ...te };
+  const { teAdmin } = await import("../src/i18n/teAdmin.ts");
+  const words = { ...teAdmin, ...teGet, ...teChats, ...teSealed, ...teMore, ...te };
   const source = readdirSync(new URL("../src", import.meta.url), { recursive: true }).map(String).filter((name) => /\.tsx?$/.test(name))
     .map((name) => readFileSync(new URL(`../src/${name.replaceAll("\\", "/")}`, import.meta.url), "utf8")).join("\n");
   const said = [...source.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)].map((match) => JSON.parse(`"${match[1]}"`) as string);
@@ -381,7 +382,8 @@ test("the words for a message without text are said in Telugu, and read as befor
   const { teSealed } = await import("../src/i18n/teSealed.ts");
   const { teMore } = await import("../src/i18n/teMore.ts");
   const { te } = await import("../src/i18n/te.ts");
-  const words: Record<string, string> = { ...teChats, ...teSealed, ...teMore, ...te };
+  const { teAdmin } = await import("../src/i18n/teAdmin.ts");
+  const words: Record<string, string> = { ...teAdmin, ...teChats, ...teSealed, ...teMore, ...te };
   const english = (text: string, values?: Record<string, string>) => text.replace(/\{(\w+)\}/g, (whole, key: string) => values?.[key] ?? whole);
   const asked: string[] = [];
   const telugu = (text: string, values?: Record<string, string>) => { asked.push(text); return english(words[text] ?? text, values); };

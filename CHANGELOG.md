@@ -2,6 +2,17 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.41.0 (2027-01-01)
+
+One account runs INChat.
+
+- The account whose email is in the server setting `INCHAT_ADMIN_EMAIL` has a page of its own, Settings, Admin. The server decides on every request who that is; for everyone else the page and its addresses do not exist. Without the setting there is no admin.
+- The page counts people, posts and reels, lists the accounts by name, and shows what was reported. Reports were kept before, but nobody could read them.
+- A post or reel that breaks the rules is taken away there, or from its own menu. One of a private account goes only when someone who sees it has reported it.
+- An account can be stopped and let in again. It is signed out everywhere, nothing of it is deleted, and its sign-in page says why.
+- The admin writes to anyone without a request being accepted. The other person sees the mark "Admin", can answer, delete the chat or block it. Such a chat takes no calls and opens no stories, notes or posts of a private account.
+- The admin has no way into the chats of other people. Nothing in the page reads a message, and encrypted ones cannot be read by the server.
+
 ## 1.40.0 (2026-12-30)
 
 Lists and pages come up sooner, and chosen chats stand apart.

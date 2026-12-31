@@ -169,6 +169,10 @@ export type Chat = {
   bio?: string;
   blocked?: boolean;
   unavailable?: boolean;
+  /** The other person is the admin of INChat. */
+  admin?: boolean;
+  /** The admin opened this chat without asking, so it takes no calls. */
+  messagesOnly?: boolean;
   group?: { kind: "group" | "saved"; ownerId: string; /** What everyone may do, or only admins. */ rules?: { write: "everyone" | "admins"; media: "everyone" | "admins"; add: "everyone" | "admins" };
     members: { id: string; name: string; /** What an admin may do (utils/groupRights.ts); nothing here for a member. */ admin?: string[] }[] };
   /** Encrypted from the message after `after` on; `ready`: everyone in it can be written to that way. */
@@ -239,7 +243,7 @@ export type FollowRelation = {
   status: "pending" | "accepted" | "declined";
   createdAt: string;
 };
-export type User = { id: string; email: string; name: string; createdAt: string; username?: string; bio?: string; pronouns?: string; avatarUrl?: string } & ProfileLook;
+export type User = { id: string; email: string; name: string; createdAt: string; username?: string; bio?: string; pronouns?: string; avatarUrl?: string; /** Runs INChat (server/admin.mjs). */ admin?: boolean } & ProfileLook;
 export type ProfileFields = { username: string; bio: string; pronouns: string; avatarUrl: string };
 export type TwoFactorStatus = {
   method: "app" | "supabase" | null;

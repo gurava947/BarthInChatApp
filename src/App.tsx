@@ -78,7 +78,7 @@ import { setFaces } from "./utils/faces";
 import { closeChatNotices, onAndroid, showNotice, takeReply, turnOffPush, turnOnPush } from "./utils/push";
 import { alertPlan } from "./utils/messageAlert";
 import { AskForAlerts, GetTheApp, MessageBanner, type Banner } from "./components/Layout/MessageAlerts";
-import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent } from "./services/api";
+import { ApiError, OfflineError, forgetSignIn, linkedKey, secondStepEvent, setLinkedKey, signedOutEvent, stoppedEvent } from "./services/api";
 import { nameColors, prefsSource, pullPrefs, setPrefsAccount, type DeleteAnimation } from "./utils/prefs";
 import { clockTime } from "./utils/listTime";
 import { checkRing } from "./utils/ringHere";
@@ -1311,10 +1311,14 @@ function App() {
     };
     const ended = () => void wipeAccount(signedInId.current).catch(() => undefined).then(clearSession).then(() => leaveDevice(t("You were signed out of INChat on this device.")));
     window.addEventListener(secondStepEvent, ask);
+    // Unlike a device that was signed out, nothing is wiped: the account may be let in again, and its messages open then.
+    const stopped = () => { if (signedInId.current) void clearSession().then(() => leaveDevice(t("This account was stopped by INChat."))); };
     window.addEventListener(signedOutEvent, ended);
+    window.addEventListener(stoppedEvent, stopped);
     return () => {
       window.removeEventListener(secondStepEvent, ask);
       window.removeEventListener(signedOutEvent, ended);
+      window.removeEventListener(stoppedEvent, stopped);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2338,7 +2342,7 @@ function App() {
       : data.incomingRequests.some((request) => request.senderId === id) ? "incoming"
         : people.get(id)?.status === "outgoing" ? "requested" : "none";
   const social: Social = {
-    user, phone: data.user.phone ?? "", username: data.user.username || storedUsername(user), avatarUrl: profileAvatarUrl, people, chats: data.chats, feed: data.feed, updates: data.updates, notes: data.notes, requests: data.incomingRequests, following: data.following,
+    user, admin: Boolean(data.user.admin), phone: data.user.phone ?? "", username: data.user.username || storedUsername(user), avatarUrl: profileAvatarUrl, people, chats: data.chats, feed: data.feed, updates: data.updates, notes: data.notes, requests: data.incomingRequests, following: data.following,
     autoplay: reelsAutoplay, loopReels, followState,
     toggleFollow: (id) => toggleProfileFollow(id, acceptedFollows.current.has(id)),
     connect: sendConnectionRequest,
