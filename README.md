@@ -1,4 +1,14 @@
-# INChat React App
+# InChat - Real-Time Messaging App
+
+A messaging app with chats, groups, media, voice notes, stories, and voice and video calls.
+
+**[Open the live app](https://barth-in-chat-app.vercel.app/)** | [More projects by Guravaiah Kukka](https://guravaportfolio.vercel.app/)
+
+- One-to-one and group chats, media sharing, stories, and voice and video calls over WebRTC.
+- An Express.js API on PostgreSQL with private media storage and live updates through Supabase Realtime.
+- Two-step sign-in and a list of signed-in devices.
+
+**Built with:** React.js, TypeScript, Node.js, Express.js, PostgreSQL, Supabase, WebRTC, Socket.IO
 
 A local two-account messaging and social app built with React, TypeScript, Express, SQLite, Socket.IO, and WebRTC.
 
