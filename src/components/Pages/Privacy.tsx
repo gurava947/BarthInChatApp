@@ -22,7 +22,7 @@ const rules: { id: PrivacyRule; icon: IconName; title: string; ask: string; hint
   { id: "birthday", icon: "cake", title: "Birthday", ask: "Who can see my birthday?", hint: "Add your birthday in your profile.", choices: everyone },
   { id: "phone", icon: "phone", title: "Phone number", ask: "Who can see my phone number?", hint: "Add your number in your profile.", choices: everyone },
   { id: "forwards", icon: "forward", title: "Forwarded messages", ask: "Who can open my profile from a forwarded message?", hint: "Your name stays on the message. Only the way to your profile is closed.", choices: everyone },
-  { id: "calls", icon: "call", title: "Calls", ask: "Who can call me?", hint: "Only people you are connected with can ever call you.", choices: ["contacts", "nobody"] },
+  { id: "calls", icon: "call", title: "Calls", ask: "Who can call me?", hint: "Only people you are connected with, and the admin of INChat, can call you.", choices: ["contacts", "nobody"] },
   { id: "messages", icon: "chat", title: "New chats", ask: "Who can ask to chat with me?", hint: "People you are already connected with can always write.", choices: ["everyone", "common", "nobody"] },
   { id: "groups", icon: "group", title: "Groups", ask: "Who can add me to groups?", hint: "People can only add those they are connected with.", choices: ["contacts", "nobody"] },
   { id: "email", icon: "at", title: "Find me by email", ask: "Who can find me by typing my whole email?", hint: "Your email itself is never shown.", choices: ["everyone", "nobody"] },

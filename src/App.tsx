@@ -2282,6 +2282,7 @@ function App() {
       darkMode={darkMode}
       viewerId={user.id}
       peerOnline={Boolean(data?.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.online)}
+      peerAdmin={Boolean(data?.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.admin)}
       call={callSession.activeCall}
       presenceHidden={Boolean(data?.chats.find((chat) => chat.id === callSession.activeCall?.peerId)?.presenceHidden)}
       cameraFacing={callSession.cameraFacing}

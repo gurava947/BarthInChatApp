@@ -19,6 +19,8 @@ import { showCallSwitches, showCallToPhone } from "../../services/callMedia";
 
 type CallOverlayProps = {
   peerOnline: boolean;
+  /** The other person is the admin of INChat. */
+  peerAdmin: boolean;
   /** What the chat with this person looks like; the call looks the same. */
   theme: ChatTheme;
   darkMode: boolean;
@@ -108,6 +110,7 @@ function useSecondsSince(at: number | null) {
 
 export function CallOverlay({
   peerOnline,
+  peerAdmin,
   theme,
   darkMode,
   viewerId,
@@ -301,7 +304,7 @@ export function CallOverlay({
           : full && <ChatWall id={ownWall ? theme.wallpaper : prefs.wallpaper} themeId={themeId} night={night} viewerId={viewerId} blur={ownWall ? theme.blur : theme.blur || prefs.wallpaperBlur} motion={theme.motion || !ownWall && prefs.wallpaperMotion} step={Math.floor(elapsed / 6)} />}
         {(!withPicture || theirsStopped) && !ownInSmall && <div className="call-peer-placeholder">
           <Avatar id={call.peerId} initials={initials(call.peerName)} imageUrl={peerPhoto} className="call-peer-avatar" />
-          <strong>{call.peerName}</strong>
+          <strong>{call.peerName}{peerAdmin && <em className="admin-mark">{t("Admin")}</em>}</strong>
           {/* A connected call has its time in the pill above; once is enough. */}
           {theirsStopped ? <small>{t("Their video is paused. You can still talk.")}</small> : !(full && call.status === "connected") && <small>{status}</small>}
         </div>}

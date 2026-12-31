@@ -1030,7 +1030,7 @@ export const teMore: Record<string, string> = {
   "Who can open my profile from a forwarded message?": "ఫార్వర్డ్ మెసేజ్ నుండి నా ప్రొఫైల్ ఎవరు తెరవగలరు?",
   "Your name stays on the message. Only the way to your profile is closed.": "మెసేజ్‌పై మీ పేరు ఉంటుంది. ప్రొఫైల్‌కు దారి మాత్రమే మూస్తాం.",
   "Who can call me?": "నాకు ఎవరు కాల్ చేయగలరు?",
-  "Only people you are connected with can ever call you.": "మీతో కనెక్ట్ అయినవారే మీకు కాల్ చేయగలరు.",
+  "Only people you are connected with, and the admin of INChat, can call you.": "మీతో కనెక్ట్ అయినవారు, INChat అడ్మిన్ మాత్రమే మీకు కాల్ చేయగలరు.",
   "New chats": "కొత్త చాట్‌లు",
   "Who can ask to chat with me?": "నాతో చాట్ చేయమని ఎవరు అడగగలరు?",
   "People you are already connected with can always write.": "ఇప్పటికే కనెక్ట్ అయినవారు ఎప్పుడైనా రాయగలరు.",

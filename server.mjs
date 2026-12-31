@@ -1294,7 +1294,7 @@ function deliverIncomingCall(call) {
   if (!call.pushed) {
     call.pushed = true;
     account.notify(call.recipientId, "call", {
-      title: caller.name,
+      title: admin.isAdmin(caller.id) ? `${caller.name} (Admin)` : caller.name,
       body: call.kind === "video" ? "Incoming video call" : "Incoming voice call",
       tag: `call-${call.id}`,
       url: `/?call=${call.id}`,
@@ -1665,11 +1665,12 @@ app.get("/api/bootstrap", (request, response) => {
         FROM calls
         JOIN users AS caller ON caller.id = calls.caller_id
         JOIN users AS recipient ON recipient.id = calls.recipient_id
-        JOIN connections AS link ON (
-          (link.user_a_id = calls.caller_id AND link.user_b_id = calls.recipient_id) OR
-          (link.user_b_id = calls.caller_id AND link.user_a_id = calls.recipient_id)
-        )
         WHERE (calls.caller_id = ? OR calls.recipient_id = ?)
+          AND EXISTS (
+            SELECT 1 FROM (SELECT user_a_id, user_b_id FROM connections UNION SELECT user_a_id, user_b_id FROM admin_chats) AS link
+            WHERE (link.user_a_id = calls.caller_id AND link.user_b_id = calls.recipient_id)
+              OR (link.user_b_id = calls.caller_id AND link.user_a_id = calls.recipient_id)
+          )
           AND NOT EXISTS (
             SELECT 1 FROM hidden_calls
             WHERE hidden_calls.user_id = ? AND hidden_calls.call_id = calls.id
@@ -1820,8 +1821,8 @@ app.get("/api/bootstrap", (request, response) => {
         lastSeenAt: contact.lastSeenAt,
         hasMoreMessages: Boolean(contactMessages.length && contactMessages[0].conversationCount > contactMessages.length),
         ...(contact.id === adminId ? { admin: true } : {}),
-        // The admin opened this chat without asking: it takes messages, and no calls.
-        ...([userId, contact.id].includes(adminId) && !friendIds.has(contact.id) && !groups.groupOf(contact.id) ? { messagesOnly: true } : {}),
+        // The admin opened this chat without asking.
+        ...([userId, contact.id].includes(adminId) && !friendIds.has(contact.id) && !groups.groupOf(contact.id) ? { byAdmin: true } : {}),
         messages,
       };
     });
@@ -3615,11 +3616,17 @@ function registerSocketHandlers(socket, userId) {
       acknowledge?.({ error: "Choose a valid connected account and call type." });
       return;
     }
-    if (!groups.areFriends(userId, recipientId)) {
+    // In a chat the admin opened, calls go both ways. The rule of the one who is called holds there too: "Nobody" means nobody.
+    const withAdmin = isConnected(userId, recipientId) && (admin.isAdmin(userId) || admin.isAdmin(recipientId));
+    if (!withAdmin && !groups.areFriends(userId, recipientId)) {
       acknowledge?.({ error: "Accept this account's connection request before calling." });
       return;
     }
-    if (!features.allows(recipientId, userId, "calls")) {
+    if (withAdmin && admin.isStopped(recipientId)) {
+      acknowledge?.({ error: "This account is stopped. Let it in again first." });
+      return;
+    }
+    if (!features.allows(recipientId, userId, "calls", withAdmin)) {
       acknowledge?.({ error: "This person does not take calls from you. Send a message instead." });
       return;
     }

@@ -31,5 +31,6 @@ export const teAdmin: Record<string, string> = {
   "The admin of INChat writes to you here": "INChat అడ్మిన్ మీకు ఇక్కడ రాస్తున్నారు",
   "You write to them as the admin": "మీరు అడ్మిన్‌గా వీళ్లకు రాస్తున్నారు",
   "Take away as admin": "అడ్మిన్‌గా తీసేయండి",
+  "This account is stopped. Let it in again first.": "ఈ అకౌంట్ ఆపి ఉంది. ముందు మళ్ళీ అనుమతించండి.",
   "This account was stopped by INChat.": "ఈ అకౌంట్‌ను INChat ఆపేసింది.",
 };

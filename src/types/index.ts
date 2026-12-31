@@ -171,8 +171,8 @@ export type Chat = {
   unavailable?: boolean;
   /** The other person is the admin of INChat. */
   admin?: boolean;
-  /** The admin opened this chat without asking, so it takes no calls. */
-  messagesOnly?: boolean;
+  /** The admin opened this chat without asking. */
+  byAdmin?: boolean;
   group?: { kind: "group" | "saved"; ownerId: string; /** What everyone may do, or only admins. */ rules?: { write: "everyone" | "admins"; media: "everyone" | "admins"; add: "everyone" | "admins" };
     members: { id: string; name: string; /** What an admin may do (utils/groupRights.ts); nothing here for a member. */ admin?: string[] }[] };
   /** Encrypted from the message after `after` on; `ready`: everyone in it can be written to that way. */

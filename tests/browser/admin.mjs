@@ -11,7 +11,7 @@ const folder = process.argv[2] ?? "/tmp/admin-look";
 mkdirSync(folder, { recursive: true });
 const world = await startWorld({ port: 3005, env: { INCHAT_ADMIN_EMAIL: "boss@test.app" } });
 const site = world.base.replace(/\/api$/, "");
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 const problems = [];
 const step = (words) => console.log(`ok  ${words}`);
 try {
@@ -27,7 +27,7 @@ try {
     const { body: link } = await world.call(who, "POST", "/link", { proof: createHash("sha256").update(secret).digest("hex") });
     await world.call(who, "POST", `/link/${link.id}/approve`, { number: link.number });
     const { body: { token } } = await world.call(who, "POST", `/link/${link.id}/claim`, { secret });
-    const context = await browser.newContext({ viewport: size, hasTouch: true, isMobile: size.width < 700 });
+    const context = await browser.newContext({ viewport: size, hasTouch: true, isMobile: size.width < 700, permissions: ["microphone", "camera"] });
     await context.addInitScript((key) => { if (!sessionStorage.getItem("came")) { localStorage.setItem("inchat-linked-key", key); sessionStorage.setItem("came", "1"); } }, token);
     const page = await context.newPage();
     page.setDefaultTimeout(9000);
@@ -82,8 +82,8 @@ try {
   await b.getByLabel("Send message").click();
   await b.waitForTimeout(2500);
   await shot(b, "5-chat-admin");
-  assert.equal(await b.locator(".conversation-call-action").count(), 0);
-  step("the admin writes to someone who was not asked");
+  assert.equal(await b.locator(".conversation-call-action").count(), 2);
+  step("the admin writes to someone who was not asked, and has the call buttons there");
 
   await a.locator(".mobile-back, [aria-label=Back]").first().click().catch(() => undefined);
   await a.reload();
@@ -101,6 +101,31 @@ try {
   await a.waitForTimeout(2500);
   assert.ok(await b.getByText("Hello admin").last().isVisible());
   step("the other person sees the Admin mark, reads it and answers");
+
+  // One rings, the other answers, both talk for a moment (sound and picture come from the test browser), one hangs up.
+  const talk = async (from, to, kind, name) => {
+    await from.getByLabel(new RegExp(`^Start ${kind} call with`)).first().click();
+    const answer = to.locator(".call-overlay").getByRole("button", { name: /answer|accept/i }).first();
+    await answer.waitFor({ timeout: 15000 });
+    await to.waitForTimeout(900);
+    await shot(to, `${name}-rings`);
+    const marked = await to.locator(".call-overlay .admin-mark").count();
+    await answer.click();
+    for (const page of [from, to]) await page.locator(".call-duration-pill").first().waitFor({ timeout: 20000 });
+    await from.waitForTimeout(2500);
+    const heard = await Promise.all([from, to].map((page) => page.evaluate(() => [...document.querySelectorAll("audio, video")].filter((item) => item.srcObject?.getAudioTracks().some((track) => track.readyState === "live" && !track.muted)).length)));
+    assert.ok(heard.every((count) => count > 0), `sound on both sides: ${heard}`);
+    if (kind === "video") assert.ok(await to.locator("video.remote-video").evaluate((item) => item.videoWidth > 0 && item.currentTime > 0), "a moving picture");
+    await shot(to, `${name}-talks`);
+    await from.getByRole("button", { name: /end call|hang up/i }).first().click();
+    for (const page of [from, to]) await page.locator(".call-overlay").waitFor({ state: "detached" });
+    await from.waitForTimeout(1200);
+    return marked;
+  };
+  assert.equal(await talk(b, a, "audio", "11-voice"), 1);
+  step("the admin calls by voice, and the phone that rings says Admin");
+  assert.equal(await talk(a, b, "video", "12-video"), 0);
+  step("the other person calls the admin by video");
 
   await b.reload();
   await b.waitForTimeout(3500);

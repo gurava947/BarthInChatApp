@@ -49,8 +49,8 @@ export function createGroups({ database, enabled = true }) {
       details TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-    -- Chats the admin opened with someone who was not asked (server/admin.mjs). They carry messages and nothing else:
-    -- no stories, no posts of a private account, no calls. The two ids stand in order, like in connections.
+    -- Chats the admin opened with someone who was not asked (server/admin.mjs). They carry messages and calls:
+    -- no stories, and no posts of a private account. The two ids stand in order, like in connections.
     CREATE TABLE IF NOT EXISTS admin_chats (
       user_a_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       user_b_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

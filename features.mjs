@@ -232,14 +232,14 @@ export function createFeatures({ database, mediaStore }) {
   const blockBetween = (first, second) => box && [first, second].includes(box.viewerId)
     ? hasBlocked(first, second) || hasBlocked(second, first)
     : Boolean(eitherBlockRow.get(first, second, second, first));
-  /** Whether a person's own rule lets another person see or do something. */
-  const allows = (ownerId, otherId, rule) => {
+  /** Whether a person's own rule lets another person see or do something. `known`: they count as a contact here without being one. */
+  const allows = (ownerId, otherId, rule, known = false) => {
     if (ownerId === otherId) return true;
     if (hiddenFromBlocked.has(rule) && hasBlocked(ownerId, otherId)) return false;
     const { to, always, never } = privacyOf(ownerId).who[rule];
     if (never.includes(otherId)) return false;
     if (always.includes(otherId) || to === "everyone") return true;
-    if (to === "contacts") return isContact(ownerId, otherId);
+    if (to === "contacts") return known || isContact(ownerId, otherId);
     if (to !== "common") return false;
     const mine = new Set(contactsOf(ownerId));
     return contactsOf(otherId).some((id) => mine.has(id));

@@ -2,6 +2,16 @@
 
 Newest first. Each version number matches the one shown at the bottom of Settings.
 
+## 1.42.0 (2027-01-01)
+
+The admin calls, and is called.
+
+- In a chat that the admin opened, voice and video calls go both ways without a request being accepted. The calls stand in the list of both.
+- The ringing screen and the notification say "Admin" at the name.
+- Whoever set Calls to "Nobody", put the admin on the list of people who may not call, or blocked the admin is not rung. The hint in Settings, Privacy says that the admin can call.
+- An account that is stopped is not rung.
+- The admin has no part in calls of other people, and a test holds to that.
+
 ## 1.41.0 (2027-01-01)
 
 One account runs INChat.
